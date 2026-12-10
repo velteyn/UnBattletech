@@ -100,7 +100,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
   - Damage: hit location table, armour→structure flow, critical hits, ammo decrement, kill chain
   - Cluster weapons: LRM/SRM per-missile damage via cluster hits table
   - Combat end: story state update, encounter rate reduction, world map restore
-- **CombatResolver.cs**: RNG (24-bit LFSR), LoS (Bresenham ray-cast), to-hit computation, heat dissipation (pool→penalty→clear), hit location (front table via `RNG & 0x0A`), criticals (2D6≥8), ammo explosion, kill chain
+- **CombatResolver.cs**: RNG (3-byte rotate-through-carry roller), LoS (Bresenham ray-cast), to-hit computation, heat dissipation (pool→penalty→clear), hit location (2D6 into 11-wide rows; kick-only `RNG & 0x08` override), criticals (2D6≥8), ammo explosion, kill chain
 - **AiController.cs**: AI targeting from story state properties (offsets 0x33-0x55), action code by distance (short≤3/medium≤6/long≤10), weapon selection by best range+damage with ammo check
 
 ### Key Combat Flows

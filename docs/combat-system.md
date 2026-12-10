@@ -533,7 +533,7 @@ The game implements a **tabletop BattleTech 2D6 to-hit system** — confirmed vi
 
 **Function:** `ghidra_guess_0000_30DD_030DD` (linear `0x30DD`). Generates a **2–12** roll matching
 tabletop 2D6: `d6()` = rejection-sample `RNG() & 0x7` until `≤ 5`, then `+1` → 1–6; `roll_2d6()` =
-`d6() + d6()`. Called **once per attack** at `1000:4FC2`. The underlying 24-bit LFSR is specified in
+`d6() + d6()`. Called once per attack for the to-hit roll (`1465:0A42`). The underlying rotate-through-carry byte roller is specified in
 **§16** (canonical RNG spec).
 
 #### 6.2 To-Hit Target Number (TN)
@@ -788,7 +788,7 @@ total_damage = damage_per_missile * hits    // single aggregated value → [BP-0
 ```
 
 Key points:
-- **Cluster table** at `DS:[0x566C]→0x2E5E`: 7-byte stride per row (column index 0-6), 11 rows (2D6=2..12)
+- **Cluster table** at `DS:[0x566C]→0x2E5E`: 7-byte stride per row; column index = weapon flag (low 7 bits of `0x2EE4`), 0–8 in practice (93-byte flat table, indices 0–92); 11 rows (2D6=2..12, min live index 7*2+2=16)
 - **Result**: single total damage value → applied to ONE hit location (not per-missile distribution)
 - **Ammo**: The definition table is read-only; `0x2EE4` is the class/cluster column, **not** a shots count. Actual ammo consumption happens on the mech struct ammo bins (see §6.5)
 - **Energy weapons** (bit 7 set): skip cluster table entirely, using a different direct-damage path
@@ -808,22 +808,19 @@ if (roll >= TN) → HIT
 
 **On HIT** (line 4953-4985):
 - Display hit message (string at segment 0x3EE7)
-- Call damage application with [BP-0x60] (hit location offset from RNG & 0x8 table)
+- Call damage application with [BP-0x60] (hit location from the 2D6 x 11-wide table; the RNG & 0x8 to 0x2E43 read is the kick-only override, see 6.8)
 - Set [BP-0x56] = 1 (hit flag)
 
 #### 6.8 Hit Location Selection (lines 4586-4607, 4367-4450)
 
 The hit location offset is determined by two complementary paths:
 
-**Path A — RNG-driven variant** (for combat units, lines 4586-4607):
-```
-Call unknown_19EF_0BC0_1AAB0 (RNG)
-BX = AX & 0x8    // 0 or 8 — selects one of 2 table entries
-ES = UInt16[DS, 0x566A]
-AL = UInt8[ES, BX + 0x2E43]  // 2-entry hit location offset table
-AH = 0
-[BP-0x60] = AX  // hit location offset within 125-byte struct
-```
+**Path A — kick-only override** (gated on `[BP-72] == 0x20`, lines 4590+): the
+raw-`0BC0` byte is masked (`BX = AX & 0x8`, i.e. 0 or 8) and read through the
+2-entry table at `ES:[BX + 0x2E43]` (`0x13`=LL / `0x18`=RL), overwriting the
+`[BP-0x60]` computed below. Verified vs `1465:0990-09EE` (unicorn
+tables_bench K-slice 24/24 + gate): this path never fires for non-kick
+weapons — the general hit location always comes from Path B.
 
 **Path B — Weapon-to-location mapping** (for enemy mechs slots 0xC-0xF, lines 4367-4450):
 ```
@@ -838,7 +835,11 @@ BX = [BP-0x46] - [BP-0x60]  // compute difference from current slot
 // ... continues with slot comparison/validation
 ```
 
-The two-entry table at `DS:[0x566A]→0x2E43` encodes 2 possible hit locations per target type. RNG & 0x8 picks one, providing 50/50 variance. The hit location offset `[BP-0x60]` indexes into the 125-byte story slot struct, pointing to the specific armor/internal field at `C724 + unit_id*125 + offset`.
+The two-entry table at `DS:[0x566A]→0x2E43` holds LL/RL (`0x13`/`0x18`) and is
+only reached through the kick gate above — for every other weapon the hit
+location in `[BP-0x60]` comes from Path B's 2D6 × 11-wide row table. The
+`[BP-0x60]` offset indexes into the 125-byte story slot struct, pointing to
+the specific armor/internal field at `C724 + unit_id*125 + offset`.
 
 ---
 
@@ -912,11 +913,12 @@ Slot Advance (§7.11): loc_offset = advance(loc_offset)
 Sets up weapon data and computes base damage per missile:
 
 ```
-    FarCall to 0000:30DD (2D6 roll)
-    ── used as initial seed/RNG consume ──
-
-    RNG → BX &= 0x8 → read hit location variant from [0x566A]:0x2E43
-    ── [BP-0x60] = hit location offset (see §7.4) ──
+    // Hit location was already resolved upstream (1465:093F-098D): link byte,
+    // row table [0x2D11], one 19DD roll used directly as the 2D6 column into
+    // the 11-wide [0x2E40] rows -> [BP-0x60]. Then, ONLY if [BP-0x72]==0x20
+    // (kick), a mod-5/link-quotient + raw-0BC0 draw + [0x2E43][RNG&8] override
+    // replaces [BP-0x60] (1465:0990-09EE; verified by unicorn tables_bench).
+    // Non-kick weapons never touch 0x2E43.
 
     // Weapon data access (definition record; base 0x2ED8)
     SI = [BP-0x48] * 0x11    // weapon_slot × 17-byte stride
@@ -978,8 +980,9 @@ For weapons with `0x2EE4 > 1` (LRM, SRM, multi-shot):
 
 ```
     Rows:    11 rows indexed by 2D6-2 (2,3,4,...,12)
-    Columns: 7 columns indexed by weapon subtype (0-6)
-    Stride:  7 bytes per row
+    Columns: 7-byte stride; column = weapon flag (0-8; flag <= 1 takes the
+             single-shot path, bit 7 the personal-weapon path)
+    Stride:  7 bytes per row (flat 93-byte table, indices 0-92)
     Cell:    uint8 = number of missiles that hit
 
     Total damage = cell_value × per_missile_damage
@@ -1303,7 +1306,7 @@ The sibling functions handle specific phase transitions:
 
 ### 10. RNG IMPLEMENTATION
 
-See §16 below for the full RNG specification (24-bit LFSR, state aliasing across
+See §16 below for the full RNG specification (rotate-through-carry byte roller, state aliasing across
 segments, and the 2D6 roll built on top of it).
 
 ---
@@ -1762,7 +1765,7 @@ Weapon definition records have stride 0x11 (17 bytes per weapon). The targeting 
 
 ### 16. RNG IMPLEMENTATION
 
-The game uses a single 3-byte Linear Feedback Shift Register (LFSR) RNG with state at `segment:0x4FC0-4FC2`. Two code paths access it via different segments: `384B:4FC0` (19EF combat code) and `3EDB:4FC0` (207F world/BLD code), which may be aliased or mapped to the same physical memory.
+The game uses a single 3-byte rotate-through-carry RNG (loosely called an LFSR in older notes, but strictly it has no XOR feedback taps — the carry chains through rcl/rcr/cmc/sbb) with state at `segment:0x4FC0-4FC2`. Two code paths access it via different segments: `384B:4FC0` (19EF combat code) and `3EDB:4FC0` (207F world/BLD code), which may be aliased or mapped to the same physical memory.
 
 **State:** 3 bytes at `[segment]:4FC0` (S0), `4FC1` (S1), `4FC2` (S2)
 
@@ -2030,12 +2033,12 @@ cluster_col        = weapon_record[weapon].byte[+0x0C]     # 1=non-cluster; SRM2
 if bit7(byte +0x0C) set      → skip cluster table                # personal/infantry weapon
 if cluster_col <= 1          → single-shot path (no cluster table)
 
-roll  = 2D6()                                  # 0000:30DD, calls the LFSR RNG
-hits  = cluster_table[ roll*7 + cluster_col ]  # table via DS:[0x566C] + 0x2E5E, stride 7, rows 2..12
+roll  = 2D6()                                  # 19DD die+die (rejection re-rolls advance state)
+hits  = cluster_table[ roll*7 + cluster_col ]  # table via DS:[0x566C] + 0x2E5E, stride 7, rows 2..12, cols = flag 0..8
 total_damage = per_missile_damage * hits       # applied to ONE hit location
 ```
 
-- **Cluster hits table**: `DS:[0x566C] → 0x2E5E`, 7-byte stride per row (columns 0-6), 11 rows (2D6 = 2..12). The **column is per-weapon** (see `[+0x0C]` above).
+- **Cluster hits table**: `DS:[0x566C] → 0x2E5E`, 7-byte stride per row (columns = flag 0-8), 11 rows (2D6 = 2..12). The **column is per-weapon** (see `[+0x0C]` above).
 - So an **SRM-6** rolls 2D6, looks up its column, gets the number of the 6 missiles that hit, and applies
   `2 × hits` damage to a **single** location — not six separate locations. Same for LRM-5/10/15/20.
 

@@ -50,10 +50,10 @@ Non-goals: AI-vs-AI (Phase 2), menus/shop/story draws, sound, graphics.
 | Site | Call | Purpose (static, verified) | Rebuild counterpart |
 |---|---|---|---|
 | `1465:07DE` | 19DD (2D6) | roll in targeting region (open: TN build vs confirm) | ComputeTargetNumber + Roll2D6 |
-| `1465:093F–098D` | link + 19DD + 2 tables | hitloc: `[BP-70]`=link (`2A0F:[BX+0x396C]`, `FF`→fallback `0x45B6`); row=`[0x2D11]`[link−[BP-96]]; **hitloc=`[0x2E40]`[row×11+2D6]** (roll 2..12 = 11 cols directly); `AX≥0x0C→−8` slot normalize | RollHitLocation — SUSPECT, structurally wrong (`& 0x0A`+6-table vs 2D6+2-level table) |
+| `1465:093F–098D` | link + 19DD + 2 tables | hitloc: `[BP-70]`=link (`2A0F:[BX+0x396C]`, `FF`→fallback `0x45B6`); row=`[0x2D11]`[link−[BP-96]]; **hitloc=`[0x2E40]`[row×11+2D6]** (roll 2..12 = 11 cols directly); `AX≥0x0C→−8` slot normalize | RollHitLocation — ✅ VERIFIED exact port (2D6 + 11-wide rows; unicorn tables_bench 48/48) |
 | `1465:0990–09EE` | mod-5 + raw 0BC0 | gated on `[BP-72]==0x20`: mech-check, `idiv 5` quotient→`[0x3103]`, bit-3 pick `[0x2E43]`[0/8]→`[BP-96]` (override) | — open |
 | `1465:09F1–0A0F` | — | **SI=`[BP-72]`×`0x11` (stride live+static ✓)**; dmg=`[SI+0x2EE3]`, flags/count=`[SI+0x2EE4]` (bit7=tested: set→destroyed-path, open) | GetWeaponDamage — verify per-record |
-| `1465:0A1A–0A3C` | 19DD (2D6) | cluster (skipped if count≤1): `7×2D6+count` → shared table `[0x2E5E]` → hits; `[BP-124]`=hits×dmg | RollClusterHits — SUSPECT (shared stride-7 table vs 4 size classes) |
+| `1465:0A1A–0A3C` | 19DD (2D6) | cluster (skipped if count≤1): `7×2D6+count` → shared table `[0x2E5E]` → hits; `[BP-124]`=hits×dmg | RollClusterHits — ✅ VERIFIED exact port (`table[7*2D6+flag]`, flags 2–8; unicorn tables_bench flags 1–8 incl. direct path) |
 | `1465:0BC2` | `sub ES:[BX-14556],CL` | **THE story-armor write (watchpoint-proven ×4 live 2026-11-08)**: BX=`0x7D`×slot+hitloc (hitloc = story offset `0x11..0x1B` directly), −14556≡+0xC724. CX=damage=record-byte0 (MG 2, SRM 2, ML 5). Text/stats skew: text name = stats[idx−1] (×3). DI = attacker combat X | ApplyLocationDamage — target formula exact; add text-skew map + halve step |
 | `1465:085B–08FE` | per-shot loop (`[BP-52]`=count byte) | **halve-if-armored** (`sar` dmg when armor>0), armor→0, structure overflow, `sub` per iteration; `[BP-86]`=`[BP-6]`=1 per shot | ApplyLocationDamage — SHAPE ✓ (halving is new) |
 | `1465:0CD3` | 12C7 setup | 10-word frame order: `[BP-86],[BP-12],[BP-58],[BP-44],[BP-6],[BP-88],[BP-72],[BP-40],[BP-2]`+`DX:AX` | probe context decoded |

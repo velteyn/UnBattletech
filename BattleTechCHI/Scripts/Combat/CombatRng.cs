@@ -3,8 +3,11 @@ namespace BattleTechCHI.Combat;
 /// <summary>
 /// Exact port of the original's random-byte source (`19FC:0BC0`).
 /// Single 3-byte state at main-DS `0x4FC0` (image default `04 03 02`);
-/// no reseed path exists in either code dump — state is a pure function of
-/// draw count since boot (live-verify: docs/t3-differential.md E1).
+/// no reseed on the normal path — state is a pure function of draw count
+/// since boot (live-verify: docs/t3-differential.md E1). Known exception:
+/// the attract-demo path writes `[0x4FC0]=0x1325`, `[0x4FC2]=0x0090` after
+/// loading DEMOFILE (see docs/tools/staging-triggers.md); normal play never
+/// takes that path.
 /// Single-bit rcl/rcr through carry; order matters. Preserves nothing —
 /// callers rely on BX/CX/DX surviving (the original only clobbers AX).
 /// </summary>
