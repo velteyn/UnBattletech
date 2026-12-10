@@ -46,6 +46,25 @@ Details: `reko/segments/UNBTECH_0800.c` (`fn0800_19F3`), `UNBTECH_207F.c`
    must match; `/usr/bin/r2` 6.0.7 refuses it). Re-patch after any r2pm
    update of r2ghidra.
 
+## FunctionID: MS C runtime detected via community FIDs (2026-12-10)
+
+`moralrecordings/ghidra-fidb-dos-win16` ships prebuilt `msc500`/`msc510`
+(MS C 5.0/5.1) `.fidb` files. Wired headless: `ghidra/scripts/AttachFidbs.java`
+(`-preScript`, attaches a fidb dir) + persistent project `ghidra/projects/`
+(gitignored — contains imported program bytes). Result on UNBTECH.exe:
+**22 CRT functions named, 0 game-logic false positives** —
+`__chkstk` (= our `2FDC` alloca helper — independent confirmation),
+startup (`__ctermsub __nullcheck __setargv __setenvp __NMSG_TEXT/WRITE
+__myalloc __dosretax`), DOS I/O (`_lseek _read _write`), heap
+(`__nmalloc __amalloc __amexpand __amlink __amallocbrk _brkctl`), strings,
+`__itoa __harderr`. Two `FID_conflict:` hits (`_strcat`, `__fstrcpy` =
+msc500-vs-510 disagreement — a compiler-version signal, not an error).
+`19F3/19DD/0BC0` correctly left as `FUN_` (Westwood's own code).
+Address translation: Ghidra linear = link_phys + `0x10000`
+(seg `0x287F` = load `0x1000` + link `0x187F`), so
+file = ghidra_linear − `0xCC00`. `ghidra/scripts/ListLibFuncs.java` dumps the
+name list (`-postScript`, `-noanalysis`).
+
 ## The "FASA ASM module" question
 
 There is none: `FASA` occurs only in the trademark string. Sweep of

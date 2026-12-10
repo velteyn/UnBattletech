@@ -4,6 +4,8 @@
 > interruptions. Newest section first. Mark items `✅ done` when closed (with the commit/file).
 > Last updated: 2026-12-10.
 
+**Session 2026-12-10 (FunctionID — 22 CRT functions named, 0 false positives):** community `msc500`/`msc510` fidbs (`ghidra-fidb-dos-win16`, cloned to `../ghidra-fidb-dos-win16`) attached headless via new `ghidra/scripts/AttachFidbs.java` (`-preScript`); persistent project `ghidra/projects/` (gitignored). Named: `__chkstk` (= our 2FDC — independent confirmation), startup, DOS I/O, heap, strings, `__itoa/__harderr`; 2 `FID_conflict` (`_strcat`, `__fstrcpy` = 5.0-vs-5.1 signal). Game code (`19F3/19DD/0BC0`) correctly untouched. Ghidra linear = link_phys + 0x10000 (file = linear − 0xCC00). Names queryable via `ghidra/scripts/ListLibFuncs.java`. See `docs/tools/reko-vs-ghidra.md`.
+
 **Session 2026-12-10 (Unicorn v3 — hitloc/kick/cluster PROVEN, 94/94):** `tools/unicorn/tables_bench.py` PASS — H 48/48 (links + FF fallback), K 24/24 + gate 2/2, C 20/20, full state parity. Tables asserted vs docs (R0-R3 exact, kick overlap, cluster base resolution, FE 05 pad). Runner port now has three execution proofs behind it (RNG/die-2D6/readers). Next: weapon records need live snapshot (runtime-built); round corpus still blocked on staging.
 
 **Session 2026-12-10 (Unicorn v2 — die + 2D6 PROVEN):** `tools/unicorn/die_bench.py` PASS — shipped `19F3`/`19DD`/`2FDC` bytes vs port, 300/300 draws ×2 seeds, faces 1-6, 2D6 2..12, full state parity. Finds: near-call/far-retf hand interop works (traced end-to-end EIP+SP); `[bp-2]` needs the 2FDC alloc; BX/CX/DX consumed by design; CS never set by hand; per-entry top-level-retf stop. `rng_bench.py` still PASS. Next: table readers `0x2E40/0x2E5E`.

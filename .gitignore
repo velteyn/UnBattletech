@@ -410,6 +410,9 @@ game/
 *.EXE
 spice86dumpMemoryDump.bin
 
+# Ghidra project database (contains imported program bytes -- never commit)
+ghidra/projects/
+
 # Reko intermediate files
 *.bndb
 
