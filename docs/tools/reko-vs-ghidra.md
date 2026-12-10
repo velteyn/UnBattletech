@@ -65,6 +65,17 @@ Address translation: Ghidra linear = link_phys + `0x10000`
 file = ghidra_linear − `0xCC00`. `ghidra/scripts/ListLibFuncs.java` dumps the
 name list (`-postScript`, `-noanalysis`).
 
+Ruling out non-CRT libraries (2026-12-10): ALL ten fidbs were attached during
+that run (Borland 2.0/3.x included) and only MS CRT matched — Borland negative.
+Strings show no third-party markers (only MS CRT + Infocom/FASA copyrights).
+MZ `e_ovno=0` (no overlays), no DOS extender, plain real-mode C startup. The 22
+CRT functions sit in one contiguous file range `0x1EB62–0x1F872` (the linked
+CRT subset); the other ~330 functions are Westwood's own code. Realistic next
+detector for shared in-house code: sibling-title comparison (Mines of Titan —
+README §5 archaeology), not more FIDBs. Building custom FIDs from period
+`.LIB`s (winworldpc + OMF-loader dev branch, hours) only pays off with a named
+candidate, and none emerged.
+
 ## The "FASA ASM module" question
 
 There is none: `FASA` occurs only in the trademark string. Sweep of
