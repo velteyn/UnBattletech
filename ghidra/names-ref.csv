@@ -1,0 +1,11 @@
+# Established function names for the UNBTECH.exe Ghidra project.
+# Columns: file_offset_hex, name, evidence. DiD discipline: no evidence, no rename.
+# Applied by ghidra/scripts/RenameFromCsv.java (entry-match enforced).
+0x1C7B0,RngNextByte,unicorn rng_bench 256/256 + docs/t3-differential.md E1; 19FC:0BC0 single RNG source
+0x4DF3,RollDie,unicorn die_bench 300/300 + docs/t3-differential.md; 017D:19F3 (&7 reject>5 +1)
+0x4DDD,Roll2D6,unicorn die_bench 300/300 + docs/t3-differential.md; 017D:19DD (die+die)
+0x1AA29,KeyWaitWrapper,scripted-replay proof live (WIP 2026-11-08); demos+mid-game determinism; 173D:0259 = runtime 18BA:0259
+0x1A7FF,KbhitGate,live kbhit-armed reads (docs/tools/staging-triggers.md); 173D:002F returns 1 while [0x3938]!=0
+0x17547,PostFireEntry,calling convention closed static + 20 live rows (docs/combat-system.md 25.5; WIP 2026-11-08); 1465:12C7 DX:AX=2A0F:4314 + 10 words
+# FROZEN 2026-12-10: 0x1D40F is mid-function (FUN_287f_17c5 starts at 0x17C5) -- needs the true VFX routine entry before naming. Do not retry blindly.
+# 0x1D40F,ImpactVfx13,13-iteration sprite loop at target tile w/ VGA Set/Reset 0x3CE (docs/combat-system.md 7.10; engine/viewport.md); 19EF:18EF

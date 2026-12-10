@@ -4,6 +4,8 @@
 > interruptions. Newest section first. Mark items `✅ done` when closed (with the commit/file).
 > Last updated: 2026-12-10.
 
+**Session 2026-12-10 (Ghidra renames — 6/7 applied, VFX frozen):** `ghidra/names-ref.csv` + `ghidra/scripts/RenameFromCsv.java` (DiD EfRename pattern: file-offset resolution, entry-match enforced, no-create). Applied headless: RngNextByte/RollDie/Roll2D6/KeyWaitWrapper/KbhitGate/PostFireEntry (verified persisted as USER_DEFINED). ImpactVfx13 refused (0x1D40F mid-function) → row frozen in CSV, needs true entry. Ghidra segs = link + 0x1000 (287f = 187F module, 273d = 173D).
+
 **Session 2026-12-10 (FunctionID — 22 CRT functions named, 0 false positives):** community `msc500`/`msc510` fidbs (`ghidra-fidb-dos-win16`, cloned to `../ghidra-fidb-dos-win16`) attached headless via new `ghidra/scripts/AttachFidbs.java` (`-preScript`); persistent project `ghidra/projects/` (gitignored). Named: `__chkstk` (= our 2FDC — independent confirmation), startup, DOS I/O, heap, strings, `__itoa/__harderr`; 2 `FID_conflict` (`_strcat`, `__fstrcpy` = 5.0-vs-5.1 signal). Game code (`19F3/19DD/0BC0`) correctly untouched. Ghidra linear = link_phys + 0x10000 (file = linear − 0xCC00). Names queryable via `ghidra/scripts/ListLibFuncs.java`. See `docs/tools/reko-vs-ghidra.md`.
 
 **Session 2026-12-10 (Unicorn v3 — hitloc/kick/cluster PROVEN, 94/94):** `tools/unicorn/tables_bench.py` PASS — H 48/48 (links + FF fallback), K 24/24 + gate 2/2, C 20/20, full state parity. Tables asserted vs docs (R0-R3 exact, kick overlap, cluster base resolution, FE 05 pad). Runner port now has three execution proofs behind it (RNG/die-2D6/readers). Next: weapon records need live snapshot (runtime-built); round corpus still blocked on staging.
