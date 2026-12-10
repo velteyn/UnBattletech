@@ -547,6 +547,16 @@ r2 -q -c "e asm.arch=x86; e asm.bits=16; aaa; ax" UNBTECH.exe
 
 Installed at `/usr/lib/x86_64-linux-gnu/radare2/6.0.7/`. User plugins at `~/.local/share/radare2/plugins/`.
 
+**r2ghidra** (Ghidra decompiler inside r2): installed 2026-12-10 as `core_ghidra.so`,
+built against r2 **6.1.6** — run it as `/usr/local/bin/r2` (`/usr/bin/r2` 6.0.7
+refuses the plugin on ABI mismatch). `pdg` after `af`; addresses are file/link
+space (`fcn.000193b0` = link_phys — no translation needed). Upstream lags the
+installed r2 API: 2-line compat patch required in the r2pm cache
+(`sdb_const_getf`→`snprintf`+`sdb_const_get`,
+`r_type_func_key`→`r_str_newf("func.%s.args")`); r2pm resets the tree on `-ci`,
+so patch after checkout and `make` manually. See `docs/tools/reko-vs-ghidra.md`
+for the bake-off verdict.
+
 ## Spice86 (x86 Emulator + Code Generator)
 
 Spice86 is an open-source x86 emulator that emulates the original game and generates C# code from execution traces.

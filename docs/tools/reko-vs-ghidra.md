@@ -1,16 +1,17 @@
-# Reko vs Ghidra (via REA) — bake-off on three known-cold functions
+# Reko vs Ghidra (via REA) vs r2ghidra — bake-off on three known-cold functions
 
 Date 2026-12-10. Ghidra 12.2 via REA 7.0 (`rea decompile --provider ghidra`,
-ephemeral, `--file-offset` addressing). Reko 0.12.2.0 corpus in `reko/`.
-Ground truth: hand decode + Unicorn execution (`tools/unicorn/`).
+ephemeral, `--file-offset` addressing). r2ghidra (same Ghidra core, r2
+front-end) via `/usr/local/bin/r2` 6.1.6 + `pdg`. Reko 0.12.2.0 corpus in
+`reko/`. Ground truth: hand decode + Unicorn execution (`tools/unicorn/`).
 
 ## Scorecard
 
-| Function | Reko | Ghidra | Winner |
+| Function | Reko | Ghidra-via-REA | r2ghidra (`pdg`) |
 |---|---|---|---|
-| `19F3` die (calls + loop) | Logic ✓, signature ✗ (phantom `si/di/ds` params, `segptr32` return) | ✓✓ clean `int __cdecl16far (void)`, correct calls + loop | **Ghidra** |
-| `0BC0` RNG (carry chain) | ✓✓ empty signature, `__rcl/__rcr` carry-explicit, struct-typed state (`seg3EDB->t4FC0/1/2`) | ~ correct but `CONCAT11` soup, `DAT_` refs with unrelocated segments | **Reko** |
-| `2FDC` alloca + `ljmp [0x5330]` | ✓✓ exact pass-path model (`fp+4-ax`, bounds vs `[0x5334]`), indirect call modeled as `Mem[0x5330:segptr32]()` | ✗✗ blew past `retf`, fused 5+ following functions into one monster (`swi(0x21)`, `unaff_*` garbage) | **Reko, by a mile** |
+| `19F3` die (calls + loop) | Logic ✓, sig ✗ (phantom `si/di/ds` params, `segptr32` return) | ✓✓ clean `int __cdecl16far (void)`, correct | ✓ correct structure, file-space callees (`fcn.0001b7cc`, `fcn.000193b0` = link_phys); phantom params like Reko |
+| `0BC0` RNG (carry chain) | ✓✓ empty signature, `__rcl/__rcr` carry-explicit, struct-typed state | ~ correct but `CONCAT11` soup, unrelocated `DAT_` segs | ~ correct, `void` sig, carry as bool/shift/mask on absolute link-space addrs (`0x3bd70/71/72`); no struct types |
+| `2FDC` alloca + `ljmp [0x5330]` | ✓✓ exact pass-path model, indirect call modeled | ✗✗ blew past `retf`, fused 5+ following functions | ✗✗ identical failure (same core): jumptable warnings, fused functions |
 
 Details: `reko/segments/UNBTECH_0800.c` (`fn0800_19F3`), `UNBTECH_207F.c`
 (`fn207F_0BC0`, `fn207F_2FDC`); Ghidra outputs reproduced from live runs
@@ -21,18 +22,29 @@ Details: `reko/segments/UNBTECH_0800.c` (`fn0800_19F3`), `UNBTECH_207F.c`
 1. **Reko stays primary** for this binary: 16-bit segments + MS C 5.0 detection
    + explicit carry/stack modeling + `Called from:` caller lists (0BC0's list
    matches our 26-site inventory — free cross-check).
-2. **Ghidra is the second opinion for control-flow-heavy routines** where Reko's
-   output is ambiguous — especially to get clean signatures (Reko threads
-   phantom `Eq_5` register params; Ghidra infers `(void)` correctly).
-3. **Never trust Ghidra past an indirect jump** in 16-bit code: `ljmp [mem]`
-   breaks its CFG and it linearly absorbs whatever follows. Reko models the
-   same construct correctly. If a Ghidra function looks 3× too long or calls
-   `swi()`, check for a missed indirect branch first.
-4. **Address via `--file-offset`** (stable). Ghidra loads MZ at segment `0x1000`,
-   so its linears never match runtime linears; its own profile warns
-   relocations stay unapplied (`DAT_46db_*` = raw link segments).
-5. Ephemeral mode: no footprint, no persistent names. Lasting renames still
-   live in notes/CSVs + the Reko side.
+2. **Ghidra-core is the second opinion** for control-flow-heavy routines where
+   Reko's output is ambiguous — clean signatures (Reko threads phantom `Eq_5`
+   register params). Either front-end (REA or r2ghidra) — same core, same
+   blind spots.
+3. **Never trust the Ghidra core past an indirect jump** in 16-bit code:
+   `ljmp [mem]` fuses whatever follows into one monster function in BOTH
+   front-ends (proven twice). Reko models the same construct correctly.
+   If a Ghidra function looks 3x too long or calls `swi(0x21)`, check for a
+   missed indirect branch first.
+4. **Addressing**: REA wants `--file-offset` (its load segment is `0x1000`,
+   relocations unapplied); **r2ghidra works in file/link space natively**
+   (`fcn.000193b0` = our link_phys — cross-reference directly, no translation).
+   Ephemeral REA mode leaves no footprint; lasting renames still go in
+   notes/CSVs + the Reko side.
+5. **r2ghidra install** (2026-12-10): `r2pm -ci r2ghidra` fails against r2 6.0.7
+   (upstream tracks newer API) — 2-line compat patch in the r2pm cache
+   (`sdb_const_getf` -> `snprintf`+`sdb_const_get`;
+   `r_type_func_key` -> `r_str_newf("func.%s.args")`), then `make` in
+   `~/.local/share/radare2/r2pm/git/r2ghidra/src/` (r2pm resets the tree on
+   `-ci`, so patch AFTER its checkout or build manually). The build picks up
+   r2 6.1.6 from `/usr/local`, so run it as `/usr/local/bin/r2` (plugin ABI
+   must match; `/usr/bin/r2` 6.0.7 refuses it). Re-patch after any r2pm
+   update of r2ghidra.
 
 ## The "FASA ASM module" question
 
