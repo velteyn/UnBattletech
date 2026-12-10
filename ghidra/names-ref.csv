@@ -7,5 +7,8 @@
 0x1AA29,KeyWaitWrapper,scripted-replay proof live (WIP 2026-11-08); demos+mid-game determinism; 173D:0259 = runtime 18BA:0259
 0x1A7FF,KbhitGate,live kbhit-armed reads (docs/tools/staging-triggers.md); 173D:002F returns 1 while [0x3938]!=0
 0x17547,PostFireEntry,calling convention closed static + 20 live rows (docs/combat-system.md 25.5; WIP 2026-11-08); 1465:12C7 DX:AX=2A0F:4314 + 10 words
+0x8EB2,WrapupRestoreUnit,per-unit restore link!=FF + status!=0 (docs/t3-differential.md wrap-up; WIP static sweep); 0728:0002 push-bp prologue verified
+0x93A9,CritSelectorMaxStatus,max-status selector over slots 0-7 + 16-slot fog scan, crit path (T3 REA sweep; WIP 2026-11-08); Ghidra entry 15ab:04F9 (doc 04F9 = logic site +0x20); push-bp prologue verified
+0x9BED,EncounterSpawnSlots,tile-entry encounter generator: per-slot clear/RNG-odd/roster/RNG%3/template copy (WIP map-spawner); Ghidra entry 15ab:0D3D (doc 0F10 = logic site +0x1D3); push-bp prologue verified
 # FROZEN 2026-12-10: 0x1D40F is mid-function (FUN_287f_17c5 starts at 0x17C5) -- needs the true VFX routine entry before naming. Do not retry blindly.
 # 0x1D40F,ImpactVfx13,13-iteration sprite loop at target tile w/ VGA Set/Reset 0x3CE (docs/combat-system.md 7.10; engine/viewport.md); 19EF:18EF
