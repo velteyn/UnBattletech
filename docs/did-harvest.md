@@ -72,8 +72,18 @@ stream heads `04 8d 58 90 b0 28 f5 b8` / `b9 06 36 f0 af 78 62 0c`; BX/CX/DX/DI/
 preserved; AH=0; fresh instances agree. First hard execution-proof that the port
 matches the original bytes (T3 E1 was static+live-read; this is *execution*).
 
-Next benches (same harness): die `017D:19F3` (calls `0BC0` internally — needs
-`lcall` target mapping), 2D6 `017D:19DD`, then table readers `0x2E40/0x2E5E`.
+**Measured 2026-12-10 (v2 `die_bench.py`):** `017D:19F3` (die) + `017D:19DD`
+(2D6) + `2FDC` (stack alloca) executed under Unicorn — 300/300 draws match the
+port from both seeds, all faces 1-6, 2D6 range 2..12, FULL state parity
+(including rejection re-roll advances). Calling-convention finds: 19DD
+near-calls 19F3 whose far-`retf` consumes the near-IP + pushed-CS as its frame
+(hand-rolled interop, traced end-to-end); `[bp-2]` local lives in 2FDC scratch
+(needs the `mov ax,2` alloc); BX clobbered + CX/DX consumed as far-return
+scratch BY DESIGN (assert SI/DI/SP only). Harness rules: CS never set by hand
+(base quirk — entry copies below 64K, far targets at true linears); stop hook
+must be per-entry top-level retf; `until=0`.
+
+Next benches (same harness): table readers `0x2E40/0x2E5E`.
 
 ### 2.2 Live-session stack → TRAPS ADOPTED, fork ideas QUEUED
 
@@ -195,7 +205,7 @@ truncate + GAME5 hash verify). Creation queued with §2.5.
 
 | # | Item | State |
 |---|---|---|
-| 1 | Unicorn bench harness + RNG proof | DONE (`tools/unicorn/rng_bench.py`, PASS 2026-12-10) |
+| 1 | Unicorn bench harness + RNG/die/2D6 proofs | DONE (`tools/unicorn/rng_bench.py` + `die_bench.py`, PASS 2026-12-10) |
 | 2 | Method rules §1 as policy | DONE (this doc) |
 | 3 | Physical-vs-linear + watchpoint-filter traps | DONE (this doc; AGENTS.md already covers ports/logs) |
 | 4 | `docs/rules-status.csv` + `--check` | OPEN, ~30 min |
