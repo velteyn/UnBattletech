@@ -83,7 +83,23 @@ scratch BY DESIGN (assert SI/DI/SP only). Harness rules: CS never set by hand
 (base quirk — entry copies below 64K, far targets at true linears); stop hook
 must be per-entry top-level retf; `until=0`.
 
-Next benches (same harness): table readers `0x2E40/0x2E5E`.
+Next benches (same harness): weapon-record integration (09F1 SI derivation is
+covered; the records themselves are runtime-built — needs a live snapshot).
+
+**Measured 2026-12-10 (v3 `tables_bench.py`):** `1465` hitloc head (093F-098D)
++ kick slice (0990-09EE) + cluster slice (09F1-0A3C) executed under Unicorn —
+H 48/48 (link 0x11-0x1B + FF-fallback, 2 BX), K 24/24 (slots 0/3/4/7, gate
+2/2), C 20/20 (flags 1-8 + idx extremes), full RNG-state parity throughout
+(the 2D6/0BC0 draws inside the readers advance exactly as the port predicts).
+Tables THEMSELVES asserted vs docs: R0-R3 byte-exact, kick bytes
+`[0x2E43]=0x13`/`[0x2E4B]=0x18`, cluster min-index byte, 93B length.
+Mechanism finds: cluster base IS `0x2E5E` (indices 0-15 are hitloc R2-tail/R3
+dead space — min live index 7*2+2=16); kick bytes overlap R0; `FE 05` pad at
+`0x2E40-41` never addressed; `[0x3103]` is a BYTE store; SI is a C-slice
+OUTPUT (`0x11`*weapon, assert it); caller frame (BP=SP) must be provided —
+slices don't set BP. Harness rules added: one CS=0 page holds ALL procs at
+true offsets (no collisions); per-slice top-level-retf stops; tables written
+from image bytes once, runtime-built records crafted per run.
 
 ### 2.2 Live-session stack → TRAPS ADOPTED, fork ideas QUEUED
 
