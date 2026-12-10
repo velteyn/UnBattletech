@@ -59,3 +59,10 @@ MS C 5.x (frame pointers, `imul` strides, `cdq`+`idiv`, no `enter`/`leave`).
 So no hand-written module exists to confuse either tool. The one real
 Reko-confuser class found — computed/indirect jumps — is exactly where Reko
 beats Ghidra here, not the reverse.
+
+Note on `2FDC` specifically (2026-12-10): it is MS C 5.x's `alloca()` +
+stack-overflow runtime helper (~25 call sites across all modules), and
+`ljmp [0x5330]` jumps through the stack-overflow handler vector (the binary
+contains the default handler's `- stack overflow` message). Not protection,
+not game logic — compiler runtime. Ghidra fusing the abort/startup code
+behind it is purely a static-analysis limitation with indirect jumps.
