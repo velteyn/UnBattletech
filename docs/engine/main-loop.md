@@ -78,6 +78,7 @@ fn0800_0000(wArg04):
 ## Open (loop-level)
 
 - `18EF` runs without input (exec-bp trip, zero input, <8 s — per-spin or timer-driven, not key-gated).
+- `1AA8`-family painters and `1C83` run per spin too (zero-input trips; `ES=0xAC00` consistent); per-tile `1C83` call count unknown (no trip counter) — decode its `out 0x3CE,0x0105` GC programming for the plane answer.
 - Composer `2A93` table population (combat suspected — E4 staging).
 - Color planes beyond the committed strip; stacked cursor labels (original or missing-clear bug?).
 - Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, byte-identical strip copy `AC00→A000` cols 13–39 (5400/5400).
