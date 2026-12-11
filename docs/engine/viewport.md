@@ -196,6 +196,43 @@ Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations a
 > Engine consequence: narrow panel is **4 px** (`fn1F3D_049D`: `0x50`=80 vs `0x04`=4),
 > so the rebuild's 16 px narrow strip is wrong — fixed to 4/316 in `ViewportManager`.
 
+### Border tile strip — live assignment (2026-12-11)
+
+Source `BTBORDER.CMP` decodes to only ~451 content pixels, so the full frame is
+**assembled at runtime**: the loader (`fn1F3D_063B`→`fn1F3D_049D`) places a **44 px-wide
+strip of 1-byte-per-pixel EGA graphics** in the render segment at `0x2471`
+(176 rows, blank row 176; see `border-strip-live.png`, extracted live from
+`0x1DE9:0x2471`). Row census (offsets relative to strip start):
+
+| Rows | Content | Screen match |
+|------|---------|--------------|
+| 0–14 | gray straight edge `F777…881` ×15 | top/bottom horizontal runs (screen-verified: rows match the top band's straight section pixel-for-pixel in EGA values 15/7/8/0) |
+| 15–22 | white→blue diagonal miter | corner diagonal |
+| 23–31 | blue vertical edge ×9 | inner-frame side edge |
+| 32–52 | large gray/blue corner ornament (21 rows) | corner flourish |
+| 53–59 | blue vertical edge ×7 | inner-frame side edge |
+| 60–68 | white/gray corner ornament (9 rows, `EEE` blocks) | corner style matching the top-left screen corner |
+| 69–75 | gray diagonal out | corner exit |
+| 76–86 | gray straight edge ×11 | horizontal runs |
+| 87–102 | white vertical edge ×15 | outer-frame side edge |
+| 103–174 | large multicolor ornament (red/green/blue/cyan) | lower flourish band, exact screen placement unverified |
+| 177–199 | dithered fill pattern | NOT border — next asset in the segment |
+
+Screen-verified anchors (320×200 screenshot, true RGB): top band rows 0–1 = white
+(255,255,255); corner ornament cols 0–7 = EGA 15/7/8 on black; straight runs =
+`F 7×10 8 8 1` + black. All values match the strip — only the strip→VRAM walk
+order is still open (see below).
+
+> **Open (walk mechanics):** `fn207F_1CB8` reads with `SI+=0x34` (52) and copies
+> `0x6C` (108) bytes per step, while strip rows are 44 px — so the copy windows
+> overlap and the plane distribution (`DI/+8084/+16276/+24468`, net `DI−0x80`/iter)
+> is not yet modeled; the Python emulation produced negative `DI` (wrap). Also
+> unresolved: `1CB8` targets `ES=0xB800` (CGA address) yet the live mode is EGA
+> `0x0D` (VRAM `0xA000` planar) — the visible frame may actually be committed by
+> the `fn1F3D_049D` tail (`fn207F_0163`, width `0x50`/`0x04` by `w4FBC`) or the
+> `ES=0xA000` painters (`1D3A`/`1E37`). The strip→screen *asset* map above stands
+> regardless; only the copy path needs a live write-trap to close.
+
 ### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
 
 The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Code order:
