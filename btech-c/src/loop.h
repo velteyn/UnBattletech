@@ -4,6 +4,8 @@
 #ifndef BTECH_LOOP_H
 #define BTECH_LOOP_H
 
+#include "types.h"
+
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
 void phase_input(void);
@@ -35,5 +37,8 @@ void phase_bld(void);
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */
 void loop_run(void);
+
+/* HARNESS: single RNG draw for --selftest (the timer/economy roller body). */
+u16 rng_draw(void);
 
 #endif /* BTECH_LOOP_H */

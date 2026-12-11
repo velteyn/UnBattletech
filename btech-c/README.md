@@ -14,7 +14,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
 - [x] **Ring 0 — main loop + video + input (this scaffold).** `main.c` runs the
       6-phase loop with stub phases; SDL2 window shows the live 320×200
       framebuffer; `--dump-fb` writes it as PPM for headless verification.
-- [ ] Ring 1 — timer + economy tick (`phase_timer`, `phase_economy` real logic).
+- [x] Ring 1 — timer + economy tick (`phase_timer`, `phase_economy` real logic).
 - [ ] Ring 2 — tile composition (`18EF` path into an `AC00`-style buffer).
 - [ ] Ring 3 — border strip (`06C3` dispatch; adapter-specific per `w4FBA`).
 - [ ] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).

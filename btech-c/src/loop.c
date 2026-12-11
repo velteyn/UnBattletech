@@ -32,16 +32,153 @@ void phase_dispatch(void)
     s_key = KEY_NONE;
 }
 
-/* Decrement game timers (3-day economy cycle counters).
- * Original: bD335, bD343/44/45, bD329, bD320/21/22, bD323. Ring 1. */
-void phase_timer(void)
+/* Per-stock ticker tables (game DS statics, cf. reko/segments/UNBTECH_0800.asm).
+ * Masks at +0x2A2 (file 0x3A452); price divisors at +0x2A8 (file 0x3A458). */
+static const u16 TICKER_MASK[3]  = { 255, 7, 1 };
+static const u16 TICKER_PRICE[3] = { 96, 90, 48 };
+
+/* Allowance threshold: 16-bit word from bytes bD33F (lo) | bD340<<8, dx = 0.
+ * Original: fn0800_29F5 (0800:29F5; new-game init bD33F=0x32, bD340=0x00 = 50). */
+static u32 allowance_threshold(void)
 {
+    return (u32)g.allow_thr_lo | ((u32)g.allow_thr_hi << 8);
 }
 
-/* On bD323 wrap to 0xFF with bD310==0: +15 credits display + stock tickers.
- * Original: fn0800_29F5 + fn1631_1FDF. Ring 1. */
+/* One RNG draw, zero-extended byte (AH stays 0 through fn19FC_0BC0).
+ * Original: fn19FC_0BC0 (runtime 19FC:0BC0 = file 0x1C7B0; state bytes
+ * seg 0x3858:0x4FC0); cf. BattleTechCHI/Scripts/Combat/CombatRng.cs
+ * (live-verified E1; identical algorithm, verified line-for-line).
+ * Non-static for HARNESS selftest access (see loop.h). */
+u16 rng_draw(void)
+{
+    u8 s0 = g.rng_s0, s1 = g.rng_s1, s2 = g.rng_s2;
+    int carry = (s0 >> 1) & 1;
+    int al = s0 >> 2;
+    int nc = (s2 >> 7) & 1;          /* rcl s2,1 */
+    s2 = (u8)(((s2 << 1) & 0xFF) | (u8)carry); carry = nc;
+    nc = (s1 >> 7) & 1;              /* rcl s1,1 */
+    s1 = (u8)(((s1 << 1) & 0xFF) | (u8)carry); carry = nc;
+    carry ^= 1;                      /* cmc */
+    al = (al - s0 - carry) & 0xFF;   /* sbb al,[si] */
+    int c = al & 1;
+    al >>= 1;
+    s0 = (u8)((s0 >> 1) | (u8)(c << 7)); /* rcr s0,1 */
+    g.rng_s0 = s0; g.rng_s1 = s1; g.rng_s2 = s2;
+    return (u16)(s0 ^ s1);
+}
+
+/* Format credits as left-justified width-10 decimal (trailing spaces + NUL).
+ * Original: fn1631_1FDF credit-display tail (1631:1FDF via 207F:3BD2/3B9E;
+ * buffer 0x3092:0x12, pad loop 1631:2060..2076). Display path is Ring 2/3. */
+static void format_credits(void)
+{
+    int n = snprintf(g.credit_text, sizeof g.credit_text, "%u", g.credits);
+    if (n < 0) n = 0;
+    while (n < 10 && n < (int)sizeof(g.credit_text) - 1)
+        g.credit_text[n++] = ' ';
+    g.credit_text[n] = '\0';
+}
+
+/* Decrement game timers; unconditional econ_cycle decrement + wrap detection.
+ * Original: fn0800_0000 timer block (0800:0213..02FB). */
+void phase_timer(void)
+{
+    if (g.cooldown_a != 0)            /* 0800:0235: if (bD335 != 0) bD335-- */
+        g.cooldown_a--;
+    if (g.timer_b_gate != 0) {        /* 0800:0243: 16-bit borrow chain */
+        u8 old_lo = g.timer_b_lo;
+        g.timer_b_lo--;
+        if (old_lo == 0x00)
+            g.timer_b_hi--;
+        g.timer_b_gate = (u8)(g.timer_b_lo | g.timer_b_hi);
+        if (g.timer_b_gate == 0x00) {
+            /* Map-window check (tA44B in [0x800,0xD00), tA44D in
+             * [0x6000,0xB000)); 0800:024F..0285. */
+            if (g.cursor_x >= 0x0800 && g.cursor_x < 0x0D00 &&
+                g.cursor_y >= 0x6000 && g.cursor_y < 0xB000)
+                /* OPEN (ring-1): callee fn1543_0C72(1) is unported (ring 4/5);
+                 * latch preserves the condition + call site. */
+                g.region_event = true;
+        }
+    }
+    {   /* Random-encounter roll: (RNG & (s16)bD330)==0, gated on
+         * bD310!=0 && bD346==0; 0800:0287..02B5. */
+        u16 r = rng_draw();
+        if ((u16)(r & (u16)(s16)(s8)g.rng_mask) == 0x00 &&
+            g.econ_gate != 0x00 && g.starmap_flag == 0x00)
+            /* OPEN (ring-1): callee fn183B_000A(0) is combat (ring 5);
+             * latch preserves the roll outcome + gate. */
+            g.encounter_pending = true;
+    }
+    if (g.timer_c != 0)               /* 0800:02B6: bD329 */
+        g.timer_c--;
+    if (g.timer_d != 0)               /* 0800:02C7: bD320 */
+        g.timer_d--;
+    if (g.timer_e != 0)               /* 0800:02D4: bD321 */
+        g.timer_e--;
+    if (g.timer_f != 0)               /* 0800:02E1: bD322 */
+        g.timer_f--;
+    {   /* 0800:02EE: UNCONDITIONAL decrement; economy fires when the
+         * pre-decrement value is 0 (wrap 0x00 -> 0xFF, the jz 02FE edge). */
+        u8 old = g.econ_cycle;
+        g.econ_cycle--;
+        g.economy_due = (old == 0x00);
+    }
+}
+
+/* On econ_cycle wrap with econ_gate==0: allowance +15, credit format, tickers.
+ * Original: fn0800_0000 economy block (0800:02FE..0448). */
 void phase_economy(void)
 {
+    size_t i;
+    u32 wealth, thr;
+    if (!g.economy_due)
+        return;
+    g.economy_due = false;
+    /* 0800:0348: wealth = D370+D372 + D374+D376 + D378+D37A + D37C+D37E
+     * (three adc-chained u32 adds; plain u32 + wraps identically). */
+    wealth = g.credits + g.holdings[0] + g.holdings[1] + g.holdings[2];
+    if (g.econ_gate == 0x00) {
+        /* First threshold pass (0800:0333..0353): +15 iff threshold > wealth. */
+        thr = allowance_threshold();
+        if (thr > wealth)
+            g.credits += 15u;
+        format_credits();
+    }
+    if (g.econ_gate == 0x00) {
+        /* Second threshold pass (0800:0358..0377): skip tickers iff
+         * threshold <= wealth (the jge/jg/ja skip chain to 044Ah). */
+        thr = allowance_threshold();
+        if (thr <= wealth)
+            return;
+        /* Ticker loop (0800:037A..0448): per stock, RNG-masked multiply/
+         * divide into the scratch shadow (3D1C = u32*=, 3D44 = u32/=,
+         * 3D6C->3EC4 = u32>>=; cf. UNBTECH_207F.asm 3E2E/3E62/3EC4). */
+        for (i = 0; i < 3; i++) {
+            u16 cx = (u16)(TICKER_MASK[i] & rng_draw());
+            if (cx == 0x00) {
+                g.ticker_shadow[i] = g.ticker_shadow[i] * (u32)TICKER_PRICE[i];
+                g.ticker_shadow[i] = g.ticker_shadow[i] / 110u;
+            } else {
+                g.ticker_shadow[i] = g.ticker_shadow[i] * 100u;
+                g.ticker_shadow[i] = g.ticker_shadow[i] / (u32)TICKER_PRICE[i];
+            }
+            /* i==2 BakPhar clamp (0800:0422..0437): condition reads LIVE
+             * holdings; the >>=2 lands on the shadow. */
+            if (i == 2) {
+                u16 bak_hi = (u16)(g.holdings[2] >> 16);
+                u16 bak_lo = (u16)g.holdings[2];
+                if (bak_hi != 0x00 || bak_lo > 18000u)
+                    g.ticker_shadow[2] >>= 2;
+            }
+        }
+    }
+    /* OPEN (ring-1): scratch-shadow seeding is unconfirmed -- the image at
+     * 0x3092:D374 is zero and no holdings->shadow copy is mapped yet, so the
+     * shadow persists across ticks as plain RAM. T3 differential (ring 2+
+     * harness) must settle whether 0x3092 aliases live DS at runtime or a
+     * copy runs in new-game/spawn flows (fn0800_4DC7 / 2DA8-tail candidates).
+     * Display consumption of the shadow is render work (ring 2/3). */
 }
 
 /* Animate + repaint the frame (tile grid + border) when w014A != 0.

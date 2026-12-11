@@ -19,27 +19,173 @@ static void usage(const char *argv0)
         argv0);
 }
 
-/* Headless invariant check: phase order + state machine shape, no window. */
+/* Headless invariant check: phase order + state machine shape, no window.
+ * HARNESS helper (not ported behavior). Ring 1 adds timer/economy checks. */
+static int check(int cond, const char *msg)
+{
+    if (!cond) { fprintf(stderr, "selftest: %s\n", msg); return 1; }
+    return 0;
+}
+
 static int selftest(void)
 {
     memset(&g, 0, sizeof g);
     g.w014A = 1;
     g.w4FBA = 2;
-    if (g.w0152 != 0) { fprintf(stderr, "selftest: w0152 init\n"); return 1; }
+    if (check(g.w0152 == 0, "w0152 init")) return 1;
     render_clear(0);
-    if (g_fb[0] != 0 || g_fb[SCREEN_N - 1] != 0) {
-        fprintf(stderr, "selftest: clear\n"); return 1;
-    }
+    if (check(g_fb[0] == 0 && g_fb[SCREEN_N - 1] == 0, "clear")) return 1;
     /* phase gating mirrors the original: render needs w014A != 0 */
     g.max_frames = 0;   /* would-be infinite loop; just check the gate */
-    if (!(g.w014A != 0)) { fprintf(stderr, "selftest: render gate\n"); return 1; }
+    if (check(g.w014A != 0, "render gate")) return 1;
     /* adapter const check (NEVER changes during gameplay) */
-    if (g.w4FBA > 3) { fprintf(stderr, "selftest: w4FBA range\n"); return 1; }
+    if (check(g.w4FBA <= 3, "w4FBA range")) return 1;
     /* key table sanity */
-    if (KEY_UP != 0xB8 || KEY_SPACE != 0x20 || KEY_ENTER != 0x0D) {
-        fprintf(stderr, "selftest: key codes\n"); return 1;
-    }
-    printf("selftest: OK (phases gated, adapter const, palette+keys sane)\n");
+    if (check(KEY_UP == 0xB8 && KEY_SPACE == 0x20 && KEY_ENTER == 0x0D,
+              "key codes")) return 1;
+
+    /* --- Ring 1: RNG roller vector (fn19FC_0BC0 from image 04 03 02) --- */
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    if (check(rng_draw() == 4, "ring1: rng draw0")) return 1;
+    if (check(rng_draw() == 141, "ring1: rng draw1")) return 1;
+    if (check(rng_draw() == 88, "ring1: rng draw2")) return 1;
+
+    /* --- Ring 1: timer decrements, no wrap --- */
+    g.cooldown_a = 3;
+    g.timer_b_gate = 1; g.timer_b_lo = 2; g.timer_b_hi = 0;
+    g.rng_mask = 0; g.econ_gate = 0; g.starmap_flag = 1;
+    g.timer_c = 1; g.timer_d = 2; g.timer_e = 0; g.timer_f = 5;
+    g.econ_cycle = 9; g.economy_due = false;
+    g.region_event = false; g.encounter_pending = false;
+    g.cursor_x = 0; g.cursor_y = 0;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    phase_timer();
+    if (check(g.cooldown_a == 2, "ring1: cooldown_a")) return 1;
+    if (check(g.timer_b_lo == 1 && g.timer_b_hi == 0 && g.timer_b_gate == 1,
+              "ring1: timer_b chain")) return 1;
+    if (check(g.timer_c == 0 && g.timer_d == 1 && g.timer_e == 0 &&
+              g.timer_f == 4, "ring1: timers c-f")) return 1;
+    if (check(g.econ_cycle == 8 && !g.economy_due, "ring1: no wrap")) return 1;
+    if (check(!g.region_event && !g.encounter_pending, "ring1: no events")) return 1;
+
+    /* --- Ring 1: econ_cycle wrap sets the due latch --- */
+    g.econ_cycle = 0;
+    phase_timer();
+    if (check(g.econ_cycle == 0xFF && g.economy_due, "ring1: wrap")) return 1;
+
+    /* --- Ring 1: timer_b borrow across lo->hi, stays nonzero --- */
+    g.timer_b_gate = 1; g.timer_b_lo = 0; g.timer_b_hi = 1;
+    g.econ_cycle = 9; g.region_event = false;
+    phase_timer();
+    if (check(g.timer_b_lo == 0xFF && g.timer_b_hi == 0 &&
+              g.timer_b_gate == 0xFF, "ring1: borrow")) return 1;
+    if (check(!g.region_event, "ring1: borrow, no region event")) return 1;
+
+    /* --- Ring 1: timer_b hits zero inside the map window -> region_event --- */
+    g.timer_b_gate = 1; g.timer_b_lo = 1; g.timer_b_hi = 0;
+    g.cursor_x = 0x0900; g.cursor_y = 0x7000; g.region_event = false;
+    g.econ_cycle = 9;
+    phase_timer();
+    if (check(g.timer_b_gate == 0 && g.region_event, "ring1: region event")) return 1;
+    /* same countdown expiry outside the window -> no event */
+    g.timer_b_gate = 1; g.timer_b_lo = 1; g.timer_b_hi = 0;
+    g.cursor_x = 0; g.cursor_y = 0; g.region_event = false;
+    phase_timer();
+    if (check(g.timer_b_gate == 0 && !g.region_event,
+              "ring1: no region event off-window")) return 1;
+
+    /* --- Ring 1: encounter roll (draw0 from image state is 4) --- */
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.rng_mask = 0xFB; g.econ_gate = 1; g.starmap_flag = 0; /* 4 & 0xFB == 0 */
+    g.encounter_pending = false; g.econ_cycle = 9; g.timer_b_gate = 0;
+    g.cooldown_a = g.timer_c = g.timer_d = g.timer_e = g.timer_f = 0;
+    phase_timer();
+    if (check(g.encounter_pending, "ring1: encounter fires")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.rng_mask = 0xFF; g.encounter_pending = false; /* 4 & 0xFF != 0 */
+    phase_timer();
+    if (check(!g.encounter_pending, "ring1: encounter masked")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.rng_mask = 0xFB; g.starmap_flag = 1; g.encounter_pending = false;
+    phase_timer();
+    if (check(!g.encounter_pending, "ring1: encounter fog-blocked")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.starmap_flag = 0; g.econ_gate = 0; g.encounter_pending = false;
+    phase_timer();
+    if (check(!g.encounter_pending, "ring1: encounter gate-blocked")) return 1;
+
+    /* --- Ring 1: economy tick (+15, credit text, tickers) ---
+     * wealth = 10 + (20+10+5) = 45 < threshold 50, so +15 -> 25.
+     * Draws from image state are [4,141,88]: masks 255&4=4, 7&141=5
+     * (multiply-by-100 path), 1&88=0 (multiply-by-price path). */
+    g.credits = 10; g.holdings[0] = 20; g.holdings[1] = 10; g.holdings[2] = 5;
+    g.allow_thr_lo = 0x32; g.allow_thr_hi = 0x00;
+    g.ticker_shadow[0] = 12; g.ticker_shadow[1] = 9; g.ticker_shadow[2] = 110;
+    g.econ_gate = 0; g.econ_cycle = 0; g.economy_due = false;
+    g.cooldown_a = g.timer_c = g.timer_d = g.timer_e = g.timer_f = 0;
+    g.timer_b_gate = 0; g.rng_mask = 0; g.starmap_flag = 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    phase_timer();   /* econ 0 -> 0xFF, due latch set (consumes one draw) */
+    if (check(g.economy_due, "ring1: due latch")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02; /* reseed for tickers */
+    phase_economy();
+    if (check(g.credits == 25, "ring1: +15 allowance")) return 1;
+    if (check(strcmp(g.credit_text, "25        ") == 0 &&
+              strlen(g.credit_text) == 10, "ring1: credit text")) return 1;
+    /* 12*100/96 = 12 (truncates 12.5); 9*100/90 = 10; 110*48/110 = 48 */
+    if (check(g.ticker_shadow[0] == 12 && g.ticker_shadow[1] == 10 &&
+              g.ticker_shadow[2] == 48, "ring1: tickers")) return 1;
+    if (check(!g.economy_due, "ring1: due cleared")) return 1;
+    phase_economy(); /* no-op without the latch */
+    if (check(g.credits == 25 && g.ticker_shadow[0] == 12,
+              "ring1: economy idle")) return 1;
+
+    /* --- Ring 1: threshold <= wealth skips +15 and tickers (1FDF still formats) --- */
+    g.credits = 10; g.holdings[0] = 20; g.holdings[1] = 10; g.holdings[2] = 5;
+    g.allow_thr_lo = 40; g.allow_thr_hi = 0;
+    g.ticker_shadow[0] = 7; g.ticker_shadow[1] = 8; g.ticker_shadow[2] = 9;
+    g.economy_due = true;
+    phase_economy();
+    if (check(g.credits == 10, "ring1: skip +15")) return 1;
+    if (check(strcmp(g.credit_text, "10        ") == 0,
+              "ring1: skip formats")) return 1;
+    if (check(g.ticker_shadow[0] == 7 && g.ticker_shadow[1] == 8 &&
+              g.ticker_shadow[2] == 9, "ring1: skip tickers")) return 1;
+
+    /* --- Ring 1: wealth == threshold boundary (strict > required) --- */
+    g.credits = 50; g.holdings[0] = 0; g.holdings[1] = 0; g.holdings[2] = 0;
+    g.allow_thr_lo = 50; g.allow_thr_hi = 0;
+    g.ticker_shadow[0] = 7; g.ticker_shadow[1] = 8; g.ticker_shadow[2] = 9;
+    g.economy_due = true;
+    phase_economy();
+    if (check(g.credits == 50, "ring1: boundary no +15")) return 1;
+    if (check(g.ticker_shadow[0] == 7, "ring1: boundary skip")) return 1;
+
+    /* --- Ring 1: BakPhar clamp (live holdings > 18000 -> shadow >>= 2) --- */
+    g.credits = 0; g.holdings[0] = 0; g.holdings[1] = 0; g.holdings[2] = 18001;
+    g.allow_thr_lo = 0xFF; g.allow_thr_hi = 0xFF; /* 65535 > 18001 */
+    g.ticker_shadow[0] = 0; g.ticker_shadow[1] = 0; g.ticker_shadow[2] = 110;
+    g.econ_gate = 0;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.economy_due = true;
+    phase_economy();
+    if (check(g.credits == 15, "ring1: clamp tick +15")) return 1;
+    /* i2 zero-path: 110*48/110 = 48, then 48>>2 = 12 */
+    if (check(g.ticker_shadow[0] == 0 && g.ticker_shadow[1] == 0 &&
+              g.ticker_shadow[2] == 12, "ring1: clamp shift")) return 1;
+
+    /* --- Ring 1: econ_gate != 0 shuts the whole economy block off --- */
+    g.credits = 10; g.holdings[0] = 20; g.holdings[1] = 10; g.holdings[2] = 5;
+    g.ticker_shadow[0] = 7; g.ticker_shadow[1] = 8; g.ticker_shadow[2] = 9;
+    strcpy(g.credit_text, "SENT");
+    g.econ_gate = 1; g.economy_due = true;
+    phase_economy();
+    if (check(g.credits == 10 && g.ticker_shadow[0] == 7 &&
+              strcmp(g.credit_text, "SENT") == 0,
+              "ring1: gated off")) return 1;
+
+    printf("selftest: OK (phases gated, adapter const, palette+keys sane;\n"
+           "  ring1: rng vector, timer/encounter/economy/tickers green)\n");
     return 0;
 }
 
