@@ -44,7 +44,7 @@
 > 12,14,17,27,29,33-35; COMSTAR 6,7,8,12; TRAINING 1,2,3,12,43; THEATER 42
 > (`0x2A` stock init — theater-only ✓); ENDMECH 45; WEAPON2 14,41; WEAPON 10-12;
 > CITADEL 4,5,12; JAIL 36-40; MAYOR 14,47; PARTY 30; LOUNGE 12; BARRACKS 12;
-> BARRACK2/FROB 14; CLOTHES 10; GARAGE 10,17,28,46. Game-domain `E9`
+> BARRACK2 14; CLOTHES 10; GARAGE 10,17,28,46. Game-domain `E9`
 > (recruit) sites: ARENA(9), CLOTHES(2), HOSPITAL(6), JAIL(4), REPAIR(5).
 
 The .BLD file is processed by a **three-layer interpreter system**:
@@ -137,7 +137,7 @@ Works as:
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
-| `f9` | -7 | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, call `fn1E56_0B5E(menuId)` → returns selection index. Read WORD at `base + operand_pos + 1 + index*2` → new IP (absolute). Jump table entries are WORDs right after operand byte. |
+| `f9` | -7 | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, call `fn1E56_0B5E(menuId)` → returns selection index. Read WORD at `base + operand_pos + 1 + index*2` → new IP (absolute). Jump table entries are WORDs right after operand byte. Tables decode to explicit `jumptable` blocks (26 F9 in 13 files, matching `opcode_coverage.py` exactly). Table length is found by scan-ahead (first word with low byte ≥ 0xE4 ends the table) — the same rule the rebuild uses at runtime, including its fallback clamp (`maxEntries`, default 9) when no table follows. 11 F9 sites have no table words (e.g. HOSPITAL@632 menu 0x19, WEAPON@227/927/2899/4112); FROB@695 has a single-entry table `[02BB]`. Whether these are truly table-less menus or scan-ahead truncation is OPEN — it needs each menuId's option count (`fn1E56_0B5E` semantics). The original performs no bounds check (Reko), so a longer-than-scanned table would diverge from the rebuild's clamp. |
 | `fa` | -6 | `~0x05` | DRAW_SPRITE | 1 byte | Read 1 byte sprite ID. Call `fn1E56_0004(operand)` to draw a sprite. |
 | `fb` | -5 | `~0x04` | ADVANCE_INPUT | 0 bytes | Call `fn1F3D_0259` to advance text input/wait for key. |
 | `fc` | -4 | `~0x03` | RENDER_TEXT | N bytes | **RENDER TEXT**. Calculate string offset from current buffer position. Call `fn1E56_03F5(string_ptr)` to display text with word wrapping. After call, advance past the string (uses `fn207F_3B9E` to get string length). |
