@@ -513,7 +513,7 @@ tile_y = (A44D & 0x7F) >> 1;   // 0-63 range
 
 #### 17.9 Relationship to Segment 0D27 (Action Menu)
 
-Segment `0D27:0044` is **NOT** the random encounter handler. It is the **action menu handler** triggered by pressing SPACE at a location. It presents options 1-4 (actions like enter building, leave city, etc.) and processes the player's choice. The `w4FBA = 2` transition seen there is from the menu choice going into combat (e.g., selecting "fight" at a location), not from random walking encounters.
+Segment `0D27:0044` is **NOT** the random encounter handler. It is the **action menu handler** triggered by pressing SPACE at a location. It presents options 1-4 (actions like enter building, leave city, etc.) and processes the player's choice. (`w4FBA` cannot transition here — it is boot-constant adapter index (verified: only 3 writers, all in the `0D27` boot chain); the combat path is taken via other flags, with `w4FBA==2` merely being the EGA adapter value observed at the time, not a transition.)
 
 #### 17.10 Encounter Flow Summary
 

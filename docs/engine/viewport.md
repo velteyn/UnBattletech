@@ -7,19 +7,25 @@
 
 ## Model
 
-The engine draws through a **mode-selected viewport**. The global UI mode `w4FBA` (0–3)
-selects a set of rendering parameters; `w4FBC` is the dynamic left-panel *narrow* flag.
+The engine draws through a **mode-selected viewport**. The global word `w4FBA` (0–3)
+is the **boot-time graphics-adapter index**, answered at the adapter prompt
+(keys `1`–`4`): `0` = CGA/64K EGA, `1` = Tandy 1000, `2` = 256K EGA/VGA, `3` = MCGA.
+It is written **only in the `0D27` boot chain** (3 sites, verified by exhaustive
+write-grep over all segments): raw ASCII stored with a `0x31`–`0x34` range check
+(`0D27:0067`), normalized in place via `-= 0x31` (`0D27:0152`), then set `1` and back
+to `0` around the title display (`0D27:0355/038B` with `207F:2CE1` mode-set calls).
+**It never changes during gameplay** — observed constant `2` across a full live
+session (EGA answer). All dynamic viewport changes (combat, building entry, menus)
+use `w4FBC`/`tB764`/`w014A` plus direct painter calls instead.
 
-| Mode (`w4FBA`) | Viewport |
-|----------------|----------|
-| 0 | World map — left panel 80px, stride `0x140` (320), EGA planar |
-| 1 | Local tiles — left panel 80px, double-width pixels |
-| 2 | Text — no left panel, VGA text buffer `0xAC00`, 40-col stride |
-| 3 | Building-name overlay — `0x0A00` stride, 8× pixel font, 13-col strip |
+| `w4FBA` (adapter) | Per-frame `06C3` branch | Paint target |
+|-------------------|------------------------|--------------|
+| 0 (CGA/64K EGA) | `1CB8` planar branch (`tB764==0` CGA sub-branch) | `B800` text/GRA VRAM (visible on CGA) |
+| 1 (Tandy) | `1CB8` | `B800` |
+| 2 (EGA/VGA) | `245C` text strip | render-seg `0xAC00` area (composition buffer) |
+| 3 (MCGA) | `1D3A` narrow border | left strip |
 
-`w4FBA` is set once at startup (keys 1–4, normalized `-= 0x31`) and toggled `0↔1` around
-the render pass; it is **not** changed during gameplay. Dynamic viewport changes use
-`w4FBC`/`tB764` instead.
+`w4FBC` is the dynamic left-panel *narrow* flag.
 
 ## Period advertisement reference
 
@@ -98,7 +104,7 @@ Values read at `0x3858`:
 
 | Symbol | Offset | Value |
 |--------|--------|-------|
-| `w4FBA` | `0x4FBA` | `3` (mode at capture) |
+| `w4FBA` | `0x4FBA` | `3` (MCGA adapter — that session answered `4` at the adapter prompt) |
 | `w4FBC` | `0x4FBC` | `1` |
 | `a4FC4` (Y mask) | `0x4FC4` | `[0x0003, 0x0001, 0x0007, 0x0000]` (modes 0–3) |
 | `a4FCC` (X mask) | `0x4FCC` | `[0x01FC, 0x01FE, 0x01F8, 0x01FF]` |
@@ -109,8 +115,9 @@ located at runtime.
 
 ## Remaining / notes
 
-- The **mode** (`w4FBA`) is set at startup from the adapter prompt (keys 1–4) and toggled
-  `0↔1` around the render pass; the `3` captured is the live value at that breakpoint.
+- The adapter index (`w4FBA`) is set at startup from the adapter prompt (keys 1–4);
+  the `0↔1` write pair around the title display is the *boot* sequence (`0D27`), not
+  the render pass; the `3` captured is that session's adapter answer.
 - `w4FBC = 1` at capture (left panel narrowed), consistent with during-combat/building.
 - Runtime-segment mapping for future work: **`runtime_linear = reko_linear − 0x6830`**
   (Reko base `0x800`, runtime base `0x17D`).
@@ -139,22 +146,31 @@ The EGA framebuffer uses a planar layout:
 
 ### `w4FBA` (at segment `0x569E` offset `0x00FD`, via selector at `0x53A0`)
 
-Controls which rendering mode is active. Checked by 60+ code paths across 8 code segments. Modes 4-6 **do not exist** — only 0-3 are used.
+**Boot-time graphics-adapter index, not a screen mode.** Checked by 60+ code paths
+across 8 code segments, always as a *read* — adapters 4-6 **do not exist**, only 0-3.
 
-| Value | Mode | Right Panel | Border Style | Char Stride | Font Blitter | Framebuffer |
-|-------|------|-------------|--------------|-------------|--------------|-------------|
-| `0` | World Map | Hex/overhead map | Full border (`fn207F_1CB8`) | 1× (2-byte) | `fn207F_2209` | `0x246C:0x244B` |
-| `1` | Local Tiles | Building interior tiles | Full border | 2× (4-byte) | `fn207F_21A8` | `0x246C:0x244B` |
-| `2` | Text Only | Cipher-decoded text | Text border (`fn207F_245C`) | 1× direct | `fn207F_2251` | `0xA000:0xAC00` |
-| `3` | Building Name | Overlay text | Narrow border (`fn207F_1D3A`) | 8× (8-byte) | `fn207F_22A5` | `0x246C:0x244B` |
+| Value | Adapter (prompt key) | Per-frame `06C3` branch | Framebuffer |
+|-------|---------------------|------------------------|-------------|
+| `0` | CGA / 64K EGA (`1`) | Full border (`fn207F_1CB8`, CGA sub-branch) | `0xB800` (visible on CGA) |
+| `1` | Tandy 1000 (`2`) | Full border (`fn207F_1CB8`) | `0xB800` |
+| `2` | 256K EGA / VGA (`3`) | Text strip (`fn207F_245C`) | `0xAC00` area (composition buffer) |
+| `3` | MCGA (`4`) | Narrow border (`fn207F_1D3A`) | `0xA000` |
 
-**Set at startup, with render-in-progress toggle**: w4FBA is written from user keyboard input (keys 1-4). The user presses `1`/`2`/`3`/`4` (ASCII 0x31-0x34) in the `main` function (pseudocode lines 5921-5922), stored as raw keycode. After the protection screen (lines 5929-5958), it is normalized at line 5961 via `-= 0x31` to yield 0-3. During the main render loop (lines 6110-6132): if w4FBA==0, it is temporarily set to 1 during the rendering pass and restored to 0 after. Values 0 and 1 produce the same border variant. **No BLD opcode or game function changes w4FBA to a different mode during gameplay.** All dynamic viewport changes (combat mode, building entry, action menus) are handled by `w4FBC` and `tB764` instead.
+**Set once at boot, never during gameplay**: raw ASCII keycode stored with a
+`0x31`–`0x34` range check (`0D27:0067`), normalized in place via `-= 0x31`
+(`0D27:0152`), then written `1` and back to `0` around the *title display only*
+(`0D27:0355/038B` + `207F:2CE1` mode-set calls — the old "render-in-progress
+toggle" story mistook this boot sequence for the main loop; exhaustive write-grep
+over all segments finds no other writer). **No BLD opcode or game function changes
+w4FBA after boot.** All dynamic viewport changes (combat mode, building entry,
+action menus) are handled by `w4FBC` and `tB764` plus direct painter calls instead.
+Live-verified constant `2` across a full session (EGA answer `3`).
 
-**Mode-specific rendering parameters** (from `fn1F3D_03EB` lookup tables at `a4FC4[][w4FBA]`, `a4FCC[][w4FBA]`, `a4FD4[][w4FBA]`):
-- Mode 0: left panel width = 80px, row stride = 0x0140 (320 bytes), line advance by 320
-- Mode 1: left panel width = 80px, double pixel width
-- Mode 2: no left panel (fullscreen text), VGA buffer at 0xAC00, row stride = 40 text columns
-- Mode 3: overlay with 0x0A00 stride (2560 = character row * 320 * 8), 8× pixel font
+**Adapter-specific rendering parameters** (from `fn1F3D_03EB` lookup tables at `a4FC4[][w4FBA]`, `a4FCC[][w4FBA]`, `a4FD4[][w4FBA]`):
+- Adapter 0: left panel width = 80px, row stride = 0x0140 (320 bytes), line advance by 320
+- Adapter 1: left panel width = 80px, double pixel width
+- Adapter 2: composition buffer at 0xAC00, row stride = 40 text columns
+- Adapter 3: overlay with 0x0A00 stride (2560 = character row * 320 * 8), 8× pixel font
 
 ### `w4FBC` — Secondary Viewport Flag (Combat/Building Panel Narrowing)
 
@@ -172,11 +188,11 @@ Controls which rendering mode is active. Checked by 60+ code paths across 8 code
 
 Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations across all major rendering paths. Border graphics come from **`BTBORDER.CMP`** (DS filename at `DS:0x0CAE`, verified live at `0x3922:0x000E`): the boot/title loader (`fn0D27`, ~`0D27:0211`) loads it via the standard CMP path `fn1F3D_063B` into `3092:4614`, then `fn1F3D_049D` blits it to the render segment (link `246C`, offset `0x244B`; observed runtime `0x1DE9:0x244B` in the 2026-12-11 live session). `fn207F_1CB8` then copies the tiles to VRAM (`B800`). There is no `.TIL` file on disk and no `0x1A58` reference anywhere in the decompilation — the old "BTBORDER.TIL / 1A58 tile cache" claim was unsourced and is retired.
 
-1. **Full border** (`fn207F_1CB8`, default for w4FBA=0,1): decorative frame around the entire 320×200 screen. Two sub-variants by `tB764`:
+1. **Full border** (`fn207F_1CB8`, adapters 0/1 — CGA/Tandy; also the `else` default): decorative frame around the entire 320×200 screen. Two sub-variants by `tB764`:
    - `tB764 == 0`: standard frame, 0x1A offset, 54-byte tiles, 100-row loop
    - `tB764 != 0`: wide frame, 0x34 offset, 108-byte tiles, 50-row loop, 4 side-panel sections
-2. **Narrow border** (`fn207F_1D3A`, w4FBA=3): left side border only, 200 rows × 27 words via `SEQ(al, al) & 0x0FF0` nibble expansion (~27 character columns).
-3. **Text overlay border** (`fn207F_245C`, w4FBA=2): args `(0x00, 0xAC00, 0x00, 0xA000, 0x0D, 0x00, 0x1B, 200)` — 13-column text strip in the left panel (building-name display).
+2. **Narrow border** (`fn207F_1D3A`, adapter 3 — MCGA): left side border only, 200 rows × 27 words via `SEQ(al, al) & 0x0FF0` nibble expansion (~27 character columns).
+3. **Text overlay border** (`fn207F_245C`, adapter 2 — EGA/VGA): args `(0x00, 0xAC00, 0x00, 0xA000, 0x0D, 0x00, 0x1B, 200)` — 13-column text strip in the left panel (building-name display).
 
 > **r2 triple-verified 2026-12-11** (Reko ASM + r2 `agf`/`pdc` + Ghidra `pdg` all agree byte-for-byte).
 > File offsets: dispatch entry `0x1AE93` (r2 `0x17a93`, `fcn.00017a93`, 71 bytes);
@@ -271,6 +287,30 @@ follows the map source, not the buffer. Next targets: the composer
 (`fn0800_051B`→`fn0800_2A93` per `world-map.md`), the `0xA400` runtime mapping, and
 `1C83`'s exact plane/bit format.
 
+### Map composer (`fn0800_2A93`, driven by `fn0800_051B`) — static map + live gating
+
+`2A93` loops 64 map entries (`[bp-0Ah]` 0→`0x40`). Per entry it reads tile index +
+coords from the map table at seg `[0x538A]` + `0xD457`/`0xD497`/`0xD4D7`/`0xD517`,
+looks up tile paint words in the table at seg `[0x539E]` + `0x39FA` (index `*4`),
+viewport-culls with bounds tests (`0x0D/0x27`, `0x8D/0xA7`, `0xF080/0xF98`, `0x18`,
+cursor-relative `+0x1A/+0x0C`), then paints:
+- `w4FBA==2` → `207F:0377` (text-mode tile painter, AC00-style args) and loops;
+- else → `207F:28EB(x*8, y*8, propA, propB, dst 246C:244B)` (full painter with
+  `tB78E`–`tB79C` blitter context; skips on CGA `tB764==0` via the `2A1E` early path).
+Entry animation flip: `and al,7Eh; cmp al,7Ch` + `xor [tile],1` toggles the property
+LSB for animated tiles before painting.
+
+Live (adapter 2 = EGA): `28EB` entry (`0x19FC:0x1A090`, file `0x1D998`) armed with an
+exec bp **never tripped** on arrow-repaints — expected, since the composer routes to
+`0377` while `w4FBA==2`. Forcing `w4FBA=0` + arrows still did not trip it (nor
+`1E37`, nor `1DA8`), while `1AA8` (the `18EF` path) trips on arrows: the arrow
+repaint goes through `18EF→1AA8/1ACE` composition, and the render-seg→VRAM commit
+blit that makes it visible is still unidentified (`1E37` does not run per-frame
+idle; `200E`/`0163` and the VGA `1BDF/1B71/1C83` movers are the remaining
+candidates). The `2A93` entry layout + culling + painter routing above stand
+statically decoded; catching `28EB` live needs adapter 0/1/3 (reboot with a
+different adapter answer) or finding its direct (non-`06C3`) callers.
+
 ### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
 
 The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Code order:
@@ -335,14 +375,14 @@ Core EGA framebuffer blitter, 4 cases by `tB764` (seg 246C rendering-config stru
 
 4-function dispatch for left-panel location graphics: `DISP` (`fn135D_0004+0x0000`), `LOAD` (`+0x0010`), `INIT` (`+0x0020`), `CLEAR` (`+0x0030`). Called from BLD building entry (`fn0FDC_0008`) to render the location portrait in the 80px clip region at the top of the left panel.
 
-### Building-interior render (w4FBA=1)
+### Building-interior render
 
 1. `fn0FDC_0008` loads BLD data by index from segment `3000:CC30` filename list
 2. `fn0FDC_01C0` bytecode interpreter runs (room description)
 3. Tile map renders into the right 240px panel via `fn0800_13F4()` / segment 0FDC
 4. Left panel shows building image (segment 135D) + action menu
 
-### World-map render (w4FBA=0)
+### World-map render
 
 1. `fn1431_0091()` renders map tiles into the right panel
 2. Scroll/viewport ops compensate `-0x50` to align pixel X=80 with tile offset 0
@@ -364,7 +404,7 @@ Core EGA framebuffer blitter, 4 cases by `tB764` (seg 246C rendering-config stru
 - `tB764 == 0x03` (VGA mode X, stride 0x0A00) — used in combat/stat screens? Only referenced in `fn207F_275C`.
 - `w3988` animation guard (what sets it / when animation pauses).
 - `w37FE` text-mode flag semantics.
-- Exact stats/combat screen layout (confirmed w4FBA 0+2+3 combos, not modes 4–6).
+- Exact stats/combat screen layout (adapter-indexed 0+2+3 painter paths observed, no adapters 4+).
 
 ### Stats / status screen — two views, not one (`fn0800_3D40` + `fn0DAB_1467`/`1AFE`)
 
@@ -470,7 +510,7 @@ unit-title call; mech-range units (`4..0xF`) additionally get `ds:0x1189` (`Deta
 | Actuator block | header `ds:0x12D6` (`Actuators`), labels `ds:0x12E0` (`Left Leg/Right Leg/Left Arm/Right Arm`, rows `0x14..0x17`); per row: low nibble of `[C748]/[C749]` vs `0xF`/`0`, high nibble vs `[C78D]/[C78E]` (Ghidra-confirmed structure). Outcome mapping (resolved 2026-10-13, `UNBTECH_0DAB.asm:3085` + rows `1F86–21AA` — the "enum" was position args + far-string pointers set at entry: `[bp-0x0C/0x0A]=ds:0x1265`, `[bp-0x32/0x30]=ds:0x1269`, `[bp-8/0x-6]=ds:0x126D`): nibble `0xF`/at-max → `ds:0x1265` **" OK"** (`0x0F`); `0` → `ds:0x126D` **"Gone"** (dim); else → `ds:0x1269` **"Hit"** (`0x0F`). Same bytes feed the §3.1 Kick rule | `1F86`–`21AA` (closed 2026-10-13) |
 | 11 location bars | `fn0DAB_174C(x, y, vb, va)` ×11 (`local_26`=0..0x0A): `vb` = story `+0x11+i` (CURRENT armour — **all 11 mapped amount-exact**, isolated rounds, buffed base 15: `+0x11`=Left Arm, `+0x12`=Left Torso, `+0x13`=Left Leg, `+0x14`=Head, `+0x15`=Center Torso, `+0x16`=Right Arm, `+0x17`=Right Torso, `+0x18`=Right Leg, `+0x19`=Left Rear Torso, `+0x1A`=Rear Center Torso, `+0x1B`=Right Rear Torso; cross-mech consistent (Jason + Rex), `12C7` CX = damage (`0005` MedLaser / `0002` MG / `0000` clean miss; `19FE` seen once on a miss), SI varies per weapon instance), `va` = story `+0x1C+i` (`i<8`; `SI=0` → `va=0` for bars 8–10, offsets table `ds:0x1306` = words `1C..23,0,0,0`); positions `ds:0x131C`/`0x1332` (11 words each). Fill height = `vb−1` px absolute (not a fraction); second rect iff `va≠0`. Probe-verified live 2026-11-07 (`PROBE 174C` args == story bytes twice, fresh GAME5). Story slots base **`0xC724`** (names/units verified: `2A0F:C724` = unit-name print source; `+0x10` = tonnage 50/25/20t) — the `aC744` Reko symbol is the ARRAY NAME, not the base; WIP "C744-rel" offsets are `+0x20` high (their `+0x36` = `+0x56` here) | Ghidra `1AFE` loop (resolved 2026-10-13); arg semantics + base + full 11-location order closed live 2026-11-07 |
 | Heat bar | `es:[unit+0x6E]` signed-clamped `0..0x1E`, via `174C(0x100,0xB7,0x1E−heat,heat)` | Ghidra-confirmed 2026-10-13 |
-| Anim tick | `w4FBA==3 ? ds:0x1358 : ds:0x1348` via `1F3D:0525`, frames cycle `0x1378/0x137C` → `[0x134C]/[0x1360]` | `2281`–`22BD` |
+| Anim tick | `w4FBA==3 ? ds:0x1358 : ds:0x1348` (MCGA adapter vs others) via `1F3D:0525`, frames cycle `0x1378/0x137C` → `[0x134C]/[0x1360]` | `2281`–`22BD` |
 
 > **Note (corrected 2026-11-07 — base was `0xC724`, bar args resolved live):** the
 > 11-bar loop reads CURRENT armour at story `+0x11..+0x1B` (fill `vb−1` px) plus an
@@ -556,4 +596,4 @@ Small items that were condensed during the move; kept here so nothing is lost:
 - **Arrow handler disabled check**: nested `fn0800_1C12` inside `fn0800_218F`.
 - **Startup keycode alias**: the raw key `1`–`4` is temporarily stored at `t4FBA` before the `-= 0x31`
   normalisation to `w4FBA`.
-- **w4FBA=2 text render**: 8-wide character grid to `0xAC00` via `fn207F_0377`.
+- **Adapter-2 (EGA) text render**: 8-wide character grid to `0xAC00` via `fn207F_0377`.

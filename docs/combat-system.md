@@ -1324,9 +1324,9 @@ Handles state cleanup after a unit completes its fire phase:
 
 ### 12. COMBAT STATE & MODE FLAGS
 
-> **Corrected (2026-09-28).** Earlier this section presented `w4FBA` as the "combat state machine".
-> That is wrong and contradicted `engine/viewport.md`: **`w4FBA` is the global UI/render mode**, set
-> at startup and toggled `0↔1` around the render pass — it is **not** changed during gameplay. The
+> **Corrected (2026-09-28, refined 2026-12-11).** Earlier this section presented `w4FBA` as the "combat state machine".
+> That is wrong: **`w4FBA` is the boot-time graphics-adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA),
+> written only in the `0D27` boot chain and never during gameplay. The
 > actual dynamic screen change for combat is **`w4FBC`** (left panel narrows `80px → 4px`), and the
 > actual combat **phase** machine is §1 / `CombatManager`.
 
@@ -1647,7 +1647,7 @@ Called when `[BP-0xA] >= 4` (combat unit type threshold) AND one of:
 - Computes animation parameters from the target preference array — used for death animation positioning
 - Sets per-combat-slot destroyed markers at `ES:[0x3800 + slot]` to `0xFF` for the killed unit
 - The `ES:[0x37FE]` value (1/8/2) controls which death animation type plays
-- `w4FBA` check influences animation type — world map (0) forces type 2 animation
+- `w4FBA` check influences animation type — adapter CGA (0) forces type 2 animation
 
 ---
 

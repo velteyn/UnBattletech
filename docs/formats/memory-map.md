@@ -241,7 +241,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
-| `0x4FBA` | 2 | `w4FBA` | **Global UI mode** (0=WorldMap, 1=LocalTiles, 2=Text, 3=BuildingName) |
+| `0x4FBA` | 2 | `w4FBA` | **Boot adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — write-only at boot, never a screen mode |
 | `0x4FBC` | 2 | `t4FBC` | Related to w4FBA |
 | `0x4FBE` | 2 | `t4FBE` | Related to w4FBA |
 | `0x4FB8` | 2 | `t4FB8` | UI word |
@@ -1069,7 +1069,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `w0152` | `0x0152` | uint16 | Game loop exit flag (0=running) |
 | `w014A` | `0x014A` | uint16 | Screen refresh needed flag |
 | `w01A8` | `0x01A8` | uint16 | BLD force processing flag |
-| `w4FBA` | `0x569E:0x00FD` | uint16 | Global UI mode (0=WorldMap, 1=LocalTiles, 2=Text, 3=BuildingName) |
+| `w4FBA` | `0x569E:0x00FD` | uint16 | Boot adapter index (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — write-only at boot |
 | `wE484` | — | uint16 | Story action complete flag (set by property 0x20 when cap reached) |
 | `wD55C` | — | uint16 | Text processing break flag |
 | `w3988` | — | uint16 | Animation page swap guard flag |

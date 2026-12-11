@@ -227,7 +227,7 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 - SPACE at a city tile → action menu at segment `0D27:0044`:
   - Option 1: Enter building → `fn0FDC_0008(bld_index)`
   - Option 2: Leave city
-  - Option 3: Fight → sets `w4FBA = 2` (combat mode)
+  - Option 3: Fight → combat encounter (`w4FBA` is boot-constant adapter index, NOT set here — actual fight trigger flag unverified, see `world-map.md` action menu)
   - Option 4: Rest
 
 #### Phase 5: Building/Script Trigger Map

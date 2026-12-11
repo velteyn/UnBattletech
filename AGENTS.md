@@ -338,11 +338,11 @@ Initial mapping (tune during playtesting — based on frame counts and expected 
 ### Viewport System — Original Architecture vs Rebuild
 
 **Original game** (`UNBTECH.exe`):
-- **w4FBA** (offset 0x4FBA): 4 modes (0-3). Set at startup from keys 1-4 (raw ASCII 0x31-0x34 stored, then normalized to 0-3 via `-= 0x31` after protection screen at pseudocode line 5961). During main render loop: if w4FBA==0, temporarily set to 1 during rendering pass then restored to 0 (render-in-progress toggle). Values 0 and 1 produce same border. See docs/context.md.
+- **w4FBA** (offset 0x4FBA): boot-time graphics-adapter index (0=CGA/64K EGA, 1=Tandy, 2=256K EGA/VGA, 3=MCGA) from adapter-prompt keys 1-4 (raw ASCII stored with 0x31–0x34 check, normalized in place via `-= 0x31` in `0D27`, plus a 1→0 write pair around the title display). Written ONLY in the `0D27` boot chain (3 sites, exhaustive write-grep) — never during gameplay, constant `2` on EGA boots. Screen/mode changes are w4FBC/tB764/direct painter calls, NOT w4FBA. See docs/engine/viewport.md.
 - **w4FBC** (offset 0x4FBC): Binary flag controlling left-panel width (80px→4px). This is the ACTUAL mechanism for combat, building-entry, and menu viewport changes — NOT w4FBA.
 - **tB764** (seg 0x246C, offset 0xB764): Rendering sub-mode controlling font stride/blitter. Set by `fn207F_2CE1`. Values: 0=CGA, 1=EGA planar, 2=VGA text, 3=VGA mode X.
-- **3-pass rendering**: Pass 1 = right panel content (`fn207F_18EF`, 13×12 tile grid), Pass 2 = left panel border (`fn1F3D_06C3`, 3 variants by w4FBA), Pass 3 = text overlay (`fn1E56_03F5`).
-- **Border dispatch** (`fn1F3D_06C3`): Full border (`fn207F_1CB8`) for w4FBA 0/1, narrow text border (`fn207F_1D3A`) for w4FBA 2, text overlay (`fn207F_245C`) for w4FBA 3.
+- **3-pass rendering**: Pass 1 = right panel content (`fn207F_18EF`, 13×12 tile grid), Pass 2 = left panel border (`fn1F3D_06C3`, 3 adapter-specific variants), Pass 3 = text overlay (`fn1E56_03F5`).
+- **Border dispatch** (`fn1F3D_06C3`): per-frame adapter-appropriate painter — full border (`fn207F_1CB8`) on adapters 0/1 (B800, visible on CGA), text strip (`fn207F_245C`) on adapter 2 (render-seg, per-frame no-op on EGA displays), narrow border (`fn207F_1D3A`) on adapter 3.
 - **No dynamic full-layout switching** — the 3-pass pipeline structure is constant. Combat/building-entry narrow the left panel via w4FBC (80px→4px). Special screens like the protection quiz, stat/inventory (`fn0800_3D40`), and title sequences use `w014A=1` to suspend normal refresh and render directly to VRAM with their own layout. Value `w014A=2` also exists — suspends ALL processing including timer decrements, key dispatch, and economy ticks. Used during building transition/loading screens. Discovered empirically: game stuck at tile (27,6) with w014A=2 after consuming building-entry dialog.
 
 **Current rebuild** (`ViewportManager.cs`):
