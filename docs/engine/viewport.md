@@ -175,8 +175,26 @@ Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations a
 1. **Full border** (`fn207F_1CB8`, default for w4FBA=0,1): decorative frame around the entire 320×200 screen. Two sub-variants by `tB764`:
    - `tB764 == 0`: standard frame, 0x1A offset, 54-byte tiles, 100-row loop
    - `tB764 != 0`: wide frame, 0x34 offset, 108-byte tiles, 50-row loop, 4 side-panel sections
-2. **Narrow border** (`fn207F_1D3A`, w4FBA=2): left side border only, 200 rows × 27 words via `SEQ(al, al) & 0x0FF0` nibble expansion (~27 character columns).
-3. **Text overlay border** (`fn207F_245C`, w4FBA=3): `(0x00, 0xAC00, 0x00, 0xA000, 0x0D, 0x00, 0x1B, 200)` — 13-column text strip in the left panel (building-name display).
+2. **Narrow border** (`fn207F_1D3A`, w4FBA=3): left side border only, 200 rows × 27 words via `SEQ(al, al) & 0x0FF0` nibble expansion (~27 character columns).
+3. **Text overlay border** (`fn207F_245C`, w4FBA=2): args `(0x00, 0xAC00, 0x00, 0xA000, 0x0D, 0x00, 0x1B, 200)` — 13-column text strip in the left panel (building-name display).
+
+> **r2 triple-verified 2026-12-11** (Reko ASM + r2 `agf`/`pdc` + Ghidra `pdg` all agree byte-for-byte).
+> File offsets: dispatch entry `0x1AE93` (r2 `0x17a93`, `fcn.00017a93`, 71 bytes);
+> `1CB8` entry file `0x1D8A8` (r2 `0x1a4a8`, `fcn.0001a4a8`, 129 bytes, 7 blocks).
+> Ghidra decompile of the dispatch:
+> `2FDC(); if (*0x4FBA==2) func_245C(0,0xAC00,0,0xA000,0xD,0,0x1B,200);`
+> `else if (*0x4FBA==3) func_1D3A(); else func_1CB8();`
+> Single call site each for `1CB8` (`9A B8 1C 7F 18` @ file `0x1AED4`) and `1D3A`
+> (`9A 3A 1D 7F 18` @ file `0x1AECD`); `245C` has 4 sites (1 in dispatch @ `0x1AEBC`).
+> `1CB8` CFG: entry prologue (`DS=render-seg`, `ES=0xB800`, `SI=0x244B`) →
+> `cmp [0xB764],0` → `je` CGA branch (`DI=0x1A`, `DL=100`, `BX=0x1B`, 2×`rep movsw`
+> per row, `DI+=0x1FCA` / `DI−=0x1FE6`, net +80 B/row = one CGA text row) else planar
+> branch (`DI=0x34`, `DX=50`, `BX=0x36`, 4×`rep movsw` = 4 EGA planes at
+> `DI/+8084/+16276/+24468`, `SI+=0x34`, `DI+=0x1F94`, row `DI−=0x5FCC`) → common
+> `retf`. Live session: `tB764=0x0002` took the planar branch; `1CB8` entry live
+> `0x1BC78`, tile bytes live at render-seg `0x1DE9:0x244B`.
+> Engine consequence: narrow panel is **4 px** (`fn1F3D_049D`: `0x50`=80 vs `0x04`=4),
+> so the rebuild's 16 px narrow strip is wrong — fixed to 4/316 in `ViewportManager`.
 
 ### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
 
