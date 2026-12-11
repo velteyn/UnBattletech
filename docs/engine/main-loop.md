@@ -78,6 +78,6 @@ fn0800_0000(wArg04):
 ## Open (loop-level)
 
 - `18EF` per-frame vs event-driven (trap with zero input).
-- Composer `2A93` trigger conditions (map entry? scroll-new-tiles?); map-data source addresses for `[0x538A]/[0x539E]` segs.
-- `AC00→A000` commit blit identity; color planes beyond `AC00` plane 0.
-- Whether the stacked cursor labels on repeated arrows are original behavior (reproduces on fresh boot) or a missing-clear bug.
+- Composer `2A93` table population (combat suspected — E4 staging).
+- Color planes beyond the committed strip; stacked cursor labels (original or missing-clear bug?).
+- Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, byte-identical strip copy `AC00→A000` cols 13–39 (5400/5400).
