@@ -1,5 +1,6 @@
 // Minimal test runner for core logic (no Godot dependencies)
 using System.Collections.Generic;
+using BattleTechCHI.Combat;
 
 int passed = 0, failed = 0;
 
@@ -343,6 +344,51 @@ Assert(BattleTechCHI.Combat.CombatRng.Roll2D6() == 2, "2d6");
 BattleTechCHI.Combat.CombatRng.SetState(0x91, 0xB8, 0x9B);
 st = BattleTechCHI.Combat.CombatRng.GetState();
 Assert(st.S0 == 0x91 && st.S1 == 0xB8 && st.S2 == 0x9B, "setstate");
+
+// Hit location: exact `0x3858:0x2E40` rows (codes 0x11..0x1B -> enum).
+Console.Write(" HitLoc ");
+var front = new[] { HitLocation.CenterTorso, HitLocation.RightArm, HitLocation.RightArm,
+    HitLocation.RightLeg, HitLocation.RightTorso, HitLocation.CenterTorso, HitLocation.LeftTorso,
+    HitLocation.LeftLeg, HitLocation.LeftArm, HitLocation.LeftArm, HitLocation.Head };
+for (int roll = 2; roll <= 12; roll++)
+    Assert(BattleTechCHI.Combat.CombatResolver.LocationForRoll(roll) == front[roll - 2], $"front{roll}");
+var left = new[] { HitLocation.LeftTorso, HitLocation.LeftLeg, HitLocation.LeftArm,
+    HitLocation.LeftArm, HitLocation.LeftLeg, HitLocation.LeftTorso, HitLocation.CenterTorso,
+    HitLocation.RightTorso, HitLocation.RightArm, HitLocation.RightLeg, HitLocation.Head };
+for (int roll = 2; roll <= 12; roll++)
+    Assert(BattleTechCHI.Combat.CombatResolver.LocationForRoll(roll, BattleTechCHI.Combat.CombatResolver.HitLocationArc.Left) == left[roll - 2], $"left{roll}");
+var rear = new[] { HitLocation.CenterTorsoRear, HitLocation.RightArm, HitLocation.RightArm,
+    HitLocation.RightLeg, HitLocation.RightTorsoRear, HitLocation.CenterTorsoRear, HitLocation.LeftTorsoRear,
+    HitLocation.LeftLeg, HitLocation.LeftArm, HitLocation.LeftArm, HitLocation.Head };
+for (int roll = 2; roll <= 12; roll++)
+    Assert(BattleTechCHI.Combat.CombatResolver.LocationForRoll(roll, BattleTechCHI.Combat.CombatResolver.HitLocationArc.Rear) == rear[roll - 2], $"rear{roll}");
+// Kick override `[0x2E43 + (RNG & 8)]`: image seed first byte 0x04 -> left leg.
+BattleTechCHI.Combat.CombatRng.ResetToImageDefault();
+Assert(BattleTechCHI.Combat.CombatResolver.RollKickLocation() == HitLocation.LeftLeg, "kickLL");
+BattleTechCHI.Combat.CombatRng.ResetToImageDefault();
+byte kickByte = BattleTechCHI.Combat.CombatRng.NextByte();
+BattleTechCHI.Combat.CombatRng.ResetToImageDefault();
+Assert(BattleTechCHI.Combat.CombatResolver.RollKickLocation() ==
+       ((kickByte & 8) == 0 ? HitLocation.LeftLeg : HitLocation.RightLeg), "kickdraw");
+
+// Cluster-hits: `[7*2D6 + flag]`, classes 2..8.
+Console.Write(" Cluster ");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(2, 2) == 1, "srm2r2");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 2) == 2, "srm2r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 3) == 4, "srm4r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 4) == 5, "lrm5r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 5) == 6, "srm6r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 6) == 10, "lrm10r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 7) == 15, "lrm15r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(12, 8) == 20, "lrm20r12");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(2, 7) == 5, "lrm15r2");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(2, 8) == 6, "lrm20r2");
+Assert(BattleTechCHI.Combat.CombatResolver.ClusterHitsForRoll(7, 1) == 1, "flag1single");
+// RNG-drawn path: image seed's first 2D6 is 11.
+BattleTechCHI.Combat.CombatRng.ResetToImageDefault();
+Assert(BattleTechCHI.Combat.CombatResolver.RollClusterHitsForFlag(8) == 20, "lrm20draw");
+BattleTechCHI.Combat.CombatRng.ResetToImageDefault();
+Assert(BattleTechCHI.Combat.CombatResolver.RollHitLocation() == HitLocation.LeftArm, "frontdraw");
 
 Console.WriteLine($"\n\nResults: {passed} passed, {failed} failed");
 return failed > 0 ? 1 : 0;

@@ -1,6 +1,7 @@
 using Godot;
 using BattleTechCHI.Data;
 using BattleTechCHI.Core;
+using BattleTechCHI.Combat;
 
 namespace BattleTechCHI.BLD;
 
@@ -223,7 +224,8 @@ public partial class BldInterpreter : Node
 
             case BldOpcode.RngCheck:
                 if (ReadByte(out byte mask) && ReadWord(out short rjump))
-                    if ((GD.Randi() & mask) != 0) _ip = rjump;
+                    // `19FC:0BC0` & mask — same single stream as combat (never GD.Randi).
+                    if ((CombatRng.NextByte() & mask) != 0) _ip = rjump;
                 break;
 
             case BldOpcode.CallRoomHandler:
@@ -490,7 +492,7 @@ public partial class BldInterpreter : Node
 
         // 7. Random fill C618[0..6] with RNG & 1
         for (int i = 0; i < 7; i++)
-            unit.Inventory[i] = (byte)(GD.Randi() & 1);
+            unit.Inventory[i] = (byte)(CombatRng.NextByte() & 1);
 
         // 8. C61C = 0
         unit.FieldC61C = 0;
@@ -528,7 +530,7 @@ public partial class BldInterpreter : Node
         EmitSignal(SignalName.TextRendered, unitName, (int)NarrativeMode.ThirdPerson);
 
         // 13. Encounter probability setup
-        if (_state.EncounterTriggerFlag == 0 && (GD.Randi() & 1) != 0)
+        if (_state.EncounterTriggerFlag == 0 && (CombatRng.NextByte() & 1) != 0)
         {
             _state.EncounterSlot = (byte)slot;
             _state.EncounterTriggerFlag = 1;
@@ -545,7 +547,7 @@ public partial class BldInterpreter : Node
     private int RollD6()
     {
         int val;
-        do { val = (int)(GD.Randi() & 7); } while (val > 5);
+        do { val = CombatRng.NextByte() & 7; } while (val > 5);
         return val + 1;
     }
 

@@ -489,8 +489,7 @@ public partial class CombatManager
         // Handle cluster weapons during to-hit
         if (State.HitResult && CombatResolver.IsClusterWeapon(weaponId))
         {
-            int clusterSize = CombatResolver.GetClusterSize(weaponId);
-            int hits = CombatResolver.RollClusterHits(clusterSize);
+            int hits = CombatResolver.RollClusterHits(weaponId);
             int perMissileDamage = CombatResolver.GetWeaponDamage(weaponId);
             State.DamageDealt = perMissileDamage * hits;
             GD.Print($"    cluster: {hits} hits × {perMissileDamage} damage = {State.DamageDealt}");
@@ -522,8 +521,18 @@ public partial class CombatManager
 
         var targetUnit = State.Units[target];
 
-        // Roll hit location
-        State.HitLocation = CombatResolver.RollHitLocation();
+        // Roll hit location. Kick (weapon 33) takes the binary's dedicated
+        // `[0x2E43 + (RNG & 8)]` override (LL/RL, no 2D6) instead of the table.
+        int weaponId = -1;
+        if (State.WeaponIndex >= 0 && State.Units[State.CurrentUnit].Ammo != null &&
+            State.WeaponIndex < State.Units[State.CurrentUnit].Ammo.Length)
+        {
+            weaponId = State.Units[State.CurrentUnit].Ammo[State.WeaponIndex].WeaponId;
+        }
+
+        State.HitLocation = weaponId == 33
+            ? CombatResolver.RollKickLocation()
+            : CombatResolver.RollHitLocation();
 
         // Check critical
         State.CriticalMultiplier = CombatResolver.CheckCritical(State.DiceRoll);
