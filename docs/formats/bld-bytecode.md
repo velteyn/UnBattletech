@@ -27,14 +27,19 @@
 > (`UNBTECH_all.asm:18051-18066`; the rebuild's `BldLoader` does the same). The
 > interpreter (`fn0FDC_01C0`, jump table at `0FDC:0x5B1` = file `0xB771`) and every
 > table below operate on **decrypted (game-domain)** bytes. Our JSON tools
-> (`bld_json_converter.py`, `extract_bld_text.py`) show **raw file bytes**: their
-> **text layer is correct** (composite cipher mapping), but their **opcode layer
-> is systematically mislabeled** — raw `F3`→game `F5` (SHOP_DISPATCH),
+> (`bld_json_converter.py`, `extract_bld_text.py`) walk the **decrypted** stream
+> since the 2026-12-11 fix (decrypt `0xA0+` per file, pre-`0xA0` bytes kept raw
+> for the byte-identical round-trip): `bytes` fields are raw file bytes, while
+> `type`/`annotation`/`operands` are game-domain. Pre-`0xA0` `rawmeta` blocks are
+> *not* opcodes (never interpreted). F9 jump tables decode to explicit
+> `jumptable` blocks with absolute LE targets (same scan-ahead rule as the
+> rebuild). Historical note: before the fix the converter walked raw bytes, so
+> raw `F3`→game `F5` (SHOP_DISPATCH),
 > raw `E7`→game `F9` (JUMP_INDEXED), raw `E9`→game `FB` (wait-key),
 > raw `F5`→game `F7` (STATE_COND_CHECK), raw `F7..FF`→game markers `C9..C1`.
 > Never cite JSON opcode names, operands, or jump targets; decrypt first
 > (`dec(b) = ((b+0x29)&0xFF)^0xE9`). Game-domain `F5` cases re-derived by
-> decrypt-scan (all ≤ 47): ARMOR 9,10,12-14,31,32; HOSPITAL 10,12-26 (incl. heal
+> decrypt-scan (all ≤ 47): ARMOR 9,10,12-14,31,32; HOSPITAL 10,12-14,21-26 (incl. heal
 > `0x17`+`0x18`); REPAIR 10,12-20,29,44 (incl. mod buys `0x0F`); ARENA
 > 12,14,17,27,29,33-35; COMSTAR 6,7,8,12; TRAINING 1,2,3,12,43; THEATER 42
 > (`0x2A` stock init — theater-only ✓); ENDMECH 45; WEAPON2 14,41; WEAPON 10-12;
@@ -120,9 +125,9 @@ Works as:
 | `ea` | -22 | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | Read cond byte, if `w3938 == 0`, read action byte and call `fn0800_48B7(cond, action)`. |
 | `eb` | -21 | `65515` | CHECK_FLAG_EB | 2 bytes (LE target) | Check `bD451`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `ec` | -20 | `65516` | CHECK_FLAG_EC | 2 bytes (LE target) | Check `bD450`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
-| `ed` | -19 | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (`aC614`, stride `0x11`): skip empties (`C614==0xFF`); match if `C618[slot·0x11+idx] ≥ thresh` (i.e. unit-record byte `+4+idx` — `idx=5`→`+9` Tech, `idx=6`→`+10` Medical). **Match → jump to LE target; no-match → continue past target.** Verified across HUT/HOSPITAL/REPAIR (S10). Thresholds ≥244 are unmeetable (values are small) → effectively NOP/disabled checks (e.g. HOSPITAL `ED 4,252→OOB`, MAYOR `ED 12,252→OOB`). |
+| `ed` | -19 | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (`aC614`, stride `0x11`): skip empties (`C614==0xFF`); match if `C618[slot·0x11+idx] ≥ thresh` (i.e. unit-record byte `+4+idx` — `idx=5`→`+9` Tech, `idx=6`→`+10` Medical). **Match → jump to LE target; no-match → continue past target.** Verified across HUT/HOSPITAL/REPAIR (S10): HOSPITAL `[6,1],[6,3],[4,244],[6,3]`, HUT `[5,4],[6,4]`, REPAIR `[5,3]` (decrypted-domain sweep 2026-12-11 — no MAYOR case exists). Thresholds ≥244 are unmeetable (values are small) → effectively NOP/disabled checks. Rebuild gap (2026-12-11): `BldInterpreter` `UnitCheckLoop` reads only a WORD and drops the jump — the 4-byte consume + conditional branch are unimplemented, so hospital/hut/repair ED sites desync the rebuild's interpreter. Do not "fix" by reading 4 bytes without the branch; the match predicate and post-jump flow need original-side verification first. |
 | `ee` | -18 | `~0x11` | SPEND_CREDITS | 2 bytes (LE) | Read 2-byte signed value. Deduct from `tD370`. If `tD372` (credit high word) < 0 or (=0 and value > tD370), set all to 0. Calls `fn1631_1FDF`. |
-| `ef` | -17 | `~0x10` | CHECK_CREDITS | 2 bytes (LE) | Read 2-byte signed value. Compare with `tD370`. If `tD372 < 0` or (`tD372 == 0` and value > `tD370`), skip next opcode (insufficient funds). |
+| `ef` | -17 | `~0x10` | CHECK_CREDITS | 2 bytes value + 2-byte LE target (verified vs Reko `case ~0x10`: value word, then 32-bit `tD372:tD370` compare via helper; affordable → jump to target, else +2 skip) | Read 2-byte signed value. Compare 32-bit `tD372:tD370`: `tD372 < 0`, or (`tD372 == 0` and value > `tD370`) → skip the 2-byte target (insufficient funds); else jump to LE target. Rebuild gap (2026-12-11): `BldInterpreter` reads only the value word and never branches (logs FAIL) — same desync class as ED. |
 | `f0` | -16 | `~0x0F` | SET_TEXT_MARGINS | 2 bytes | Read 2 operand bytes. Set `w3748` (left margin) from byte1, `w374E` (right margin) from byte2. |
 | `f1` | -15 | `~0x0E` | ADD_TO_STATE | 2 bytes | Read 2 bytes: byte1=index into state array at `D30C`, byte2=value to add. `state[index] += value`. State array is indexed by byte from `DS:0x545C->bD30C` offset. |
 | `f2` | -14 | `~0x0D` | ROOM_DESCRIPTION | 0 bytes | Call `fn1F3D_086A` to render room description text. |
