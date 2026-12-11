@@ -212,17 +212,21 @@ Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations a
 > Engine consequence: narrow panel is **4 px** (`fn1F3D_049D`: `0x50`=80 vs `0x04`=4),
 > so the rebuild's 16 px narrow strip is wrong — fixed to 4/316 in `ViewportManager`.
 
-### Border tile strip — live assignment (2026-12-11)
+### Border tile strip — reference pixels (2026-12-11; attribution corrected 2026-12-11)
 
-Source `BTBORDER.CMP` decodes to only ~451 content pixels, so the full frame is
-**assembled at runtime**: the loader (`fn1F3D_063B`→`fn1F3D_049D`) places a **44 px-wide
-strip of 1-byte-per-pixel EGA graphics** in the render segment at base `0x244B`
-(= `049D` dest; 176 rows of 44 from marker `0x2471`, blank row 176;
-see `border-strip-live.png`, extracted live from
-`0x1DE9:0x244B`). File bytes → strip bytes is **NOT** a direct copy or transpose
-(tested row-major, col-major-transpose, C#-transpose — all fail against the census):
-the bytes pass through the loader chain below, whose tail (`0163`) is mapped but
-whose exact in/out geometry is still open (Ring-3b).
+`border-strip-live.png` (44×176 EGA border art, content table below) is a
+**screen-derived reference, NOT an `0163`/loader product**: refuted 2026-12-11 —
+zero of its rows occur (byte- or nibble-phase) in BTBORDER's `22F8` output, its
+`2368` output, any `0163` simulation (both tables, widths 80/4, both decoders),
+any live `0163` output (7 CGA-boot captures searched), any live `0x244B` dump
+(3 states), or any other game CMP's decode. It fuzzy-matches live screen pixels
+at 33–43/44 px per row (exact EGA values, differences = per-screen frame
+variants), consistent with a screen/framebuffer crop from the earlier forced-CGA
+(`w4FBA=0`) session — not `0x1DE9:0x244B` staging. Keep it as the target for the
+*screen-pipeline* work (1CB8/245C/compositor), not the loader. The retired claims
+("176 rows of 44 from marker 0x2471", "`0163` must produce the unpacked 44 B
+strip") are struck; the proven `0163` model (above) outputs `width`-wide windows
+(`0x50` = 80, never 44).
 
 | Rows | Content | Screen match |
 |------|---------|--------------|
@@ -242,13 +246,17 @@ Screen-verified anchors (320×200 screenshot, true RGB): top band rows 0–1 = w
 (255,255,255); corner ornament cols 0–7 = EGA 15/7/8 on black; straight runs =
 `F 7×10 8 8 1` + black. All values match the strip.
 
-#### Loader chain file → strip (mapped 2026-12-11, geometry open)
+#### Loader chain file → strip (mapped 2026-12-11; 0163 model proven 2026-12-11, census attribution corrected)
 
 `fn1F3D_049D` (`UNBTECH_1F3D.asm:831`): reads the format byte at `es:[src]` —
-`==1` → `fn207F_22F8`, else `fn207F_2368` (the `22F8`/`2368` pair = format dispatch);
-then `fn207F_0163` (6 args: `0x3E80`, width `0x50`/`0x04` by `w4FBA`/`w4FBC`, dst/src
-pairs) plus the `01D7` 4 px strip iff `w4FBC != 0`. So the visible `A000` commit is
-`049D`'s **tail**, not the per-frame blits — consistent with the corruption test.
+`==1` → `fn207F_22F8`, else `fn207F_2368` (the `22F8`/`2368` pair = format dispatch).
+`fn1F3D_063B` loads files raw (`file[2:]` → buffer; length prefix `file[0:2]` LE):
+BTBORDER.CMP has no `0D/0A/1A` bytes so the `3580` text-mode read is identity, and
+the live EGA-boot capture shows the load buffer head `01 F9 FF 02…` == file bytes.
+**`fn207F_0163` runs ONLY when `w4FBA==0` (CGA):** `049D` tail is `cmp [4FBA],0;
+jnz 0521` — on EGA (`w4FBA=2`) the tail is decode-only and 0163 never executes
+(verified: zero `0163`-entry trips across a full EGA boot with the bp armed).
+Width is `w4FBC ? 0x04 : 0x50`; `01D7` (4 px strip) runs iff `w4FBC != 0`.
 `fn207F_22F8` (`UNBTECH_207F.asm:5746`, Reko C `UNBTECH_207F.c:3100`) is the exact
 RLE core both ports implement: nonzero = N distinct literal bytes (`jns`),
 negative = repeat `-N` (`neg`), zero = LE-word count + 1 repeated byte,
@@ -260,14 +268,22 @@ column-major twin — same skeleton plus `di += 0xA0`, `bl` column countdown
 `decompress_format_02_robust` walk (BTBORDER.CMP `0xb255aaa9`, BTTITLE.CMP
 `0x0ab25950`). The C# `RleDecompressor.DecompressFormat01` misreads nonzero as a
 *repeat* count (vs literal) — do not use it as reference. `fn207F_0163`
-(`UNBTECH_207F.asm:280`) is the XLAT expander that must produce the unpacked
-44 B strip: per output byte it consumes 2 input bytes —
-bytes — `out = (XLAT(in[i])<<4) | XLAT(in[i+1])`, `SI+=2`, `DI+=stride` — with two
-passes selected by `dh` toggle (`BX=0` vs `BX=0x100` XLAT tables live at render-seg
-`0x0000`/`0x0100`): **table0 = `x&3`** (`00 01 02 03…`), **table1 = `x>>2`**
-(`00×4 01×4 02×4…`, dumped live 2026-12-11). Open: pass order/counts, exact
-`0163` in/out geometry from `049D`'s call args for the BTBORDER load, and where
-each pass lands (two 1bpp planes? strip + elsewhere?). This is Ring-3b.
+(`UNBTECH_207F.asm:280`) is the XLAT expander. **Model proven byte-exact 2026-12-11
+(CGA boot, 4/4 live input→output captures reproduce):** args
+`(SI=srcOff, srcSeg, DI=dstOff, dstSeg, DL=width, CX=count)`; for `049D` loads it
+is in-place (`SI=DI=decode buf`, e.g. `246C:244B` live `1DE9:244B`, `DL=0x50`,
+`CX=0x3E80=16000` — trapped live). Per output byte it consumes 2 input bytes:
+`out = (T(in[i])<<4) | T(in[i+1])`, `SI+=2`, linear `stosb` (no stride) — `count`
+windows of `width` bytes, even windows use table0 (`BX=0`), odd windows table1
+(`BX=0x100`, `dh` toggle). **The two 256 B XLAT tables at render-seg
+`0x0000`/`0x0100` are PER-LOAD state, not fixed:** captured tables differ on every
+`049D` call (the earlier `x&3` / `x>>2` dump was one load's tables, not canonical).
+Narrow path also trapped live (`dst=file-seg 0x4614`, `DL=0x04`, `CX=0x3E80`).
+A second, non-`049D` caller invokes `0163` during map entry with
+(`0x244B→0x336B`, `DL=0x16`, `CX=0x790`, ×6 calls, evolving `77`-run input) —
+probable border-strip assembler; caller TBD (ret addr not logged — re-trap with
+stack read if needed). This closes Ring-3b's mechanism; the strip-extraction
+consumer is the C-code port, not further RE.
 
 > **Open (walk mechanics):** `fn207F_1CB8` reads with `SI+=0x34` (52) and copies
 > `0x6C` (108) bytes per step, while strip rows are 44 px — so the copy windows
