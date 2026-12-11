@@ -124,3 +124,35 @@ void blit_24d7_strip(u8 *dst, const u8 *src)
     while (st.dx != 0)      /* jnz 2557h */
         blit_24d7_step(&st, dst, src);
 }
+
+/* Expands a CGA loader buffer through the per-load XLAT tables.
+ * Original: fn207F_0163 (207F:0163, live 19FC:0163). */
+void xlat_expand(u8 *dst_mem, u16 dst_off, const u8 *src_mem, u16 src_off,
+                 u8 width, u16 count, const u8 *table0, const u8 *table1)
+{
+    /* l207F_0198/019B: BX selects the window table (0 = table0 on even
+     * windows, 0x100 = table1 on odd), DL counts down the width bytes,
+     * DH toggles parity at each window edge. CX is the total output count
+     * (200 windows x 80 bytes for the 049D loads: DL=0x50, CX=0x3E80).
+     * Per output byte (l207F_019F): two input bytes are table-looked-up
+     * (xlat) and packed hi,lo (4x `shl al,1` + `or al,ah`), SI advances 2,
+     * one byte goes out via linear stosb (no stride). Forward walk, so the
+     * in-place 049D call (SI == DI) is safe: DI never passes SI. */
+    u16 si = src_off;
+    u16 di = dst_off;
+    u16 left = count;
+    u8 dl = width;
+    const u8 *tab = table0;
+    int odd = 0;
+    while (left-- > 0) {
+        u8 hi = tab[src_mem[si]];
+        u8 lo = tab[src_mem[(u16)(si + 1)]];
+        si = (u16)(si + 2);
+        dst_mem[di++] = (u8)((u8)(hi << 4) | lo);
+        if (--dl == 0) {    /* window edge: xor dh,1; reload DL; swap BX */
+            dl = width;
+            odd ^= 1;
+            tab = odd ? table1 : table0;
+        }
+    }
+}

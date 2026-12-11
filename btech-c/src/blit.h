@@ -12,7 +12,8 @@
  * - border-strip-live.png is screen-derived, NOT a loader product: do NOT
  *   gate any loader/blitter work against it (it fuzzy-matches screen pixels,
  *   occurs in no pipeline stage).
- * - fn207F_0163 itself is UNPORTED (next: port + gate vs 0163-vectors).
+ * - fn207F_0163 itself is PORTED as xlat_expand below,
+ *   gated vs docs/engine/0163-vectors in --selftest.
  * - fn207F_1C83/fn207F_1B71 per-plane details (which painter writes which
  *   plane/segment; planes 1-3 still homeless) — see docs/engine/viewport.md.
  * - Composer table population (what fills the 2A93 object table; combat/E4
@@ -91,5 +92,15 @@ void blit_24d7_step(StripState *st, u8 *dst, const u8 *src);
  * Callers must provide src/dst >= 0x1F4D bytes (0x0D + 200*40).
  * Original: fn207F_24D7 tB764==2 case (207F:24D7, file 0x1E147). */
 void blit_24d7_strip(u8 *dst, const u8 *src);
+
+/* Expands a CGA loader buffer through the per-load XLAT tables.
+ * In-place safe (the 049D loads call it with SI == DI): the walk runs
+ * forward and the write cursor never passes the read cursor (2 input bytes
+ * consumed per output byte). Callers must provide src >= src_off + 2*count
+ * bytes, dst >= dst_off + count bytes, and two 256-byte tables. Ported
+ * unconditionally; the game itself runs it only when w4FBA == 0 (CGA).
+ * Original: fn207F_0163 (207F:0163, live 19FC:0163). */
+void xlat_expand(u8 *dst_mem, u16 dst_off, const u8 *src_mem, u16 src_off,
+                 u8 width, u16 count, const u8 *table0, const u8 *table1);
 
 #endif /* BTECH_BLIT_H */

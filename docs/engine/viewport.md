@@ -226,7 +226,11 @@ variants), consistent with a screen/framebuffer crop from the earlier forced-CGA
 *screen-pipeline* work (1CB8/245C/compositor), not the loader. The retired claims
 ("176 rows of 44 from marker 0x2471", "`0163` must produce the unpacked 44 B
 strip") are struck; the proven `0163` model (above) outputs `width`-wide windows
-(`0x50` = 80, never 44).
+(`0x50` = 80, never 44). Fidelity footnote (Reko C `UNBTECH_207F.c:150-168`,
+matches ASM): window-boundary bytes skip the `CX` decrement (`jz` path `goto`s
+past `--cx`), so the original emits ~200 bytes past `CX` (16200 for the canonical
+call) — the port contract is exactly `count` bytes (identical prefix; no known
+consumer of the tail; recorded here so the quirk is not lost).
 
 | Rows | Content | Screen match |
 |------|---------|--------------|

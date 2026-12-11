@@ -18,7 +18,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
 - [x] Ring 2 — tile decode + 1bpp composition buffer (`assets.c` library only; no loop wiring).
 - [x] Ring 3 — border strip (`06C3` dispatch; adapter-specific per `w4FBA`).
       `src/blit.h/.c` library only (dispatch + `1CB8` planar branch + `24D7`
-      row loop; CGA path unported); pinned by `--selftest` (branch/args,
+      row loop + `0163` XLAT expander incl. CGA path; the EGA tail skips `0163`
+      in the original); pinned by `--selftest` (branch/args,
       SI=0xA17F/DI=0x1F74/DX=0 finals, 21600/5400-byte geometry, no strays).
 - [ ] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).
 - [ ] Ring 5 — combat (`19EF`/`1000` systems, driven by `corpus/shots-v1.json`).
@@ -56,6 +57,9 @@ open('/tmp/opencode/ring2/map.ref','wb').write(bytes(ex.decompress_format_01(ope
 open('/tmp/opencode/ring2/title.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTTITLE.CMP','rb').read(),3)))"
 # expected fingerprints (asserted in --selftest too)
 # BTBORDER.CMP col-major: 276 bytes written, FNV 0xb255aaa9
+#   NOTE (Ring-3b correction): the game itself loads BTBORDER via the 22F8
+#   ROW-major path (live fmt byte 0x01; format_01 FNV 0x5c000dc5) — the
+#   col-major vector above is decoder-parity only, not the loader product.
 # MAP.ICN      row-major: 32000 bytes written, FNV 0x7ac22cac
 # BTTITLE.CMP  col-major: 32000 bytes written, FNV 0x0ab25950
 ```

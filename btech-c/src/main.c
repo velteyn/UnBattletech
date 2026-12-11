@@ -31,6 +31,7 @@ static int check(int cond, const char *msg)
 
 static int selftest_ring2(void);  /* HARNESS: defined below selftest */
 static int selftest_ring3(void);  /* HARNESS: defined below selftest */
+static int selftest_xlat(void);   /* HARNESS: defined below selftest */
 
 static int selftest(void)
 {
@@ -196,6 +197,8 @@ static int selftest(void)
     printf("selftest: OK (ring2: RLE decoders + tile blit green)\n");
     if (selftest_ring3() != 0) return 1;
     printf("selftest: OK (ring3: border dispatch + blitters green)\n");
+    if (selftest_xlat() != 0) return 1;
+    printf("selftest: OK (xlat 0163: spot + 4/4 live vectors + perturbation green)\n");
     return 0;
 }
 
@@ -485,6 +488,118 @@ static int selftest_ring3(void)
                       "ring3: 24d7 spots")) return 1;
         }
     }
+    return 0;
+}
+
+/* --- fn207F_0163 XLAT: HARNESS buffers (not ported behavior) --- */
+static u8 x_buf[65536];   /* in-place work area (049D geometry: 0x244B + 32000) */
+static u8 x_in[32000];    /* pristine input, re-copied before each run */
+static u8 x_tab[512];     /* per-load pair: table0 first 256 B, table1 next */
+static u8 x_tab2[512];    /* scratch copy for the table-flip perturbation */
+static u8 x_want[16000];  /* expected output bytes */
+
+/* Load a repo file into dst (tries btech-c/ CWD, then repo-root CWD).
+ * HARNESS helper (not ported behavior). */
+static size_t x_load(const char *rel, u8 *dst, size_t cap)
+{
+    static const char *pfx[2] = { "", "../" };
+    size_t i;
+    char path[256];
+    FILE *f = NULL;
+    size_t n = 0;
+    for (i = 0; i < 2 && !f; i++) {
+        snprintf(path, sizeof path, "%s%s", pfx[i], rel);
+        f = fopen(path, "rb");
+    }
+    if (!f) { fprintf(stderr, "selftest: xlat: cannot open %s\n", rel); return 0; }
+    n = fread(dst, 1, cap, f);
+    fclose(f);
+    return n;
+}
+
+static int selftest_xlat(void)
+{
+    /* Live gate vectors: docs/engine/0163-vectors/README.md. All four share
+     * the trapped 049D call shape (SI=DI=0x244B, seg 0x1DE9, DL=0x50,
+     * CX=0x3E80): 32000 B input + 512 B tables -> 16000 B output. */
+    static const int IN_ID[4] = { 3, 6, 9, 12 };
+    static const int OUT_ID[4] = { 4, 7, 10, 13 };
+    /* Small in-code spot vector: width=2, count=4 -> window 0 (table0,
+     * identity) emits 0x12,0x34; window 1 (table1 = ~identity) emits the
+     * complemented pair 0xF9,0xF7. Hand-computed, independent of the files. */
+    static const u8 SPOT_IN[8] =
+        { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+    static const u8 SPOT_WANT[4] = { 0x12, 0x34, 0xF9, 0xF7 };
+    u8 t0[256], t1[256];
+    int v, i;
+    char rel[128];
+
+    for (i = 0; i < 256; i++) { t0[i] = (u8)i; t1[i] = (u8)(i ^ 0xFF); }
+    /* Spot at offset 0 and at a nonzero in-place offset (SI == DI walk). */
+    memcpy(x_buf, SPOT_IN, sizeof SPOT_IN);
+    xlat_expand(x_buf, 0, x_buf, 0, 2, 4, t0, t1);
+    if (check(memcmp(x_buf, SPOT_WANT, sizeof SPOT_WANT) == 0,
+              "xlat: spot vector")) return 1;
+    memcpy(x_buf + 0x100, SPOT_IN, sizeof SPOT_IN);
+    xlat_expand(x_buf, 0x100, x_buf, 0x100, 2, 4, t0, t1);
+    if (check(memcmp(x_buf + 0x100, SPOT_WANT, sizeof SPOT_WANT) == 0,
+              "xlat: spot offset")) return 1;
+
+    /* File vectors, in the trapped 049D shape (in-place at 0x244B). */
+    for (v = 0; v < 4; v++) {
+        snprintf(rel, sizeof rel,
+                 "docs/engine/0163-vectors/cga_in_%d.bin", IN_ID[v]);
+        if (check(x_load(rel, x_buf + 0x244B, 32000) == 32000,
+                  "xlat: input size")) return 1;
+        snprintf(rel, sizeof rel,
+                 "docs/engine/0163-vectors/cga_tables_%d.bin", IN_ID[v]);
+        if (check(x_load(rel, x_tab, sizeof x_tab) == sizeof x_tab,
+                  "xlat: tables size")) return 1;
+        snprintf(rel, sizeof rel,
+                 "docs/engine/0163-vectors/cga_out_%d.bin", OUT_ID[v]);
+        if (check(x_load(rel, x_want, sizeof x_want) == sizeof x_want,
+                  "xlat: output size")) return 1;
+        xlat_expand(x_buf, 0x244B, x_buf, 0x244B, 0x50, 0x3E80,
+                    x_tab, x_tab + 256);
+        if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) == 0,
+                  "xlat: live vector")) return 1;
+    }
+
+    /* Anti-tautology perturbations on vector 0: each must change the output,
+     * proving the file comparisons above are not vacuous. */
+    snprintf(rel, sizeof rel, "docs/engine/0163-vectors/cga_in_3.bin");
+    if (check(x_load(rel, x_in, sizeof x_in) == sizeof x_in,
+              "xlat: perturb input")) return 1;
+    snprintf(rel, sizeof rel, "docs/engine/0163-vectors/cga_tables_3.bin");
+    if (check(x_load(rel, x_tab, sizeof x_tab) == sizeof x_tab,
+              "xlat: perturb tables")) return 1;
+    snprintf(rel, sizeof rel, "docs/engine/0163-vectors/cga_out_4.bin");
+    if (check(x_load(rel, x_want, sizeof x_want) == sizeof x_want,
+              "xlat: perturb output")) return 1;
+    /* (a) flip the table entry the first input byte looks up (even window ->
+     * table0, high nibble of output byte 0): output must change. */
+    memcpy(x_tab2, x_tab, sizeof x_tab);
+    x_tab2[x_in[0]] ^= 0xFF;
+    memcpy(x_buf + 0x244B, x_in, sizeof x_in);
+    xlat_expand(x_buf, 0x244B, x_buf, 0x244B, 0x50, 0x3E80,
+                x_tab2, x_tab2 + 256);
+    if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) != 0,
+              "xlat: table flip changes output")) return 1;
+    /* (b) swap the two tables: output must change (halves differ on disk). */
+    if (check(memcmp(x_tab, x_tab + 256, 256) != 0,
+              "xlat: tables halves differ")) return 1;
+    memcpy(x_buf + 0x244B, x_in, sizeof x_in);
+    xlat_expand(x_buf, 0x244B, x_buf, 0x244B, 0x50, 0x3E80,
+                x_tab + 256, x_tab);
+    if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) != 0,
+              "xlat: table swap changes output")) return 1;
+    /* (c) alter the width (0x50 -> 0x10): window parity shifts, output must
+     * change. */
+    memcpy(x_buf + 0x244B, x_in, sizeof x_in);
+    xlat_expand(x_buf, 0x244B, x_buf, 0x244B, 0x10, 0x3E80,
+                x_tab, x_tab + 256);
+    if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) != 0,
+              "xlat: width change changes output")) return 1;
     return 0;
 }
 
