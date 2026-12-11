@@ -21,6 +21,23 @@ selects a set of rendering parameters; `w4FBC` is the dynamic left-panel *narrow
 the render pass; it is **not** changed during gameplay. Dynamic viewport changes use
 `w4FBC`/`tB764` instead.
 
+## Period advertisement reference
+
+`advert-1988-viewport-modes.png` (repo root of this folder's history: a
+contemporary magazine ad) shows all five screen regions in one composite,
+matching the layout decoded above:
+
+- Left column: portrait/dialogue panel over cockpit view = the 80 px
+  left-panel region (ANM/portrait area + special screens, modes 0/1).
+- Center: large tactical map (green field, buildings, units) = the
+  world/local-tiles viewport (modes 0/1, 240×192 + borders).
+- Right column: bank interior (ComStar-style, columns + NPCs) over a
+  mech/pilot wreck scene = building interiors and cinematic screens
+  (ENDME fractured-mech discovery style).
+
+It corroborates the fixed left-panel + central-viewport split (narrowed only
+via `w4FBC`) rather than a free-floating window system.
+
 ## Per-mode parameter tables
 
 `fn1F3D_03EB` adapts span fills to each mode's pixel packing via three lookup tables
