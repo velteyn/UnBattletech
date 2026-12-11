@@ -249,12 +249,19 @@ Screen-verified anchors (320×200 screenshot, true RGB): top band rows 0–1 = w
 then `fn207F_0163` (6 args: `0x3E80`, width `0x50`/`0x04` by `w4FBA`/`w4FBC`, dst/src
 pairs) plus the `01D7` 4 px strip iff `w4FBC != 0`. So the visible `A000` commit is
 `049D`'s **tail**, not the per-frame blits — consistent with the corruption test.
-`fn207F_22F8` (`UNBTECH_207F.asm:5746`) is byte-for-byte the Python
-`decompress_format_01`: nonzero = N distinct literal bytes (`jns`), negative =
-repeat `-N` (`neg`), zero = LE-word count + 1 repeated byte, `DX=0x7D00` countdown
-to `retf` — **linear `stosb` write, NO transpose**: the Python Ring-2 port is the
-exact in-game decoder. `fn207F_0163` (`UNBTECH_207F.asm:280`) is the XLAT expander
-that must produce the unpacked 44 B strip: per output byte it consumes 2 input
+`fn207F_22F8` (`UNBTECH_207F.asm:5746`, Reko C `UNBTECH_207F.c:3100`) is the exact
+RLE core both ports implement: nonzero = N distinct literal bytes (`jns`),
+negative = repeat `-N` (`neg`), zero = LE-word count + 1 repeated byte,
+`DX=0x7D00` countdown with `retf` at zero, **linear `stosb` write, NO transpose**
+— verified three ways (ASM walk, Reko C control flow, Python/C FNV gates on
+MAP.ICN `0x7ac22cac`). Its sibling `fn207F_2368` (ASM:5840, Reko C:3158) is the
+column-major twin — same skeleton plus `di += 0xA0`, `bl` column countdown
+(`--bl; if 0 {bl=200; di-=31999}`), i.e. exactly the Python
+`decompress_format_02_robust` walk (BTBORDER.CMP `0xb255aaa9`, BTTITLE.CMP
+`0x0ab25950`). The C# `RleDecompressor.DecompressFormat01` misreads nonzero as a
+*repeat* count (vs literal) — do not use it as reference. `fn207F_0163`
+(`UNBTECH_207F.asm:280`) is the XLAT expander that must produce the unpacked
+44 B strip: per output byte it consumes 2 input bytes —
 bytes — `out = (XLAT(in[i])<<4) | XLAT(in[i+1])`, `SI+=2`, `DI+=stride` — with two
 passes selected by `dh` toggle (`BX=0` vs `BX=0x100` XLAT tables live at render-seg
 `0x0000`/`0x0100`): **table0 = `x&3`** (`00 01 02 03…`), **table1 = `x>>2`**
