@@ -226,12 +226,28 @@ order is still open (see below).
 > **Open (walk mechanics):** `fn207F_1CB8` reads with `SI+=0x34` (52) and copies
 > `0x6C` (108) bytes per step, while strip rows are 44 px — so the copy windows
 > overlap and the plane distribution (`DI/+8084/+16276/+24468`, net `DI−0x80`/iter)
-> is not yet modeled; the Python emulation produced negative `DI` (wrap). Also
-> unresolved: `1CB8` targets `ES=0xB800` (CGA address) yet the live mode is EGA
-> `0x0D` (VRAM `0xA000` planar) — the visible frame may actually be committed by
-> the `fn1F3D_049D` tail (`fn207F_0163`, width `0x50`/`0x04` by `w4FBC`) or the
-> `ES=0xA000` painters (`1D3A`/`1E37`). The strip→screen *asset* map above stands
-> regardless; only the copy path needs a live write-trap to close.
+> is not yet modeled; the Python emulation produced negative `DI` (wrap).
+> **LIVE-TRAP UPDATE (2026-12-11, dispatch half CLOSED):** MCP execution
+> breakpoints ARE functional (`Already paused` is the trip signal; GDB watchpoints
+> are not — the stub reports host addresses). Round 1: bp @ `06C3` fired on a stale
+> byte (`0x19264`, second byte of `xor ax,ax` — instruction-middle bps never fire),
+> while bp @ `245C` entry (`0x1C41C`) tripped twice (menu-close AND idle, zero input
+> the second time). Return address on `245C`'s stack = `0x18BA:0x06F1` = linear
+> `0x19291` = `06C3+0x2D` = the instruction after 06C3's `245C` call — conclusive.
+> Round 2 with the corrected bp (`0x19263` = `33 C0…`) trips immediately with zero
+> input: **the per-frame render loop calls `06C3`, which (live `w4FBA==2`, stable
+> across minutes) takes the `245C` text-overlay branch every frame.** Live
+> addresses: `06C3` entry `0x19263` (module runtime seg `0x18BA`), `207F` module
+> runtime seg `0x19FC` (`call 19FC:2FDC/245C/1D3A/1CB8`), render seg `0x1DE9`.
+> Practical mapping rule that worked throughout: **live_linear = file_offset −
+> 0x1C30** (= link_phys + `0x17D0`); Reko pseudo-segment labels need a per-module
+> file-seg correction (`−0x800`, e.g. file-seg `0x187F` → link label `207F`), so
+> resolve by byte signature, never by label arithmetic. Also unresolved: `1CB8`
+> targets `ES=0xB800` (CGA address) while the live mode is EGA `0x0D` (VRAM `0xA000`
+> planar) — the visible frame may actually be committed by the `fn1F3D_049D` tail
+> (`fn207F_0163`, width `0x50`/`0x04` by `w4FBC`) or the `ES=0xA000` painters
+> (`1D3A`/`1E37`). The strip→screen *asset* map above stands regardless; only the
+> copy path needs a live write-trap to close.
 
 ### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
 
