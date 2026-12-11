@@ -432,3 +432,4 @@ build_log.txt
 
 # Local knowledge-graph cache (regenerable, machine-written)
 .megamemory/
+btech-c/build/
