@@ -1,0 +1,83 @@
+# Engine: Main Game Loop (`fn0800_0000`)
+
+> Canonical reference for the loop itself. Subsystem details live in their own
+> docs: rendering → [`viewport.md`](viewport.md), BLD/scripts → story + `bld-bytecode.md`,
+> combat → [`combat-system.md`](../combat-system.md), economy → `economy.md`,
+> input → `input-navigation.md`. This page describes the loop's *shape* — what runs
+> when, and what each phase is verified to do live.
+
+## The loop
+
+The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Phase order:
+**Input → Key Dispatch → Timer → Economy → Animation+Render+Border → BLD**.
+
+```
+fn0800_0000(wArg04):
+    fn207F_2FDC(0x30)         // Save segment context
+    fn0800_48B7(0x0F)         // Init state machine (fn0800_1B8E sub-dispatch)
+    while (w0152 == 0):
+        // PHASE 1: INPUT
+        if (fn1F3D_002F() == 0): fn1F3D_0006(1); continue;   // timer decrement, no key
+        else: fn1F3D_0259()                                   // read scancode → wLoc28
+        // PHASE 2: KEY DISPATCH
+        fn0800_2A2B(); fn1E56_0D1D(scancode); fn1E56_0281(4)
+        for (i=0; i<0x015A; i++):
+            if (key != 0x20): fn0800_218F(key)   // arrows/char → scroll + cursor
+            fn0800_051B()                        // unit/map processing, tile render
+            if (wD55C != 0) break
+        fn0800_231D(key)
+        if (key == 0x20): fn0800_2C50()          // Space → action menu
+        // visibility/fog update (bD33D/bD346 guarded)
+        // PHASE 3: TIMER
+        Decrement bD335, bD343/44/45, bD329, bD320/21/22, bD323 (economy, 3-day cycle)
+        // PHASE 4: ECONOMY  (when bD323 wraps 0→0xFF)
+        if (bD310 == 0): fn0800_29F5(); fn1631_1FDF()   // +15 credits display
+        //   + format 3 stock tickers (owned → actual value, else default 110)
+        // PHASE 5: ANIMATION + RENDER + BORDER
+        fn0800_240B()                            // tile animation page swap (w5800 0→1→2)
+        if (0x57FE wraps): fn0800_24C2()         // NPC animation frame (8 slots)
+        if (w014A != 0):
+            fn207F_1314(tA44D, tA44B); fn207F_18EF()   // 13×12 tile grid refresh
+            fn1F3D_06C3()                              // border (adapter dispatch)
+        // PHASE 6: BLD/BUILDING
+        if (w014A == 0 || w01A8 != 0):
+            fn1CD3_17C6(); fn1E56_03F5(text_id, ds); fn1F3D_0259(); fn1E56_0388()
+            fn0800_1A13(1); if (continue) fn0800_4DC7(); else w0152 = 1
+```
+
+## What each phase is verified to do (live, 2026-12)
+
+- **Input/dispatch:** arrows reach `fn0800_218F` (cursor move + scroll repaint via `18EF` tile path; cursor label appends to the left panel per press). Space opens the action menu (`0800:2C50`); Enter closes it and repaints. Scancodes: Up `0x48`, Down `0x50`, Left `0x4B`, Right `0x4D`, Space `0x20`, Enter `0x0D`.
+- **Render (Phase 5):** on EGA/VGA (`w4FBA==2`, the constant boot adapter index — NOT a
+  screen mode, see `viewport.md` §w4FBA) the per-frame `06C3` call takes the `245C`
+  text-strip branch every frame (trapped live, zero input; return address proves the
+  path). Tile grid work (`18EF→1AA8/1ACE/1AF4`) composes into the `AC00` 1-bpp plane
+  on cursor/scroll (scroll-correlated 3.8 KB change map); `1CB8` border writes go to
+  `B800` and are invisible in EGA mode. Per-frame status of `18EF` itself (vs
+  event-driven on cursor/scroll) is open; `28EB`/`1E37`/`1DA8`/`0377` stay silent on
+  arrows in adapter-2 mode.
+- **Suspend levels:** `w014A=1` suspends normal refresh (stat/inventory, title,
+  quiz render directly); `w014A=2` suspends everything incl. timers and key
+  dispatch (building transitions; game observed stuck at tile (27,6) with `w014A=2`
+  after consuming building-entry dialog).
+- **w4FBA is constant** (boot adapter index 0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA; only
+  3 writers, all in `0D27` boot). All dynamic layout = `w4FBC` (80px→4px narrow),
+  `tB764`, direct painter calls.
+
+## Subsystem map (who hangs where)
+
+| Loop point | Subsystem | Canonical doc |
+|------------|-----------|---------------|
+| Key dispatch, arrows, SPACE menu | input | `input-navigation.md` |
+| Timer/economy tick, stock tickers | economy | `economy.md` |
+| Ph5 tile grid, borders, blitters, strip/sheet assets | rendering/viewport | `viewport.md` |
+| Ph6 BLD text/opcodes/dispatch | scripts/buildings | `bld-bytecode.md`, story docs |
+| Combat entry (`0x2D`), phases, damage | combat | `combat-system.md` |
+| ANM playback, left-panel graphics | animation | `viewport.md` (135D), `anm-format.md` |
+
+## Open (loop-level)
+
+- `18EF` per-frame vs event-driven (trap with zero input).
+- Composer `2A93` trigger conditions (map entry? scroll-new-tiles?); map-data source addresses for `[0x538A]/[0x539E]` segs.
+- `AC00→A000` commit blit identity; color planes beyond `AC00` plane 0.
+- Whether the stacked cursor labels on repeated arrows are original behavior (reproduces on fresh boot) or a missing-clear bug.

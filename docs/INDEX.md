@@ -18,6 +18,7 @@ should summarise and link here rather than restate.
 | Topic | Canonical doc |
 |-------|---------------|
 | **Engine recovery plan (Westwood engine-first strategy)** | [`engine/README.md`](engine/README.md) |
+| **Main game loop (canonical: phases, gates, live behavior)** | [`engine/main-loop.md`](engine/main-loop.md) |
 | Engine viewport & rendering workflow | [`engine/viewport.md`](engine/viewport.md) |
 | Combat encounter flow (runtime-observed) | [`combat-system.md`](combat-system.md) §22 |
 | Engine input & navigation (runtime) | [`engine/input-navigation.md`](engine/input-navigation.md) |
@@ -52,6 +53,8 @@ should summarise and link here rather than restate.
 - **Engine viewport/rendering** in `story/story-system.md` §17.12 moved to
   **`engine/viewport.md`** (rendering, `w4FBA`/`w4FBC`, borders, pipeline, blitter, main game loop,
   image pipeline) and **`engine/input-navigation.md`** (cursor + keyboard). §17.12 is now a pointer.
+  (2026-12-11: the main loop section has since been extracted to canonical
+  **`engine/main-loop.md`**; `viewport.md` keeps a summary + link.)
 - **`combat-system.md` §12** no longer calls `w4FBA` a "combat state machine" (it is the global
   UI/render mode — see `engine/viewport.md`).
 - **`formats/bld-bytecode.md`** "Memory Map for State Variables" is now a cross-reference; the address

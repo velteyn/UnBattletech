@@ -321,53 +321,25 @@ sets only `DS=0xA400` for the table). So `1AA8/1ACE/1AF4` differ by POSITION
 **Anomaly (open, single sample):** one `1AA8` trip showed `ES=0x3858, BX=0x1` —
 impossible via the deterministic prologue above. Possible mid-function entry or
 alias; needs a re-trip with full context capture before use.
-Next: `1C83` call multiplicity per tile (plane loop?), plane homes 1–3 (all-zero
-at `AC00+0x2000`), `0xA400` runtime mapping, `AC00→A000` commit blit.
+Next: `1C83` call multiplicity per tile (plane loop?), plane homes 1–3 (all zero
+at `AC00+0x2000`; render seg holds no composed planes — 1bpp views are noise only),
+`0xA400` runtime mapping, `AC00→A000` commit blit.
 
-### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
+### Main Game Loop — canonical: [`main-loop.md`](main-loop.md)
 
-The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Code order:
-**Input → Key Dispatch → Timer → Economy → Animation+Render+Border → BLD**.
-
-```
-fn0800_0000(wArg04):
-    fn207F_2FDC(0x30)         // Save segment context
-    fn0800_48B7(0x0F)         // Init state machine (fn0800_1B8E sub-dispatch)
-    while (w0152 == 0):
-        // PHASE 1: INPUT
-        if (fn1F3D_002F() == 0): fn1F3D_0006(1); continue;   // timer decrement, no key
-        else: fn1F3D_0259()                                   // read scancode → wLoc28
-        // PHASE 2: KEY DISPATCH
-        fn0800_2A2B(); fn1E56_0D1D(scancode); fn1E56_0281(4)
-        for (i=0; i<0x015A; i++):
-            if (key != 0x20): fn0800_218F(key)   // arrows/char → scroll + cursor
-            fn0800_051B()                        // unit/map processing, tile render
-            if (wD55C != 0) break
-        fn0800_231D(key)
-        if (key == 0x20): fn0800_2C50()          // Space → action menu
-        // visibility/fog update (bD33D/bD346 guarded)
-        // PHASE 3: TIMER
-        Decrement bD335, bD343/44/45, bD329, bD320/21/22, bD323 (economy, 3-day cycle)
-        // PHASE 4: ECONOMY  (when bD323 wraps 0→0xFF)
-        if (bD310 == 0): fn0800_29F5(); fn1631_1FDF()   // +15 credits display
-        //   + format 3 stock tickers (owned → actual value, else default 110)
-        // PHASE 5: ANIMATION + RENDER + BORDER
-        fn0800_240B()                            // tile animation page swap (w5800 0→1→2)
-        if (0x57FE wraps): fn0800_24C2()         // NPC animation frame (8 slots)
-        if (w014A != 0):
-            fn207F_1314(tA44D, tA44B); fn207F_18EF()   // 13×12 tile grid refresh
-            fn1F3D_06C3()                              // border (w4FBA dispatch)
-        // PHASE 6: BLD/BUILDING
-        if (w014A == 0 || w01A8 != 0):
-            fn1CD3_17C6(); fn1E56_03F5(text_id, ds); fn1F3D_0259(); fn1E56_0388()
-            fn0800_1A13(1); if (continue) fn0800_4DC7(); else w0152 = 1
-```
+The core loop runs while `w0152 == 0`: **Input → Key Dispatch → Timer → Economy →
+Animation+Render+Border → BLD** (`fn0800_0000`; full pseudocode + per-phase live
+notes in `main-loop.md`). Render gate: Phase 5 (`18EF` tile grid + `06C3` border)
+runs when `w014A != 0`; Phase 6 (BLD/text) when `w014A == 0 || w01A8 != 0`.
+Key facts: `w4FBA` is the constant boot adapter index (NOT a screen mode);
+per-frame `06C3` takes the adapter branch (`245C` on EGA); arrows repaint tiles
+via `18EF`, SPACE opens the action menu (`0800:2C50`).
 
 ### Screen Composition Pipeline (3 passes)
 
-1. **Pass 1 — Right panel content** (`fn207F_18EF`): world-map tiles (mode 0, 64 tiles centered on cursor), local tiles (mode 1), or text (mode 2). Reads tile property from seg `246C +0x7AD[tile_index]`; renders a 13×12 grid (`fn207F_1AA8`/`1ACE`/`1AF4`); world-map fog at `0xCB0C`/`0xCAFC`/`0xCB1C`.
+1. **Pass 1 — Right panel content** (`fn207F_18EF`): world-map tiles (64 centered on cursor), local tiles, or text. Reads tile property from seg `246C +0x7AD[tile_index]`; renders a 13×12 grid (`fn207F_1AA8`/`1ACE`/`1AF4`); world-map fog at `0xCB0C`/`0xCAFC`/`0xCB1C`.
 2. **Pass 2 — Left panel border + graphic** (`fn1F3D_06C3`): full border `fn207F_1CB8` (0x32 rows × 0x6C bytes; `tB764==0` 100×54, else 50×108 with 4 side-panel sections), narrow border `fn207F_1D3A`, or text overlay `fn207F_245C`; location graphic via segment 135D.
-3. **Pass 3 — Text/menu overlay** (`fn1E56_03F5`): action menu + dialogue on top; VGA write mode 2 (`out 0x03CE/0x03C4`); char widths by w4FBA (1×/2×/8×); positioned on the left panel's 10-column grid.
+3. **Pass 3 — Text/menu overlay** (`fn1E56_03F5`): action menu + dialogue on top; VGA write mode 2 (`out 0x03CE/0x03C4`); adapter-dependent char widths (1×/2×/8×); positioned on the left panel's 10-column grid.
 
 ### Viewport Clipping (`fn207F_24D7`)
 
