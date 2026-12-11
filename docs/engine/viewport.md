@@ -260,32 +260,30 @@ order is still open (see below).
 > after (leave-no-trace verified). Remaining (cosmetic): per-plane→screen pixel
 > assignment inside the `B800` buffer.
 
-### Viewport content (Pass 1) — tile pipeline, live-trapped 2026-12-11
+### Viewport content (Pass 1) — tile pipeline, composition buffer found (2026-12-11)
 
-`fn207F_18EF` (live entry `0x19FC:0x1B8AF`, prologue bytes verified) paints the 13×12
-tile grid into the render segment per frame: cursor math from `[0A44D]/[0A44B]` builds
-`[09ED]` (screen pos) and `BX = 0x7AD+index` (property pointer), then rows of
-`1AA8`/`1ACE` (odd/even halves selected by cursor bit 0) and `1AF4`. Each painter:
-`DH=[BX]` (property), dispatch on `tB764` — live `2` takes the VGA painters
-(`1C83`/`1BDF`/`1B71`); the `shr/add/mov si,dx` source math is the `tB764≠2` path.
+`fn207F_18EF` (live entry `0x19FC:0x1B8AF`) paints the 13×12 tile grid. Per-tile
+`fn207F_1AA8/1ACE/1AF4` take `DH=[BX]` (property); on this machine (`tB764==2`)
+they take the VGA painters (`1C83`/`1BDF`/`1B71`). Live trap at `1AA8` entry
+(`0x1BA68`): `DH=0xAC`, `BX=0x867`, `DI=0x167`.
 
-Live trap at `1AA8` entry (`0x1BA68`): `DH=0xAC` (property), `BX=0x867`
-(`AC 2F 2F 2C…`), `DI=0x167` (render-seg dest). Non-VGA source math:
-`SI = (DH×128)+[0x26E]`, seg `[0x270]`; live `[0x26E]=0x4614`, `[0x270]=0x2A0F` (stable).
-VGA painter `1C83`: `SI=(DH×32)` (`+0x10`/`+1` by `[0A451]/[0A450]` flags),
-table seg **`0xA400`** (link seg; live reads work, **MCP writes rejected as
-read-only/device memory** — plausibly EMS), 16 rows of stride-2 `movsb`,
-`DI+=0x28`/row. Two tables, same split as borders: `0x2A0F` = CGA/low-path source
-(tile 0 = grass `22 66…`, tile 172 = white/blue building `EE…BB…99…`), `0xA400` =
-EGA/VGA path source.
+**The composition buffer is segment `0xAC00`: a 1-bpp plane, 40 B/row × 200 rows**
+(`ac00-composition-plane0.png` — top band, buildings, roads, separator all legible
+as 1-bit pixels; planes 1–3 at `+0x2000` read all-zero). Dumping `0xAC00` 8 KB
+before/after an arrow-scroll shows ~3.8 KB change; the change map
+(`ac00-scroll-diff.png`) covers exactly the scrolled region — i.e. **arrows
+recompose the tile grid into `AC00` plane 0 via the `18EF→1AA8→1C83` path**
+(`SI=(DH×32)` into the `0xA400` device-resident tile table, 16 stride-2 rows,
+`DI+=0x28`/row). VGA painter `1C83` flags: `+0x10`/`+1` by `[0A451]/[0A450]`;
+table seg `0xA400` (MCP writes rejected as read-only/device memory — plausibly EMS).
+Two tables, same split as borders: `0x2A0F` = CGA/low-path source (tile 0 = grass,
+tile 172 = white/blue building), `0xA400` = EGA/VGA path source.
 
-Corruption tests: red into `0x2A0F` tiles 0 and 0–15 + scroll repaint → **no visible
-change** (screen uses high indices via the VGA table, or the low table is stale);
-red into live property byte `0x867` → **overwritten back to `0xAC` within ~3 s** —
-the property buffer is **recomposed from map data every frame**, so rendering
-follows the map source, not the buffer. Next targets: the composer
-(`fn0800_051B`→`fn0800_2A93` per `world-map.md`), the `0xA400` runtime mapping, and
-`1C83`'s exact plane/bit format.
+Corruption tests: red into `0x2A0F` tiles → no visible effect; red into live
+property byte `0x867` → **overwritten back within ~3 s** — the property buffer is
+recomposed from map data every frame. Next: per-painter dest segments (which
+painter writes which plane/seg), the `AC00→A000` commit blit identity, `0xA400`
+runtime mapping, `1C83` plane/bit format.
 
 ### Map composer (`fn0800_2A93`, driven by `fn0800_051B`) — static map + live gating
 
