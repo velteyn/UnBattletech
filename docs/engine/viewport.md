@@ -298,16 +298,19 @@ cursor-relative `+0x1A/+0x0C`), then paints:
 Entry animation flip: `and al,7Eh; cmp al,7Ch` + `xor [tile],1` toggles the property
 LSB for animated tiles before painting.
 
-Live (adapter 2 = EGA): `28EB` entry (`0x19FC:0x1A090`, file `0x1D998`) armed with an
-exec bp **never tripped** on arrow-repaints — expected, since the composer routes to
-`0377` while `w4FBA==2`. Forcing `w4FBA=0` + arrows still did not trip it (nor
-`1E37`, nor `1DA8`), while `1AA8` (the `18EF` path) trips on arrows: the arrow
-repaint goes through `18EF→1AA8/1ACE` composition, and the render-seg→VRAM commit
-blit that makes it visible is still unidentified (`1E37` does not run per-frame
-idle; `200E`/`0163` and the VGA `1BDF/1B71/1C83` movers are the remaining
-candidates). The `2A93` entry layout + culling + painter routing above stand
-statically decoded; catching `28EB` live needs adapter 0/1/3 (reboot with a
-different adapter answer) or finding its direct (non-`06C3`) callers.
+Live (adapter 2 = EGA): `2A93` entry (`0x17D:0x2A93`, file `0x5E93`) trapped —
+**runs per main-loop spin** (trips within 1 s with zero input, repeatedly; inter-trip
+timing consistent with spin, not frames). But on the peaceful start map **all four
+64-byte arrays (index/X/Y/W at seg `[0x538A]=0x2A0F` + `0xD457/D497/D4D7/D517`)
+read all-zero**, so every entry culls out and neither painter fires — which is why
+`0377` (entry `0x1A337`, bytes-verified), `28EB` (file `0x1BCC1` → live `0x1A091`),
+`1E37` (one caller: map-entry math, not per-frame) and `1DA8` all stay silent on
+arrows in both modes, while `1AA8` (the `18EF` path) trips on arrows. Net: `2A93`
+is an object/entity painter (units/markers/animated tiles), NOT the base map —
+base map = `18EF` path. The `0377` args (dst seg `0xAC00`) and the `28EB` 9-site
+call census stand statically decoded. Open: what populates the table (combat the
+prime suspect — E4 staging), `28EB` under a non-2 adapter (reboot with answer
+1/2/4), full-pass `0377` arg decode.
 
 **Per-painter destinations (2026-12-11): all three inherit ONE ES per pass.**
 Live prologue bytes at `18EF` entry (`0x1B8AF`, trip-verified) prove the order:
