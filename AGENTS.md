@@ -120,9 +120,9 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 | 0x06 | SHOW_PLAYER_ITEMS | Find owned items, populate C618[0..2] for sale UI |
 | 0x07 | BUY_ITEM_BULK | Buy via strategy (GetBuyPrice) |
 | 0x08 | SELL_ITEM_BULK | Sell via strategy (GetSellPrice) |
-| 0x09 | REPAIR_ARMOR | ⚠️ label was HOSPITAL_HEAL — binary `1CD3:09C7` restores `C622` to the `4DDB` max via `fn0FDC_13DE` (armour repair; price table `[0x4F44]/[0x4F46]` indexed by `w0178`/`w0168`, 32-bit funds check vs `tD372:tD370`, success flag `bD317`, price display `fn1631:1FDF` — decoded 2026-12-11). Heal-4-units claim unverified; people-healing is case `0x17`. Rebuild mapping needs review (Track 2: mirror price-table + funds-check + flag, not just the restore) |
+| 0x09 | REPAIR_ARMOR | ⚠️ label was HOSPITAL_HEAL — binary `1CD3:09C7` restores `C622` to the `4DDB` max via `fn0FDC_13DE` (armour repair; price table `[0x4F26]/[0x4F28]` indexed by `w0178`/`w0168` (corrected 2026-12-11: `0x4F44/0x4F46` is 0x0B's table), 32-bit funds check vs `tD372:tD370`, success flag `bD317`, price display `fn1631:1FDF` — decoded 2026-12-11). Heal-4-units claim unverified; people-healing is case `0x17`. Rebuild still implements the old flat-50 hospital heal — replacing it is open Track-2 work. |
 | 0x0A | SHOW_CREDITS | Emits `CreditsDisplayed` event with credit balance |
-| 0x0B | BUY_WITH_UNIT_SEL | Buy + select unit slot (bD31A) |
+| 0x0B | BUY_WITH_UNIT_SEL | Buy + select unit slot (index from `w0198` +`w01A8/w01B8` by `bD318`, price dx:ax from **`[0x4F44]/[0x4F46]`** (2026-12-11: this is 0x0B's table, not 0x09's), 32-bit funds check, deduct, `bD317=1`, `fn1631_1FDF` display, equip via `fn0FDC_15E6`. Rebuild does shop price only — Track-2 gap. |
 | 0x0C | CLOSE_ACTION | Returns null (no mode change) — BLD script continues |
 | 0x0D | EQUIPMENT_MENU | Reset bD31A to 0 |
 | 0x0E | COUNT_UNIT_SLOTS | Count active units → bD31A |
