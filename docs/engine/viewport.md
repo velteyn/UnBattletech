@@ -200,9 +200,10 @@ Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations a
 
 Source `BTBORDER.CMP` decodes to only ~451 content pixels, so the full frame is
 **assembled at runtime**: the loader (`fn1F3D_063B`→`fn1F3D_049D`) places a **44 px-wide
-strip of 1-byte-per-pixel EGA graphics** in the render segment at `0x2471`
-(176 rows, blank row 176; see `border-strip-live.png`, extracted live from
-`0x1DE9:0x2471`). Row census (offsets relative to strip start):
+strip of 1-byte-per-pixel EGA graphics** in the render segment at base `0x244B`
+(= `049D` dest; 176 rows of 44 from marker `0x2471`, blank row 176;
+see `border-strip-live.png`, extracted live from
+`0x1DE9:0x244B`). Row census (offsets relative to strip start):
 
 | Rows | Content | Screen match |
 |------|---------|--------------|
@@ -226,28 +227,22 @@ order is still open (see below).
 > **Open (walk mechanics):** `fn207F_1CB8` reads with `SI+=0x34` (52) and copies
 > `0x6C` (108) bytes per step, while strip rows are 44 px — so the copy windows
 > overlap and the plane distribution (`DI/+8084/+16276/+24468`, net `DI−0x80`/iter)
-> is not yet modeled; the Python emulation produced negative `DI` (wrap).
-> **LIVE-TRAP UPDATE (2026-12-11, dispatch half CLOSED):** MCP execution
-> breakpoints ARE functional (`Already paused` is the trip signal; GDB watchpoints
-> are not — the stub reports host addresses). Round 1: bp @ `06C3` fired on a stale
-> byte (`0x19264`, second byte of `xor ax,ax` — instruction-middle bps never fire),
-> while bp @ `245C` entry (`0x1C41C`) tripped twice (menu-close AND idle, zero input
-> the second time). Return address on `245C`'s stack = `0x18BA:0x06F1` = linear
-> `0x19291` = `06C3+0x2D` = the instruction after 06C3's `245C` call — conclusive.
-> Round 2 with the corrected bp (`0x19263` = `33 C0…`) trips immediately with zero
-> input: **the per-frame render loop calls `06C3`, which (live `w4FBA==2`, stable
-> across minutes) takes the `245C` text-overlay branch every frame.** Live
-> addresses: `06C3` entry `0x19263` (module runtime seg `0x18BA`), `207F` module
-> runtime seg `0x19FC` (`call 19FC:2FDC/245C/1D3A/1CB8`), render seg `0x1DE9`.
-> Practical mapping rule that worked throughout: **live_linear = file_offset −
-> 0x1C30** (= link_phys + `0x17D0`); Reko pseudo-segment labels need a per-module
-> file-seg correction (`−0x800`, e.g. file-seg `0x187F` → link label `207F`), so
-> resolve by byte signature, never by label arithmetic. Also unresolved: `1CB8`
-> targets `ES=0xB800` (CGA address) while the live mode is EGA `0x0D` (VRAM `0xA000`
-> planar) — the visible frame may actually be committed by the `fn1F3D_049D` tail
-> (`fn207F_0163`, width `0x50`/`0x04` by `w4FBC`) or the `ES=0xA000` painters
-> (`1D3A`/`1E37`). The strip→screen *asset* map above stands regardless; only the
-> copy path needs a live write-trap to close.
+> **WALK CLOSED (2026-12-11, live trap + corruption test):** forced `w4FBA=0`,
+> trapped `1CB8` at entry (`0x19FC:0x1CB8` = linear `0x1BC78`) AND at loop exit
+> (`0x1BCF4`, +0x7C): finals `SI 0x247F→0xA17F` (+0x7D00 = 200 copies × (`0x6C`
+> auto-inc + `0x34`)), `DI 0x34→0x1F74` (net +0xA0/iter = 4×`0x6C` + 3×`0x1F94` −
+> `0x5FCC`), `DX 50→0`, `CX=0` — the static walk predicts these exactly (the early
+> mismatch was forgetting `rep movsw` auto-increment). Destinations land `0x2000`
+> apart = 4 EGA planes @ `B800`. Strip grid: base `0x244B` (= `049D` dest), 44-byte
+> rows, edge feature at row+38. **Corruption test:** wrote 64× `0x0C` (bright red)
+> into the strip's gray-edge rows, held `w4FBA=0` for 4 s of frames (mode verified
+> held) → **zero changed pixels** in the border (469 diffs all map-area starfield
+> twinkle, border rows/cols all clean). So in EGA mode `0x0D`, `1CB8`'s `B800`
+> writes never reach the display — it is the CGA-compat painter (`tB764==0` branch
+> targets real CGA VRAM); the visible frame is committed once by the `A000` path
+> (`049D` tail `0163` at load/map-entry) and persists. Bytes + mode flag restored
+> after (leave-no-trace verified). Remaining (cosmetic): per-plane→screen pixel
+> assignment inside the `B800` buffer.
 
 ### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
 
