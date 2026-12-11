@@ -23,8 +23,9 @@ the render pass; it is **not** changed during gameplay. Dynamic viewport changes
 
 ## Period advertisement reference
 
-`advert-1988-viewport-modes.png` (repo root of this folder's history: a
-contemporary magazine ad) shows all five screen regions in one composite,
+`advert-1988-viewport-modes.png` (a contemporary magazine ad, released as
+public advertising at the time — kept as a layout reference with no
+reproducibility concerns given its age and purpose) shows all five screen regions in one composite,
 matching the layout decoded above:
 
 - Left column: portrait/dialogue panel over cockpit view = the 80 px
