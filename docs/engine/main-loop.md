@@ -77,7 +77,7 @@ fn0800_0000(wArg04):
 
 ## Open (loop-level)
 
-- `18EF` per-frame vs event-driven (trap with zero input).
+- `18EF` runs without input (exec-bp trip, zero input, <8 s — per-spin or timer-driven, not key-gated).
 - Composer `2A93` table population (combat suspected — E4 staging).
 - Color planes beyond the committed strip; stacked cursor labels (original or missing-clear bug?).
 - Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, byte-identical strip copy `AC00→A000` cols 13–39 (5400/5400).

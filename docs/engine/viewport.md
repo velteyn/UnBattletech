@@ -321,9 +321,13 @@ sets only `DS=0xA400` for the table). So `1AA8/1ACE/1AF4` differ by POSITION
 (`tB764==2`) everything composes into `AC00:DI`. Verified live entries:
 `1AA8=0x1BA68` (trip), `1AF4=0x1BAB4` (prologue bytes), `1ACE=0x1BA8E`
 (file-map + shared prologue shape; r2 `fcn.0001a2be/0001a2e4`).
-**Anomaly (open, single sample):** one `1AA8` trip showed `ES=0x3858, BX=0x1` —
-impossible via the deterministic prologue above. Possible mid-function entry or
-alias; needs a re-trip with full context capture before use.
+**Anomaly (open, single sample, narrowed 2026-12-11):** one `1AA8` trip showed
+`ES=0x3858, BX=0x1` — impossible via the deterministic prologue above (live-byte
+order verified: `DS=render` forced before `mov es,ax`, so ES ∈ {render, AC00}).
+Exhausted: no fall-through into `1AA8` (`retf` precedes all three entries), zero
+far callers, zero near jumps into it, all 6 near-callers verified inside `18EF`'s
+body (r2 call-graph), single `18EF` prologue in file. Remaining: re-trip with full
+context capture (ES/DS/BX/DH + stack retaddr + tB764 re-read at trip).
 Next: `1C83` call multiplicity per tile (plane loop?), plane homes 1–3 (all zero
 at `AC00+0x2000`; render seg holds no composed planes — 1bpp views are noise only),
 `0xA400` runtime mapping, `AC00→A000` commit blit.
