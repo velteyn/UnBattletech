@@ -1684,6 +1684,28 @@ Phase 4: Unit kill handler (conditionally)
       └─ Mark unit slot as 0xFF (dead) in combat segment
 ```
 
+#### 7.14.3 Location→linked-slot map + `wE484` writer (`1631:1122`, verified)
+
+`fn1631_1122` maps a hit-location byte to a linked slot id, and is the
+**previously unknown writer of `wE484`** (closes the §7.14.2 open item):
+
+```
+if (0x11 <= loc <= 0x18)  return loc + 11;   // 0x1C..0x23
+switch (loc) {
+  case 0x19: return 0x1D;
+  case 0x1A: return 0x20;
+  case 0x1B: return 0x22;
+  case 0x1C: case 0x1E: return 0x12;
+  case 0x1D: case 0x22: return 0x15;
+  case 0x1F: case 0x20: Mem[0x55B2]:wE484 = 1; return <stale>;  // NO value set!
+  case 0x21: case 0x23: return 0x17;
+}
+```
+
+Quirk: the `0x1F/0x20` branch writes `wE484 = 1` and falls through to `return`
+without setting a value (uninitialized stack slot in Reko's rendering — the
+asm just doesn't write one). Callers must not use the return on that path.
+
 #### 7.15 Facing / Firing Arcs — NOT IMPLEMENTED in Combat
 
 **File:** All combat source files (GeneratedCode10-19.cs)
@@ -1747,6 +1769,36 @@ Weapon definition records have stride 0x11 (17 bytes per weapon). The targeting 
 - The 9 body-part pairs are for critical hit grid propagation, NOT weapon mount processing
 - No torso twist / facing arc / rear arc rules exist
 - Movement direction only affects pathfinding, not weapon availability
+
+### 7.16 183B support family — actuator MP, prop resolver, placement (verified 2026-12-11)
+
+**`183B:22BC` actuator damage → movement-MP reduction** (Reko `fn183B_22BC`,
+verified body): base `t3770` = story `aC748[slot].b000D` (or `.b000E` when
+`wArg06 == 0x02`); if neither actuator byte (`b0000`/`b0001`) has bit `0x08`
+set → `t3770 = 1`; else halve `t3770` (+1 if `b000D` bit 0), then −1 per clear
+bit among 4/2/1 of **each** actuator byte (floor 1 while `w377C` set); then
+`t3770 -= [0x55EA][slot+110] / 5`, zeroed if that table byte minus… (`+110 ==
+0x1E` forces 0). `t3770` is decremented per step by the mover, so this is a
+**discrete MP cut from actuator/crit damage — heat-independent**. It does NOT
+contradict §24.3 (heat's proven numeric effect stays the to-hit penalty); no
+heat-pool input exists in this path.
+
+**`183B:273D` prop-index → mech-record location resolver** (verified): index
+`wArg06` through thresholds `0x3A/0x41/0x48/0x4F/0x51/0x53/0x55` → location
+byte default `0x1C`, steps `0x1D`, `33`, `0x22`, `0x1E`, `0x23`, `0x20`,
+`0x1F`; returns `aC79F[slot].b0000 == 200 ? 1 : mech_record[slot*0x7D +
+location] + 0xC724` (story `+0x11..+0x23` aux band). Read-only probe helper
+for the `fn0DAB_0002` ammo-prop pass; the `200`-test is an early-out whose
+narrative meaning is open.
+
+**`183B:2231` actuator bit-3 weapon-11 path** (verified shape, role inferred):
+if both actuator bytes' bit 3 are set, a weapon-11 special path runs
+(`fn1543_07CB(..., 0x20, 11)` + pushes); else the `0x3CE0` text path runs and
+`[ds:22052].w00C8 = 0x04` is stored. Treat the "weapon-11" reading as inference.
+
+**`183B:2835` unit-map placement scan** (verified shape): 3×3 walk
+(`< 0x03` both axes, `di = base + row*3`), per cell `table [0x53D8]:0x0170[di*4]`
+gated on `!= 0x90`, accepted cells call `fn0800_2DA8` (combat unit placement).
 
 ---
 
@@ -2354,8 +2406,14 @@ if (hp > dmg): hp -= dmg  else: hp = 0                      # overflow/spill kil
   `JLE` at `1000:3F7A` skips the `SAR` for types 0–1). Display/repair path `0000:501B`
   resolves the name via far-ptrs (`seg 53F2:0x4E8A/0x4E8C`) and the max via `53F8:4DDB[type]`
   vs current `+0x0E` (`0000:513D/51C1`). Shop buy (`fn1CD3` case `0x09`, `1CD3:09C7→0A1E`)
-  passes `(type=menu sel, value=4DDB[type])` to the equip-swap `fn0FDC_13DE`; enemy
-  generation (`fn0DAB_0C8F`, `0DAB:0EC2`) rolls `C621=RNG&3` (types 0–3 only) and
+  passes `(type=menu sel, value=4DDB[type])` to the equip-swap `fn0FDC_13DE`.
+  **Price gate (decoded 2026-12-11, `fn1CD3` case `0x09`):** index = `[0x56B6]:w0178`
+  (or `:w0168` if `bD316≠0`); price = 32-bit `dx:ax` from table `[0x4F44]/[0x4F46]`
+  at that index; 32-bit funds check `tD372:tD370 >= price`, deduct on success,
+  set `bD317=1`; price display via `fn1631_1FDF`; armour restore proper via
+  `fn0FDC_13DE(slot, [...+0x4DDB])`. Rebuild mapping review (Track 2) stays open
+  until the rebuild mirrors price-table + funds-check + success flag, not just
+  the restore call. Enemy  generation (`fn0DAB_0C8F`, `0DAB:0EC2`) rolls `C621=RNG&3` (types 0–3 only) and
   `C622=fn0800_19DD+fn0800_19DD` (`19DD`=2D6, so 4–24); recruit/new-game zero the
   fields (`fn11B8_0D58`, `0170:4F07`). Saves confirm: `GAME1` P1 type 2/val 40 (full
   Flak Suit), `GAME5` P1/P2 type 2/val 40, enemies types 0–3 with partial values.
@@ -2516,7 +2574,9 @@ occasionally relieved.
 - The penalty also feeds `penalty / 5` into combat state (`[0x5624]:0x4592`) and, at the **cap (30)**,
   a message path is taken (`0x3BCA`); separate **overheat text** paths exist (`0x3BF3`).
 - No **shutdown**, no explicit **movement-MP** reduction were found — heat's proven effect is the
-  to-hit penalty (+ the message/flag paths above).
+  to-hit penalty (+ the message/flag paths above). (Actuator/crit damage DOES cut
+  movement points via a separate, heat-independent path — `183B:22BC`, §7.16.
+  That mechanism reads actuator bytes, not heat pools, so it leaves this finding intact.)
 
 ### 24.4 Heat sinks — present but NOT modelled
 Heat sinks exist as a mech field (`+0x27`/`+0x28`, `EngineHeatSinks`) and as a critical-slot item

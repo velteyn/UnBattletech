@@ -52,6 +52,31 @@ assets/liabilities ratio (DefHes 2.19) — no price shown.
   never `0x77`/`0x70` this session). DF1/DF2 are independent source-table words (row e4 proves
   it: `DF1=0x0C11 ≠ Price 0x0C66`); rows 0–2 coinciding is source-table content, not aliasing.
 
+## Cadet allowance tick (decoded 2026-12-11)
+
+`fn0800_29F5` composes the 16-bit threshold `ax = bD33F | (bD340 << 8)`;
+`fn0800_4DC7` (new-game path) inits `bD33F = 0x32`, `bD340 = 0x00` (= 50).
+Each tick compares wealth `= tD370 + (tD37C + (dwD374 + dwD378))` (credits +
+all three holdings) against the threshold; if wealth is lower, `tD370 += 0x0F`
+(+15 cr). So the allowance fires while total wealth (not just credits) stays
+under the `0x32`-init threshold — this is the decoded form of the +15 rule
+(story-system §17.11). Re-verify against a live tick before wiring into the
+rebuild (threshold source `bD33F/bD340` is written once at new-game; mid-game
+writes, if any, are open).
+
+## Movement-script consumer (decoded 2026-12-11, `fn0800_24C2`)
+
+Consumes the `0x2A`-saved bytes (`D398/D399`, see Case-code findings): on
+`aD399` countdown expiry, `(aD398 >> 4)` indexes the coordinate tables
+`[0x53CA]:0x4564` / `[0x53CC]:17814` → writes arrival `0x4024/0x4056[i]`
+(combat-map X/Y); then re-arms with `RNG & 0x1F` and shifts
+`aD398 = aD398 << 4 | [table3768]:[RNG&7] + 14184`. So **D398 high nibble =
+destination index, low nibble = direction/step; D399 = countdown**. The else
+branch does nibble-masked cursor rounding (`tA44B & 0x0F70`, `tA44D & 0xF070`
+via `fn0800_191B`). Directly relevant to scripted staging
+(`docs/tools/staging-triggers.md`): this is the consumer that turns the
+scripted bytes into map movement.
+
 ## Rebuild bugs filed (not fixed)
 
 1. `SavePositions` (case `0x2A`) does `CursorY++` **per iteration** — original increments **once**
@@ -97,3 +122,8 @@ assets/liabilities ratio (DefHes 2.19) — no price shown.
 - Finance block `D55D` bytes (+5 `150`, +14 `146`) meaning; price/DF source-table identities.
 - Rows 3–7 roles; `0x380A`-style gaps n/a here; economy tick location/timing (B10).
 - Re-entry produced **zero** table diffs — under what condition does `0x2B` (or any refresh) run?
+- **`fn0DAB_094B` credit *addition* anomaly (decoded shape 2026-12-11, role OPEN):**
+  per-unit loop adds `max(2, Σ over counted units after the first of (RNG&0x0F)+3)`
+  to `D370` (**`+=`, not a deduction** — Reko `fn0DAB_094B`). A fee would subtract;
+  this reads like a payout/award path whose trigger condition is not yet mapped.
+  Do not model as a fee.
