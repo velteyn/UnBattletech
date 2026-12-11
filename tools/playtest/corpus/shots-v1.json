@@ -1,1 +1,1450 @@
-{"meta": {"tool": "replay_corpus.py build", "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306", "n": 68, "note": "observed values executed from shipped bytes; replay with check (mirror-only)"}, "records": [{"kind": "rng", "seed": [4, 3, 2], "n": 48, "draws": [4, 141, 88, 144, 176, 40, 245, 184, 217, 231, 101, 159, 21, 62, 247, 171, 244, 56, 152, 197, 112, 157, 4, 151, 225, 165, 120, 232, 92, 255, 93, 235, 126, 40, 187, 2, 63, 227, 136, 55, 253, 178, 65, 145, 42, 208, 226, 100], "state_after": [32, 68, 244]}, {"kind": "rng", "seed": [145, 184, 155], "n": 48, "draws": [185, 6, 54, 240, 175, 120, 98, 12, 125, 73, 74, 248, 198, 150, 160, 135, 109, 234, 76, 84, 78, 238, 228, 212, 39, 136, 242, 21, 210, 88, 207, 33, 156, 215, 216, 139, 139, 217, 212, 155, 174, 16, 7, 28, 177, 166, 174, 172], "state_after": [48, 156, 180]}, {"kind": "die", "seed": [4, 3, 2], "n": 24, "draws": [5, 6, 1, 1, 1, 1, 6, 1, 2, 6, 6, 4, 5, 1, 1, 6, 1, 6, 5, 2, 6, 1, 1, 5], "state_after": [41, 117, 205]}, {"kind": "die", "seed": [145, 184, 155], "n": 24, "draws": [2, 1, 1, 3, 5, 6, 2, 3, 1, 1, 6, 3, 5, 5, 5, 5, 1, 3, 6, 3, 1, 2, 5, 1], "state_after": [78, 150, 12]}, {"kind": "d6", "seed": [4, 3, 2], "n": 16, "draws": [11, 2, 2, 7, 8, 10, 6, 7, 7, 7, 7, 6, 10, 5, 7, 7], "state_after": [47, 210, 137]}, {"kind": "d6", "seed": [145, 184, 155], "n": 16, "draws": [3, 4, 11, 5, 2, 9, 10, 10, 4, 9, 3, 6, 8, 7, 5, 7], "state_after": [130, 51, 150]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 17, "base": 17, "fallback": 21, "observed": 17, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 18, "base": 17, "fallback": 21, "observed": 17, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 19, "base": 17, "fallback": 21, "observed": 17, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 20, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 21, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 22, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 23, "base": 17, "fallback": 21, "observed": 19, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 24, "base": 17, "fallback": 21, "observed": 19, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 25, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 26, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 27, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [4, 3, 2], "bx": 0, "link": 255, "base": 17, "fallback": 21, "observed": 24, "state_after": [129, 12, 9]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 0, "linkbyte": 17, "observed": 19, "quotient": 3, "q3103": 3, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 0, "linkbyte": 27, "observed": 19, "quotient": 5, "q3103": 5, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 3, "linkbyte": 17, "observed": 19, "quotient": 3, "q3103": 3, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 3, "linkbyte": 27, "observed": 19, "quotient": 5, "q3103": 5, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 4, "linkbyte": 17, "observed": 19, "quotient": 3, "q3103": 3, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 4, "linkbyte": 27, "observed": 19, "quotient": 5, "q3103": 5, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 7, "linkbyte": 17, "observed": 19, "quotient": 3, "q3103": 3, "state_after": [2, 6, 4]}, {"kind": "kick", "seed": [4, 3, 2], "slot": 7, "linkbyte": 27, "observed": 19, "quotient": 5, "q3103": 5, "state_after": [2, 6, 4]}, {"kind": "kick-gate", "seed": [4, 3, 2], "observed": 51966, "mem_q3103": 51966, "state_after": [4, 3, 2]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 1, "dmg": 5, "flag": 1, "observed": 5, "state_after": [4, 3, 2]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 2, "dmg": 2, "flag": 2, "observed": 4, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 3, "dmg": 5, "flag": 3, "observed": 20, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 4, "dmg": 2, "flag": 4, "observed": 10, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 5, "dmg": 5, "flag": 5, "observed": 30, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 6, "dmg": 2, "flag": 6, "observed": 20, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 7, "dmg": 5, "flag": 7, "observed": 75, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 8, "dmg": 2, "flag": 8, "observed": 40, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 0, "dmg": 5, "flag": 5, "observed": 30, "state_after": [129, 12, 9]}, {"kind": "cluster", "seed": [4, 3, 2], "idx": 7, "dmg": 5, "flag": 5, "observed": 30, "state_after": [129, 12, 9]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 17, "base": 17, "fallback": 21, "observed": 22, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 18, "base": 17, "fallback": 21, "observed": 22, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 19, "base": 17, "fallback": 21, "observed": 22, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 20, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 21, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 22, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 23, "base": 17, "fallback": 21, "observed": 24, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 24, "base": 17, "fallback": 21, "observed": 24, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 25, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 26, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 27, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "hitloc", "seed": [145, 184, 155], "bx": 0, "link": 255, "base": 17, "fallback": 21, "observed": 19, "state_after": [121, 137, 177]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 0, "linkbyte": 17, "observed": 24, "quotient": 3, "q3103": 3, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 0, "linkbyte": 27, "observed": 24, "quotient": 5, "q3103": 5, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 3, "linkbyte": 17, "observed": 24, "quotient": 3, "q3103": 3, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 3, "linkbyte": 27, "observed": 24, "quotient": 5, "q3103": 5, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 4, "linkbyte": 17, "observed": 24, "quotient": 3, "q3103": 3, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 4, "linkbyte": 27, "observed": 24, "quotient": 5, "q3103": 5, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 7, "linkbyte": 17, "observed": 24, "quotient": 3, "q3103": 3, "state_after": [200, 113, 54]}, {"kind": "kick", "seed": [145, 184, 155], "slot": 7, "linkbyte": 27, "observed": 24, "quotient": 5, "q3103": 5, "state_after": [200, 113, 54]}, {"kind": "kick-gate", "seed": [145, 184, 155], "observed": 51966, "mem_q3103": 51966, "state_after": [145, 184, 155]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 1, "dmg": 5, "flag": 1, "observed": 5, "state_after": [145, 184, 155]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 2, "dmg": 2, "flag": 2, "observed": 2, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 3, "dmg": 5, "flag": 3, "observed": 10, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 4, "dmg": 2, "flag": 4, "observed": 4, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 5, "dmg": 5, "flag": 5, "observed": 10, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 6, "dmg": 2, "flag": 6, "observed": 6, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 7, "dmg": 5, "flag": 7, "observed": 25, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 8, "dmg": 2, "flag": 8, "observed": 12, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 0, "dmg": 5, "flag": 5, "observed": 10, "state_after": [121, 137, 177]}, {"kind": "cluster", "seed": [145, 184, 155], "idx": 7, "dmg": 5, "flag": 5, "observed": 10, "state_after": [121, 137, 177]}]}
+{
+ "meta": {
+  "tool": "replay_corpus.py build",
+  "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+  "n": 72,
+  "note": "observed executed from shipped bytes; 4 live-battle shot records (2026-12-11 direct-implant staging) appended by hand with rng-pinned observations; draw/site attribution open, see notes"
+ },
+ "records": [
+  {
+   "kind": "rng",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "n": 48,
+   "draws": [
+    4,
+    141,
+    88,
+    144,
+    176,
+    40,
+    245,
+    184,
+    217,
+    231,
+    101,
+    159,
+    21,
+    62,
+    247,
+    171,
+    244,
+    56,
+    152,
+    197,
+    112,
+    157,
+    4,
+    151,
+    225,
+    165,
+    120,
+    232,
+    92,
+    255,
+    93,
+    235,
+    126,
+    40,
+    187,
+    2,
+    63,
+    227,
+    136,
+    55,
+    253,
+    178,
+    65,
+    145,
+    42,
+    208,
+    226,
+    100
+   ],
+   "state_after": [
+    32,
+    68,
+    244
+   ]
+  },
+  {
+   "kind": "rng",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "n": 48,
+   "draws": [
+    185,
+    6,
+    54,
+    240,
+    175,
+    120,
+    98,
+    12,
+    125,
+    73,
+    74,
+    248,
+    198,
+    150,
+    160,
+    135,
+    109,
+    234,
+    76,
+    84,
+    78,
+    238,
+    228,
+    212,
+    39,
+    136,
+    242,
+    21,
+    210,
+    88,
+    207,
+    33,
+    156,
+    215,
+    216,
+    139,
+    139,
+    217,
+    212,
+    155,
+    174,
+    16,
+    7,
+    28,
+    177,
+    166,
+    174,
+    172
+   ],
+   "state_after": [
+    48,
+    156,
+    180
+   ]
+  },
+  {
+   "kind": "die",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "n": 24,
+   "draws": [
+    5,
+    6,
+    1,
+    1,
+    1,
+    1,
+    6,
+    1,
+    2,
+    6,
+    6,
+    4,
+    5,
+    1,
+    1,
+    6,
+    1,
+    6,
+    5,
+    2,
+    6,
+    1,
+    1,
+    5
+   ],
+   "state_after": [
+    41,
+    117,
+    205
+   ]
+  },
+  {
+   "kind": "die",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "n": 24,
+   "draws": [
+    2,
+    1,
+    1,
+    3,
+    5,
+    6,
+    2,
+    3,
+    1,
+    1,
+    6,
+    3,
+    5,
+    5,
+    5,
+    5,
+    1,
+    3,
+    6,
+    3,
+    1,
+    2,
+    5,
+    1
+   ],
+   "state_after": [
+    78,
+    150,
+    12
+   ]
+  },
+  {
+   "kind": "d6",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "n": 16,
+   "draws": [
+    11,
+    2,
+    2,
+    7,
+    8,
+    10,
+    6,
+    7,
+    7,
+    7,
+    7,
+    6,
+    10,
+    5,
+    7,
+    7
+   ],
+   "state_after": [
+    47,
+    210,
+    137
+   ]
+  },
+  {
+   "kind": "d6",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "n": 16,
+   "draws": [
+    3,
+    4,
+    11,
+    5,
+    2,
+    9,
+    10,
+    10,
+    4,
+    9,
+    3,
+    6,
+    8,
+    7,
+    5,
+    7
+   ],
+   "state_after": [
+    130,
+    51,
+    150
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 17,
+   "base": 17,
+   "fallback": 21,
+   "observed": 17,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 18,
+   "base": 17,
+   "fallback": 21,
+   "observed": 17,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 19,
+   "base": 17,
+   "fallback": 21,
+   "observed": 17,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 20,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 21,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 22,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 23,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 24,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 25,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 26,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 27,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "bx": 0,
+   "link": 255,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 0,
+   "linkbyte": 17,
+   "observed": 19,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 0,
+   "linkbyte": 27,
+   "observed": 19,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 3,
+   "linkbyte": 17,
+   "observed": 19,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 3,
+   "linkbyte": 27,
+   "observed": 19,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 4,
+   "linkbyte": 17,
+   "observed": 19,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 4,
+   "linkbyte": 27,
+   "observed": 19,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 7,
+   "linkbyte": 17,
+   "observed": 19,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "slot": 7,
+   "linkbyte": 27,
+   "observed": 19,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    2,
+    6,
+    4
+   ]
+  },
+  {
+   "kind": "kick-gate",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "observed": 51966,
+   "mem_q3103": 51966,
+   "state_after": [
+    4,
+    3,
+    2
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 1,
+   "dmg": 5,
+   "flag": 1,
+   "observed": 5,
+   "state_after": [
+    4,
+    3,
+    2
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 2,
+   "dmg": 2,
+   "flag": 2,
+   "observed": 4,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 3,
+   "dmg": 5,
+   "flag": 3,
+   "observed": 20,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 4,
+   "dmg": 2,
+   "flag": 4,
+   "observed": 10,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 5,
+   "dmg": 5,
+   "flag": 5,
+   "observed": 30,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 6,
+   "dmg": 2,
+   "flag": 6,
+   "observed": 20,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 7,
+   "dmg": 5,
+   "flag": 7,
+   "observed": 75,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 8,
+   "dmg": 2,
+   "flag": 8,
+   "observed": 40,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 0,
+   "dmg": 5,
+   "flag": 5,
+   "observed": 30,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "idx": 7,
+   "dmg": 5,
+   "flag": 5,
+   "observed": 30,
+   "state_after": [
+    129,
+    12,
+    9
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 17,
+   "base": 17,
+   "fallback": 21,
+   "observed": 22,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 18,
+   "base": 17,
+   "fallback": 21,
+   "observed": 22,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 19,
+   "base": 17,
+   "fallback": 21,
+   "observed": 22,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 20,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 21,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 22,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 23,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 24,
+   "base": 17,
+   "fallback": 21,
+   "observed": 24,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 25,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 26,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 27,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "hitloc",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "bx": 0,
+   "link": 255,
+   "base": 17,
+   "fallback": 21,
+   "observed": 19,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 0,
+   "linkbyte": 17,
+   "observed": 24,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 0,
+   "linkbyte": 27,
+   "observed": 24,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 3,
+   "linkbyte": 17,
+   "observed": 24,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 3,
+   "linkbyte": 27,
+   "observed": 24,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 4,
+   "linkbyte": 17,
+   "observed": 24,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 4,
+   "linkbyte": 27,
+   "observed": 24,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 7,
+   "linkbyte": 17,
+   "observed": 24,
+   "quotient": 3,
+   "q3103": 3,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "slot": 7,
+   "linkbyte": 27,
+   "observed": 24,
+   "quotient": 5,
+   "q3103": 5,
+   "state_after": [
+    200,
+    113,
+    54
+   ]
+  },
+  {
+   "kind": "kick-gate",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "observed": 51966,
+   "mem_q3103": 51966,
+   "state_after": [
+    145,
+    184,
+    155
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 1,
+   "dmg": 5,
+   "flag": 1,
+   "observed": 5,
+   "state_after": [
+    145,
+    184,
+    155
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 2,
+   "dmg": 2,
+   "flag": 2,
+   "observed": 2,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 3,
+   "dmg": 5,
+   "flag": 3,
+   "observed": 10,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 4,
+   "dmg": 2,
+   "flag": 4,
+   "observed": 4,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 5,
+   "dmg": 5,
+   "flag": 5,
+   "observed": 10,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 6,
+   "dmg": 2,
+   "flag": 6,
+   "observed": 6,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 7,
+   "dmg": 5,
+   "flag": 7,
+   "observed": 25,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 8,
+   "dmg": 2,
+   "flag": 8,
+   "observed": 12,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 0,
+   "dmg": 5,
+   "flag": 5,
+   "observed": 10,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "kind": "cluster",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "idx": 7,
+   "dmg": 5,
+   "flag": 5,
+   "observed": 10,
+   "state_after": [
+    121,
+    137,
+    177
+   ]
+  },
+  {
+   "id": "live_srm2_miss_r1",
+   "kind": "shot",
+   "source": "EGA live battle 2026-12-11, implanted 2xWASP closing round (srm_contact2->srm_r3), enemy WASP SRM2",
+   "rng_before": [
+    97,
+    51,
+    33
+   ],
+   "rng_after": [
+    16,
+    50,
+    158
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "hit": false,
+   "note": "TN-fail: text 'uses a SRMissile2 on Jason's Mech. Missed!'. Same round: enemy ML missed, human Rifle no-result (humans never damage). Proves implanted WASPs fire live SRM2s; TN gate works. Draws unassigned (site order open)."
+  },
+  {
+   "id": "live_ml_hit_r1",
+   "kind": "shot",
+   "source": "same battle, round srm_r3->srm_r4 (rng 10 32 9e -> 7e 47 30): enemy Med Laser",
+   "rng_before": [
+    16,
+    50,
+    158
+   ],
+   "rng_after": [
+    126,
+    71,
+    48
+   ],
+   "weapon": "Med Laser",
+   "hit": true,
+   "hitloc": 23,
+   "note": "Text 'Med Laser ... Hit Right Torso' (loc6, story 0x17). Round combined delta loc6 -7 shared with live_srm2_hit_r1. Candidate decompositions: (X) ML halve 5>>1=2 + SRM2 10>>1=5 [cluster S=9]; (Y) SRM2 15>>1=7 alone + ML phantom-0. Per-shot total NOT isolated -> total omitted. Halve (085B sar, armor>0) applies to at least one shot. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39."
+  },
+  {
+   "id": "live_srm2_hit_r1",
+   "kind": "shot",
+   "source": "same round as live_ml_hit_r1: enemy WASP SRM2, text UNSKEWED 'SRMissile2' (= idx 0x1C directly)",
+   "rng_before": [
+    16,
+    50,
+    158
+   ],
+   "rng_after": [
+    126,
+    71,
+    48
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 1,
+   "flag": 8,
+   "hit": true,
+   "hitloc": 23,
+   "note": "Text 'SRMissile2 ... Hit Right Torso' (loc6). Record idx 0x1C (dmg 1, flag 8) is LIVE (not stale). Cluster table 93B @file 0x3D00E has NO 7 and NO 14: flag-8 column = {6,6,9,9,12,12,12,10,15,20,20} for S=2..12, so 7 total is impossible unhalved -> halve MUST apply (085B sar): 15>>1=7 (S=10) or 10>>1=5 (S=9, paired with ML halve 2). Cluster dice unassigned pending site-order resolution; sums in naive partition (7,8,4,7,7,4) contain neither 9 nor 10, so census site order is incomplete. hits/total omitted (not isolated)."
+  },
+  {
+   "id": "live_phantom_mg_r1",
+   "kind": "shot",
+   "source": "LOCUST battle 2026-12-11, round flee3_try2 (rng 51 bc 1f) -> flee3_r3 (rng a8 78 3e)",
+   "rng_before": [
+    81,
+    188,
+    31
+   ],
+   "rng_after": [
+    168,
+    120,
+    62
+   ],
+   "weapon": "MachineGun",
+   "hit": true,
+   "note": "D3 FLAG: two messaged 'MachineGun ... Hit Right Leg / Hit Rear Center Torso' on Jason's WASP with ZERO armor delta on ANY slot/location (snap diff identical). Either phantom writes (0BC2 target elsewhere) or text/desync. Needs MEMORY_WRITE watch on 0BC2 insn + writer regs per shot. Same class as E4 'MG missed + damage elsewhere' misattribution \u2014 do not trust text alone."
+  }
+ ]
+}
