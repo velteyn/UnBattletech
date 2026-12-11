@@ -331,9 +331,13 @@ arrow-triggered trips incl. the original Down trigger, full context each time):
 ALL show the normal path (`ES=0xAC00`, BX prop-like `0x867–0x96D`, DH=tile prop).
 Verdict: stale/racy single observation; indirect computed-`call` hypothesis noted
 but unproven and not pursued — no action unless it recurs. Normal path stands 8:1.
-Next: `1C83` call multiplicity per tile (plane loop?), plane homes 1–3 (all zero
-at `AC00+0x2000`; render seg holds no composed planes — 1bpp views are noise only),
-`0xA400` runtime mapping, `AC00→A000` commit blit.
+Next: `1C83` call multiplicity per tile — runs per main-loop spin (zero-input
+trip confirms; ES=0xAC00 consistent across trips, DX=tile prop varies), but
+per-tile call count unknown (no trip counter available; manual re-trip is
+1/insn-stream). Lead: `1C83` programs `out 0x3CE,0x0105` itself (r2 pdc) —
+decode that GC programming to see which plane(s) each call writes; planes 1–3
+still homeless (`AC00+0x2000` zero, render seg noise, `B800` invisible in EGA).
+`0xA400` runtime mapping; composer table population (combat/E4 staging).
 
 ### The commit blit — CLOSED 2026-12-11: `fn207F_24D7` row loop, caught live
 
