@@ -1,0 +1,24 @@
+# BattleTech CHI C recreation — build.
+CC      = cc
+CFLAGS  = -std=c99 -Wall -Wextra -O2 $(shell sdl2-config --cflags)
+LDFLAGS = $(shell sdl2-config --libs)
+SRC     = src/main.c src/loop.c src/render.c src/platform.c
+OBJDIR  = build
+BIN     = $(OBJDIR)/btech-c
+
+all: $(BIN)
+
+$(BIN): $(SRC)
+	@mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) -o $@ $(SRC) $(LDFLAGS)
+
+run: $(BIN)
+	./$(BIN)
+
+selftest: $(BIN)
+	./$(BIN) --selftest
+
+clean:
+	rm -rf $(OBJDIR)
+
+.PHONY: all run selftest clean
