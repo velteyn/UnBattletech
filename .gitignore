@@ -429,3 +429,6 @@ build_log.txt
 !reko/gencode-current/*.cs
 # allow the original EXE packer/unpacker tool to be tracked
 !tools/pack/exepack.exe
+
+# Local knowledge-graph cache (regenerable, machine-written)
+.megamemory/
