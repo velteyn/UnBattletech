@@ -309,6 +309,21 @@ candidates). The `2A93` entry layout + culling + painter routing above stand
 statically decoded; catching `28EB` live needs adapter 0/1/3 (reboot with a
 different adapter answer) or finding its direct (non-`06C3`) callers.
 
+**Per-painter destinations (2026-12-11): all three inherit ONE ES per pass.**
+Live prologue bytes at `18EF` entry (`0x1B8AF`, trip-verified) prove the order:
+`DS=render` forced → `mov ax,ds` → `cmp [B764],2` → `mov es,ax` (= render seg, or
+`0xAC00` on the `==2` branch). ES is set **once**; no painter changes it (`1C83`
+sets only `DS=0xA400` for the table). So `1AA8/1ACE/1AF4` differ by POSITION
+(single/row/edge tile runs), not by destination segment — on this machine
+(`tB764==2`) everything composes into `AC00:DI`. Verified live entries:
+`1AA8=0x1BA68` (trip), `1AF4=0x1BAB4` (prologue bytes), `1ACE=0x1BA8E`
+(file-map + shared prologue shape; r2 `fcn.0001a2be/0001a2e4`).
+**Anomaly (open, single sample):** one `1AA8` trip showed `ES=0x3858, BX=0x1` —
+impossible via the deterministic prologue above. Possible mid-function entry or
+alias; needs a re-trip with full context capture before use.
+Next: `1C83` call multiplicity per tile (plane loop?), plane homes 1–3 (all-zero
+at `AC00+0x2000`), `0xA400` runtime mapping, `AC00→A000` commit blit.
+
 ### Main Game Loop (`fn0800_0000`, segment `0800:0000`)
 
 The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Code order:
