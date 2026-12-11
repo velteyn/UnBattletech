@@ -14,9 +14,9 @@ public partial class ViewportManager : Node2D
     private TileManager? _tileManager;
 
     private const int PanelWide = 80;
-    private const int PanelNarrow = 16;
+    private const int PanelNarrow = 4;
     private const int ViewportWide = 240;
-    private const int ViewportNarrow = 304;
+    private const int ViewportNarrow = 316;
     private const int ViewportHeight = 192;
     private const int BottomBarHeight = 8;
 
@@ -171,10 +171,10 @@ public partial class ViewportManager : Node2D
     {
         if (_narrowPanel)
         {
-            // Narrow: just a thin decorative column on the left edge
-            // No vertical separator (viewport butts up against the narrow strip)
+            // Narrow (w4FBC=1): original draws a 4px decorative strip
+            // (fn207F_01D7), not full 16px tiles. Viewport expands to 316px.
+            DrawNarrowStrip();
             DrawHorizontalSeparator();
-            DrawLeftEdgeDecoration();
             return;
         }
 
@@ -182,6 +182,15 @@ public partial class ViewportManager : Node2D
         DrawLeftEdgeDecoration();
         DrawVerticalSeparator();
         DrawHorizontalSeparator();
+    }
+
+    /// <summary>
+    /// 4px decorative strip for narrow-panel mode (original: w4FBC=1 → width 0x04,
+    /// drawn by fn207F_01D7; the full 16px tile column is wide-mode only).
+    /// </summary>
+    private void DrawNarrowStrip()
+    {
+        DrawColorRectBorder(new Rect2(0, 0, PanelNarrow, 200));
     }
 
     private void DrawLeftEdgeDecoration()
