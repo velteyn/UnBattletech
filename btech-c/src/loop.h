@@ -1,18 +1,39 @@
 /* BattleTech CHI C recreation — the main loop.
- * Faithful mirror of fn0800_0000 (cf. docs/engine/main-loop.md):
- *   while (w0152 == 0): INPUT -> DISPATCH -> TIMER -> ECONOMY -> RENDER -> BLD
- * Ring 0: phases exist and run in order; only input/render present real pixels.
- * Later rings fill each phase with verified logic, gated by T3 differential. */
+ * Runs the six phases in original order until w0152 is set.
+ * Original: fn0800_0000 (0800:0000). */
 #ifndef BTECH_LOOP_H
 #define BTECH_LOOP_H
 
-void phase_input(void);     /* 1F3D:002F/0259: timer tick or scancode read */
-void phase_dispatch(void);  /* 0800:2A2B, key handling, 218F scroll, 051B, SPACE menu */
-void phase_timer(void);     /* decrement bD335, bD343/44/45, bD329, bD320/21/22, bD323 */
-void phase_economy(void);   /* on bD323 wrap: +15 credits display + stock tickers */
-void phase_render(void);    /* 240B page swap, 24C2 NPC anim, 18EF tiles + 06C3 border (if w014A) */
-void phase_bld(void);       /* 1CD3_17C6 text/dispatch, 1A13/4DC7 (if w014A==0 || w01A8) */
+/* Read timer/keyboard: timer tick, else scancode into the key latch.
+ * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
+void phase_input(void);
 
-void loop_run(void);         /* fn0800_0000 proper */
+/* Route the latched key: unit/map cursor moves, SPACE menu, BLD triggers.
+ * Original: fn0800_2A2B, fn1E56_0D1D/0281, fn0800_218F (arrows), fn0800_051B,
+ * fn0800_231D, fn0800_2C50 (SPACE -> action menu). */
+void phase_dispatch(void);
+
+/* Decrement game timers (3-day economy cycle counters).
+ * Original: decrements bD335, bD343/44/45, bD329, bD320/21/22, bD323. */
+void phase_timer(void);
+
+/* On timer wrap: credit tick and stock-ticker formatting.
+ * Original: bD323 wrap -> 0xFF, bD310==0 -> fn0800_29F5 + fn1631_1FDF (+15cr). */
+void phase_economy(void);
+
+/* Animate + repaint: tile animation page, NPC frames, tile grid + border.
+ * Original: fn0800_240B (w5800 page), fn0800_24C2 (8 NPC slots),
+ * fn207F_1314 + fn207F_18EF [live 0x1B8AF] + fn1F3D_06C3 [live 0x19263]
+ * (gated on w014A != 0). */
+void phase_render(void);
+
+/* Building/story layer: dispatcher text + room continuation.
+ * Original: fn1CD3_17C6, fn1E56_03F5, fn1E56_0388, fn0800_1A13/4DC7
+ * (runs when w014A == 0 || w01A8 != 0). */
+void phase_bld(void);
+
+/* The main loop proper: init state, run phases until w0152 or quit.
+ * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */
+void loop_run(void);
 
 #endif /* BTECH_LOOP_H */

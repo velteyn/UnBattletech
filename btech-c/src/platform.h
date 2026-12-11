@@ -1,6 +1,7 @@
 /* BattleTech CHI C recreation — platform layer (the ONLY non-portable code).
- * SDL2 video (320x200 framebuffer, integer-scaled), keyboard (mapped to the
- * game's internal key codes), wall-clock timer. Everything else stays portable. */
+ * This is the DOS/BIOS replacement: SDL2 video (320x200 framebuffer,
+ * integer-scaled), keyboard (mapped to the game's internal key codes), timer.
+ * Everything else stays portable C99. */
 #ifndef BTECH_PLATFORM_H
 #define BTECH_PLATFORM_H
 

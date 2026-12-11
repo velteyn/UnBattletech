@@ -28,8 +28,8 @@ static const u8 EGA_PALETTE[16][3] = {
     {0xFF,0x55,0x55}, {0xFF,0x55,0xFF}, {0xFF,0xFF,0x55}, {0xFF,0xFF,0xFF},
 };
 
-/* Game key codes (internal, cf. docs/engine/input-navigation.md).
- * The original reads raw scancodes; platform layer maps SDL keys to these. */
+/* Game key codes: the original's internal values (raw scancode-derived codes,
+ * cf. docs/engine/input-navigation.md). The platform layer maps host keys here. */
 typedef enum {
     KEY_NONE  = 0x00,
     KEY_UP    = 0xB8,

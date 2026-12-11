@@ -1,6 +1,6 @@
 /* BattleTech CHI C recreation — global game state.
- * Mirrors the original's DS-relative variables (offsets = original DS offsets,
- * cf. docs/formats/memory-map.md). w4FBA is the boot adapter index
+ * Field offsets are the original DS-relative offsets
+ * (cf. docs/formats/memory-map.md). w4FBA is the boot adapter index
  * (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — constant after boot, NEVER a screen mode
  * (write-grep: 3 writers, all in the 0D27 boot chain; verified live constant 2). */
 #ifndef BTECH_STATE_H
@@ -9,24 +9,26 @@
 #include "types.h"
 
 typedef struct {
-    /* Main-loop control (fn0800_0000) */
-    u16 w0152;          /* +0x0152: zero = keep looping */
-    u16 w014A;          /* +0x014A: 0 = BLD/text phase runs; 1 = suspend refresh;
-                           2 = suspend everything (timers, keys, economy) */
+    /* Main-loop control */
+    u16 w0152;          /* +0x0152: zero = keep looping (fn0800_0000 gate) */
+    u16 w014A;          /* +0x014A: 0 = BLD/text phase runs; 1 = suspend refresh
+                           (stats/quiz/overlay screens); 2 = suspend everything
+                           incl. timers + keys (building transitions) */
 
     /* Adapter/mode (set once at boot from the adapter prompt) */
     u16 w4FBA;          /* +0x4FBA: adapter index 0-3 (constant in-game) */
     u16 w4FBC;          /* +0x4FBC: left-panel narrow flag (80px -> 4px) */
-    u16 tB764;          /* render-seg +0xB764: blitter variant (0=CGA,1=EGA planar,2=VGA text,3=mode X) */
+    u16 tB764;          /* render seg +0xB764: blitter variant (0=CGA, 1=planar,
+                           2=VGA text, 3=mode X); set by fn207F_2CE1 */
 
-    /* Cursor / map position */
-    u16 cursor_x;       /* +0xA44B (tA44D family) */
-    u16 cursor_y;       /* +0xA44D (tA44B family) */
+    /* Cursor / map position (cf. docs/formats/memory-map.md) */
+    u16 cursor_x;       /* +0xA44B */
+    u16 cursor_y;       /* +0xA44D */
 
     /* Economy (verified live layout, cf. docs/economy.md) */
     u16 credits;        /* +0xD370 lo (32-bit with +0xD372) */
 
-    /* Run control (harness only, not original state) */
+    /* Run control (HARNESS only, not original state) */
     bool quit;          /* set by ESC / window close */
     u32  frames;        /* frames executed (harness counters) */
     u32  max_frames;    /* 0 = run forever */

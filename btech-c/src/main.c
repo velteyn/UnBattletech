@@ -1,4 +1,6 @@
 /* BattleTech CHI C recreation — entry point.
+ * Parses CLI, inits state + platform, runs the main loop, dumps/shuts down.
+ * No single original counterpart (harness + DOS startup + loop driver combined).
  * Usage: btech-c [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S] */
 #include "loop.h"
 #include "state.h"

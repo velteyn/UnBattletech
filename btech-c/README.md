@@ -34,6 +34,24 @@ make run        # xvfb-run equivalent for headless hosts (uses SDL dummy if need
 Key bindings mirror the original scancodes (`docs/engine/input-navigation.md`):
 arrows move the cursor, SPACE opens the action menu, ENTER confirms, ESC quits.
 
+## Naming convention (binding for all rings)
+
+C identifiers are **meaningful snake_case names** — never raw decompiler labels.
+Every ported function carries a two-line header comment:
+
+```c
+/* Synthetic one-line summary of what it does.
+ * Original: fnXXXX_YYYY [(SEG:OFF, ...)] [, file 0x... if pinned live]. */
+```
+
+- Line 1 (*synthetic*) says what the function does in game terms.
+- Line 2 (*provenance*) gives the exact original label(s) so anyone can jump
+  from the port back to Reko (`reko/segments/`), r2 (`file - 0x3400`), or the
+  live address (`file - 0x1C30`) and verify the transliteration.
+- State fields cite original DS offsets; constants cite observed values.
+- Harness-only helpers (`render_save_ppm`, `--selftest`, `--dump-fb`) are marked
+  `HARNESS` — they exist for verification, not as ported behavior.
+
 ## Layout
 
 - `src/main.c` — entry point, arg parsing, the loop driver.
