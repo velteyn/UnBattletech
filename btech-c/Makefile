@@ -2,7 +2,7 @@
 CC      = cc
 CFLAGS  = -std=c99 -Wall -Wextra -O2 $(shell sdl2-config --cflags)
 LDFLAGS = $(shell sdl2-config --libs)
-SRC     = src/main.c src/loop.c src/render.c src/platform.c
+SRC     = src/main.c src/loop.c src/render.c src/platform.c src/assets.c
 OBJDIR  = build
 BIN     = $(OBJDIR)/btech-c
 

@@ -6,6 +6,7 @@
 #include "state.h"
 #include "render.h"
 #include "platform.h"
+#include "assets.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,8 @@ static int check(int cond, const char *msg)
     if (!cond) { fprintf(stderr, "selftest: %s\n", msg); return 1; }
     return 0;
 }
+
+static int selftest_ring2(void);  /* HARNESS: defined below selftest */
 
 static int selftest(void)
 {
@@ -186,6 +189,159 @@ static int selftest(void)
 
     printf("selftest: OK (phases gated, adapter const, palette+keys sane;\n"
            "  ring1: rng vector, timer/encounter/economy/tickers green)\n");
+
+    if (selftest_ring2() != 0) return 1;
+    printf("selftest: OK (ring2: RLE decoders + tile blit green)\n");
+    return 0;
+}
+
+/* --- Ring 2: HARNESS file/checksum helpers (not ported behavior) --- */
+static u8 r2_filebuf[32768];
+static u8 r2_map[ASSET_FULL];
+static u8 r2_packed[ASSET_FULL];
+static u8 r2_px[TILE_PX * TILE_PX];
+static u8 r2_comp[COMP_SIZE];
+
+/* FNV-1a 32-bit over bytes (HARNESS fingerprint for full-output compare). */
+static u32 r2_fnv(const u8 *d, size_t n)
+{
+    u32 h = 0x811c9dc5u;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= d[i];
+        h *= 0x01000193u;
+    }
+    return h;
+}
+
+/* Load an original asset, trying repo-root CWD then btech-c/ CWD. */
+static size_t r2_load(const char *rel, const char *label)
+{
+    static const char *pfx[2] = { "", "../" };
+    size_t i;
+    char path[256];
+    FILE *f = NULL;
+    size_t n = 0;
+    for (i = 0; i < 2 && !f; i++) {
+        snprintf(path, sizeof path, "%s%s", pfx[i], rel);
+        f = fopen(path, "rb");
+    }
+    if (!f) { fprintf(stderr, "selftest: ring2: cannot open %s\n", rel); return 0; }
+    (void)label;
+    n = fread(r2_filebuf, 1, sizeof r2_filebuf, f);
+    fclose(f);
+    return n;
+}
+
+static int selftest_ring2(void)
+{
+    /* Reference vectors generated from tools/assets/extract_assets.py output
+     * (FNV-1a over the full 32000-byte packed buffers + spot bytes).
+     * Full byte-compare is a documented manual step (see README Ring 2). */
+    static const u8 BORDER_HEAD[16] =
+        {0xff,0x02,0x00,0x00,0x00,0x00,0x00,0x00,
+         0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00};
+    static const u8 TITLE_HEAD[16] =
+        {0x11,0xee,0xfa,0xee,0xec,0x01,0xcc,0x11,
+         0x1a,0x0a,0x02,0xcc,0x01,0xfe,0xfb,0xcc};
+    static const u8 TITLE_MID[8] =
+        {0x14,0x11,0x14,0x11,0x44,0x44,0x05,0xfe};
+    static const u8 TITLE_TAIL[8] =
+        {0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01};
+    /* Blit expectations: tile LSBs, MSB-first (from the Python reference). */
+    static const u8 TILE89[32] =
+        {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x08,
+         0x58,0x54,0x54,0x5c,0x3a,0x14,0xff,0xff,
+         0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+         0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff};
+    static const u8 TILE90[32] =
+        {0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+         0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+         0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+         0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff};
+    static const u8 TILE107[32] =
+        {0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+         0xff,0xff,0xff,0xff,0xff,0xff,0xc0,0x00,
+         0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+         0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00};
+    static const int TILES[4] = { 0, 89, 90, 107 };
+    static const u8 *TILEVEC[4] = { NULL, TILE89, TILE90, TILE107 };
+    static const int TX[4] = { 0, 16, 0, 16 };
+    static const int Ty[4] = { 0, 0, 16, 16 };
+    size_t n, got;
+    int t, y, b;
+    static const u8 ZEROS32[32] =
+        {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+
+    /* (a) BTBORDER.CMP decodes ONLY via the column-major walk, despite its
+     * 0x01 header byte (docs/formats/file-formats.md RLE exception). */
+    n = r2_load("original/cmp/BTBORDER.CMP", "border");
+    if (check(n == 287, "ring2: border size")) return 1;
+    if (check(asset_format(r2_filebuf, n) == 0x01, "ring2: border hdr")) return 1;
+    got = decode_col_major(r2_filebuf + 3, n - 3, r2_packed);
+    /* Short stream: 276 bytes written, zero tail (matches Python). */
+    if (check(got == 276, "ring2: border len")) return 1;
+    if (check(r2_fnv(r2_packed, ASSET_FULL) == 0xb255aaa9u,
+              "ring2: border fnv")) return 1;
+    if (check(memcmp(r2_packed, BORDER_HEAD, 16) == 0,
+              "ring2: border head")) return 1;
+    /* The exception, pinned: row-major gives 0xf7 at offset 2 (stripe
+     * garbage), column-major gives 0x00. */
+    if (check(r2_packed[2] == 0x00, "ring2: border col byte")) return 1;
+    got = decode_row_major(r2_filebuf + 3, n - 3, r2_packed);
+    if (check(r2_packed[2] == 0xf7,
+              "ring2: border row-major differs")) return 1;
+
+    /* (b) MAP.ICN (fmt 0x01) decodes row-major; art tiles 89..107. */
+    n = r2_load("original/icn/MAP.ICN", "map");
+    if (check(n == 12135, "ring2: map size")) return 1;
+    if (check(asset_format(r2_filebuf, n) == 0x01, "ring2: map hdr")) return 1;
+    got = decode_row_major(r2_filebuf + 3, n - 3, r2_map);
+    if (check(got == ASSET_FULL, "ring2: map len")) return 1;
+    if (check(r2_fnv(r2_map, ASSET_FULL) == 0x7ac22cacu,
+              "ring2: map fnv")) return 1;
+    /* tile 89 starts with blank rows (packed zeros at 89*128 = 11392). */
+    if (check(memcmp(r2_map + 11392, ZEROS32, 8) == 0,
+              "ring2: map tile89 head")) return 1;
+
+    /* (c) BTTITLE.CMP (fmt 0x02, big-file column-major path). */
+    n = r2_load("original/cmp/BTTITLE.CMP", "title");
+    if (check(n == 27488, "ring2: title size")) return 1;
+    if (check(asset_format(r2_filebuf, n) == 0x02, "ring2: title hdr")) return 1;
+    got = decode_col_major(r2_filebuf + 3, n - 3, r2_packed);
+    if (check(got == ASSET_FULL, "ring2: title len")) return 1;
+    if (check(r2_fnv(r2_packed, ASSET_FULL) == 0x0ab25950u,
+              "ring2: title fnv")) return 1;
+    if (check(memcmp(r2_packed, TITLE_HEAD, 16) == 0,
+              "ring2: title head")) return 1;
+    if (check(memcmp(r2_packed + 16000, TITLE_MID, 8) == 0,
+              "ring2: title mid")) return 1;
+    if (check(memcmp(r2_packed + ASSET_FULL - 8, TITLE_TAIL, 8) == 0,
+              "ring2: title tail")) return 1;
+
+    /* (d) Blit 4 distinct MAP.ICN tiles; check all 16 rows x 2 bytes each. */
+    memset(r2_comp, 0, sizeof r2_comp);
+    for (t = 0; t < 4; t++) {
+        tile_pixels(r2_map, TILES[t], r2_px);
+        if (check(blit_tile(r2_comp, TX[t], Ty[t], r2_px),
+                  "ring2: blit ok")) return 1;
+    }
+    for (t = 0; t < 4; t++) {
+        const u8 *vec = (t == 0) ? ZEROS32 : TILEVEC[t];
+        for (y = 0; y < 16; y++) {
+            for (b = 0; b < 2; b++) {
+                if (check(r2_comp[(size_t)(Ty[t] + y) * COMP_STRIDE +
+                                  (size_t)(TX[t] / 8) + (size_t)b] ==
+                          vec[y * 2 + b], "ring2: blit bytes")) return 1;
+            }
+        }
+    }
+    /* Bounds/misalignment rejection. */
+    tile_pixels(r2_map, 89, r2_px);
+    if (check(!blit_tile(r2_comp, 305, 0, r2_px), "ring2: blit x-oob")) return 1;
+    if (check(!blit_tile(r2_comp, 0, 185, r2_px), "ring2: blit y-oob")) return 1;
+    if (check(!blit_tile(r2_comp, 1, 0, r2_px), "ring2: blit misalign")) return 1;
     return 0;
 }
 

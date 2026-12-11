@@ -15,7 +15,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       6-phase loop with stub phases; SDL2 window shows the live 320×200
       framebuffer; `--dump-fb` writes it as PPM for headless verification.
 - [x] Ring 1 — timer + economy tick (`phase_timer`, `phase_economy` real logic).
-- [ ] Ring 2 — tile composition (`18EF` path into an `AC00`-style buffer).
+- [x] Ring 2 — tile decode + 1bpp composition buffer (`assets.c` library only; no loop wiring).
 - [ ] Ring 3 — border strip (`06C3` dispatch; adapter-specific per `w4FBA`).
 - [ ] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).
 - [ ] Ring 5 — combat (`19EF`/`1000` systems, driven by `corpus/shots-v1.json`).
@@ -33,6 +33,29 @@ make run        # xvfb-run equivalent for headless hosts (uses SDL dummy if need
 
 Key bindings mirror the original scancodes (`docs/engine/input-navigation.md`):
 arrows move the cursor, SPACE opens the action menu, ENTER confirms, ESC quits.
+
+## Ring 2 verification (decoder equivalence vs the Python reference)
+
+`--selftest` pins lengths, FNV-1a/32 checksums and spot vectors in-code.
+The FULL 32000-byte comparison is a manual step (32 KB vectors don't belong
+in the test binary) — reference outputs live in `/tmp/opencode/ring2/`
+(`border.ref`, `map.ref`, `title.ref`, generated from
+`tools/assets/extract_assets.py`):
+
+```bash
+# regenerate references (repo root)
+python3 -c "
+import sys; sys.path.insert(0,'tools/assets')
+from extract_assets import InceptionExtractor
+ex = InceptionExtractor()
+open('/tmp/opencode/ring2/border.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTBORDER.CMP','rb').read(),3)))
+open('/tmp/opencode/ring2/map.ref','wb').write(bytes(ex.decompress_format_01(open('original/icn/MAP.ICN','rb').read(),3)))
+open('/tmp/opencode/ring2/title.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTTITLE.CMP','rb').read(),3)))"
+# expected fingerprints (asserted in --selftest too)
+# BTBORDER.CMP col-major: 276 bytes written, FNV 0xb255aaa9
+# MAP.ICN      row-major: 32000 bytes written, FNV 0x7ac22cac
+# BTTITLE.CMP  col-major: 32000 bytes written, FNV 0x0ab25950
+```
 
 ## Naming convention (binding for all rings)
 
@@ -58,5 +81,6 @@ Every ported function carries a two-line header comment:
 - `src/loop.h`, `src/loop.c` — `fn0800_0000` mirror: 6 phase functions.
 - `src/types.h` — `u8/u16/...` aliases, EGA palette, screen dims, key codes.
 - `src/state.h` — global game state (`w0152`, cursor, credits, `w4FBA` adapter const, `w4FBC`, `tB764`, `w014A`).
+- `src/assets.h`, `src/assets.c` — Ring 2 library: RLE decoders + 1bpp tile blit (no loop wiring yet).
 - `src/platform.h`, `src/platform.c` — SDL2 video/input/timer behind a thin interface (the only non-portable code).
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
