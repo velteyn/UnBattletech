@@ -105,218 +105,126 @@
       "offset": 121,
       "size": 1,
       "bytes": "f2",
-      "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
+      "type": "rawmeta",
+      "annotation": "meta_f2"
     },
     {
       "offset": 122,
-      "size": 3,
-      "bytes": "ecbbbb",
-      "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [BBBB]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        48059
-      ]
+      "size": 1,
+      "bytes": "ec",
+      "type": "rawmeta",
+      "annotation": "meta_ec"
+    },
+    {
+      "offset": 123,
+      "size": 1,
+      "bytes": "bb",
+      "type": "marker",
+      "annotation": "separator"
+    },
+    {
+      "offset": 124,
+      "size": 1,
+      "bytes": "bb",
+      "type": "marker",
+      "annotation": "separator"
     },
     {
       "offset": 125,
-      "size": 37,
-      "bytes": "94585771a05771a05fa058736563a0717362746372725f5e635f5ea071745d7263725d5d5b",
+      "size": 43,
+      "bytes": "94585771a05771a05fa058736563a0717362746372725f5e635f5ea071745d7263725d5d5b9ca071745d61",
       "type": "text",
-      "decoded": "This is a huge subterranean storeroom"
+      "decoded": "This is a huge subterranean storeroom, utoe"
     },
     {
-      "offset": 162,
+      "offset": 168,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 163,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 164,
-      "size": 26,
-      "bytes": "71745d61596364a075577458a074585d73715f5e6471a05d66a0",
+      "offset": 169,
+      "size": 22,
+      "bytes": "6364a075577458a074585d73715f5e6471a05d66a0a5",
       "type": "text",
-      "decoded": "stocked with thousands of "
-    },
-    {
-      "offset": 190,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "decoded": "gd Iitx txowucndu of '"
     },
     {
       "offset": 191,
-      "size": 17,
-      "bytes": "7b636158a07263705f5772a0705f727471",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 192,
+      "size": 72,
+      "bytes": "636158a07263705f5772a0705f7274719ca0745d5d5c719ca07263705f5772a0705c5f74665d725b719ca05f5e64a071637663725f5ca066735c5c679b5f7171635b625c6364a0a5",
       "type": "text",
-      "decoded": "Mech repair parts"
-    },
-    {
-      "offset": 208,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 209,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 210,
-      "size": 5,
-      "bytes": "745d5d5c71",
-      "type": "text",
-      "decoded": "tools"
-    },
-    {
-      "offset": 215,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 216,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 217,
-      "size": 16,
-      "bytes": "7263705f5772a0705c5f74665d725b71",
-      "type": "text",
-      "decoded": "repair platforms"
-    },
-    {
-      "offset": 233,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 234,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 235,
-      "size": 17,
-      "bytes": "5f5e64a071637663725f5ca066735c5c67",
-      "type": "text",
-      "decoded": "and several fully"
-    },
-    {
-      "offset": 252,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 253,
-      "size": 10,
-      "bytes": "5f7171635b625c6364a0",
-      "type": "text",
-      "decoded": "assembled "
-    },
-    {
-      "offset": 263,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "decoded": "gex rgpcir pcrtu, toolu, rgpcir plctformu, cnd ugvgrcl fwllK-cuugmblgd '"
     },
     {
       "offset": 264,
-      "size": 27,
-      "bytes": "7b63615871a0575ea071705d745c637171a0615d5e645774575d5e",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 265,
+      "size": 29,
+      "bytes": "63615871a0575ea071705d745c637171a0615d5e645774575d5e9ea0a0",
       "type": "text",
-      "decoded": "Mechs in spotless condition"
-    },
-    {
-      "offset": 291,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 292,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 293,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "gexu in upotlguu eondition.  "
     },
     {
       "offset": 294,
-      "size": 29,
-      "bytes": "7774a06557766371a0675d73a05f5ea06363725763a06663635c575e65",
+      "size": 1,
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
+    },
+    {
+      "offset": 295,
+      "size": 33,
+      "bytes": "74a06557766371a0675d73a05f5ea06363725763a06663635c575e659ca05c5d5d",
       "type": "text",
-      "decoded": "It gives you an eerie feeling"
+      "decoded": "t yivgu Kow cn ggrig fggliny, loo"
     },
     {
-      "offset": 323,
+      "offset": 328,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 324,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 325,
-      "size": 99,
-      "bytes": "5c5d5d59575e65a05f74a05f5c5ca074585771a0575b7072637171577663a05b5f6158575e637267a05f5e64a0595e5d75575e65a074585f74a05774a0585f71a06263635ea0645d725b5f5e74a0665d72a058735e6472636471a05d66a067635f7271",
+      "offset": 329,
+      "size": 41,
+      "bytes": "575e65a05f74a05f5c5ca074585771a0575b7072637171577663a05b5f6158575e637267a05f5e64a0",
       "type": "text",
-      "decoded": "looking at all this impressive machinery and knowing that it has been dormant for hundreds of years"
+      "decoded": "iny ct cll txiu imprguuivg mcexingrK cnd "
     },
     {
-      "offset": 424,
+      "offset": 370,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 371,
+      "size": 54,
+      "bytes": "5e5d75575e65a074585f74a05774a0585f71a06263635ea0645d725b5f5e74a0665d72a058735e6472636471a05d66a067635f72719e",
+      "type": "text",
+      "decoded": "noIiny txct it xcu bggn dormcnt for xwndrgdu of Kgcru."
     },
     {
       "offset": 425,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 426,
@@ -329,146 +237,148 @@
     },
     {
       "offset": 427,
-      "size": 2,
-      "bytes": "e9eb",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=eb",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        235
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 428,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 429,
-      "size": 3,
-      "bytes": "ec815d",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5D81]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        23937
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 432,
-      "size": 13,
-      "bytes": "5e65725f74735c5f74575d5e71",
+      "offset": 430,
+      "size": 1,
+      "bytes": "81",
+      "type": "transparent",
+      "annotation": "byte_43"
+    },
+    {
+      "offset": 431,
+      "size": 43,
+      "bytes": "5d5e65725f74735c5f74575d5e719fa0a0875d73a0585f7663a0665d735e64a0745863a058576464635ea0",
       "type": "text",
-      "decoded": "ngratulations"
+      "decoded": "onyrctwlctionu!  kow xcvg fownd txg xiddgn "
     },
     {
-      "offset": 445,
+      "offset": 474,
       "size": 1,
-      "bytes": "9f",
-      "type": "marker",
-      "annotation": "directed"
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
     },
     {
-      "offset": 446,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 447,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 448,
-      "size": 47,
-      "bytes": "875d73a0585f7663a0665d735e64a0745863a058576464635ea091745f72a07c635f657363a0615f615863a05d66a0",
+      "offset": 475,
+      "size": 4,
+      "bytes": "745f72a0",
       "type": "text",
-      "decoded": "You have found the hidden Star League cache of "
+      "decoded": "tcr "
     },
     {
-      "offset": 495,
+      "offset": 479,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "7c",
+      "type": "transparent",
+      "annotation": "byte_4c"
+    },
+    {
+      "offset": 480,
+      "size": 16,
+      "bytes": "635f657363a0615f615863a05d66a0a5",
+      "type": "text",
+      "decoded": "gcywg ecexg of '"
     },
     {
       "offset": 496,
-      "size": 17,
-      "bytes": "7b636158a07263705f5772a0705f727471",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 497,
+      "size": 88,
+      "bytes": "636158a07263705f5772a0705f7274719ea0a0875d7372a05b577171575d5ea05771a05e635f725c67a066735c66575c5c6364aaa0a05f5c5ca0675d73a05e636364a0745da0645da05e5d75a05771a0615d5e745f6174a0",
       "type": "text",
-      "decoded": "Mech repair parts"
+      "decoded": "gex rgpcir pcrtu.  kowr miuuion iu ngcrlK fwlfillgd:  cll Kow nggd to do noI iu eontcet "
     },
     {
-      "offset": 513,
+      "offset": 585,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "79",
+      "type": "transparent",
+      "annotation": "byte_4b"
     },
     {
-      "offset": 514,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 515,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 516,
-      "size": 32,
-      "bytes": "875d7372a05b577171575d5ea05771a05e635f725c67a066735c66575c5c6364",
+      "offset": 586,
+      "size": 14,
+      "bytes": "5f7472575e5fa05d5ea0745863a0",
       "type": "text",
-      "decoded": "Your mission is nearly fulfilled"
+      "decoded": "ctrinc on txg "
     },
     {
-      "offset": 548,
+      "offset": 600,
       "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
     },
     {
-      "offset": 549,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 550,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 551,
-      "size": 164,
-      "bytes": "5f5c5ca0675d73a05e636364a0745da0645da05e5d75a05771a0615d5e745f6174a0795f7472575e5fa05d5ea0745863a0786770637270735c7163a085635e63725f745d72a0715da074585f74a0745863a0815d5b5b5d5e75635f5c7458a0615f5ea071635e64a0575ea05fa05b575c57745f7267a06371615d7274a0745da0656374a0675d73a05f5e64a0745863a0615f615863a05d6666a0745863a0705c5f5e6374",
+      "offset": 601,
+      "size": 10,
+      "bytes": "6770637270735c7163a0",
       "type": "text",
-      "decoded": "all you need to do now is contact Katrina on the Hyperpulse Generator so that the Commonwealth can send in a military escort to get you and the cache off the planet"
+      "decoded": "Kpgrpwlug "
     },
     {
-      "offset": 715,
+      "offset": 611,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "85",
+      "type": "transparent",
+      "annotation": "byte_47"
+    },
+    {
+      "offset": 612,
+      "size": 21,
+      "bytes": "635e63725f745d72a0715da074585f74a0745863a0",
+      "type": "text",
+      "decoded": "gngrctor uo txct txg "
+    },
+    {
+      "offset": 633,
+      "size": 1,
+      "bytes": "81",
+      "type": "transparent",
+      "annotation": "byte_43"
+    },
+    {
+      "offset": 634,
+      "size": 82,
+      "bytes": "5d5b5b5d5e75635f5c7458a0615f5ea071635e64a0575ea05fa05b575c57745f7267a06371615d7274a0745da0656374a0675d73a05f5e64a0745863a0615f615863a05d6666a0745863a0705c5f5e63749e",
+      "type": "text",
+      "decoded": "ommonIgcltx ecn ugnd in c militcrK gueort to ygt Kow cnd txg ecexg off txg plcngt."
     },
     {
       "offset": 716,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 717,
@@ -481,29 +391,33 @@
     },
     {
       "offset": 718,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 719,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 720,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 721,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     }
   ]
 }

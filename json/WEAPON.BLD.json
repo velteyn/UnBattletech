@@ -40,22 +40,17 @@
     },
     {
       "offset": 11,
-      "size": 3,
-      "bytes": "ec7fa0",
-      "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [A07F]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        41087
-      ]
+      "size": 1,
+      "bytes": "ec",
+      "type": "rawmeta",
+      "annotation": "meta_ec"
     },
     {
-      "offset": 14,
-      "size": 17,
-      "bytes": "5b5d735e745f575ea05d66a0665c637158",
+      "offset": 12,
+      "size": 19,
+      "bytes": "7fa05b5d735e745f575ea05d66a0665c637158",
       "type": "text",
-      "decoded": "mountain of flesh"
+      "decoded": "A mountain of flesh"
     },
     {
       "offset": 31,
@@ -143,844 +138,881 @@
     },
     {
       "offset": 157,
-      "size": 28,
-      "bytes": "7558575c63a059636370575e65a05d5e63a0636763a05d5ea0675d73",
+      "size": 6,
+      "bytes": "7558575c63a0",
       "type": "text",
-      "decoded": "while keeping one eye on you"
+      "decoded": "whilg "
     },
     {
-      "offset": 185,
+      "offset": 163,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 164,
+      "size": 22,
+      "bytes": "636370575e65a05d5e63a0636763a05d5ea0675d739e",
+      "type": "text",
+      "decoded": "ggpiny ong gKg on Kow."
     },
     {
       "offset": 186,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 187,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 188,
-      "size": 8,
-      "bytes": "95575c5ca0675d73",
+      "size": 9,
+      "bytes": "95575c5ca0675d73aa",
       "type": "text",
-      "decoded": "Will you"
-    },
-    {
-      "offset": 196,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "decoded": "iill Kow:"
     },
     {
       "offset": 197,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 198,
-      "size": 6,
-      "bytes": "82725d757163",
+      "size": 1,
+      "bytes": "82",
+      "type": "transparent",
+      "annotation": "byte_42"
+    },
+    {
+      "offset": 199,
+      "size": 5,
+      "bytes": "725d757163",
       "type": "text",
-      "decoded": "Browse"
+      "decoded": "roIug"
     },
     {
       "offset": 204,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 205,
-      "size": 14,
-      "bytes": "945f5c59a0745da05d7458637271",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 206,
+      "size": 2,
+      "bytes": "5f5c",
       "type": "text",
-      "decoded": "Talk to others"
+      "decoded": "cl"
+    },
+    {
+      "offset": 208,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 209,
+      "size": 1,
+      "bytes": "a0",
+      "type": "control",
+      "annotation": "space"
+    },
+    {
+      "offset": 210,
+      "size": 9,
+      "bytes": "745da05d7458637271",
+      "type": "text",
+      "decoded": "to otxgru"
     },
     {
       "offset": 219,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 220,
-      "size": 5,
-      "bytes": "7c635f7663",
+      "size": 1,
+      "bytes": "7c",
+      "type": "transparent",
+      "annotation": "byte_4c"
+    },
+    {
+      "offset": 221,
+      "size": 4,
+      "bytes": "635f7663",
       "type": "text",
-      "decoded": "Leave"
+      "decoded": "gcvg"
     },
     {
       "offset": 225,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 226,
-      "size": 5,
-      "bytes": "e7ced8c0bf",
+      "size": 2,
+      "bytes": "e7ce",
       "type": "opcode",
-      "annotation": "CMP_CURSOR_X X=-10034 jump\u2192[BFC0]",
-      "opcode": 231,
-      "opcode_name": "CMP_CURSOR_X",
+      "annotation": "JUMP_INDEXED menu=1e",
+      "opcode": 249,
+      "opcode_name": "JUMP_INDEXED",
       "operands": [
-        -10034,
-        49088
+        30
       ]
     },
     {
-      "offset": 231,
-      "size": 1,
-      "bytes": "d6",
-      "type": "unknown",
-      "annotation": "u_d6"
+      "offset": 228,
+      "size": 4,
+      "bytes": "d8c0bfd6",
+      "type": "opcode",
+      "annotation": "RNG_CHECK mask=00 jump\u2192[1601]",
+      "opcode": 232,
+      "opcode_name": "RNG_CHECK",
+      "operands": [
+        0,
+        5633
+      ]
     },
     {
       "offset": 232,
       "size": 1,
       "bytes": "13",
-      "type": "control",
-      "annotation": "pad"
+      "type": "unknown",
+      "annotation": "u_d5"
     },
     {
       "offset": 233,
       "size": 1,
       "bytes": "d6",
-      "type": "unknown",
-      "annotation": "u_d6"
+      "type": "transparent",
+      "annotation": "byte_16"
     },
     {
       "offset": 234,
-      "size": 3,
-      "bytes": "ebec94",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [94EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        38124
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 235,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 236,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 237,
-      "size": 59,
-      "bytes": "5863a05b5f5ea0626358575e64a0745863a0615d735e746372a0625f725971a05d7374a05f5ea0575e746372725d655f74577663a05f74a0675d73",
+      "size": 29,
+      "bytes": "5863a05b5f5ea0626358575e64a0745863a0615d735e746372a0625f72",
       "type": "text",
-      "decoded": "he man behind the counter barks out an interrogative at you"
+      "decoded": "xg mcn bgxind txg eowntgr bcr"
     },
     {
-      "offset": 296,
+      "offset": 266,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 297,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 298,
-      "size": 50,
-      "bytes": "745863a065577174a05d66a07558576158a05771a075586374586372a0675d73a05f7263a0575e7463726371746364a0575e",
+      "offset": 267,
+      "size": 82,
+      "bytes": "71a05d7374a05f5ea0575e746372725d655f74577663a05f74a0675d739ca0745863a065577174a05d66a07558576158a05771a075586374586372a0675d73a05f7263a0575e7463726371746364a0575eaa",
       "type": "text",
-      "decoded": "the gist of which is whether you are interested in"
-    },
-    {
-      "offset": 348,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "decoded": "u owt cn intgrroyctivg ct Kow, txg yiut of Ixiex iu Ixgtxgr Kow crg intgrgutgd in:"
     },
     {
       "offset": 349,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 350,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 351,
-      "size": 4,
-      "bytes": "e8a0c2eb",
+      "size": 3,
+      "bytes": "e8a0c2",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=a0 jump\u2192[EBC2]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [0220]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        160,
-        60354
+        544
       ]
+    },
+    {
+      "offset": 354,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 355,
-      "size": 3,
-      "bytes": "ec9458",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5894]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        22676
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 358,
-      "size": 37,
-      "bytes": "63a071585d70596363706372a05c5d5d5971a0715c576558745c67a0646370726371716364",
+      "offset": 356,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 357,
+      "size": 7,
+      "bytes": "5863a071585d70",
       "type": "text",
-      "decoded": "e shopkeeper looks slightly depressed"
+      "decoded": "xg uxop"
     },
     {
-      "offset": 395,
+      "offset": 364,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 396,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 397,
-      "size": 18,
-      "bytes": "5f71a05766a05b5f676263a05863a0755d5e",
+      "offset": 365,
+      "size": 9,
+      "bytes": "6363706372a05c5d5d",
       "type": "text",
-      "decoded": "as if maybe he won"
+      "decoded": "ggpgr loo"
     },
     {
-      "offset": 415,
+      "offset": 374,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 416,
-      "size": 47,
-      "bytes": "74a0656374a0745da0635f74a0745d5e57655874a06263615f737163a05d66a0675d7372a07174575e65575e637171",
+      "offset": 375,
+      "size": 144,
+      "bytes": "71a0715c576558745c67a06463707263717163649ca05f71a05766a05b5f676263a05863a0755d5ea574a0656374a0745da0635f74a0745d5e57655874a06263615f737163a05d66a0675d7372a07174575e65575e6371719ca0627374a05863a070737471a0745863a071735774a05f755f67a05f5e64a071585d7571a0675d73a0585771a05d74586372a071745d61",
       "type": "text",
-      "decoded": "t get to eat tonight because of your stinginess"
+      "decoded": "u uliyxtlK dgprguugd, cu if mcKbg xg Ion't ygt to gct toniyxt bgecwug of Kowr utinyinguu, bwt xg pwtu txg uwit cIcK cnd uxoIu Kow xiu otxgr utoe"
     },
     {
-      "offset": 463,
+      "offset": 519,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 464,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 465,
-      "size": 55,
-      "bytes": "627374a05863a070737471a0745863a071735774a05f755f67a05f5e64a071585d7571a0675d73a0585771a05d74586372a071745d6159",
-      "type": "text",
-      "decoded": "but he puts the suit away and shows you his other stock"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
       "offset": 520,
       "size": 1,
       "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "type": "transparent",
+      "annotation": "byte_2e"
     },
     {
       "offset": 521,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 522,
-      "size": 3,
-      "bytes": "ecbbbb",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [BBBB]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        48059
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 523,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 524,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 525,
-      "size": 18,
-      "bytes": "865d617371a05f7474635e74575d5ea0745d",
-      "type": "text",
-      "decoded": "Focus attention to"
+      "size": 1,
+      "bytes": "86",
+      "type": "transparent",
+      "annotation": "byte_46"
     },
     {
-      "offset": 543,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "offset": 526,
+      "size": 18,
+      "bytes": "5d617371a05f7474635e74575d5ea0745daa",
+      "type": "text",
+      "decoded": "oewu cttgntion to:"
     },
     {
       "offset": 544,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 545,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 546,
-      "size": 3,
-      "bytes": "ec7c63",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [637C]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        25468
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 549,
-      "size": 5,
-      "bytes": "5f76575e65",
+      "offset": 547,
+      "size": 1,
+      "bytes": "7c",
+      "type": "transparent",
+      "annotation": "byte_4c"
+    },
+    {
+      "offset": 548,
+      "size": 6,
+      "bytes": "635f76575e65",
       "type": "text",
-      "decoded": "aving"
+      "decoded": "gcviny"
     },
     {
       "offset": 554,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 555,
-      "size": 15,
-      "bytes": "825d7571a05f5e64a0625c5f646371",
+      "size": 1,
+      "bytes": "82",
+      "type": "transparent",
+      "annotation": "byte_42"
+    },
+    {
+      "offset": 556,
+      "size": 14,
+      "bytes": "5d7571a05f5e64a0625c5f646371",
       "type": "text",
-      "decoded": "Bows and blades"
+      "decoded": "oIu cnd blcdgu"
     },
     {
       "offset": 570,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 571,
-      "size": 4,
-      "bytes": "915c7365",
-      "type": "text",
-      "decoded": "Slug"
-    },
-    {
-      "offset": 575,
       "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
     },
     {
-      "offset": 576,
-      "size": 8,
-      "bytes": "7458725d75637271",
+      "offset": 572,
+      "size": 12,
+      "bytes": "5c73659b7458725d75637271",
       "type": "text",
-      "decoded": "throwers"
+      "decoded": "lwy-txroIgru"
     },
     {
       "offset": 584,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 585,
-      "size": 4,
-      "bytes": "7f5e7457",
+      "size": 1,
+      "bytes": "7f",
+      "type": "transparent",
+      "annotation": "byte_41"
+    },
+    {
+      "offset": 586,
+      "size": 5,
+      "bytes": "5e74579ba5",
       "type": "text",
-      "decoded": "Anti"
-    },
-    {
-      "offset": 589,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 590,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "decoded": "nti-'"
     },
     {
       "offset": 591,
-      "size": 13,
-      "bytes": "7b636158a075635f705d5e7267",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 592,
+      "size": 12,
+      "bytes": "636158a075635f705d5e7267",
       "type": "text",
-      "decoded": "Mech weaponry"
+      "decoded": "gex IgcponrK"
     },
     {
       "offset": 604,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 605,
       "size": 3,
       "bytes": "f0c0d6",
       "type": "opcode",
-      "annotation": "SET_TEXT_MARGINS c0 d6",
+      "annotation": "SET_TEXT_MARGINS 00 16",
       "opcode": 240,
       "opcode_name": "SET_TEXT_MARGINS",
       "operands": [
-        192,
-        214
+        0,
+        22
       ]
     },
     {
       "offset": 608,
-      "size": 3,
-      "bytes": "ec819b",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [9B81]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        39809
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 609,
+      "size": 1,
+      "bytes": "81",
+      "type": "transparent",
+      "annotation": "byte_43"
+    },
+    {
+      "offset": 610,
+      "size": 1,
+      "bytes": "9b",
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 611,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 7,
+      "bytes": "62575c5c71aaa0",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 616,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
-    },
-    {
-      "offset": 617,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "billu: "
     },
     {
       "offset": 618,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 619,
       "size": 2,
       "bytes": "f3ba",
       "type": "opcode",
-      "annotation": "SHOP_INTERACTION op=ba",
-      "opcode": 243,
-      "opcode_name": "SHOP_INTERACTION",
+      "annotation": "SHOP_DISPATCH op=0a",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
       "operands": [
-        186
+        10
       ]
     },
     {
       "offset": 621,
-      "size": 5,
-      "bytes": "e7bd13d673",
+      "size": 2,
+      "bytes": "e7bd",
       "type": "opcode",
-      "annotation": "CMP_CURSOR_X X=5053 jump\u2192[73D6]",
-      "opcode": 231,
-      "opcode_name": "CMP_CURSOR_X",
+      "annotation": "JUMP_INDEXED menu=0f",
+      "opcode": 249,
+      "opcode_name": "JUMP_INDEXED",
       "operands": [
-        5053,
-        29654
+        15
       ]
     },
     {
-      "offset": 626,
-      "size": 1,
-      "bytes": "c2",
-      "type": "marker",
-      "annotation": "noop_c2"
-    },
-    {
-      "offset": 627,
-      "size": 1,
-      "bytes": "84",
-      "type": "text",
-      "decoded": "D"
-    },
-    {
-      "offset": 628,
-      "size": 1,
-      "bytes": "ba",
-      "type": "marker",
-      "annotation": "rparen"
-    },
-    {
-      "offset": 629,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 630,
-      "size": 1,
-      "bytes": "bd",
-      "type": "marker",
-      "annotation": "rbracket"
+      "offset": 623,
+      "size": 8,
+      "bytes": "13d673c284ba9bbd",
+      "type": "jumptable",
+      "annotation": "targets=16D5,0275,0A44,0F2D",
+      "operands": [
+        5845,
+        629,
+        2628,
+        3885
+      ]
     },
     {
       "offset": 631,
       "size": 3,
       "bytes": "f4bcc0",
       "type": "opcode",
-      "annotation": "SET_STATE_VALUE bc c0",
+      "annotation": "SET_STATE_VALUE 0c 00",
       "opcode": 244,
       "opcode_name": "SET_STATE_VALUE",
       "operands": [
-        188,
-        192
+        12,
+        0
       ]
     },
     {
       "offset": 634,
-      "size": 3,
-      "bytes": "ebec94",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [94EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        38124
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 635,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 636,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 637,
-      "size": 50,
-      "bytes": "5863a070725d70725763746372a071587366665c6371a05d6666a0745da05fa06457727467a0645771705c5f67a0615f7163",
+      "size": 60,
+      "bytes": "5863a070725d70725763746372a071587366665c6371a05d6666a0745da05fa06457727467a0645771705c5f67a0615f71639ca066735c5ca05d66a0",
       "type": "text",
-      "decoded": "he proprieter shuffles off to a dirty display case"
+      "decoded": "xg proprigtgr uxwfflgu off to c dirtK diuplcK ecug, fwll of "
     },
     {
-      "offset": 687,
+      "offset": 697,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 688,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 689,
-      "size": 25,
-      "bytes": "66735c5ca05d66a0595e57766371a05f5e64a0625c5f646371",
+      "offset": 698,
+      "size": 19,
+      "bytes": "5e57766371a05f5e64a0625c5f6463719ea0a0",
       "type": "text",
-      "decoded": "full of knives and blades"
-    },
-    {
-      "offset": 714,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 715,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 716,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "nivgu cnd blcdgu.  "
     },
     {
       "offset": 717,
-      "size": 57,
-      "bytes": "945da0585771a07257655874a0675d73a0615f5ea0716363a05fa071635c636174575d5ea05d66a05f726158637267a0636f7357705b635e74",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 718,
+      "size": 59,
+      "bytes": "5da0585771a07257655874a0675d73a0615f5ea0716363a05fa071635c636174575d5ea05d66a05f726158637267a0636f7357705b635e749ea0a0",
       "type": "text",
-      "decoded": "To his right you can see a selection of archery eouipment"
-    },
-    {
-      "offset": 774,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 775,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 776,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "o xiu riyxt Kow ecn ugg c uglgetion of crexgrK gswipmgnt.  "
     },
     {
       "offset": 777,
-      "size": 43,
-      "bytes": "947267575e65a0745da0715d735e64a05fa05c5d74a0745d7365586372a074585f5ea0675d73a06663635c",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 778,
+      "size": 77,
+      "bytes": "7267575e65a0745da0715d735e64a05fa05c5d74a0745d7365586372a074585f5ea0675d73a06663635c9ca0675d73a06572735b625c63a05d7374a05fa072636f73637174a0745da0716363aa",
       "type": "text",
-      "decoded": "Trying to sound a lot tougher than you feel"
-    },
-    {
-      "offset": 820,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 821,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 822,
-      "size": 32,
-      "bytes": "675d73a06572735b625c63a05d7374a05fa072636f73637174a0745da0716363",
-      "type": "text",
-      "decoded": "you grumble out a reouest to see"
-    },
-    {
-      "offset": 854,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "decoded": "rKiny to uownd c lot towyxgr txcn Kow fggl, Kow yrwmblg owt c rgswgut to ugg:"
     },
     {
       "offset": 855,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 856,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 857,
-      "size": 14,
-      "bytes": "7d74586372a075635f705d5e7267",
+      "size": 1,
+      "bytes": "7d",
+      "type": "transparent",
+      "annotation": "byte_4f"
+    },
+    {
+      "offset": 858,
+      "size": 13,
+      "bytes": "74586372a075635f705d5e7267",
       "type": "text",
-      "decoded": "Other weaponry"
+      "decoded": "txgr IgcponrK"
     },
     {
       "offset": 871,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 872,
-      "size": 6,
-      "bytes": "795e57766371",
+      "size": 1,
+      "bytes": "79",
+      "type": "transparent",
+      "annotation": "byte_4b"
+    },
+    {
+      "offset": 873,
+      "size": 5,
+      "bytes": "5e57766371",
       "type": "text",
-      "decoded": "Knives"
+      "decoded": "nivgu"
     },
     {
       "offset": 878,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 879,
-      "size": 6,
-      "bytes": "91755d726471",
+      "size": 1,
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
+    },
+    {
+      "offset": 880,
+      "size": 5,
+      "bytes": "755d726471",
       "type": "text",
-      "decoded": "Swords"
+      "decoded": "Iordu"
     },
     {
       "offset": 885,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 886,
-      "size": 11,
-      "bytes": "965762725d825c5f646371",
+      "size": 1,
+      "bytes": "96",
+      "type": "transparent",
+      "annotation": "byte_56"
+    },
+    {
+      "offset": 887,
+      "size": 4,
+      "bytes": "5762725d",
       "type": "text",
-      "decoded": "VibroBlades"
+      "decoded": "ibro"
+    },
+    {
+      "offset": 891,
+      "size": 1,
+      "bytes": "82",
+      "type": "transparent",
+      "annotation": "byte_42"
+    },
+    {
+      "offset": 892,
+      "size": 5,
+      "bytes": "5c5f646371",
+      "type": "text",
+      "decoded": "lcdgu"
     },
     {
       "offset": 897,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 898,
-      "size": 9,
-      "bytes": "91585d7274625d7571",
+      "size": 1,
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
+    },
+    {
+      "offset": 899,
+      "size": 8,
+      "bytes": "585d7274625d7571",
       "type": "text",
-      "decoded": "Shortbows"
+      "decoded": "xortboIu"
     },
     {
       "offset": 907,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 908,
-      "size": 8,
-      "bytes": "7c5d5e65625d7571",
+      "size": 1,
+      "bytes": "7c",
+      "type": "transparent",
+      "annotation": "byte_4c"
+    },
+    {
+      "offset": 909,
+      "size": 7,
+      "bytes": "5d5e65625d7571",
       "type": "text",
-      "decoded": "Longbows"
+      "decoded": "onyboIu"
     },
     {
       "offset": 916,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 917,
-      "size": 9,
-      "bytes": "81725d7171625d7571",
+      "size": 1,
+      "bytes": "81",
+      "type": "transparent",
+      "annotation": "byte_43"
+    },
+    {
+      "offset": 918,
+      "size": 8,
+      "bytes": "725d7171625d7571",
       "type": "text",
-      "decoded": "Crossbows"
+      "decoded": "rouuboIu"
     },
     {
       "offset": 926,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 927,
-      "size": 5,
-      "bytes": "e7d0d8c01b",
+      "size": 2,
+      "bytes": "e7d0",
       "type": "opcode",
-      "annotation": "CMP_CURSOR_X X=-10032 jump\u2192[1BC0]",
-      "opcode": 231,
-      "opcode_name": "CMP_CURSOR_X",
+      "annotation": "JUMP_INDEXED menu=10",
+      "opcode": 249,
+      "opcode_name": "JUMP_INDEXED",
       "operands": [
-        -10032,
-        7104
+        16
       ]
     },
     {
-      "offset": 932,
-      "size": 1,
-      "bytes": "c1",
-      "type": "marker",
-      "annotation": "noop_c1"
+      "offset": 929,
+      "size": 4,
+      "bytes": "d8c01bc1",
+      "type": "opcode",
+      "annotation": "RNG_CHECK mask=00 jump\u2192[03AD]",
+      "opcode": 232,
+      "opcode_name": "RNG_CHECK",
+      "operands": [
+        0,
+        941
+      ]
     },
     {
       "offset": 933,
       "size": 1,
       "bytes": "c6",
-      "type": "unknown",
-      "annotation": "u_c6"
+      "type": "control",
+      "annotation": "break_06"
     },
     {
       "offset": 934,
       "size": 1,
       "bytes": "c3",
-      "type": "marker",
-      "annotation": "noop_c3"
+      "type": "transparent",
+      "annotation": "byte_05"
     },
     {
       "offset": 935,
       "size": 1,
       "bytes": "b8",
-      "type": "marker",
-      "annotation": "price:113"
+      "type": "transparent",
+      "annotation": "byte_08"
     },
     {
       "offset": 936,
       "size": 1,
       "bytes": "c6",
-      "type": "unknown",
-      "annotation": "u_c6"
+      "type": "control",
+      "annotation": "break_06"
     },
     {
       "offset": 937,
@@ -995,3915 +1027,2393 @@
       "offset": 938,
       "size": 1,
       "bytes": "c6",
-      "type": "unknown",
-      "annotation": "u_c6"
+      "type": "control",
+      "annotation": "break_06"
     },
     {
       "offset": 939,
       "size": 1,
       "bytes": "86",
-      "type": "text",
-      "decoded": "F"
+      "type": "transparent",
+      "annotation": "byte_46"
     },
     {
       "offset": 940,
       "size": 1,
       "bytes": "b8",
-      "type": "marker",
-      "annotation": "price:113"
+      "type": "transparent",
+      "annotation": "byte_08"
     },
     {
       "offset": 941,
       "size": 1,
       "bytes": "99",
-      "type": "marker",
-      "annotation": "period"
+      "type": "transparent",
+      "annotation": "byte_2b"
     },
     {
       "offset": 942,
       "size": 1,
       "bytes": "b7",
-      "type": "marker",
-      "annotation": "price:111"
+      "type": "control",
+      "annotation": "tab"
     },
     {
       "offset": 943,
-      "size": 3,
-      "bytes": "ebec77",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [77EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        30700
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 944,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 945,
+      "size": 1,
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
     },
     {
       "offset": 946,
-      "size": 21,
-      "bytes": "5ea05b5d5e5d71675c5c5f625761a06572735e7471",
+      "size": 56,
+      "bytes": "5ea05b5d5e5d71675c5c5f625761a06572735e74719ca0745863a05b5f5e9b5b5d735e745f575ea06368705c5f575e71a074585f74a05fa0",
       "type": "text",
-      "decoded": "n monosyllabic grunts"
+      "decoded": "n monouKllcbie yrwntu, txg mcn-mowntcin gHplcinu txct c "
     },
     {
-      "offset": 967,
+      "offset": 1002,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 968,
+      "offset": 1003,
+      "size": 15,
+      "bytes": "5e576663a05771a05b5d7263a05c57",
+      "type": "text",
+      "decoded": "nifg iu morg li"
+    },
+    {
+      "offset": 1018,
       "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 969,
+      "offset": 1019,
       "size": 7,
-      "bytes": "745863a05b5f5e",
+      "bytes": "635c67a0745da0",
       "type": "text",
-      "decoded": "the man"
+      "decoded": "glK to "
     },
     {
-      "offset": 976,
+      "offset": 1026,
       "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 977,
-      "size": 73,
-      "bytes": "5b5d735e745f575ea06368705c5f575e71a074585f74a05fa0595e576663a05771a05b5d7263a05c5759635c67a0745da059575c5ca0715d5b635d5e63a074585f5ea05fa066577174",
+      "offset": 1027,
+      "size": 26,
+      "bytes": "575c5ca0715d5b635d5e63a074585f5ea05fa0665771749ea0a0",
       "type": "text",
-      "decoded": "mountain explains that a knife is more likely to kill someone than a fist"
-    },
-    {
-      "offset": 1050,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 1051,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1052,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "ill uomgong txcn c fiut.  "
     },
     {
       "offset": 1053,
-      "size": 7,
-      "bytes": "785d7563766372",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 1054,
+      "size": 46,
+      "bytes": "5d75637663729ca074586367a05f72635ea574a05b736158a0626374746372a074585f5ea05fa0615c73629ea0a0",
       "type": "text",
-      "decoded": "However"
-    },
-    {
-      "offset": 1060,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1061,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1062,
-      "size": 9,
-      "bytes": "74586367a05f72635e",
-      "type": "text",
-      "decoded": "they aren"
-    },
-    {
-      "offset": 1071,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 1072,
-      "size": 25,
-      "bytes": "74a05b736158a0626374746372a074585f5ea05fa0615c7362",
-      "type": "text",
-      "decoded": "t much better than a club"
-    },
-    {
-      "offset": 1097,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 1098,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1099,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "oIgvgr, txgK crgn't mwex bgttgr txcn c elwb.  "
     },
     {
       "offset": 1100,
-      "size": 43,
-      "bytes": "9273717467a0595e57766371a0645da05b5d7263a0645f5b5f6563a074585f5ea0615c635f5ea05d5e6371",
+      "size": 1,
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
+    },
+    {
+      "offset": 1101,
+      "size": 5,
+      "bytes": "73717467a0",
       "type": "text",
-      "decoded": "Rusty knives do more damage than clean ones"
+      "decoded": "wutK "
     },
     {
-      "offset": 1143,
+      "offset": 1106,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1144,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1145,
-      "size": 28,
-      "bytes": "6263615f737163a05d66a0745863a07463745f5e7371a0765f5c7363",
+      "offset": 1107,
+      "size": 78,
+      "bytes": "5e57766371a0645da05b5d7263a0645f5b5f6563a074585f5ea0615c635f5ea05d5e63719ca06263615f737163a05d66a0745863a07463745f5e7371a0765f5c73639ca05f5e64a07458637163a0",
       "type": "text",
-      "decoded": "because of the tetanus value"
+      "decoded": "nivgu do morg dcmcyg txcn elgcn ongu, bgecwug of txg tgtcnwu vclwg, cnd txgug "
     },
     {
-      "offset": 1173,
+      "offset": 1185,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1174,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1175,
-      "size": 54,
-      "bytes": "5f5e64a07458637163a0595e57766371a05c5d5d59a0615f705f625c63a05d66a0645d575e65a05fa05c5d74a05d66a0645f5b5f6563",
+      "offset": 1186,
+      "size": 9,
+      "bytes": "5e57766371a05c5d5d",
       "type": "text",
-      "decoded": "and these knives look capable of doing a lot of damage"
+      "decoded": "nivgu loo"
     },
     {
-      "offset": 1229,
+      "offset": 1195,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1230,
+      "offset": 1196,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 1231,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "offset": 1197,
+      "size": 35,
+      "bytes": "615f705f625c63a05d66a0645d575e65a05fa05c5d74a05d66a0645f5b5f65639ea0a0",
+      "type": "text",
+      "decoded": "ecpcblg of doiny c lot of dcmcyg.  "
     },
     {
       "offset": 1232,
-      "size": 4,
-      "bytes": "94586367",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 1233,
+      "size": 38,
+      "bytes": "586367a57263a05f5c5b5d7174a0667263639ca074585d7365589ca05f74a05d5e5c67a0b2a0",
       "type": "text",
-      "decoded": "They"
-    },
-    {
-      "offset": 1236,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 1237,
-      "size": 14,
-      "bytes": "7263a05f5c5b5d7174a066726363",
-      "type": "text",
-      "decoded": "re almost free"
-    },
-    {
-      "offset": 1251,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1252,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1253,
-      "size": 6,
-      "bytes": "74585d736558",
-      "type": "text",
-      "decoded": "though"
-    },
-    {
-      "offset": 1259,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1260,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1261,
-      "size": 8,
-      "bytes": "5f74a05d5e5c67a0",
-      "type": "text",
-      "decoded": "at only "
-    },
-    {
-      "offset": 1269,
-      "size": 1,
-      "bytes": "b2",
-      "type": "marker",
-      "annotation": "price:43"
-    },
-    {
-      "offset": 1270,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "xgK'rg clmout frgg, txowyx, ct onlK 2 "
     },
     {
       "offset": 1271,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 1272,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 1273,
-      "size": 10,
-      "bytes": "62575c5c71a0635f6158",
+      "size": 11,
+      "bytes": "62575c5c71a0635f61589e",
       "type": "text",
-      "decoded": "bills each"
-    },
-    {
-      "offset": 1283,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu gcex."
     },
     {
       "offset": 1284,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 1285,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 1288,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 1289,
-      "size": 3,
-      "bytes": "ec9458",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5894]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        22676
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1292,
-      "size": 62,
-      "bytes": "63a071585d70596363706372a06368705c5f575e71a074585f74a05fa071755d7264a05771a05b736158a0626374746372a074585f5ea05fa0595e576663",
+      "offset": 1290,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 1291,
+      "size": 7,
+      "bytes": "5863a071585d70",
       "type": "text",
-      "decoded": "e shopkeeper explains that a sword is much better than a knife"
+      "decoded": "xg uxop"
     },
     {
-      "offset": 1354,
+      "offset": 1298,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1355,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1356,
-      "size": 32,
-      "bytes": "575ea074585f74a05fa071755d7264a0615f5ea05c5d70a0715d5b63625d6467",
+      "offset": 1299,
+      "size": 50,
+      "bytes": "6363706372a06368705c5f575e71a074585f74a05fa071755d7264a05771a05b736158a0626374746372a074585f5ea05fa0",
       "type": "text",
-      "decoded": "in that a sword can lop somebody"
+      "decoded": "ggpgr gHplcinu txct c uIord iu mwex bgttgr txcn c "
     },
     {
-      "offset": 1388,
+      "offset": 1349,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1389,
-      "size": 23,
-      "bytes": "71a05f725ba05d6666a0575ea05d5e63a07174725d5963",
+      "offset": 1350,
+      "size": 60,
+      "bytes": "5e5766639ca0575ea074585f74a05fa071755d7264a0615f5ea05c5d70a0715d5b63625d6467a571a05f725ba05d6666a0575ea05d5e63a07174725d",
       "type": "text",
-      "decoded": "s arm off in one stroke"
+      "decoded": "nifg, in txct c uIord ecn lop uomgbodK'u crm off in ong utro"
     },
     {
-      "offset": 1412,
+      "offset": 1410,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1413,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1414,
-      "size": 45,
-      "bytes": "75586372635f71a0745863a0595e576663a0745f596371a06f73577463a05fa0625774a05d66a0715f75575e65",
+      "offset": 1411,
+      "size": 15,
+      "bytes": "639ca075586372635f71a0745863a0",
       "type": "text",
-      "decoded": "whereas the knife takes ouite a bit of sawing"
+      "decoded": "g, Ixgrgcu txg "
     },
     {
-      "offset": 1459,
+      "offset": 1426,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1460,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "offset": 1427,
+      "size": 7,
+      "bytes": "5e576663a0745f",
+      "type": "text",
+      "decoded": "nifg tc"
     },
     {
-      "offset": 1461,
+      "offset": 1434,
       "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 1435,
+      "size": 27,
+      "bytes": "6371a06f73577463a05fa0625774a05d66a0715f75575e659ea0a0",
+      "type": "text",
+      "decoded": "gu switg c bit of ucIiny.  "
     },
     {
       "offset": 1462,
-      "size": 31,
-      "bytes": "785771a063676371a07475575e595c63a05f74a0745863a074585d73655874",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 1463,
+      "size": 12,
+      "bytes": "5771a063676371a07475575e",
       "type": "text",
-      "decoded": "His eyes twinkle at the thought"
+      "decoded": "iu gKgu tIin"
     },
     {
-      "offset": 1493,
+      "offset": 1475,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1494,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1495,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "offset": 1476,
+      "size": 20,
+      "bytes": "5c63a05f74a0745863a074585d736558749ea0a0",
+      "type": "text",
+      "decoded": "lg ct txg txowyxt.  "
     },
     {
       "offset": 1496,
-      "size": 35,
-      "bytes": "945863a07072576163a0745f65a0715f6771a071755d726471a071635c5ca0665d72a0",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 1497,
+      "size": 37,
+      "bytes": "5863a07072576163a0745f65a0715f6771a071755d726471a071635c5ca0665d72a0afb0a0",
       "type": "text",
-      "decoded": "The price tag says swords sell for "
-    },
-    {
-      "offset": 1531,
-      "size": 1,
-      "bytes": "af",
-      "type": "marker",
-      "annotation": "price:40"
-    },
-    {
-      "offset": 1532,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 1533,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "xg prieg tcy ucKu uIordu ugll for 10 "
     },
     {
       "offset": 1534,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 1535,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 1536,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 6,
+      "bytes": "62575c5c719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 1541,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu."
     },
     {
       "offset": 1542,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 1543,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 1546,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 1547,
-      "size": 3,
-      "bytes": "ec9657",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5796]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        22422
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1550,
-      "size": 33,
-      "bytes": "62725d825c5f646371a05f7263a076637267a0615d5b5b5d5ea075635f705d5e71",
+      "offset": 1548,
+      "size": 1,
+      "bytes": "96",
+      "type": "transparent",
+      "annotation": "byte_56"
+    },
+    {
+      "offset": 1549,
+      "size": 4,
+      "bytes": "5762725d",
       "type": "text",
-      "decoded": "broBlades are very common weapons"
+      "decoded": "ibro"
     },
     {
-      "offset": 1583,
+      "offset": 1553,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "82",
+      "type": "transparent",
+      "annotation": "byte_42"
     },
     {
-      "offset": 1584,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1585,
-      "size": 72,
-      "bytes": "6263575e65a0625f7157615f5c5c67a05fa071755d7264a074585f74a0765762725f746371a05f74a05f5ea063687472635b635c67a058576558a0725f7463a05d66a07170636364",
+      "offset": 1554,
+      "size": 193,
+      "bytes": "5c5f646371a05f7263a076637267a0615d5b5b5d5ea075635f705d5e719ca06263575e65a0625f7157615f5c5c67a05fa071755d7264a074585f74a0765762725f746371a05f74a05f5ea063687472635b635c67a058576558a0725f7463a05d66a071706363649ca05f5c5c5d75575e65a05774a0745da0617374a07458725d736558a05b5d7174a05f5e67a05f725b5d72a05d72a0665c637158a0635f71576372a074585f5ea05fa071745f5e645f7264a0625c5f6463a0615d735c649ea0a0",
       "type": "text",
-      "decoded": "being basically a sword that vibrates at an extremely high rate of speed"
-    },
-    {
-      "offset": 1657,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1658,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1659,
-      "size": 85,
-      "bytes": "5f5c5c5d75575e65a05774a0745da0617374a07458725d736558a05b5d7174a05f5e67a05f725b5d72a05d72a0665c637158a0635f71576372a074585f5ea05fa071745f5e645f7264a0625c5f6463a0615d735c64",
-      "type": "text",
-      "decoded": "allowing it to cut through most any armor or flesh easier than a standard blade could"
-    },
-    {
-      "offset": 1744,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 1745,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1746,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "lcdgu crg vgrK eommon Igcponu, bginy bcuiecllK c uIord txct vibrctgu ct cn gHtrgmglK xiyx rctg of upggd, clloIiny it to ewt txrowyx mout cnK crmor or flgux gcuigr txcn c utcndcrd blcdg eowld.  "
     },
     {
       "offset": 1747,
-      "size": 2,
-      "bytes": "7863",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 1748,
+      "size": 6,
+      "bytes": "63a571a05f71",
       "type": "text",
-      "decoded": "He"
+      "decoded": "g'u cu"
     },
     {
-      "offset": 1749,
+      "offset": 1754,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1750,
-      "size": 9,
-      "bytes": "71a05f7159575e65a0",
+      "offset": 1755,
+      "size": 8,
+      "bytes": "575e65a0afb0b0a0",
       "type": "text",
-      "decoded": "s asking "
-    },
-    {
-      "offset": 1759,
-      "size": 1,
-      "bytes": "af",
-      "type": "marker",
-      "annotation": "price:40"
-    },
-    {
-      "offset": 1760,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 1761,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 1762,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "iny 100 "
     },
     {
       "offset": 1763,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 1764,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 1765,
-      "size": 10,
-      "bytes": "62575c5c71a0635f6158",
+      "size": 11,
+      "bytes": "62575c5c71a0635f61589e",
       "type": "text",
-      "decoded": "bills each"
-    },
-    {
-      "offset": 1775,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu gcex."
     },
     {
       "offset": 1776,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 1777,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 1780,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 1781,
-      "size": 3,
-      "bytes": "ec7e5d",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5D7E]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        23934
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1784,
-      "size": 6,
-      "bytes": "75a058637263",
+      "offset": 1782,
+      "size": 1,
+      "bytes": "7e",
+      "type": "transparent",
+      "annotation": "byte_4e"
+    },
+    {
+      "offset": 1783,
+      "size": 76,
+      "bytes": "5d75a0586372639ca05863a0715f67719ca0675d73a57263a065637474575e65a0575e745da0725f5e656364a075635f705d5e719ca07558576158a05b635f5e71a0675d73a0615f5ea0705d",
       "type": "text",
-      "decoded": "w here"
+      "decoded": "oI xgrg, xg ucKu, Kow'rg ygttiny into rcnygd Igcponu, Ixiex mgcnu Kow ecn po"
     },
     {
-      "offset": 1790,
+      "offset": 1859,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1791,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1792,
-      "size": 7,
-      "bytes": "5863a0715f6771",
+      "offset": 1860,
+      "size": 82,
+      "bytes": "63a0745863a05d74586372a0657367a066725d5ba05fa0645771745f5e6163a0575e7174635f64a05d66a0585f76575e65a0745da072735ea07370a0745da058575ba05f5e64a0615c7362a058575b9ea0a0",
       "type": "text",
-      "decoded": "he says"
-    },
-    {
-      "offset": 1799,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1800,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1801,
-      "size": 3,
-      "bytes": "675d73",
-      "type": "text",
-      "decoded": "you"
-    },
-    {
-      "offset": 1804,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 1805,
-      "size": 30,
-      "bytes": "7263a065637474575e65a0575e745da0725f5e656364a075635f705d5e71",
-      "type": "text",
-      "decoded": "re getting into ranged weapons"
-    },
-    {
-      "offset": 1835,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1836,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1837,
-      "size": 102,
-      "bytes": "7558576158a05b635f5e71a0675d73a0615f5ea0705d5963a0745863a05d74586372a0657367a066725d5ba05fa0645771745f5e6163a0575e7174635f64a05d66a0585f76575e65a0745da072735ea07370a0745da058575ba05f5e64a0615c7362a058575b",
-      "type": "text",
-      "decoded": "which means you can poke the other guy from a distance instead of having to run up to him and club him"
-    },
-    {
-      "offset": 1939,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 1940,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1941,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g txg otxgr ywK from c diutcneg inutgcd of xcviny to rwn wp to xim cnd elwb xim.  "
     },
     {
       "offset": 1942,
-      "size": 23,
-      "bytes": "9458637163a05c5774745c63a05f72725d7571a0645d5e",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 1943,
+      "size": 68,
+      "bytes": "58637163a05c5774745c63a05f72725d7571a0645d5ea574a0645da05b736158a0645f5b5f65639ca0627374a05766a0745863a05d74586372a0657367a0585f71a05fa0",
       "type": "text",
-      "decoded": "These little arrows don"
+      "decoded": "xgug littlg crroIu don't do mwex dcmcyg, bwt if txg otxgr ywK xcu c "
     },
     {
-      "offset": 1965,
+      "offset": 2011,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 1966,
-      "size": 16,
-      "bytes": "74a0645da05b736158a0645f5b5f6563",
+      "offset": 2012,
+      "size": 77,
+      "bytes": "5e576663a05d72a0715d5b637458575e659ca0675d73a0615f5ea072635f5c5c67a05c575b626372a058575ba07370a06267a0745863a074575b63a05863a065637471a0745da0675d739ea0a0",
       "type": "text",
-      "decoded": "t do much damage"
-    },
-    {
-      "offset": 1982,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 1983,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 1984,
-      "size": 45,
-      "bytes": "627374a05766a0745863a05d74586372a0657367a0585f71a05fa0595e576663a05d72a0715d5b637458575e65",
-      "type": "text",
-      "decoded": "but if the other guy has a knife or something"
-    },
-    {
-      "offset": 2029,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2030,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2031,
-      "size": 55,
-      "bytes": "675d73a0615f5ea072635f5c5c67a05c575b626372a058575ba07370a06267a0745863a074575b63a05863a065637471a0745da0675d73",
-      "type": "text",
-      "decoded": "you can really limber him up by the time he gets to you"
-    },
-    {
-      "offset": 2086,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 2087,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2088,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "nifg or uomgtxiny, Kow ecn rgcllK limbgr xim wp bK txg timg xg ygtu to Kow.  "
     },
     {
       "offset": 2089,
-      "size": 4,
-      "bytes": "865d72a0",
+      "size": 1,
+      "bytes": "86",
+      "type": "transparent",
+      "annotation": "byte_46"
+    },
+    {
+      "offset": 2090,
+      "size": 6,
+      "bytes": "5d72a0afb0a0",
       "type": "text",
-      "decoded": "For "
-    },
-    {
-      "offset": 2093,
-      "size": 1,
-      "bytes": "af",
-      "type": "marker",
-      "annotation": "price:40"
-    },
-    {
-      "offset": 2094,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 2095,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "or 10 "
     },
     {
       "offset": 2096,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 2097,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 2098,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 18,
+      "bytes": "62575c5c719ca05774a571a0675d7372719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 2103,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2104,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2105,
-      "size": 2,
-      "bytes": "5774",
-      "type": "text",
-      "decoded": "it"
-    },
-    {
-      "offset": 2107,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2108,
-      "size": 7,
-      "bytes": "71a0675d737271",
-      "type": "text",
-      "decoded": "s yours"
-    },
-    {
-      "offset": 2115,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu, it'u Kowru."
     },
     {
       "offset": 2116,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 2117,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 2120,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 2121,
-      "size": 3,
-      "bytes": "ec9557",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5795]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        22421
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 2124,
-      "size": 11,
-      "bytes": "7458a074585771a0625d75",
+      "offset": 2122,
+      "size": 104,
+      "bytes": "95577458a074585771a0625d759ca0675d73a57263a0655d5e5e5fa0656374a05fa0626374746372a05c5f735e6158a05d5ea0745863a05f72725d75a06263615f737163a05d66a0745863a074576558746372a070735c5ca05d66a0745863a07458575e659ea0a0",
       "type": "text",
-      "decoded": "th this bow"
-    },
-    {
-      "offset": 2135,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2136,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2137,
-      "size": 3,
-      "bytes": "675d73",
-      "type": "text",
-      "decoded": "you"
-    },
-    {
-      "offset": 2140,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2141,
-      "size": 82,
-      "bytes": "7263a0655d5e5e5fa0656374a05fa0626374746372a05c5f735e6158a05d5ea0745863a05f72725d75a06263615f737163a05d66a0745863a074576558746372a070735c5ca05d66a0745863a07458575e65",
-      "type": "text",
-      "decoded": "re gonna get a better launch on the arrow because of the tighter pull of the thing"
-    },
-    {
-      "offset": 2223,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 2224,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2225,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "iitx txiu boI, Kow'rg yonnc ygt c bgttgr lcwnex on txg crroI bgecwug of txg tiyxtgr pwll of txg txiny.  "
     },
     {
       "offset": 2226,
-      "size": 9,
-      "bytes": "9174575c5ca0645d5e",
+      "size": 1,
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
+    },
+    {
+      "offset": 2227,
+      "size": 110,
+      "bytes": "74575c5ca0645d5ea574a0645da05b736158a0645f5b5f65639ca0627374a05774a058577471a0585f72646372a074585f5ea0745863a05c5774745c63a0625d75a05f5e64a05774a0615f5ea071585d5d74a05fa05c5774745c63a0667372745863729ca0745d5d9ea0a0b2b0a0",
       "type": "text",
-      "decoded": "Still don"
-    },
-    {
-      "offset": 2235,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2236,
-      "size": 16,
-      "bytes": "74a0645da05b736158a0645f5b5f6563",
-      "type": "text",
-      "decoded": "t do much damage"
-    },
-    {
-      "offset": 2252,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2253,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2254,
-      "size": 72,
-      "bytes": "627374a05774a058577471a0585f72646372a074585f5ea0745863a05c5774745c63a0625d75a05f5e64a05774a0615f5ea071585d5d74a05fa05c5774745c63a066737274586372",
-      "type": "text",
-      "decoded": "but it hits harder than the little bow and it can shoot a little further"
-    },
-    {
-      "offset": 2326,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2327,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2328,
-      "size": 3,
-      "bytes": "745d5d",
-      "type": "text",
-      "decoded": "too"
-    },
-    {
-      "offset": 2331,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 2332,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2333,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2334,
-      "size": 1,
-      "bytes": "b2",
-      "type": "marker",
-      "annotation": "price:43"
-    },
-    {
-      "offset": 2335,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 2336,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "till don't do mwex dcmcyg, bwt it xitu xcrdgr txcn txg littlg boI cnd it ecn uxoot c littlg fwrtxgr, too.  20 "
     },
     {
       "offset": 2337,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 2338,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 2339,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 6,
+      "bytes": "62575c5c719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 2344,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu."
     },
     {
       "offset": 2345,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 2346,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 2349,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 2350,
-      "size": 3,
-      "bytes": "ec7e5d",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5D7E]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        23934
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 2353,
-      "size": 5,
-      "bytes": "75a0675d73",
+      "offset": 2351,
+      "size": 1,
+      "bytes": "7e",
+      "type": "transparent",
+      "annotation": "byte_4e"
+    },
+    {
+      "offset": 2352,
+      "size": 13,
+      "bytes": "5d75a0675d73a57263a0745f5c",
       "type": "text",
-      "decoded": "w you"
+      "decoded": "oI Kow'rg tcl"
     },
     {
-      "offset": 2358,
+      "offset": 2365,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 2359,
-      "size": 9,
-      "bytes": "7263a0745f5c59575e",
+      "offset": 2366,
+      "size": 18,
+      "bytes": "575ea5a05f625d7374a05fa0625d759fa0a0",
       "type": "text",
-      "decoded": "re talkin"
-    },
-    {
-      "offset": 2368,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2369,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2370,
-      "size": 11,
-      "bytes": "5f625d7374a05fa0625d75",
-      "type": "text",
-      "decoded": "about a bow"
-    },
-    {
-      "offset": 2381,
-      "size": 1,
-      "bytes": "9f",
-      "type": "marker",
-      "annotation": "directed"
-    },
-    {
-      "offset": 2382,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2383,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "in' cbowt c boI!  "
     },
     {
       "offset": 2384,
-      "size": 44,
-      "bytes": "94585771a07458575e65a073716371a07458637163a0717473626267a05c5774745c63a06f735f7272635c71",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 2385,
+      "size": 112,
+      "bytes": "585771a07458575e65a073716371a07458637163a0717473626267a05c5774745c63a06f735f7272635c719ca07558576158a05f7263a05fa05c5d74a058635f76576372a074585f5ea0745863a05d74586372a0625d75a571a05f72725d75719ca05f5e64a0715da074586367a0705d",
       "type": "text",
-      "decoded": "This thing uses these stubby little ouarrels"
+      "decoded": "xiu txiny wugu txgug utwbbK littlg swcrrglu, Ixiex crg c lot xgcvigr txcn txg otxgr boI'u crroIu, cnd uo txgK po"
     },
     {
-      "offset": 2428,
+      "offset": 2497,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 2429,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2430,
-      "size": 42,
-      "bytes": "7558576158a05f7263a05fa05c5d74a058635f76576372a074585f5ea0745863a05d74586372a0625d75",
+      "offset": 2498,
+      "size": 96,
+      "bytes": "63a0585f726463729ea0a0875d73a57263a07174575c5ca05e5da05b5f746158a0665d72a05fa0655d5d64a065735e9ca0627374a0675d73a57263a05f5c5b5d7174a05f71a0655d5d64a05f71a05fa05c5774745c63a0705771745d5c9ea0a0",
       "type": "text",
-      "decoded": "which are a lot heavier than the other bow"
-    },
-    {
-      "offset": 2472,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2473,
-      "size": 8,
-      "bytes": "71a05f72725d7571",
-      "type": "text",
-      "decoded": "s arrows"
-    },
-    {
-      "offset": 2481,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2482,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2483,
-      "size": 23,
-      "bytes": "5f5e64a0715da074586367a0705d5963a0585f72646372",
-      "type": "text",
-      "decoded": "and so they poke harder"
-    },
-    {
-      "offset": 2506,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 2507,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2508,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2509,
-      "size": 3,
-      "bytes": "875d73",
-      "type": "text",
-      "decoded": "You"
-    },
-    {
-      "offset": 2512,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2513,
-      "size": 32,
-      "bytes": "7263a07174575c5ca05e5da05b5f746158a0665d72a05fa0655d5d64a065735e",
-      "type": "text",
-      "decoded": "re still no match for a good gun"
-    },
-    {
-      "offset": 2545,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2546,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2547,
-      "size": 7,
-      "bytes": "627374a0675d73",
-      "type": "text",
-      "decoded": "but you"
-    },
-    {
-      "offset": 2554,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2555,
-      "size": 36,
-      "bytes": "7263a05f5c5b5d7174a05f71a0655d5d64a05f71a05fa05c5774745c63a0705771745d5c",
-      "type": "text",
-      "decoded": "re almost as good as a little pistol"
-    },
-    {
-      "offset": 2591,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 2592,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2593,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g xcrdgr.  kow'rg utill no mctex for c yood ywn, bwt Kow'rg clmout cu yood cu c littlg piutol.  "
     },
     {
       "offset": 2594,
-      "size": 9,
-      "bytes": "94585771a0625f6267",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 2595,
+      "size": 23,
+      "bytes": "585771a0625f6267a55c5ca072735ea0675d73a0b1b3a0",
       "type": "text",
-      "decoded": "This baby"
-    },
-    {
-      "offset": 2603,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 2604,
-      "size": 11,
-      "bytes": "5c5ca072735ea0675d73a0",
-      "type": "text",
-      "decoded": "ll run you "
-    },
-    {
-      "offset": 2615,
-      "size": 1,
-      "bytes": "b1",
-      "type": "marker",
-      "annotation": "price:42"
-    },
-    {
-      "offset": 2616,
-      "size": 1,
-      "bytes": "b3",
-      "type": "marker",
-      "annotation": "price:44"
-    },
-    {
-      "offset": 2617,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "xiu bcbK'll rwn Kow 35 "
     },
     {
       "offset": 2618,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 2619,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 2620,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 6,
+      "bytes": "62575c5c719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 2625,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu."
     },
     {
       "offset": 2626,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 2627,
-      "size": 4,
-      "bytes": "e850d1f4",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[F4D1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        62673
+        5008
       ]
     },
     {
-      "offset": 2631,
-      "size": 1,
-      "bytes": "bc",
-      "type": "marker",
-      "annotation": "lbracket"
-    },
-    {
-      "offset": 2632,
-      "size": 1,
-      "bytes": "c6",
-      "type": "unknown",
-      "annotation": "u_c6"
+      "offset": 2630,
+      "size": 3,
+      "bytes": "f4bcc6",
+      "type": "opcode",
+      "annotation": "SET_STATE_VALUE 0c 06",
+      "opcode": 244,
+      "opcode_name": "SET_STATE_VALUE",
+      "operands": [
+        12,
+        6
+      ]
     },
     {
       "offset": 2633,
-      "size": 3,
-      "bytes": "ebec94",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [94EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        38124
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 2634,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 2635,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 2636,
-      "size": 55,
-      "bytes": "5863a070725d70725763746372a0737158637271a0675d73a0745da05f5e5d74586372a0615d725e6372a05d66a0745863a071745d7263",
+      "size": 77,
+      "bytes": "5863a070725d70725763746372a0737158637271a0675d73a0745da05f5e5d74586372a0615d725e6372a05d66a0745863a071745d72639ca07558637263a07458637263a05771a05fa0725f61",
       "type": "text",
-      "decoded": "he proprieter ushers you to another corner of the store"
+      "decoded": "xg proprigtgr wuxgru Kow to cnotxgr eorngr of txg utorg, Ixgrg txgrg iu c rce"
     },
     {
-      "offset": 2691,
+      "offset": 2713,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 2692,
+      "offset": 2714,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 2693,
-      "size": 32,
-      "bytes": "7558637263a07458637263a05771a05fa0725f6159a05d66a0705771745d5c71",
+      "offset": 2715,
+      "size": 37,
+      "bytes": "5d66a0705771745d5c719ca065735e71a05f5e64a07257665c63719ea0a0875d73a05c5d5d",
       "type": "text",
-      "decoded": "where there is a rack of pistols"
+      "decoded": "of piutolu, ywnu cnd riflgu.  kow loo"
     },
     {
-      "offset": 2725,
+      "offset": 2752,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 2726,
+      "offset": 2753,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 2727,
-      "size": 15,
-      "bytes": "65735e71a05f5e64a07257665c6371",
+      "offset": 2754,
+      "size": 97,
+      "bytes": "5d766372a0745863a05b637261585f5e645771639ca05d61615f71575d5e5f5c5c67a066725d755e575e65a05d72a0725f5771575e65a05f5ea063676362725d759ca05f5e64a07458635ea0705d575e74a0675d7372a066575e656372a05f74aa",
       "type": "text",
-      "decoded": "guns and rifles"
-    },
-    {
-      "offset": 2742,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 2743,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2744,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2745,
-      "size": 29,
-      "bytes": "875d73a05c5d5d59a05d766372a0745863a05b637261585f5e64577163",
-      "type": "text",
-      "decoded": "You look over the merchandise"
-    },
-    {
-      "offset": 2774,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2775,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2776,
-      "size": 43,
-      "bytes": "5d61615f71575d5e5f5c5c67a066725d755e575e65a05d72a0725f5771575e65a05f5ea063676362725d75",
-      "type": "text",
-      "decoded": "occasionally frowning or raising an eyebrow"
-    },
-    {
-      "offset": 2819,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 2820,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2821,
-      "size": 29,
-      "bytes": "5f5e64a07458635ea0705d575e74a0675d7372a066575e656372a05f74",
-      "type": "text",
-      "decoded": "and then point your finger at"
-    },
-    {
-      "offset": 2850,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "decoded": "ovgr txg mgrexcndiug, oeecuioncllK froIniny or rciuiny cn gKgbroI, cnd txgn point Kowr finygr ct:"
     },
     {
       "offset": 2851,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 2852,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 2853,
-      "size": 14,
-      "bytes": "7d74586372a075635f705d5e7267",
+      "size": 1,
+      "bytes": "7d",
+      "type": "transparent",
+      "annotation": "byte_4f"
+    },
+    {
+      "offset": 2854,
+      "size": 13,
+      "bytes": "74586372a075635f705d5e7267",
       "type": "text",
-      "decoded": "Other weaponry"
+      "decoded": "txgr IgcponrK"
     },
     {
       "offset": 2867,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 2868,
-      "size": 7,
-      "bytes": "905771745d5c71",
+      "size": 1,
+      "bytes": "90",
+      "type": "transparent",
+      "annotation": "byte_50"
+    },
+    {
+      "offset": 2869,
+      "size": 6,
+      "bytes": "5771745d5c71",
       "type": "text",
-      "decoded": "Pistols"
+      "decoded": "iutolu"
     },
     {
       "offset": 2875,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 2876,
-      "size": 6,
-      "bytes": "9257665c6371",
+      "size": 1,
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
+    },
+    {
+      "offset": 2877,
+      "size": 5,
+      "bytes": "57665c6371",
       "type": "text",
-      "decoded": "Rifles"
+      "decoded": "iflgu"
     },
     {
       "offset": 2882,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 2883,
-      "size": 15,
-      "bytes": "9173625b5f6158575e63a065735e71",
+      "size": 1,
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
+    },
+    {
+      "offset": 2884,
+      "size": 14,
+      "bytes": "73625b5f6158575e63a065735e71",
       "type": "text",
-      "decoded": "Submachine guns"
+      "decoded": "wbmcexing ywnu"
     },
     {
       "offset": 2898,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 2899,
-      "size": 5,
-      "bytes": "e7cfd8c089",
+      "size": 2,
+      "bytes": "e7cf",
       "type": "opcode",
-      "annotation": "CMP_CURSOR_X X=-10033 jump\u2192[89C0]",
-      "opcode": 231,
-      "opcode_name": "CMP_CURSOR_X",
+      "annotation": "JUMP_INDEXED menu=11",
+      "opcode": 249,
+      "opcode_name": "JUMP_INDEXED",
       "operands": [
-        -10033,
-        35264
+        17
       ]
     },
     {
-      "offset": 2904,
-      "size": 1,
-      "bytes": "b9",
-      "type": "marker",
-      "annotation": "lparen"
+      "offset": 2901,
+      "size": 4,
+      "bytes": "d8c089b9",
+      "type": "opcode",
+      "annotation": "RNG_CHECK mask=00 jump\u2192[0B5B]",
+      "opcode": 232,
+      "opcode_name": "RNG_CHECK",
+      "operands": [
+        0,
+        2907
+      ]
     },
     {
       "offset": 2905,
       "size": 1,
       "bytes": "43",
-      "type": "transparent",
-      "annotation": "byte_43"
+      "type": "text",
+      "decoded": "G"
     },
     {
       "offset": 2906,
       "size": 1,
       "bytes": "bc",
-      "type": "marker",
-      "annotation": "lbracket"
+      "type": "transparent",
+      "annotation": "byte_0c"
     },
     {
       "offset": 2907,
       "size": 1,
       "bytes": "44",
-      "type": "transparent",
-      "annotation": "byte_44"
+      "type": "text",
+      "decoded": "D"
     },
     {
       "offset": 2908,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 2909,
-      "size": 3,
-      "bytes": "ebec94",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [94EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        38124
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 2910,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 2911,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 2912,
-      "size": 83,
-      "bytes": "5863a070725d70725763746372a0745f596371a05d5e63a05d66a0745863a0705771745d5c71a05d7374a05d66a0745863a0645771705c5f67a0615f7163a05f5e64a0705d575e7471a05774a05f74a0675d73",
+      "size": 16,
+      "bytes": "5863a070725d70725763746372a0745f",
       "type": "text",
-      "decoded": "he proprieter takes one of the pistols out of the display case and points it at you"
+      "decoded": "xg proprigtgr tc"
     },
     {
-      "offset": 2995,
+      "offset": 2928,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 2996,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 2997,
-      "size": 19,
-      "bytes": "5b736158a0745da0675d7372a06457715b5f67",
+      "offset": 2929,
+      "size": 90,
+      "bytes": "6371a05d5e63a05d66a0745863a0705771745d5c71a05d7374a05d66a0745863a0645771705c5f67a0615f7163a05f5e64a0705d575e7471a05774a05f74a0675d739ca05b736158a0745da0675d7372a06457715b5f679ea0a0",
       "type": "text",
-      "decoded": "much to your dismay"
-    },
-    {
-      "offset": 3016,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 3017,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3018,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "gu ong of txg piutolu owt of txg diuplcK ecug cnd pointu it ct Kow, mwex to Kowr diumcK.  "
     },
     {
       "offset": 3019,
-      "size": 57,
-      "bytes": "7863a07458635ea07473725e71a0745863a0585f5e645c63a0745d755f726471a0675d73a05f5e64a05c637471a0675d73a058636674a05774",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 3020,
+      "size": 59,
+      "bytes": "63a07458635ea07473725e71a0745863a0585f5e645c63a0745d755f726471a0675d73a05f5e64a05c637471a0675d73a058636674a057749ea0a0",
       "type": "text",
-      "decoded": "He then turns the handle towards you and lets you heft it"
-    },
-    {
-      "offset": 3076,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 3077,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3078,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g txgn twrnu txg xcndlg toIcrdu Kow cnd lgtu Kow xgft it.  "
     },
     {
       "offset": 3079,
-      "size": 26,
-      "bytes": "7863a06368705c5f575e71a074585f74a07458637263a057715e",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 3080,
+      "size": 115,
+      "bytes": "63a06368705c5f575e71a074585f74a07458637263a057715ea574a05b736158a0626374746372a074585f5ea05fa0655d5d64a062735c5c63749ca05f5c74585d736558a074585771a05771a0745863a06158635f70637174a0755f67a0745da0656374a05774a05f74a05d5e5c67a0b4b0a0",
       "type": "text",
-      "decoded": "He explains that there isn"
-    },
-    {
-      "offset": 3105,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 3106,
-      "size": 32,
-      "bytes": "74a05b736158a0626374746372a074585f5ea05fa0655d5d64a062735c5c6374",
-      "type": "text",
-      "decoded": "t much better than a good bullet"
-    },
-    {
-      "offset": 3138,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 3139,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3140,
-      "size": 52,
-      "bytes": "5f5c74585d736558a074585771a05771a0745863a06158635f70637174a0755f67a0745da0656374a05774a05f74a05d5e5c67a0",
-      "type": "text",
-      "decoded": "although this is the cheapest way to get it at only "
-    },
-    {
-      "offset": 3192,
-      "size": 1,
-      "bytes": "b4",
-      "type": "marker",
-      "annotation": "price:105"
-    },
-    {
-      "offset": 3193,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 3194,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g gHplcinu txct txgrg iun't mwex bgttgr txcn c yood bwllgt, cltxowyx txiu iu txg exgcpgut IcK to ygt it ct onlK 40 "
     },
     {
       "offset": 3195,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 3196,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 3197,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 6,
+      "bytes": "62575c5c719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 3202,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu."
     },
     {
       "offset": 3203,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 3204,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 3207,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 3208,
-      "size": 3,
-      "bytes": "ec875d",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5D87]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        23943
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 3211,
-      "size": 80,
-      "bytes": "73a05f7263a073715863726364a0745da05fa0755d5d64635ea0725f6159a05f655f575e7174a0745863a0755f5c5ca0585d5c64575e65a05fa0765f7257637467a05d66a05c5d5e65a07257665c6371",
+      "offset": 3209,
+      "size": 31,
+      "bytes": "875d73a05f7263a073715863726364a0745da05fa0755d5d64635ea0725f61",
       "type": "text",
-      "decoded": "u are ushered to a wooden rack against the wall holding a variety of long rifles"
+      "decoded": "kow crg wuxgrgd to c Ioodgn rce"
     },
     {
-      "offset": 3291,
+      "offset": 3240,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 3292,
+      "offset": 3241,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 3293,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "offset": 3242,
+      "size": 52,
+      "bytes": "5f655f575e7174a0745863a0755f5c5ca0585d5c64575e65a05fa0765f7257637467a05d66a05c5d5e65a07257665c63719ea0a0",
+      "type": "text",
+      "decoded": "cycinut txg Icll xoldiny c vcrigtK of lony riflgu.  "
     },
     {
       "offset": 3294,
-      "size": 79,
-      "bytes": "945863a070725d70725763746372a06368705c5f575e71a074585f74a05fa0655d5d64a07257665c63a0585f71a05fa05b736158a05c5d5e656372a0725f5e6563a074585f5ea05fa0705771745d5c",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 3295,
+      "size": 119,
+      "bytes": "5863a070725d70725763746372a06368705c5f575e71a074585f74a05fa0655d5d64a07257665c63a0585f71a05fa05b736158a05c5d5e656372a0725f5e6563a074585f5ea05fa0705771745d5c9ca05f5e64a074585f74a0745863a062735c5c6374a058577471a0585f72646372a05f5c715d9ea0a0",
       "type": "text",
-      "decoded": "The proprieter explains that a good rifle has a much longer range than a pistol"
-    },
-    {
-      "offset": 3373,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 3374,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3375,
-      "size": 36,
-      "bytes": "5f5e64a074585f74a0745863a062735c5c6374a058577471a0585f72646372a05f5c715d",
-      "type": "text",
-      "decoded": "and that the bullet hits harder also"
-    },
-    {
-      "offset": 3411,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 3412,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3413,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "xg proprigtgr gHplcinu txct c yood riflg xcu c mwex lonygr rcnyg txcn c piutol, cnd txct txg bwllgt xitu xcrdgr cluo.  "
     },
     {
       "offset": 3414,
-      "size": 22,
-      "bytes": "7863a074635c5c71a0675d73a0745863a07072576163",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 3415,
+      "size": 35,
+      "bytes": "63a074635c5c71a0675d73a0745863a070725761639ca07558576158a05771a0a8b0a0",
       "type": "text",
-      "decoded": "He tells you the price"
-    },
-    {
-      "offset": 3436,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 3437,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3438,
-      "size": 9,
-      "bytes": "7558576158a05771a0",
-      "type": "text",
-      "decoded": "which is "
-    },
-    {
-      "offset": 3447,
-      "size": 1,
-      "bytes": "a8",
-      "type": "marker",
-      "annotation": "noop_a8"
-    },
-    {
-      "offset": 3448,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 3449,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g tgllu Kow txg prieg, Ixiex iu 80 "
     },
     {
       "offset": 3450,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 3451,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 3452,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 6,
+      "bytes": "62575c5c719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 3457,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu."
     },
     {
       "offset": 3458,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 3459,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 3462,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 3463,
-      "size": 3,
-      "bytes": "eca294",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [94A2]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        38050
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 3464,
+      "size": 1,
+      "bytes": "a2",
+      "type": "transparent",
+      "annotation": "byte_22"
+    },
+    {
+      "offset": 3465,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 3466,
-      "size": 25,
-      "bytes": "585771a05771a05b67a0665f765d72577463a075635f705d5e",
+      "size": 45,
+      "bytes": "585771a05771a05b67a0665f765d72577463a075635f705d5e9ca2a06368615c5f575b71a0745863a071585d70",
       "type": "text",
-      "decoded": "his is my favorite weapon"
+      "decoded": "xiu iu mK fcvoritg Igcpon,\" gHelcimu txg uxop"
     },
     {
-      "offset": 3491,
+      "offset": 3511,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 3492,
-      "size": 1,
-      "bytes": "a2",
-      "type": "marker",
-      "annotation": "noop_a2"
-    },
-    {
-      "offset": 3493,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3494,
-      "size": 23,
-      "bytes": "6368615c5f575b71a0745863a071585d70596363706372",
+      "offset": 3512,
+      "size": 183,
+      "bytes": "63637063729ea0a0875d73a05e5d74576163a05fa06463745f575ca0675d73a0585f645ea574a06263665d72639ca074585f74a05863a05771a075635f72575e65a05fa0625f5e645d5c576372a05d66a05b5f6158575e6365735ea05f5b5b735e5774575d5ea05f61725d7171a0585771a061586371749ea0a0875d73a0646361576463a05e5d74a0745da05f5e745f655d5e576a63a0745863a05b5f5ea05f5e67a05b5d7263a074585f5ea05e63616371715f72679e",
       "type": "text",
-      "decoded": "exclaims the shopkeeper"
-    },
-    {
-      "offset": 3517,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 3518,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3519,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3520,
-      "size": 28,
-      "bytes": "875d73a05e5d74576163a05fa06463745f575ca0675d73a0585f645e",
-      "type": "text",
-      "decoded": "You notice a detail you hadn"
-    },
-    {
-      "offset": 3548,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 3549,
-      "size": 8,
-      "bytes": "74a06263665d7263",
-      "type": "text",
-      "decoded": "t before"
-    },
-    {
-      "offset": 3557,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 3558,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3559,
-      "size": 72,
-      "bytes": "74585f74a05863a05771a075635f72575e65a05fa0625f5e645d5c576372a05d66a05b5f6158575e6365735ea05f5b5b735e5774575d5ea05f61725d7171a0585771a06158637174",
-      "type": "text",
-      "decoded": "that he is wearing a bandolier of machinegun ammunition across his chest"
-    },
-    {
-      "offset": 3631,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 3632,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3633,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3634,
-      "size": 60,
-      "bytes": "875d73a0646361576463a05e5d74a0745da05f5e745f655d5e576a63a0745863a05b5f5ea05f5e67a05b5d7263a074585f5ea05e63616371715f7267",
-      "type": "text",
-      "decoded": "You decide not to antagonize the man any more than necessary"
-    },
-    {
-      "offset": 3694,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "ggpgr.  kow notieg c dgtcil Kow xcdn't bgforg, txct xg iu Igcriny c bcndoligr of mcexingywn cmmwnition cerouu xiu exgut.  kow dgeidg not to cntcyoniJg txg mcn cnK morg txcn ngeguucrK."
     },
     {
       "offset": 3695,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 3696,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 3697,
-      "size": 58,
-      "bytes": "7863a0655d6371a05d5ea0745da06368705c5f575ea074585f74a0745863a05b5f6158575e63a065735ea05771a05c575963a05fa07257665c63",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 3698,
+      "size": 47,
+      "bytes": "63a0655d6371a05d5ea0745da06368705c5f575ea074585f74a0745863a05b5f6158575e63a065735ea05771a05c57",
       "type": "text",
-      "decoded": "He goes on to explain that the machine gun is like a rifle"
+      "decoded": "g yogu on to gHplcin txct txg mcexing ywn iu li"
     },
     {
-      "offset": 3755,
+      "offset": 3745,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 3756,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3757,
-      "size": 68,
-      "bytes": "5d5e5c67a074585f74a05774a075575c5ca0585774a0745863a0745f72656374a05fa05c5d74a05d66a074575b6371a0575e7174635f64a05d66a05d5e5c67a05d5e6163",
+      "offset": 3746,
+      "size": 82,
+      "bytes": "63a05fa07257665c639ca05d5e5c67a074585f74a05774a075575c5ca0585774a0745863a0745f72656374a05fa05c5d74a05d66a074575b6371a0575e7174635f64a05d66a05d5e5c67a05d5e61639ea0a0",
       "type": "text",
-      "decoded": "only that it will hit the target a lot of times instead of only once"
-    },
-    {
-      "offset": 3825,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 3826,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 3827,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g c riflg, onlK txct it Iill xit txg tcrygt c lot of timgu inutgcd of onlK oneg.  "
     },
     {
       "offset": 3828,
-      "size": 17,
-      "bytes": "945863a0735c74575b5f7463a05f5e7457",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 3829,
+      "size": 46,
+      "bytes": "5863a0735c74575b5f7463a05f5e74579b706372715d5e5e635ca075635f705d5ea05f74a05d5e5c67a0b2b3b0a0",
       "type": "text",
-      "decoded": "The ultimate anti"
-    },
-    {
-      "offset": 3845,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 3846,
-      "size": 25,
-      "bytes": "706372715d5e5e635ca075635f705d5ea05f74a05d5e5c67a0",
-      "type": "text",
-      "decoded": "personnel weapon at only "
-    },
-    {
-      "offset": 3871,
-      "size": 1,
-      "bytes": "b2",
-      "type": "marker",
-      "annotation": "price:43"
-    },
-    {
-      "offset": 3872,
-      "size": 1,
-      "bytes": "b3",
-      "type": "marker",
-      "annotation": "price:44"
-    },
-    {
-      "offset": 3873,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 3874,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "xg wltimctg cnti-pgruonngl Igcpon ct onlK 250 "
     },
     {
       "offset": 3875,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 3876,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 3877,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 6,
+      "bytes": "62575c5c719e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 3882,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu."
     },
     {
       "offset": 3883,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 3884,
-      "size": 4,
-      "bytes": "e850d1f4",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[F4D1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        62673
+        5008
       ]
     },
     {
-      "offset": 3888,
-      "size": 1,
-      "bytes": "bc",
-      "type": "marker",
-      "annotation": "lbracket"
-    },
-    {
-      "offset": 3889,
-      "size": 1,
-      "bytes": "b7",
-      "type": "marker",
-      "annotation": "price:111"
+      "offset": 3887,
+      "size": 3,
+      "bytes": "f4bcb7",
+      "type": "opcode",
+      "annotation": "SET_STATE_VALUE 0c 09",
+      "opcode": 244,
+      "opcode_name": "SET_STATE_VALUE",
+      "operands": [
+        12,
+        9
+      ]
     },
     {
       "offset": 3890,
-      "size": 3,
-      "bytes": "ebec94",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [94EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        38124
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 3891,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 3892,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 3893,
-      "size": 116,
-      "bytes": "5863a070725d70725763746372a06572575e71a0755764635c67a05f71a05863a0585d57717471a05fa05b577171575c63a05c5f735e61586372a05d5ea0585771a071585d735c646372a05f5e64a0705d575e7471a0745863a07458575e65a07257655874a0645d755ea0675d7372a05e5d7163",
+      "size": 168,
+      "bytes": "5863a070725d70725763746372a06572575e71a0755764635c67a05f71a05863a0585d57717471a05fa05b577171575c63a05c5f735e61586372a05d5ea0585771a071585d735c646372a05f5e64a0705d575e7471a0745863a07458575e65a07257655874a0645d755ea0675d7372a05e5d71639ea0a0875d73a0747267a0675d7372a062637174a05e5d74a0745da06263a0575e74575b57645f746364a05f71a0675d73a05f71",
       "type": "text",
-      "decoded": "he proprieter grins widely as he hoists a missile launcher on his shoulder and points the thing right down your nose"
+      "decoded": "xg proprigtgr yrinu IidglK cu xg xoiutu c miuuilg lcwnexgr on xiu uxowldgr cnd pointu txg txiny riyxt doIn Kowr noug.  kow trK Kowr bgut not to bg intimidctgd cu Kow cu"
     },
     {
-      "offset": 4009,
+      "offset": 4061,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 4010,
+      "offset": 4062,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 4011,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4012,
-      "size": 57,
-      "bytes": "875d73a0747267a0675d7372a062637174a05e5d74a0745da06263a0575e74575b57645f746364a05f71a0675d73a05f7159a0745da0716363",
+      "offset": 4063,
+      "size": 7,
+      "bytes": "745da0716363aa",
       "type": "text",
-      "decoded": "You try your best not to be intimidated as you ask to see"
-    },
-    {
-      "offset": 4069,
-      "size": 1,
-      "bytes": "aa",
-      "type": "marker",
-      "annotation": "option"
+      "decoded": "to ugg:"
     },
     {
       "offset": 4070,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 4071,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 4072,
-      "size": 14,
-      "bytes": "7d74586372a075635f705d5e7267",
+      "size": 1,
+      "bytes": "7d",
+      "type": "transparent",
+      "annotation": "byte_4f"
+    },
+    {
+      "offset": 4073,
+      "size": 13,
+      "bytes": "74586372a075635f705d5e7267",
       "type": "text",
-      "decoded": "Other weaponry"
+      "decoded": "txgr IgcponrK"
     },
     {
       "offset": 4086,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 4087,
-      "size": 13,
-      "bytes": "91927ba05c5f735e6158637271",
+      "size": 1,
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
+    },
+    {
+      "offset": 4088,
+      "size": 1,
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
+    },
+    {
+      "offset": 4089,
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 4090,
+      "size": 1,
+      "bytes": "a0",
+      "type": "control",
+      "annotation": "space"
+    },
+    {
+      "offset": 4091,
+      "size": 9,
+      "bytes": "5c5f735e6158637271",
       "type": "text",
-      "decoded": "SRM launchers"
+      "decoded": "lcwnexgru"
     },
     {
       "offset": 4100,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 4101,
-      "size": 8,
-      "bytes": "775e6663725e5d71",
+      "size": 1,
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
+    },
+    {
+      "offset": 4102,
+      "size": 7,
+      "bytes": "5e6663725e5d71",
       "type": "text",
-      "decoded": "Infernos"
+      "decoded": "nfgrnou"
     },
     {
       "offset": 4109,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 4110,
-      "size": 5,
-      "bytes": "e7d2d8c0d4",
+      "size": 2,
+      "bytes": "e7d2",
       "type": "opcode",
-      "annotation": "CMP_CURSOR_X X=-10030 jump\u2192[D4C0]",
-      "opcode": 231,
-      "opcode_name": "CMP_CURSOR_X",
+      "annotation": "JUMP_INDEXED menu=12",
+      "opcode": 249,
+      "opcode_name": "JUMP_INDEXED",
       "operands": [
-        -10030,
-        54464
+        18
       ]
     },
     {
-      "offset": 4115,
-      "size": 1,
-      "bytes": "d0",
-      "type": "unknown",
-      "annotation": "u_d0"
+      "offset": 4112,
+      "size": 4,
+      "bytes": "d8c0d4d0",
+      "type": "opcode",
+      "annotation": "RNG_CHECK mask=00 jump\u2192[1014]",
+      "opcode": 232,
+      "opcode_name": "RNG_CHECK",
+      "operands": [
+        0,
+        4116
+      ]
     },
     {
       "offset": 4116,
       "size": 1,
       "bytes": "10",
-      "type": "transparent",
-      "annotation": "byte_10"
+      "type": "unknown",
+      "annotation": "u_d0"
     },
     {
       "offset": 4117,
       "size": 1,
       "bytes": "cf",
-      "type": "unknown",
-      "annotation": "u_cf"
+      "type": "transparent",
+      "annotation": "byte_11"
     },
     {
       "offset": 4118,
-      "size": 3,
-      "bytes": "ebec94",
+      "size": 1,
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [94EC]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        38124
-      ]
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 4119,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 4120,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
       "offset": 4121,
-      "size": 120,
-      "bytes": "5863a070725d70725763746372a0585f5e6471a0675d73a0745863a05b577171575c63a05c5f735e61586372a05f5e64a06368705c5f575e71a074585f74a05774a05771a05d5e63a05d66a0745863a0666375a075635f705d5e71a074585f74a0615f5ea05f6174735f5c5c67a070635e6374725f7463a0",
+      "size": 121,
+      "bytes": "5863a070725d70725763746372a0585f5e6471a0675d73a0745863a05b577171575c63a05c5f735e61586372a05f5e64a06368705c5f575e71a074585f74a05774a05771a05d5e63a05d66a0745863a0666375a075635f705d5e71a074585f74a0615f5ea05f6174735f5c5c67a070635e6374725f7463a0a5",
       "type": "text",
-      "decoded": "he proprieter hands you the missile launcher and explains that it is one of the few weapons that can actually penetrate "
-    },
-    {
-      "offset": 4241,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "decoded": "xg proprigtgr xcndu Kow txg miuuilg lcwnexgr cnd gHplcinu txct it iu ong of txg fgI Igcponu txct ecn cetwcllK pgngtrctg '"
     },
     {
       "offset": 4242,
-      "size": 10,
-      "bytes": "7b636158a05f725b5d72",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 4243,
+      "size": 12,
+      "bytes": "636158a05f725b5d729ea0a0",
       "type": "text",
-      "decoded": "Mech armor"
-    },
-    {
-      "offset": 4252,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4253,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4254,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "gex crmor.  "
     },
     {
       "offset": 4255,
-      "size": 48,
-      "bytes": "94585d736558a05774a05d5e5c67a0645d6371a05fa0615d73705c63a05d66a0705d575e7471a05d66a0645f5b5f6563",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 4256,
+      "size": 91,
+      "bytes": "585d736558a05774a05d5e5c67a0645d6371a05fa0615d73705c63a05d66a0705d575e7471a05d66a0645f5b5f65639ca074585d7163a05b57655874a0615d5b63a0575ea076637267a0585f5e6467a05f74a074575b63719ea0a0",
       "type": "text",
-      "decoded": "Though it only does a couple of points of damage"
-    },
-    {
-      "offset": 4303,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 4304,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4305,
-      "size": 39,
-      "bytes": "74585d7163a05b57655874a0615d5b63a0575ea076637267a0585f5e6467a05f74a074575b6371",
-      "type": "text",
-      "decoded": "those might come in very handy at times"
-    },
-    {
-      "offset": 4344,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4345,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4346,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "xowyx it onlK dogu c eowplg of pointu of dcmcyg, txoug miyxt eomg in vgrK xcndK ct timgu.  "
     },
     {
       "offset": 4347,
-      "size": 71,
-      "bytes": "7863a06572575e71a062725d5f645c67a07558635ea05863a074635c5c71a0675d73a075585f74a07458637163a05b577171575c6371a075575c5ca0645da0745da05fa05b5f5e",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 4348,
+      "size": 73,
+      "bytes": "63a06572575e71a062725d5f645c67a07558635ea05863a074635c5c71a0675d73a075585f74a07458637163a05b577171575c6371a075575c5ca0645da0745da05fa05b5f5e9e9e9e",
       "type": "text",
-      "decoded": "He grins broadly when he tells you what these missiles will do to a man"
-    },
-    {
-      "offset": 4418,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4419,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4420,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "g yrinu brocdlK Ixgn xg tgllu Kow Ixct txgug miuuilgu Iill do to c mcn..."
     },
     {
       "offset": 4421,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 4422,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 4423,
-      "size": 31,
-      "bytes": "875d73a071745f5b5b6372a05d7374a05fa07072576163a0575e6f73577267",
+      "size": 74,
+      "bytes": "875d73a071745f5b5b6372a05d7374a05fa07072576163a0575e6f735772679ca05f5e64a05863a05b737474637271a0715d5b63a05f65639b5d5c64a05f68575d5ba05f625d7374a0a2",
       "type": "text",
-      "decoded": "You stammer out a price inouiry"
-    },
-    {
-      "offset": 4454,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 4455,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4456,
-      "size": 23,
-      "bytes": "5f5e64a05863a05b737474637271a0715d5b63a05f6563",
-      "type": "text",
-      "decoded": "and he mutters some age"
-    },
-    {
-      "offset": 4479,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 4480,
-      "size": 16,
-      "bytes": "5d5c64a05f68575d5ba05f625d7374a0",
-      "type": "text",
-      "decoded": "old axiom about "
-    },
-    {
-      "offset": 4496,
-      "size": 1,
-      "bytes": "a2",
-      "type": "marker",
-      "annotation": "noop_a2"
+      "decoded": "kow utcmmgr owt c prieg inswirK, cnd xg mwttgru uomg cyg-old cHiom cbowt \""
     },
     {
       "offset": 4497,
-      "size": 18,
-      "bytes": "7766a0675d73a0585f7663a0745da05f7159",
+      "size": 1,
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
+    },
+    {
+      "offset": 4498,
+      "size": 16,
+      "bytes": "66a0675d73a0585f7663a0745da05f71",
       "type": "text",
-      "decoded": "If you have to ask"
+      "decoded": "f Kow xcvg to cu"
+    },
+    {
+      "offset": 4514,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
       "offset": 4515,
       "size": 1,
       "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "type": "transparent",
+      "annotation": "byte_2c"
     },
     {
       "offset": 4516,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
       "offset": 4517,
-      "size": 12,
-      "bytes": "7458635ea0675d73a0615f5e",
+      "size": 32,
+      "bytes": "7458635ea0675d73a0615f5ea574a05f66665d7264a057749ea098afb3b0b0a0",
       "type": "text",
-      "decoded": "then you can"
-    },
-    {
-      "offset": 4529,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 4530,
-      "size": 11,
-      "bytes": "74a05f66665d7264a05774",
-      "type": "text",
-      "decoded": "t afford it"
-    },
-    {
-      "offset": 4541,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4542,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4543,
-      "size": 1,
-      "bytes": "98",
-      "type": "marker",
-      "annotation": "noop_98"
-    },
-    {
-      "offset": 4544,
-      "size": 1,
-      "bytes": "af",
-      "type": "marker",
-      "annotation": "price:40"
-    },
-    {
-      "offset": 4545,
-      "size": 1,
-      "bytes": "b3",
-      "type": "marker",
-      "annotation": "price:44"
-    },
-    {
-      "offset": 4546,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 4547,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 4548,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "txgn Kow ecn't cfford it. (1500 "
     },
     {
       "offset": 4549,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 4550,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 4551,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 7,
+      "bytes": "62575c5c7197a2",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 4556,
-      "size": 1,
-      "bytes": "97",
-      "type": "marker",
-      "annotation": "noop_97"
-    },
-    {
-      "offset": 4557,
-      "size": 1,
-      "bytes": "a2",
-      "type": "marker",
-      "annotation": "noop_a2"
+      "decoded": "billu)\""
     },
     {
       "offset": 4558,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 4559,
-      "size": 4,
-      "bytes": "e850d1eb",
+      "size": 3,
+      "bytes": "e850d1",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=50 jump\u2192[EBD1]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [1390]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        80,
-        60369
+        5008
       ]
+    },
+    {
+      "offset": 4562,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 4563,
-      "size": 3,
-      "bytes": "ec7863",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [6378]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        25464
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 4566,
+      "offset": 4564,
       "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
     },
     {
-      "offset": 4567,
-      "size": 28,
-      "bytes": "585f5e6471a0675d73a05fa05b577171575c63a05c5f735e61586372",
+      "offset": 4565,
+      "size": 81,
+      "bytes": "63a0585f5e6471a0675d73a05fa05b577171575c63a05c5f735e615863729ca0627374a05863a0705d7071a05d7374a0745863a05f5b5b5da05f5e64a0715c577071a0575ea05f5ea06376575c9b5c5d5d",
       "type": "text",
-      "decoded": "hands you a missile launcher"
+      "decoded": "g xcndu Kow c miuuilg lcwnexgr, bwt xg popu owt txg cmmo cnd ulipu in cn gvil-loo"
     },
     {
-      "offset": 4595,
+      "offset": 4646,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 4596,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4597,
-      "size": 45,
-      "bytes": "627374a05863a0705d7071a05d7374a0745863a05f5b5b5da05f5e64a0715c577071a0575ea05f5ea06376575c",
+      "offset": 4647,
+      "size": 15,
+      "bytes": "575e65a061675c575e6463729ea0a0",
       "type": "text",
-      "decoded": "but he pops out the ammo and slips in an evil"
-    },
-    {
-      "offset": 4642,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 4643,
-      "size": 16,
-      "bytes": "5c5d5d59575e65a061675c575e646372",
-      "type": "text",
-      "decoded": "looking cylinder"
-    },
-    {
-      "offset": 4659,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4660,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4661,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "iny eKlindgr.  "
     },
     {
       "offset": 4662,
-      "size": 65,
-      "bytes": "7863a06368705c5f575e71a074585f74a074585771a05f5b5b5da05771a05fa065635c5f74575e5d7371a0655d5da074585f74a05f645863726371a0745da05fa0",
-      "type": "text",
-      "decoded": "He explains that this ammo is a gelatinous goo that adheres to a "
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
     },
     {
-      "offset": 4727,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "offset": 4663,
+      "size": 65,
+      "bytes": "63a06368705c5f575e71a074585f74a074585771a05f5b5b5da05771a05fa065635c5f74575e5d7371a0655d5da074585f74a05f645863726371a0745da05fa0a5",
+      "type": "text",
+      "decoded": "g gHplcinu txct txiu cmmo iu c yglctinowu yoo txct cdxgrgu to c '"
     },
     {
       "offset": 4728,
-      "size": 4,
-      "bytes": "7b636158",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 4729,
+      "size": 51,
+      "bytes": "636158a571a05f725b5d72a05f5e64a06273725e71a05f74a05fa06663725d61575d7371a074635b7063725f747372639ea0a0",
       "type": "text",
-      "decoded": "Mech"
-    },
-    {
-      "offset": 4732,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 4733,
-      "size": 44,
-      "bytes": "71a05f725b5d72a05f5e64a06273725e71a05f74a05fa06663725d61575d7371a074635b7063725f74737263",
-      "type": "text",
-      "decoded": "s armor and burns at a ferocious temperature"
-    },
-    {
-      "offset": 4777,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4778,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4779,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "gex'u crmor cnd bwrnu ct c fgroeiowu tgmpgrctwrg.  "
     },
     {
       "offset": 4780,
-      "size": 12,
-      "bytes": "7774a0725f57716371a05fa0",
-      "type": "text",
-      "decoded": "It raises a "
+      "size": 1,
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
     },
     {
-      "offset": 4792,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "offset": 4781,
+      "size": 12,
+      "bytes": "74a0725f57716371a05fa0a5",
+      "type": "text",
+      "decoded": "t rciugu c '"
     },
     {
       "offset": 4793,
-      "size": 4,
-      "bytes": "7b636158",
+      "size": 1,
+      "bytes": "7b",
+      "type": "transparent",
+      "annotation": "byte_4d"
+    },
+    {
+      "offset": 4794,
+      "size": 95,
+      "bytes": "636158a571a058635f74a06267a0b6a05e5d74615863719ca07558576158a05b5f67a0615f737163a05fa071587374645d755e9ca075577458a05e5da0645f5b5f6563a0745da0745863a0745f726563749ea0a09558635ea0675d73a05f71",
       "type": "text",
-      "decoded": "Mech"
+      "decoded": "gex'u xgct bK 6 notexgu, Ixiex mcK ecwug c uxwtdoIn, Iitx no dcmcyg to txg tcrygt.  ixgn Kow cu"
     },
     {
-      "offset": 4797,
+      "offset": 4889,
       "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 4798,
-      "size": 10,
-      "bytes": "71a058635f74a06267a0",
+      "offset": 4890,
+      "size": 1,
+      "bytes": "a0",
+      "type": "control",
+      "annotation": "space"
+    },
+    {
+      "offset": 4891,
+      "size": 55,
+      "bytes": "75585f74a05774a0755d735c64a0645da0745da05f5ea0575e665f5e7472675b5f5e9ca06376635ea05863a071587364646372719ea0a0",
       "type": "text",
-      "decoded": "s heat by "
-    },
-    {
-      "offset": 4808,
-      "size": 1,
-      "bytes": "b6",
-      "type": "marker",
-      "annotation": "price:109"
-    },
-    {
-      "offset": 4809,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4810,
-      "size": 7,
-      "bytes": "5e5d7461586371",
-      "type": "text",
-      "decoded": "notches"
-    },
-    {
-      "offset": 4817,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 4818,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4819,
-      "size": 26,
-      "bytes": "7558576158a05b5f67a0615f737163a05fa071587374645d755e",
-      "type": "text",
-      "decoded": "which may cause a shutdown"
-    },
-    {
-      "offset": 4845,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 4846,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4847,
-      "size": 28,
-      "bytes": "75577458a05e5da0645f5b5f6563a0745da0745863a0745f72656374",
-      "type": "text",
-      "decoded": "with no damage to the target"
-    },
-    {
-      "offset": 4875,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4876,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4877,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4878,
-      "size": 47,
-      "bytes": "9558635ea0675d73a05f7159a075585f74a05774a0755d735c64a0645da0745da05f5ea0575e665f5e7472675b5f5e",
-      "type": "text",
-      "decoded": "When you ask what it would do to an infantryman"
-    },
-    {
-      "offset": 4925,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 4926,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4927,
-      "size": 16,
-      "bytes": "6376635ea05863a07158736464637271",
-      "type": "text",
-      "decoded": "even he shudders"
-    },
-    {
-      "offset": 4943,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 4944,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4945,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "Ixct it Iowld do to cn infcntrKmcn, gvgn xg uxwddgru.  "
     },
     {
       "offset": 4946,
-      "size": 27,
-      "bytes": "7863a074635c5c71a0675d73a074585f74a05774a0615d717471a0",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 4947,
+      "size": 31,
+      "bytes": "63a074635c5c71a0675d73a074585f74a05774a0615d717471a0afb3b0b0a0",
       "type": "text",
-      "decoded": "He tells you that it costs "
-    },
-    {
-      "offset": 4973,
-      "size": 1,
-      "bytes": "af",
-      "type": "marker",
-      "annotation": "price:40"
-    },
-    {
-      "offset": 4974,
-      "size": 1,
-      "bytes": "b3",
-      "type": "marker",
-      "annotation": "price:44"
-    },
-    {
-      "offset": 4975,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 4976,
-      "size": 1,
-      "bytes": "b0",
-      "type": "marker",
-      "annotation": "price:41"
-    },
-    {
-      "offset": 4977,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g tgllu Kow txct it eoutu 1500 "
     },
     {
       "offset": 4978,
       "size": 1,
       "bytes": "81",
-      "type": "text",
-      "decoded": "C"
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 4979,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 4980,
-      "size": 5,
-      "bytes": "62575c5c71",
+      "size": 29,
+      "bytes": "62575c5c719ca05f765d5764575e65a0745863a06f73637174575d5e9e",
       "type": "text",
-      "decoded": "bills"
-    },
-    {
-      "offset": 4985,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 4986,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 4987,
-      "size": 21,
-      "bytes": "5f765d5764575e65a0745863a06f73637174575d5e",
-      "type": "text",
-      "decoded": "avoiding the ouestion"
-    },
-    {
-      "offset": 5008,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "billu, cvoidiny txg swgution."
     },
     {
       "offset": 5009,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5010,
-      "size": 3,
-      "bytes": "ecbbbb",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [BBBB]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        48059
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 5011,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 5012,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 5013,
-      "size": 15,
-      "bytes": "95575c5ca0675d73a0627367a05774",
+      "size": 16,
+      "bytes": "95575c5ca0675d73a0627367a05774ad",
       "type": "text",
-      "decoded": "Will you buy it"
-    },
-    {
-      "offset": 5028,
-      "size": 1,
-      "bytes": "ad",
-      "type": "marker",
-      "annotation": "transition"
+      "decoded": "iill Kow bwK it?"
     },
     {
       "offset": 5029,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5030,
       "size": 3,
       "bytes": "f61ad1",
       "type": "opcode",
-      "annotation": "CHECK_CONDITION \u2192 [D11A]",
+      "annotation": "CHECK_CONDITION \u2192 [13AA]",
       "opcode": 246,
       "opcode_name": "CHECK_CONDITION",
       "operands": [
-        53530
+        5034
       ]
     },
     {
       "offset": 5033,
-      "size": 4,
-      "bytes": "e8d8c0f3",
-      "type": "opcode",
-      "annotation": "RNG_CHECK mask=d8 jump\u2192[F3C0]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
-      "operands": [
-        216,
-        62400
-      ]
-    },
-    {
-      "offset": 5037,
-      "size": 1,
-      "bytes": "b9",
-      "type": "marker",
-      "annotation": "lparen"
-    },
-    {
-      "offset": 5038,
       "size": 3,
-      "bytes": "ebf5b9",
+      "bytes": "e8d8c0",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EB \u2192 [B9F5]",
-      "opcode": 235,
-      "opcode_name": "CHECK_FLAG_EB",
-      "operands": [
-        47605
-      ]
-    },
-    {
-      "offset": 5041,
-      "size": 3,
-      "bytes": "f8d4ec",
-      "type": "opcode",
-      "annotation": "JUMP_FORWARD \u2192 [ECD4]",
+      "annotation": "JUMP_FORWARD \u2192 [00E8]",
       "opcode": 248,
       "opcode_name": "JUMP_FORWARD",
       "operands": [
-        60628
+        232
       ]
     },
     {
+      "offset": 5036,
+      "size": 2,
+      "bytes": "f3b9",
+      "type": "opcode",
+      "annotation": "SHOP_DISPATCH op=0b",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
+      "operands": [
+        11
+      ]
+    },
+    {
+      "offset": 5038,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 5039,
+      "size": 4,
+      "bytes": "f5b9f8d4",
+      "type": "opcode",
+      "annotation": "STATE_COND_CHECK idx=0b jump\u2192[14C8]",
+      "opcode": 247,
+      "opcode_name": "STATE_COND_CHECK",
+      "operands": [
+        11,
+        5320
+      ]
+    },
+    {
+      "offset": 5043,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
       "offset": 5044,
-      "size": 28,
-      "bytes": "945863a071585d70596363706372a0615863615971a0675d7372a081",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 5045,
+      "size": 7,
+      "bytes": "5863a071585d70",
       "type": "text",
-      "decoded": "The shopkeeper checks your C"
+      "decoded": "xg uxop"
+    },
+    {
+      "offset": 5052,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 5053,
+      "size": 10,
+      "bytes": "6363706372a061586361",
+      "type": "text",
+      "decoded": "ggpgr exge"
+    },
+    {
+      "offset": 5063,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 5064,
+      "size": 7,
+      "bytes": "71a0675d7372a0",
+      "type": "text",
+      "decoded": "u Kowr "
+    },
+    {
+      "offset": 5071,
+      "size": 1,
+      "bytes": "81",
+      "type": "transparent",
+      "annotation": "byte_43"
     },
     {
       "offset": 5072,
       "size": 1,
       "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
+      "type": "transparent",
+      "annotation": "byte_2d"
     },
     {
       "offset": 5073,
-      "size": 39,
-      "bytes": "62575c5ca05f61615d735e74a05f5e64a066575e6471a05d7374a074585f74a0675d73a0615f5e",
+      "size": 63,
+      "bytes": "62575c5ca05f61615d735e74a05f5e64a066575e6471a05d7374a074585f74a0675d73a0615f5ea574a05f66665d7264a074585771a075635f705d5e9ea0a0",
       "type": "text",
-      "decoded": "bill account and finds out that you can"
-    },
-    {
-      "offset": 5112,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 5113,
-      "size": 20,
-      "bytes": "74a05f66665d7264a074585771a075635f705d5e",
-      "type": "text",
-      "decoded": "t afford this weapon"
-    },
-    {
-      "offset": 5133,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 5134,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5135,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "bill ceeownt cnd findu owt txct Kow ecn't cfford txiu Igcpon.  "
     },
     {
       "offset": 5136,
-      "size": 40,
-      "bytes": "7863a074635c5c71a0675d73a074585f74a05f5c5ca0675d73a0615f5ea05f66665d7264a05771a0",
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 5137,
+      "size": 39,
+      "bytes": "63a074635c5c71a0675d73a074585f74a05f5c5ca0675d73a0615f5ea05f66665d7264a05771a0",
       "type": "text",
-      "decoded": "He tells you that all you can afford is "
+      "decoded": "g tgllu Kow txct cll Kow ecn cfford iu "
     },
     {
       "offset": 5176,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5177,
       "size": 2,
       "bytes": "f3ba",
       "type": "opcode",
-      "annotation": "SHOP_INTERACTION op=ba",
-      "opcode": 243,
-      "opcode_name": "SHOP_INTERACTION",
+      "annotation": "SHOP_DISPATCH op=0a",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
       "operands": [
-        186
+        10
       ]
     },
     {
       "offset": 5179,
-      "size": 3,
-      "bytes": "ecbbbb",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [BBBB]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        48059
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 5180,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 5181,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 5182,
-      "size": 79,
-      "bytes": "945863a071585d70596363706372a06572735b625c6371a074585f74a0675d73a071585d735c64a0635774586372a0615f7158a0575ea0715d5b63a05d66a0675d7372a0575e766371745b635e7471",
-      "type": "text",
-      "decoded": "The shopkeeper grumbles that you should either cash in some of your investments"
-    },
-    {
-      "offset": 5261,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
-      "offset": 5262,
+      "offset": 5183,
+      "size": 7,
+      "bytes": "5863a071585d70",
+      "type": "text",
+      "decoded": "xg uxop"
+    },
+    {
+      "offset": 5190,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 5191,
+      "size": 100,
+      "bytes": "6363706372a06572735b625c6371a074585f74a0675d73a071585d735c64a0635774586372a0615f7158a0575ea0715d5b63a05d66a0675d7372a0575e766371745b635e74719ca0635f725ea0715d5b63a05b5d7263a05b5d5e63679ca05d72a05c5d5d",
+      "type": "text",
+      "decoded": "ggpgr yrwmblgu txct Kow uxowld gitxgr ecux in uomg of Kowr invgutmgntu, gcrn uomg morg mongK, or loo"
+    },
+    {
+      "offset": 5291,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 5292,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 5263,
-      "size": 20,
-      "bytes": "635f725ea0715d5b63a05b5d7263a05b5d5e6367",
+      "offset": 5293,
+      "size": 26,
+      "bytes": "5f74a05c6371719b636870635e71577663a075635f705d5e719e",
       "type": "text",
-      "decoded": "earn some more money"
-    },
-    {
-      "offset": 5283,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 5284,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5285,
-      "size": 15,
-      "bytes": "5d72a05c5d5d59a05f74a05c637171",
-      "type": "text",
-      "decoded": "or look at less"
-    },
-    {
-      "offset": 5300,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 5301,
-      "size": 17,
-      "bytes": "636870635e71577663a075635f705d5e71",
-      "type": "text",
-      "decoded": "expensive weapons"
-    },
-    {
-      "offset": 5318,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "ct lguu-gHpgnuivg Igcponu."
     },
     {
       "offset": 5319,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5320,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 5321,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 5322,
-      "size": 3,
-      "bytes": "ec9458",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5894]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        22676
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 5325,
-      "size": 33,
-      "bytes": "63a071585d70596363706372a0585f5e6471a0675d73a0745863a075635f705d5e",
+      "offset": 5323,
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 5324,
+      "size": 7,
+      "bytes": "5863a071585d70",
       "type": "text",
-      "decoded": "e shopkeeper hands you the weapon"
+      "decoded": "xg uxop"
     },
     {
-      "offset": 5358,
+      "offset": 5331,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 5359,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5360,
-      "size": 64,
-      "bytes": "5f5e64a06557766371a0675d73a0715d5b63a06272576366a0575e717472736174575d5e71a05d5ea0585d75a0745da0737163a05774a070725d7063725c67a0",
+      "offset": 5332,
+      "size": 138,
+      "bytes": "6363706372a0585f5e6471a0675d73a0745863a075635f705d5e9ca05f5e64a06557766371a0675d73a0715d5b63a06272576366a0575e717472736174575d5e71a05d5ea0585d75a0745da0737163a05774a070725d7063725c67a098645d5ea574a0705d575e74a05774a05f74a05e5d625d6467a0735e5c637171a0675d73a57263a0655d5e5e5fa0",
       "type": "text",
-      "decoded": "and gives you some brief instructions on how to use it properly "
+      "decoded": "ggpgr xcndu Kow txg Igcpon, cnd yivgu Kow uomg brigf inutrwetionu on xoI to wug it propgrlK (don't point it ct nobodK wnlguu Kow'rg yonnc "
     },
     {
-      "offset": 5424,
+      "offset": 5470,
       "size": 1,
-      "bytes": "98",
-      "type": "marker",
-      "annotation": "noop_98"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 5425,
-      "size": 3,
-      "bytes": "645d5e",
-      "type": "text",
-      "decoded": "don"
-    },
-    {
-      "offset": 5428,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 5429,
-      "size": 31,
-      "bytes": "74a0705d575e74a05774a05f74a05e5d625d6467a0735e5c637171a0675d73",
-      "type": "text",
-      "decoded": "t point it at nobody unless you"
-    },
-    {
-      "offset": 5460,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 5461,
+      "offset": 5471,
       "size": 14,
-      "bytes": "7263a0655d5e5e5fa059575c5ca0",
+      "bytes": "575c5ca0a5635b9ca06374619e97",
       "type": "text",
-      "decoded": "re gonna kill "
-    },
-    {
-      "offset": 5475,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 5476,
-      "size": 2,
-      "bytes": "635b",
-      "type": "text",
-      "decoded": "em"
-    },
-    {
-      "offset": 5478,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 5479,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5480,
-      "size": 3,
-      "bytes": "637461",
-      "type": "text",
-      "decoded": "etc"
-    },
-    {
-      "offset": 5483,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 5484,
-      "size": 1,
-      "bytes": "97",
-      "type": "marker",
-      "annotation": "noop_97"
+      "decoded": "ill 'gm, gte.)"
     },
     {
       "offset": 5485,
       "size": 1,
       "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
+      "type": "control",
+      "annotation": "cr"
     },
     {
       "offset": 5486,
-      "size": 142,
-      "bytes": "9458635ea05863a07472576371a0745da0575b57745f7463a05fa0726371706361745f625c63a0627371575e637171a05d755e6372a06267a075577158575e65a0675d73a05fa0655d5d64a0645f67a05f5e64a0585d70575e65a074585f74a0675d73a075575c5ca07657715774a058575ba0665d72a05f5c5ca0675d7372a075635f705d5e7267a05e63636471",
-      "type": "text",
-      "decoded": "Then he tries to imitate a respectable business owner by wishing you a good day and hoping that you will visit him for all your weaponry needs"
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
     },
     {
-      "offset": 5628,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "offset": 5487,
+      "size": 142,
+      "bytes": "58635ea05863a07472576371a0745da0575b57745f7463a05fa0726371706361745f625c63a0627371575e637171a05d755e6372a06267a075577158575e65a0675d73a05fa0655d5d64a0645f67a05f5e64a0585d70575e65a074585f74a0675d73a075575c5ca07657715774a058575ba0665d72a05f5c5ca0675d7372a075635f705d5e7267a05e636364719e",
+      "type": "text",
+      "decoded": "xgn xg trigu to imitctg c rgupgetcblg bwuinguu oIngr bK Iiuxiny Kow c yood dcK cnd xopiny txct Kow Iill viuit xim for cll Kowr IgcponrK nggdu."
     },
     {
       "offset": 5629,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5630,
@@ -4916,41 +3426,36 @@
     },
     {
       "offset": 5631,
-      "size": 2,
-      "bytes": "e9e8",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=e8",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 5632,
+      "size": 3,
+      "bytes": "e8c0c0",
+      "type": "opcode",
+      "annotation": "JUMP_FORWARD \u2192 [0000]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        232
+        0
       ]
-    },
-    {
-      "offset": 5633,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 5634,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
     },
     {
       "offset": 5635,
       "size": 3,
       "bytes": "f4bbc1",
       "type": "opcode",
-      "annotation": "SET_STATE_VALUE bb c1",
+      "annotation": "SET_STATE_VALUE 0d 03",
       "opcode": 244,
       "opcode_name": "SET_STATE_VALUE",
       "operands": [
-        187,
-        193
+        13,
+        3
       ]
     },
     {
@@ -4958,158 +3463,109 @@
       "size": 2,
       "bytes": "f3bc",
       "type": "opcode",
-      "annotation": "SHOP_INTERACTION op=bc",
-      "opcode": 243,
-      "opcode_name": "SHOP_INTERACTION",
+      "annotation": "SHOP_DISPATCH op=0c",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
       "operands": [
-        188
+        12
       ]
     },
     {
       "offset": 5640,
-      "size": 4,
-      "bytes": "e8c0c0ec",
+      "size": 3,
+      "bytes": "e8c0c0",
       "type": "opcode",
-      "annotation": "RNG_CHECK mask=c0 jump\u2192[ECC0]",
-      "opcode": 232,
-      "opcode_name": "RNG_CHECK",
+      "annotation": "JUMP_FORWARD \u2192 [0000]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
       "operands": [
-        192,
-        60608
+        0
       ]
     },
     {
+      "offset": 5643,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
       "offset": 5644,
-      "size": 20,
-      "bytes": "7f71a0675d73a05d70635ea0745863a0645d5d72",
+      "size": 1,
+      "bytes": "7f",
+      "type": "transparent",
+      "annotation": "byte_41"
+    },
+    {
+      "offset": 5645,
+      "size": 106,
+      "bytes": "71a0675d73a05d70635ea0745863a0645d5d729ca0745863a075635f705d5e71a071585d70a05d755e6372a071745f5e6471a073709ca0705d575e7471a05fa0585f577267a0705f75a05f74a0675d739ca05f5e64a065725d755c71a0665d72a0675d73a0745da0745f",
       "type": "text",
-      "decoded": "As you open the door"
+      "decoded": "u Kow opgn txg door, txg Igcponu uxop oIngr utcndu wp, pointu c xcirK pcI ct Kow, cnd yroIlu for Kow to tc"
     },
     {
-      "offset": 5664,
+      "offset": 5751,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 5665,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5666,
-      "size": 32,
-      "bytes": "745863a075635f705d5e71a071585d70a05d755e6372a071745f5e6471a07370",
+      "offset": 5752,
+      "size": 49,
+      "bytes": "63a0675d7372a074725f57745d725d7371a071635c66a05f5e64a0656374a05d7374a05d66a0585771a071585d709ea0a0",
       "type": "text",
-      "decoded": "the weapons shop owner stands up"
-    },
-    {
-      "offset": 5698,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 5699,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5700,
-      "size": 25,
-      "bytes": "705d575e7471a05fa0585f577267a0705f75a05f74a0675d73",
-      "type": "text",
-      "decoded": "points a hairy paw at you"
-    },
-    {
-      "offset": 5725,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 5726,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5727,
-      "size": 71,
-      "bytes": "5f5e64a065725d755c71a0665d72a0675d73a0745da0745f5963a0675d7372a074725f57745d725d7371a071635c66a05f5e64a0656374a05d7374a05d66a0585771a071585d70",
-      "type": "text",
-      "decoded": "and growls for you to take your traitorous self and get out of his shop"
-    },
-    {
-      "offset": 5798,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 5799,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5800,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "g Kowr trcitorowu uglf cnd ygt owt of xiu uxop.  "
     },
     {
       "offset": 5801,
+      "size": 1,
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
+    },
+    {
+      "offset": 5802,
+      "size": 10,
+      "bytes": "74a07163635b71a05c57",
+      "type": "text",
+      "decoded": "t uggmu li"
+    },
+    {
+      "offset": 5812,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 5813,
       "size": 25,
-      "bytes": "7774a07163635b71a05c575963a0655d5d64a05f6476576163",
+      "bytes": "63a0655d5d64a05f64765761639ca05f5e64a0675d73a0745f",
       "type": "text",
-      "decoded": "It seems like good advice"
+      "decoded": "g yood cdvieg, cnd Kow tc"
     },
     {
-      "offset": 5826,
+      "offset": 5838,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 5827,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 5828,
-      "size": 15,
-      "bytes": "5f5e64a0675d73a0745f5963a05774",
+      "offset": 5839,
+      "size": 5,
+      "bytes": "63a057749e",
       "type": "text",
-      "decoded": "and you take it"
-    },
-    {
-      "offset": 5843,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "g it."
     },
     {
       "offset": 5844,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5845,
@@ -5122,29 +3578,33 @@
     },
     {
       "offset": 5846,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 5847,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 5848,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 5849,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     }
   ]
 }

@@ -95,7 +95,7 @@ OPCODES = {
     0xF4: ('SET_STATE_VALUE', 2, 'Read 2 bytes (index, value). state[index] = value'),
     0xF5: ('SHOP_DISPATCH', 1, 'Read 1 byte case → call fn1CD3_0004(case)'),
     0xF6: ('CHECK_CONDITION', 0, 'Check condition. If true: jump. Else skip 2'),
-    0xF7: ('STATE_COND_CHECK', 1, 'Read 1 byte index. If state[idx]!=0: jump. Else skip 2'),
+    0xF7: ('STATE_COND_CHECK', 3, 'Read 1 byte index + 2-byte LE target. If state[idx]!=0: jump. Else skip 2'),
     0xF8: ('JUMP_FORWARD', 0, 'Read 2-byte WORD → absolute jump target'),
     0xF9: ('JUMP_INDEXED', 1, 'Read 1 byte. skip = index*2+2 (computed goto)'),
     0xFA: ('DRAW_SPRITE', 1, 'Read 1 byte sprite ID'),
@@ -130,6 +130,13 @@ CONTENT_TYPES = {
 class BldParser:
     def __init__(self, data):
         self.data = data
+        # Walk the DECRYPTED view (same formula as BldLoader.DecryptInPlace:
+        # plain[i] = ((data[i] + 41) & 0xFF) ^ 233 for i >= 0xA0).
+        # `bytes` fields below still emit RAW file bytes so json->bld
+        # round-trips stay byte-identical.
+        self.plain = bytearray(data)
+        for i in range(0xA0, len(self.plain)):
+            self.plain[i] = ((self.plain[i] + 41) & 0xFF) ^ 233
         self.blocks = []
         self.offset = 0
 
@@ -137,21 +144,21 @@ class BldParser:
         return self.offset
 
     def read_byte(self):
-        if self.offset >= len(self.data):
+        if self.offset >= len(self.plain):
             return None
-        b = self.data[self.offset]
+        b = self.plain[self.offset]
         self.offset += 1
         return b
 
     def read_bytes(self, n):
-        if self.offset + n > len(self.data):
+        if self.offset + n > len(self.plain):
             return None
-        result = bytes(self.data[self.offset:self.offset + n])
+        result = bytes(self.plain[self.offset:self.offset + n])
         self.offset += n
         return result
 
     def peek(self):
-        return self.data[self.offset] if self.offset < len(self.data) else None
+        return self.plain[self.offset] if self.offset < len(self.plain) else None
 
     def skip(self, n):
         self.offset += n
@@ -195,7 +202,7 @@ class BldParser:
     def parse_text_run(self):
         """Parse continuous cipher text."""
         start = self.here()
-        text, length = decode_cipher_text(self.data, start)
+        text, length = decode_cipher_text(self.plain, start)
         if length > 0:
             self.skip(length)
             self.add_block(length, 'text', decoded=text)
@@ -272,7 +279,7 @@ class BldParser:
         # Opcodes with no fixed operands but use inline jump targets
         if op in (0xEB, 0xEC, 0xF6, 0xF8):
             if self.here() + 2 <= len(self.data):
-                target = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                target = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 self.skip(2)
                 operands = [target]
                 annotation = f'{name} → [{target:04X}]'
@@ -284,11 +291,11 @@ class BldParser:
         if op == 0xE7:
             # CMP_CURSOR_X: 2-byte operand + 2-byte jump target
             if self.here() + 4 <= len(self.data):
-                val = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                val = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 if val >= 0x8000:
                     val -= 0x10000
                 self.skip(2)
-                target = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                target = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 self.skip(2)
                 operands = [val, target]
                 annotation = f'{name} X={val} jump→[{target:04X}]'
@@ -300,11 +307,11 @@ class BldParser:
         if op == 0xEF:
             # CHECK_CREDITS: 2-byte operand + 2-byte jump target
             if self.here() + 4 <= len(self.data):
-                val = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                val = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 if val >= 0x8000:
                     val -= 0x10000
                 self.skip(2)
-                target = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                target = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 self.skip(2)
                 operands = [val, target]
                 annotation = f'{name} {val} jump→[{target:04X}]'
@@ -317,10 +324,52 @@ class BldParser:
             # RNG_CHECK: 1-byte mask + 2-byte jump target
             if self.here() + 3 <= len(self.data):
                 mask = self.read_byte()
-                target = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                target = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 self.skip(2)
                 operands = [mask, target]
                 annotation = f'{name} mask={mask:02x} jump→[{target:04X}]'
+                self.add_block(4, 'opcode', annotation=annotation, opcode=op, operands=operands)
+            else:
+                self.add_block(1, 'opcode', annotation=annotation, opcode=op)
+            return
+
+        if op == 0xF9:
+            # JUMP_INDEXED: 1-byte menu id + computed jump table (words).
+            # Table length is runtime-dependent (menu selection); mirror the
+            # rebuild's scan-ahead rule (BldInterpreter menu handling): consume
+            # words while the word's low byte (decrypted) is < 0xE4.
+            if self.here() + 1 <= len(self.data):
+                menu = self.read_byte()
+                self.add_block(2, 'opcode', annotation=f'JUMP_INDEXED menu={menu:02x}',
+                               opcode=op, operands=[menu])
+                tstart = self.here()
+                n = 0
+                while self.here() + 1 < len(self.data) \
+                        and self.plain[self.here()] < 0xE4:
+                    n += 1
+                    self.skip(2)
+                if n:
+                    words = [self.plain[tstart + k * 2]
+                             | (self.plain[tstart + k * 2 + 1] << 8)
+                             for k in range(n)]
+                    self.add_block(2 * n, 'jumptable',
+                                   annotation='targets=' + ','.join(
+                                       f'{w:04X}' for w in words),
+                                   operands=words)
+            else:
+                self.add_block(1, 'opcode', annotation='JUMP_INDEXED?',
+                               opcode=op)
+            return
+
+        if op == 0xF7:
+            # STATE_COND_CHECK: 1-byte state index + 2-byte LE jump target
+            # (Reko fn0FDC_01C0 case ~0x08: test D30C[idx]!=0, jump or skip 2).
+            if self.here() + 3 <= len(self.data):
+                idx = self.read_byte()
+                target = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
+                self.skip(2)
+                operands = [idx, target]
+                annotation = f'{name} idx={idx:02x} jump→[{target:04X}]'
                 self.add_block(4, 'opcode', annotation=annotation, opcode=op, operands=operands)
             else:
                 self.add_block(1, 'opcode', annotation=annotation, opcode=op)
@@ -331,7 +380,7 @@ class BldParser:
             if self.here() + 4 <= len(self.data):
                 idx = self.read_byte()
                 thresh = self.read_byte()
-                target = self.data[self.here()] | (self.data[self.here() + 1] << 8)
+                target = self.plain[self.here()] | (self.plain[self.here() + 1] << 8)
                 self.skip(2)
                 operands = [idx, thresh, target]
                 annotation = f'{name} idx={idx:02x} thresh={thresh:02x} jump→[{target:04X}]'
@@ -343,8 +392,8 @@ class BldParser:
         if op == 0xE6:
             # SET_CURSOR_XY: 4 bytes (2x2-byte signed)
             if self.here() + 4 <= len(self.data):
-                x = self.data[self.here()] | (self.data[self.here()+1] << 8)
-                y = self.data[self.here()+2] | (self.data[self.here()+3] << 8)
+                x = self.plain[self.here()] | (self.plain[self.here()+1] << 8)
+                y = self.plain[self.here()+2] | (self.plain[self.here()+3] << 8)
                 if x >= 0x8000: x -= 0x10000
                 if y >= 0x8000: y -= 0x10000
                 self.skip(4)
@@ -449,8 +498,15 @@ class BldParser:
                 self.read_byte()
                 self.add_block(1, 'unknown', annotation=f'u_{b:02x}')
             else:
-                # Opcodes 0xE4-0xFF
-                self.parse_opcode(b)
+                # Opcodes 0xE4-0xFF live only at/after the interpreter base
+                # 0xA0. Pre-0xA0 bytes are never executed (raw metadata /
+                # cipher text), so opcode-looking values there are recorded
+                # as raw, not opcodes (they were false positives).
+                if self.here() < 0xA0:
+                    self.read_byte()
+                    self.add_block(1, 'rawmeta', annotation=f'meta_{b:02x}')
+                else:
+                    self.parse_opcode(b)
 
     def to_dict(self):
         ct = (self.data[6] << 8) | self.data[7] if len(self.data) > 7 else 0

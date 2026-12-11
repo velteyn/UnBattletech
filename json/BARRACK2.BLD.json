@@ -82,151 +82,84 @@
     },
     {
       "offset": 123,
-      "size": 54,
-      "bytes": "627374a0745863a0585d5c5d64577159a0705c5f676372a072635b5f575e71a05b57725f61735c5d73715c67a0735e745d7361586364",
+      "size": 57,
+      "bytes": "627374a0745863a0585d5c5d64577159a0705c5f676372a072635b5f575e71a05b57725f61735c5d73715c67a0735e745d73615863649ea0a0",
       "type": "text",
-      "decoded": "but the holodisk player remains miraculously untouched"
-    },
-    {
-      "offset": 177,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 178,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 179,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "but the holodisk player remains miracwlowulK wntowexgd.  "
     },
     {
       "offset": 180,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 181,
       "size": 2,
       "bytes": "f3be",
       "type": "opcode",
-      "annotation": "SHOP_INTERACTION op=be",
-      "opcode": 243,
-      "opcode_name": "SHOP_INTERACTION",
+      "annotation": "SHOP_DISPATCH op=0e",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
       "operands": [
-        190
+        14
       ]
     },
     {
       "offset": 183,
-      "size": 2,
-      "bytes": "f5be",
+      "size": 4,
+      "bytes": "f5be99bf",
       "type": "opcode",
-      "annotation": "SHOP_DISPATCH op=be",
-      "opcode": 245,
-      "opcode_name": "SHOP_DISPATCH",
+      "annotation": "STATE_COND_CHECK idx=0e jump\u2192[012B]",
+      "opcode": 247,
+      "opcode_name": "STATE_COND_CHECK",
       "operands": [
-        190
+        14,
+        299
       ]
-    },
-    {
-      "offset": 185,
-      "size": 1,
-      "bytes": "99",
-      "type": "marker",
-      "annotation": "period"
-    },
-    {
-      "offset": 186,
-      "size": 1,
-      "bytes": "bf",
-      "type": "marker",
-      "annotation": "price:127"
     },
     {
       "offset": 187,
-      "size": 3,
-      "bytes": "ec785d",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5D78]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        23928
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 190,
-      "size": 5,
-      "bytes": "7563766372",
+      "offset": 188,
+      "size": 1,
+      "bytes": "78",
+      "type": "transparent",
+      "annotation": "byte_48"
+    },
+    {
+      "offset": 189,
+      "size": 30,
+      "bytes": "5d75637663729ca071575e6163a05f5c5ca0675d7372a0585d5c5d645771",
       "type": "text",
-      "decoded": "wever"
+      "decoded": "oIgvgr, uineg cll Kowr xolodiu"
     },
     {
-      "offset": 195,
+      "offset": 219,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 196,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 197,
-      "size": 51,
-      "bytes": "71575e6163a05f5c5ca0675d7372a0585d5c5d6457715971a075637263a064637174725d676364a0575ea0745863a0725f5764",
+      "offset": 220,
+      "size": 77,
+      "bytes": "71a075637263a064637174725d676364a0575ea0745863a0725f57649ca0675d73a0585f7663a05e5d7458575e65a0745da0755f746158a0715da0675d73a07473725ea0745da05c635f76639e",
       "type": "text",
-      "decoded": "since all your holodisks were destroyed in the raid"
-    },
-    {
-      "offset": 248,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 249,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 250,
-      "size": 46,
-      "bytes": "675d73a0585f7663a05e5d7458575e65a0745da0755f746158a0715da0675d73a07473725ea0745da05c635f7663",
-      "type": "text",
-      "decoded": "you have nothing to watch so you turn to leave"
-    },
-    {
-      "offset": 296,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "u Igrg dgutroKgd in txg rcid, Kow xcvg notxiny to Ictex uo Kow twrn to lgcvg."
     },
     {
       "offset": 297,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 298,
@@ -239,48 +172,71 @@
     },
     {
       "offset": 299,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 300,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 301,
-      "size": 3,
-      "bytes": "ec9263",
-      "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [6392]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        25490
-      ]
-    },
-    {
-      "offset": 304,
-      "size": 51,
-      "bytes": "68a0755f577471a05d737471576463a0715da0675d73a0615f5ea076576375a0745863a064577159a0575ea0707257765f6167",
-      "type": "text",
-      "decoded": "x waits outside so you can view the disk in privacy"
-    },
-    {
-      "offset": 355,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 302,
+      "size": 1,
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
+    },
+    {
+      "offset": 303,
+      "size": 40,
+      "bytes": "6368a0755f577471a05d737471576463a0715da0675d73a0615f5ea076576375a0745863a0645771",
+      "type": "text",
+      "decoded": "gH Icitu owtuidg uo Kow ecn vigI txg diu"
+    },
+    {
+      "offset": 343,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 344,
+      "size": 1,
+      "bytes": "a0",
+      "type": "control",
+      "annotation": "space"
+    },
+    {
+      "offset": 345,
+      "size": 11,
+      "bytes": "575ea0707257765f61679e",
+      "type": "text",
+      "decoded": "in privceK."
     },
     {
       "offset": 356,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 357,
@@ -293,29 +249,33 @@
     },
     {
       "offset": 358,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 359,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 360,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 361,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     }
   ]
 }

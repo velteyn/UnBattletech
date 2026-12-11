@@ -40,22 +40,17 @@
     },
     {
       "offset": 11,
-      "size": 3,
-      "bytes": "ec9458",
-      "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5894]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        22676
-      ]
+      "size": 1,
+      "bytes": "ec",
+      "type": "rawmeta",
+      "annotation": "meta_ec"
     },
     {
-      "offset": 14,
-      "size": 2,
-      "bytes": "5f74",
+      "offset": 12,
+      "size": 4,
+      "bytes": "94585f74",
       "type": "text",
-      "decoded": "at"
+      "decoded": "That"
     },
     {
       "offset": 16,
@@ -180,41 +175,36 @@
       "offset": 127,
       "size": 1,
       "bytes": "f2",
-      "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
+      "type": "rawmeta",
+      "annotation": "meta_f2"
     },
     {
       "offset": 128,
-      "size": 2,
-      "bytes": "e9ed",
-      "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "size": 1,
+      "bytes": "e9",
+      "type": "rawmeta",
+      "annotation": "meta_e9"
+    },
+    {
+      "offset": 129,
+      "size": 1,
+      "bytes": "ed",
+      "type": "rawmeta",
+      "annotation": "meta_ed"
     },
     {
       "offset": 130,
-      "size": 3,
-      "bytes": "ec875d",
-      "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [5D87]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        23943
-      ]
+      "size": 1,
+      "bytes": "ec",
+      "type": "rawmeta",
+      "annotation": "meta_ec"
     },
     {
-      "offset": 133,
-      "size": 1,
-      "bytes": "73",
+      "offset": 131,
+      "size": 3,
+      "bytes": "875d73",
       "type": "text",
-      "decoded": "u"
+      "decoded": "You"
     },
     {
       "offset": 134,
@@ -225,115 +215,107 @@
     },
     {
       "offset": 135,
-      "size": 66,
-      "bytes": "7663a0665d735e64a075585f74a0615f5ea05d5e5c67a06263a0745863a0635e74725f5e6163755f67a0745da0745863a091745f72a07c635f657363a0615f615863",
+      "size": 49,
+      "bytes": "7663a0665d735e64a075585f74a0615f5ea05d5e5c67a06263a0745863a0635e74725f5e6163755f67a0745da0745863a0",
       "type": "text",
-      "decoded": "ve found what can only be the entranceway to the Star League cache"
+      "decoded": "ve found what can only be txg gntrcnegIcK to txg "
     },
     {
-      "offset": 201,
+      "offset": 184,
       "size": 1,
-      "bytes": "9f",
-      "type": "marker",
-      "annotation": "directed"
+      "bytes": "91",
+      "type": "transparent",
+      "annotation": "byte_53"
     },
     {
-      "offset": 202,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "offset": 185,
+      "size": 4,
+      "bytes": "745f72a0",
+      "type": "text",
+      "decoded": "tcr "
     },
     {
-      "offset": 203,
+      "offset": 189,
       "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "bytes": "7c",
+      "type": "transparent",
+      "annotation": "byte_4c"
+    },
+    {
+      "offset": 190,
+      "size": 14,
+      "bytes": "635f657363a0615f6158639fa0a0",
+      "type": "text",
+      "decoded": "gcywg ecexg!  "
     },
     {
       "offset": 204,
-      "size": 82,
-      "bytes": "7d5ea0745863a0645d5d72a05771a05fa05c5d6159a05d66a0745863a074677063a0675d7372a0665f74586372a0646371617257626364a0575ea0585771a0585d5c5da05b6371715f6563a0745da0675d73",
+      "size": 1,
+      "bytes": "7d",
+      "type": "transparent",
+      "annotation": "byte_4f"
+    },
+    {
+      "offset": 205,
+      "size": 19,
+      "bytes": "5ea0745863a0645d5d72a05771a05fa05c5d61",
       "type": "text",
-      "decoded": "On the door is a lock of the type your father described in his holo message to you"
+      "decoded": "n txg door iu c loe"
     },
     {
-      "offset": 286,
+      "offset": 224,
       "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
     },
     {
-      "offset": 287,
+      "offset": 225,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 288,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "offset": 226,
+      "size": 63,
+      "bytes": "5d66a0745863a074677063a0675d7372a0665f74586372a0646371617257626364a0575ea0585771a0585d5c5da05b6371715f6563a0745da0675d739ea0a0",
+      "type": "text",
+      "decoded": "of txg tKpg Kowr fctxgr dgueribgd in xiu xolo mguucyg to Kow.  "
     },
     {
       "offset": 289,
-      "size": 31,
-      "bytes": "9458637263a05771a05f5c715da05fa0726374575e5f5ca071615f5e5e6372",
+      "size": 1,
+      "bytes": "94",
+      "type": "transparent",
+      "annotation": "byte_54"
+    },
+    {
+      "offset": 290,
+      "size": 49,
+      "bytes": "58637263a05771a05f5c715da05fa0726374575e5f5ca071615f5e5e63729ca07558576158a05f5c5b5d7174a0585f71a0",
       "type": "text",
-      "decoded": "There is also a retinal scanner"
+      "decoded": "xgrg iu cluo c rgtincl uecnngr, Ixiex clmout xcu "
     },
     {
-      "offset": 320,
+      "offset": 339,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
     },
     {
-      "offset": 321,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 322,
-      "size": 20,
-      "bytes": "7558576158a05f5c5b5d7174a0585f71a0926368",
+      "offset": 340,
+      "size": 24,
+      "bytes": "6368a571a05e5f5b63a07072575e746364a05d5ea057749e",
       "type": "text",
-      "decoded": "which almost has Rex"
-    },
-    {
-      "offset": 342,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 343,
-      "size": 20,
-      "bytes": "71a05e5f5b63a07072575e746364a05d5ea05774",
-      "type": "text",
-      "decoded": "s name printed on it"
-    },
-    {
-      "offset": 363,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "gH'u ncmg printgd on it."
     },
     {
       "offset": 364,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 365,
@@ -346,275 +328,141 @@
     },
     {
       "offset": 366,
-      "size": 2,
-      "bytes": "e9eb",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=eb",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        235
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 367,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
       "offset": 368,
-      "size": 3,
-      "bytes": "ec9263",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [6392]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        25490
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 371,
-      "size": 59,
-      "bytes": "68a07174637071a07370a0745da0745863a05b5f6158575e63a05f5e64a070737471a0585771a0636763a05d766372a0745863a071615f5e5e6372",
+      "offset": 369,
+      "size": 1,
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
+    },
+    {
+      "offset": 370,
+      "size": 63,
+      "bytes": "6368a07174637071a07370a0745da0745863a05b5f6158575e63a05f5e64a070737471a0585771a0636763a05d766372a0745863a071615f5e5e63729ea0a0",
       "type": "text",
-      "decoded": "x steps up to the machine and puts his eye over the scanner"
-    },
-    {
-      "offset": 430,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 431,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 432,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
+      "decoded": "gH utgpu wp to txg mcexing cnd pwtu xiu gKg ovgr txg uecnngr.  "
     },
     {
       "offset": 433,
-      "size": 20,
-      "bytes": "7774a0726365577174637271a05fa05b5f746158",
-      "type": "text",
-      "decoded": "It registers a match"
-    },
-    {
-      "offset": 453,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "77",
+      "type": "transparent",
+      "annotation": "byte_49"
     },
     {
-      "offset": 454,
+      "offset": 434,
+      "size": 43,
+      "bytes": "74a0726365577174637271a05fa05b5f7461589ca05f5e64a05fa0705f5e635ca0715c57646371a0625f61",
+      "type": "text",
+      "decoded": "t rgyiutgru c mctex, cnd c pcngl ulidgu bce"
+    },
+    {
+      "offset": 477,
+      "size": 1,
+      "bytes": "59",
+      "type": "control",
+      "annotation": "ctrl_6b"
+    },
+    {
+      "offset": 478,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 455,
-      "size": 62,
-      "bytes": "5f5e64a05fa0705f5e635ca0715c57646371a0625f6159a0745da0726376635f5ca05fa0715d705857717457615f746364a0575e707374a0646376576163",
+      "offset": 479,
+      "size": 89,
+      "bytes": "745da0726376635f5ca05fa0715d705857717457615f746364a0575e707374a06463765761639ca05d6276575d73715c67a0575e74635e64575e65a0665d72a0675d73a0745da0635e746372a0745863a0705f7171755d7264",
       "type": "text",
-      "decoded": "and a panel slides back to reveal a sophisticated input device"
-    },
-    {
-      "offset": 517,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 518,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 519,
-      "size": 49,
-      "bytes": "5d6276575d73715c67a0575e74635e64575e65a0665d72a0675d73a0745da0635e746372a0745863a0705f7171755d7264",
-      "type": "text",
-      "decoded": "obviously intending for you to enter the password"
+      "decoded": "to rgvgcl c uopxiutiectgd inpwt dgvieg, obviowulK intgndiny for Kow to gntgr txg pcuuIord"
     },
     {
       "offset": 568,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 569,
-      "size": 2,
-      "bytes": "f5b6",
+      "size": 4,
+      "bytes": "f5b62ac2",
       "type": "opcode",
-      "annotation": "SHOP_DISPATCH op=b6",
-      "opcode": 245,
-      "opcode_name": "SHOP_DISPATCH",
+      "annotation": "STATE_COND_CHECK idx=36 jump\u2192[02BA]",
+      "opcode": 247,
+      "opcode_name": "STATE_COND_CHECK",
       "operands": [
-        182
+        54,
+        698
       ]
-    },
-    {
-      "offset": 571,
-      "size": 1,
-      "bytes": "2a",
-      "type": "transparent",
-      "annotation": "byte_2a"
-    },
-    {
-      "offset": 572,
-      "size": 1,
-      "bytes": "c2",
-      "type": "marker",
-      "annotation": "noop_c2"
     },
     {
       "offset": 573,
-      "size": 3,
-      "bytes": "eca074",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [74A0]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        29856
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 576,
-      "size": 11,
-      "bytes": "585f74a0675d73a0645d5e",
-      "type": "text",
-      "decoded": "hat you don"
-    },
-    {
-      "offset": 587,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 588,
-      "size": 6,
-      "bytes": "74a0585f7663",
-      "type": "text",
-      "decoded": "t have"
-    },
-    {
-      "offset": 594,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 595,
+      "offset": 574,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
-      "offset": 596,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 597,
-      "size": 33,
-      "bytes": "875d73a07473725ea0745da0926368a0745da0656374a0585771a05f6476576163",
+      "offset": 575,
+      "size": 34,
+      "bytes": "74585f74a0675d73a0645d5ea574a0585f76639ea0a0875d73a07473725ea0745da0",
       "type": "text",
-      "decoded": "You turn to Rex to get his advice"
+      "decoded": "txct Kow don't xcvg.  kow twrn to "
     },
     {
-      "offset": 630,
+      "offset": 609,
       "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
+      "bytes": "92",
+      "type": "transparent",
+      "annotation": "byte_52"
     },
     {
-      "offset": 631,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 632,
-      "size": 24,
-      "bytes": "5f5e64a0745863a0705f5e635ca0715c5f5b71a071587374",
+      "offset": 610,
+      "size": 86,
+      "bytes": "6368a0745da0656374a0585771a05f64765761639ca05f5e64a0745863a0705f5e635ca0715c5f5b71a0715873749ea0a0875d73a0615f5ea574a0635e746372a0755774585d7374a0745863a0705f7171755d72649e",
       "type": "text",
-      "decoded": "and the panel slams shut"
-    },
-    {
-      "offset": 656,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 657,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 658,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 659,
-      "size": 7,
-      "bytes": "875d73a0615f5e",
-      "type": "text",
-      "decoded": "You can"
-    },
-    {
-      "offset": 666,
-      "size": 1,
-      "bytes": "a5",
-      "type": "marker",
-      "annotation": "continuation"
-    },
-    {
-      "offset": 667,
-      "size": 28,
-      "bytes": "74a0635e746372a0755774585d7374a0745863a0705f7171755d7264",
-      "type": "text",
-      "decoded": "t enter without the password"
-    },
-    {
-      "offset": 695,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "gH to ygt xiu cdvieg, cnd txg pcngl ulcmu uxwt.  kow ecn't gntgr Iitxowt txg pcuuIord."
     },
     {
       "offset": 696,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 697,
@@ -627,97 +475,64 @@
     },
     {
       "offset": 698,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 699,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 700,
-      "size": 3,
-      "bytes": "ec9ea0",
+      "size": 1,
+      "bytes": "ec",
       "type": "opcode",
-      "annotation": "CHECK_FLAG_EC \u2192 [A09E]",
-      "opcode": 236,
-      "opcode_name": "CHECK_FLAG_EC",
-      "operands": [
-        41118
-      ]
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 701,
+      "size": 1,
+      "bytes": "9e",
+      "type": "transparent",
+      "annotation": "byte_2e"
+    },
+    {
+      "offset": 702,
+      "size": 1,
+      "bytes": "a0",
+      "type": "control",
+      "annotation": "space"
     },
     {
       "offset": 703,
       "size": 1,
       "bytes": "a0",
-      "type": "marker",
+      "type": "control",
       "annotation": "space"
     },
     {
       "offset": 704,
-      "size": 24,
-      "bytes": "875d73a074677063a0575ea0745863a0705f7171755d7264",
+      "size": 84,
+      "bytes": "875d73a074677063a0575ea0745863a0705f7171755d72649ca05f5e64a0745863a0645d5d72a0715c57646371a05f755f679ca05f5c5c5d75575e65a0675d73a0745da0635e746372a0745863a0615f6158639e",
       "type": "text",
-      "decoded": "You type in the password"
-    },
-    {
-      "offset": 728,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 729,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 730,
-      "size": 24,
-      "bytes": "5f5e64a0745863a0645d5d72a0715c57646371a05f755f67",
-      "type": "text",
-      "decoded": "and the door slides away"
-    },
-    {
-      "offset": 754,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 755,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 756,
-      "size": 31,
-      "bytes": "5f5c5c5d75575e65a0675d73a0745da0635e746372a0745863a0615f615863",
-      "type": "text",
-      "decoded": "allowing you to enter the cache"
-    },
-    {
-      "offset": 787,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
+      "decoded": "kow tKpg in txg pcuuIord, cnd txg door ulidgu cIcK, clloIiny Kow to gntgr txg ecexg."
     },
     {
       "offset": 788,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 789,
@@ -730,29 +545,33 @@
     },
     {
       "offset": 790,
-      "size": 2,
-      "bytes": "e9ed",
+      "size": 1,
+      "bytes": "e9",
       "type": "opcode",
-      "annotation": "CALL_ROOM_HANDLER op=ed",
-      "opcode": 233,
-      "opcode_name": "CALL_ROOM_HANDLER",
-      "operands": [
-        237
-      ]
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 791,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
     },
     {
       "offset": 792,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     },
     {
       "offset": 793,
       "size": 1,
       "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
+      "type": "null"
     }
   ]
 }
