@@ -325,6 +325,29 @@ Next: `1C83` call multiplicity per tile (plane loop?), plane homes 1–3 (all ze
 at `AC00+0x2000`; render seg holds no composed planes — 1bpp views are noise only),
 `0xA400` runtime mapping, `AC00→A000` commit blit.
 
+### The commit blit — CLOSED 2026-12-11: `fn207F_24D7` row loop, caught live
+
+The visible commit is `24D7`'s `rep movsb` row loop (`mov cx,bx; rep movsb;
+ax=0x28-bx; SI+=ax; DI+=ax; DX--; jne`), file `0x1E147` (Reko label `l207F_2557`,
+r2 `fcn.0001ad47` fragment). r2 `pdc` confirms the shape: entry clamps
+(`[0B792]` vs `0x28`, `[0B794]` vs `0xC8`=200), setup (`DI=[0B78E]+…`,
+`ES=[0B790]`, `SI=[0B78A]+…`, `DS=[0B78C]`, `out 0x3CE,0x0105`), loop, shared
+epilogue. Caught twice via flat-A000 MEMORY_WRITE bps (mechanism works):
+- Trip 1 (arrow): `ES=0xA000, DS=0xAC00, AX=0x0D, BX=0x1B, SI=DI=0x35, DX=0xC7`
+- Trip 2 (zero input, 8 s idle): same loop, `SI=DI=0xC8D, DX=0x78` — **runs per frame**
+- Args match `06C3`'s pushes exactly (`0xD/0x1B/200`, seg AC00→A000): chain is
+  `06C3 → 245C` (ctx setup) `→ 24D7` (blit). Two independent traps + register match
+  = conclusive.
+Geometry: 27 B/row at +0x28 stride, 200 rows from col 13 (flat A000 diffs on arrow:
+exactly `0xD–0x1F3F`, row pattern = cols 13–39 set). `245C` tails into `24D7`
+unconditionally, so on EGA every frame recomposes nothing but re-commits the
+27-wide viewport strip — which is why border/panel pixels persist without a full
+repaint. Still open: where planes 1–3 / color come from (`AC00+0x2000` and render
+seg read noise-only; `B800` writes proven but invisible in EGA; GC set/reset
+programming present in the loop setup — likely multi-pass plane writes or
+set/reset expansion; the rebuild draws true color so EGA plane exactness is not
+rebuild-blocking).
+
 ### Main Game Loop — canonical: [`main-loop.md`](main-loop.md)
 
 The core loop runs while `w0152 == 0`: **Input → Key Dispatch → Timer → Economy →
