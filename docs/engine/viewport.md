@@ -345,11 +345,14 @@ Geometry: 27 B/row at +0x28 stride, 200 rows from col 13 (flat A000 diffs on arr
 exactly `0xD–0x1F3F`, row pattern = cols 13–39 set). `245C` tails into `24D7`
 unconditionally, so on EGA every frame recomposes nothing but re-commits the
 27-wide viewport strip — which is why border/panel pixels persist without a full
-repaint. Still open: where planes 1–3 / color come from (`AC00+0x2000` and render
-seg read noise-only; `B800` writes proven but invisible in EGA; GC set/reset
-programming present in the loop setup — likely multi-pass plane writes or
-set/reset expansion; the rebuild draws true color so EGA plane exactness is not
-rebuild-blocking).
+repaint. **Byte-proof:** simultaneous paused dumps show `AC00[0:8K]` cols 13–39
+== `A000[0:8K]` cols 13–39 at **5400/5400 identical** (cols 0–12 differ: the
+left-panel strip is separate/static) — the commit is a literal 1:1 copy of the
+composed strip into visible VRAM. Still open: where planes 1–3 / color come from
+(`AC00+0x2000` and render seg read noise-only; `B800` writes proven but invisible
+in EGA; GC set/reset programming present in the loop setup — likely multi-pass
+plane writes or set/reset expansion; the rebuild draws true color so EGA plane
+exactness is not rebuild-blocking).
 
 ### Main Game Loop — canonical: [`main-loop.md`](main-loop.md)
 
