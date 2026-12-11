@@ -135,15 +135,34 @@ classes: D1 draw-count mismatch (order bug), D2 value mismatch (algo bug),
 D3 outcome mismatch with draws aligned (rules bug). D1 is expected first —
 that IS the diagnostic.
 
+**Implemented 2026-12-11: `tools/playtest/replay_corpus.py`** (DiD
+replay_claim_chain pattern). `build` executes the shipped bytes under Unicorn
+over a sweep grid and writes `tools/playtest/corpus/shots-v1.json` (68 records:
+rng/die/2D6/hitloc/kick/kick-gate/cluster, each with `rng_before` + observed
+outputs + `rng_after`, grounded to the binary hash in `meta`). `check` is
+mirror-only (no emulator, no heat): replays every record through the ported
+rule transcription, compares ALL fields, prints DiD-style `agree N/M`
+(`agree 68/68` at commit; negative control verified: 2 corrupted records → 2
+FAILs, exit 1). The mirror is pinned by a stream-head self-test
+(`04 8d 58 90 b0 28 f5 b8`). Battle ("shot") records share the file once
+scripted battles exist — schema + checker rules in the script docstring;
+feeder = E4/SRM2/E5 scripted staging.
+
 ## Rebuild fix checklist
 
 1. ✅ New `CombatRng` (Godot-free): exact 0BC0 step, 3-byte state, image
    default `04 03 02`, `SetState` for harness. `CombatResolver` delegates.
    `RngDie`/`Roll2D6` keep shape (verified vs `19F3`/`19DD`).
 2. Runner vectors from image seed: bytes `04 8d 58 90 …`, dice `5,6 / 1,1 …`.
-3. OPEN (not Phase 1): `RollHitLocation` vs `09D9` bit-3 table + `0971`
-   geometry + mod-5 `09C0` — needs caller-frame decode first.
-4. OPEN: `19FE` (inner die-call offset seen once as CX) — mechanism unknown.
+3. ✅ CLOSED 2026-12-11: `RollHitLocation` = exact `0x2E40[row*11+2D6]` port
+   (unicorn tables_bench H-slice 48/48, incl FF-fallback row path); bit-3 =
+   kick-only `[0x2E43][RNG&8]` override (K-slice 24/24 + gate 2/2); mod-5 `09C0`
+   quotient → `[0x3103]` verified same slice. Still open: `0971` geometry
+   (`[BP-88]`, geometry copy).
+4. ✅ CLOSED 2026-12-11: `19FE` = 2FDC's popped-and-restored far-return IP
+   (`lcall 017D:19F9` returns to `19FE`) — caller leftover, not damage.
+   Die path verified in DieEmu (CX = return IP after every 2FDC call);
+   consistent with the 12C7 "regs are context" verdict (WIP 2026-11-08).
 
 ## Experiment queue (all closed or moved live — updated 2026-11-08)
 
