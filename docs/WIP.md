@@ -4,6 +4,41 @@
 > interruptions. Newest section first. Mark items `✅ done` when closed (with the commit/file).
 > Last updated: 2026-12-11.
 
+**Session 2026-12-11 (E4 CLOSED — elude skips wrap-up, damage persists):** EGA boot → quiz N → LOAD Five → GAME5 map (party WASP+COMMANDO; note: credits 373 not 57 — rig delta open, harmless). Buffed slots 0–1 armor→`0x14` via HTTP PUT (verified, RNG untouched `db 4e dd`). Walked S → encounter "1 Mech + 6 humans" (spawner overwrote dormant slot5 STINGER with LOCUST). Manual battle (Verbose+graphics): 3 rounds, enemy MG-miss/Laser-hits, WASP took loc0−2 loc1−7 loc4−2 loc5−4 loc6−2 loc7−10 (total −27 from 20s; COMMANDO untouched). Ordered Flee via BDA single-key injection (note: `bt_press_key` double-steps battle menus — every press advances 2 items, evens unreachable; BDA ring-buffer PUT = exact single steps) → **"You have eluded your enemies!" first try** → map ("You return to..."). Post-elude snap == pre-elude snap (RNG `15 3e 81` identical): **no template restore, party damage persists, enemy slots persist.** E4 answer: rout/elude path skips `0728` wrap-up entirely. Traces: `tools/playtest/corpus/e4_elude/trace_e4_*.json` (9 snaps). E5 point: enemy MG → shape byte `0x2C9=0x0C`. Next: SRM2 (need WASP encounter — keep walking south, elude non-WASP fights
+to preserve armor). MID-HUNT FINDINGS 2026-12-11: (1) encounter `No` = EVADE
+attempt (elude roll; fail = "You did not evade them!" → forced battle) — there
+is NO free decline; (2) in-battle `Computer` unit order STALLS (AI never finishes
+its move; CPU in BIOS idle, RNG still advances; manual orders still accepted and
+override it); (3) single-unit Flee order = immediate party-wide elude roll
+(success = instant out, fail = round runs); (4) two "Hit ... Torso" MG messages
+with ZERO armor delta across snaps (phantom hits — message/damage mismatch, T3
+D3 candidate, needs 0BC2-target watch); (5) staged force (slots 4-7) written
+while walking BEFORE the dialog fires; dialog text ("4 Humans") disagreed with
+slots (STINGER+WASP) — battle roster followed the slots; (6) E5: shape WP
+(`1DE9:0x2C9`) had ZERO trips across a full battle — shape is NOT per-shot
+(init/first-shot only; both battles `0x0C`); pivot E5 to per-battle sampling;
+(7) idle battle (no orders, no contact) DISSOLVES to map after ~2 rounds with no
+draws/damage — next WASP battle must CLOSE (Walk toward enemy) to force fire.
+SRM2-HUNT CORRECTIONS (same session, later): (a) **no WASP has ever appeared in
+battle** — all "WASP staging" reads were `0xFF`-empty slots with stale name
+tails (**slot byte0 `0xFF` = EMPTY, always check it**; GAME5's dormant slot5
+STINGER + our slot0 WASP explain the tails); dialog counts + battle-menu slots
+are the only trustworthy roster sources (walk-staging is transient); (b) shape
+`0x2C9` = `0x0C` at battle start in 4/4 battles (incl. STINGER+LOCUST force) —
+E5 pivot stands; (c) leg damage inhibits Walk live ("Movement is inhibited by
+leg damage" — Jason immobile); (d) Med Laser did FULL 5 vs armor 8 (no 085B
+halve — halve condition open); (e) enemy slot5 template SWAPPED WASP→LOCUST
+between battle-menu snap and round 1 (roster-write timing, open); (f) phantom
+hits now ×3 (incl. SRM-text "Hit" with zero delta). WASP at loc7=1 (fragile —
+re-buff before next WASP fight). All traces: `tools/playtest/corpus/{e4_elude/
+(9 snaps),srm_hunt/ (34 snaps)}`. Emulator PAUSED on map S of field, party
+intact, shape WP still armed, RNG `79 05 d9`. NEXT: decode spawner template
+table (`0x22A8:0x2DF8` dumped 96 B, encoding open) to target WASP region; then
+SRM2 (close to Short, sample 0x2C9 at start, record cluster hits + deltas) +
+E5 energy-shape per-battle samples.
+
+**Session 2026-12-11 (builder 0163 port VERIFIED + accepted):** fresh general subagent ported `fn207F_0163` as `xlat_expand` (`btech-c/src/blit.c/.h`): window model, per-load tables as params, in-place-safe, two-line headers, CGA-only noted. Verified by primary: clean rebuild `-Wall -Wextra` zero warnings, `--selftest` green (spot + 4/4 `docs/engine/0163-vectors/` memcmp + perturbation asserts non-vacuous), diff scanned for conventions. Builder's fidelity note checked against Reko C (`UNBTECH_207F.c:150-168` — boundary bytes skip `--cx`): port contract = exactly `count` bytes (identical prefix; ~200-byte tail unreplicated, no known consumer; footnote in `viewport.md`). Also fixed `btech-c/README.md` Ring-3 line (0163 ported) + Ring-2 BTBORDER label (22F8 row-major, col-major = decoder-parity only). Committed `574377c`, pushed. Builder idle; Ring 4 stays queued behind combat corpus.
+
 **Session 2026-12-11 (Ring-3b CLOSED — 0163 proven byte-exact 4/4, census attribution corrected):** CGA boot (adapter `1`), exec-bps on `049D`-entry/`0163`-entry/`0163`-ret. **0163 model proven:** args `(SI,srcSeg,DI,dstSeg,DL=width,CX=count)` = in-place at decode buf (`1DE9:244B`, `DL=0x50`, `CX=0x3E80`) for all `049D` loads — trapped live; `count` windows of `width` bytes alternate table0/table1; Python sim reproduces **4/4** live input→output captures byte-exact (`/tmp/opencode/cga_in_{3,6,9,12}` + tables → `cga_out_{4,7,10,13}`). **New facts:** (1) 0163 runs ONLY if `w4FBA==0` (`cmp [4FBA],0; jnz 0521` skips on EGA — zero trips on EGA boot); (2) XLAT tables at render-seg `0x0000/0x0100` are PER-LOAD (differ every call — the `x&3`/`x>>2` dump was one load's); (3) `049D` dispatch live-verified (fmt byte → `22F8`/`2368`; BTBORDER fmt `0x01` → `22F8`, buffer head `01 F9 FF 02…` == file[2:], no transform); (4) census `border-strip-live.png` is NOT any loader product (0/9 rows in 22F8/2368/0163-sims, 7 live 0163 outputs, 3 live `0x244B` states, all game CMP decodes, byte+nibble phase) but fuzzy-matches screen pixels 33–43/44/row → relabeled screen-derived (viewport.md corrected, retired claims struck); (5) non-`049D` caller runs 0163 (`0x244B→0x336B`, `DL=0x16`, `CX=0x790`, ×6, evolving `77`-run input) during map entry — border assembler, caller TBD; (6) narrow path live (`dst=file-seg`, `DL=0x04`). Emulator: CGA boot PAUSED at map-entry `0163`-ret, bps armed. Next: critical path E4/SRM2/E5 staging → T3 corpus (Godot frozen); census now belongs to screen-pipeline (1CB8/245C) work.
 
 **Session 2026-12-11 (P2 — Fn1CD3 full sweep verified, 0x09 table corrected):** bulk reader compared all 47 cases Reko-vs-rebuild; tier-2 verified every load-bearing claim both sides. New/corrected: **0x09 price table is `[0x4F26]/[0x4F28]`** (not `0x4F44/0x4F46` — that is 0x0B's; step-2 misattribution fixed in AGENTS.md + combat-system); 0x0B full flow (w0198-index + bD318 offsets, 32-bit check, bD317, 1FDF, 15E6 equip); ED/EF under-consume + dropped jumps (rebuild desync class, documented); F9 no-clamp vs C# clamp+fallback-9; F3/F6/F7/F8 semantics match; EA action dropped, E5/EE 32-bit→clamp, F2/F5-return/FN-calls dropped; full per-case verdict table in `docs/rebuild/fn1cd3-diff.md` (0 matches need no action: 0x10/12/13/14/1E/1F/24/26/27/2C/2F (+0x22/0x1B-shared tail, 0x21 PARTIAL); everything else is a Track-2 work order with exact original behavior attached).
