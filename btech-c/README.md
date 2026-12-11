@@ -16,7 +16,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       framebuffer; `--dump-fb` writes it as PPM for headless verification.
 - [x] Ring 1 — timer + economy tick (`phase_timer`, `phase_economy` real logic).
 - [x] Ring 2 — tile decode + 1bpp composition buffer (`assets.c` library only; no loop wiring).
-- [ ] Ring 3 — border strip (`06C3` dispatch; adapter-specific per `w4FBA`).
+- [x] Ring 3 — border strip (`06C3` dispatch; adapter-specific per `w4FBA`).
+      `src/blit.h/.c` library only (dispatch + `1CB8` planar branch + `24D7`
+      row loop; CGA path unported); pinned by `--selftest` (branch/args,
+      SI=0xA17F/DI=0x1F74/DX=0 finals, 21600/5400-byte geometry, no strays).
 - [ ] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).
 - [ ] Ring 5 — combat (`19EF`/`1000` systems, driven by `corpus/shots-v1.json`).
 - [ ] Ring 6 — sound (trivial beeps last, per project policy).

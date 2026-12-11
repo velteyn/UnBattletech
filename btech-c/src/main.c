@@ -7,6 +7,7 @@
 #include "render.h"
 #include "platform.h"
 #include "assets.h"
+#include "blit.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@ static int check(int cond, const char *msg)
 }
 
 static int selftest_ring2(void);  /* HARNESS: defined below selftest */
+static int selftest_ring3(void);  /* HARNESS: defined below selftest */
 
 static int selftest(void)
 {
@@ -192,6 +194,8 @@ static int selftest(void)
 
     if (selftest_ring2() != 0) return 1;
     printf("selftest: OK (ring2: RLE decoders + tile blit green)\n");
+    if (selftest_ring3() != 0) return 1;
+    printf("selftest: OK (ring3: border dispatch + blitters green)\n");
     return 0;
 }
 
@@ -342,6 +346,145 @@ static int selftest_ring2(void)
     if (check(!blit_tile(r2_comp, 305, 0, r2_px), "ring2: blit x-oob")) return 1;
     if (check(!blit_tile(r2_comp, 0, 185, r2_px), "ring2: blit y-oob")) return 1;
     if (check(!blit_tile(r2_comp, 1, 0, r2_px), "ring2: blit misalign")) return 1;
+    return 0;
+}
+
+/* --- Ring 3: HARNESS buffers for the border blitters (not ported behavior) --- */
+static u8 r3_src[65536];   /* synthetic strip: src[i] = i & 0xFF */
+static u8 r3_dst[65536];   /* zeroed; blit_1cb8_full writes 200 x 108 bytes */
+static u8 r3_mark[65536];  /* occupancy map for the stray-write scan */
+static u8 r3_ssrc[8192];   /* synthetic commit source */
+static u8 r3_sdst[8192];   /* zeroed; blit_24d7_strip writes 200 x 27 bytes */
+static u8 r3_sdst2[8192];  /* second dest: stepped run must match full run */
+
+static int selftest_ring3(void)
+{
+    /* (1) border_dispatch branch selection + exact arg tuple, w4FBA 0..3.
+     * Original: fn1F3D_06C3 (1F3D:06C3, file 0x1AE93). */
+    static const BorderPath WANT_PATH[4] =
+        { BORDER_FULL, BORDER_FULL, BORDER_TEXT, BORDER_NARROW };
+    static const BorderTextArgs WANT_ARGS =
+        { 0x0000, 0xAC00, 0x0000, 0xA000, 0x000D, 0x0000, 0x001B, 200 };
+    int a;
+    for (a = 0; a < 4; a++) {
+        BorderTextArgs args;
+        BorderPath got;
+        memset(&args, 0xA5, sizeof args);
+        got = border_dispatch((u16)a, &args);
+        if (check(got == WANT_PATH[a], "ring3: dispatch branch")) return 1;
+        if (a == 2 && check(memcmp(&args, &WANT_ARGS, sizeof args) == 0,
+                            "ring3: dispatch args")) return 1;
+    }
+
+    /* (2) blit_1cb8_full: trapped finals, full-content walk, byte count.
+     * Entry SI=0x247F DI=0x34 DX=50; exit SI=0xA17F DI=0x1F74 DX=0
+     * (live 0x1BC78 -> 0x1BCF4; file 0x1D8A8, labels l207F_1CD3..1CDE). */
+    {
+        BlitWalkEnd end;
+        u32 i;
+        u16 si, di, dx;
+        int copy;
+        u32 marked = 0;
+        for (i = 0; i < sizeof r3_src; i++)
+            r3_src[i] = (u8)(i & 0xFF);
+        memset(r3_dst, 0, sizeof r3_dst);
+        memset(r3_mark, 0, sizeof r3_mark);
+        end = blit_1cb8_full(r3_dst, r3_src);
+        /* (2a) trapped finals, as literals (re-derived from the listing:
+         * SI = 0x247F + 50*0x280, DI = 0x34 + 50*0xA0 mod 2^16, DX = 0). */
+        if (check(end.si == 0xA17F, "ring3: 1cb8 SI")) return 1;
+        if (check(end.di == 0x1F74, "ring3: 1cb8 DI")) return 1;
+        if (check(end.dx == 0x0000, "ring3: 1cb8 DX")) return 1;
+        /* (2b) every written byte equals the source byte the walk predicts.
+         * Reference walk uses literal constants (perturb any walk constant
+         * in blit.c and this goes red). */
+        si = 0x247F; di = 0x0034; dx = 50;
+        while (dx != 0) {
+            for (copy = 0; copy < 4; copy++) {
+                u16 s = si, d = di, w;
+                for (w = 0; w < 0x36; w++) {
+                    u16 s0 = (u16)(s + w * 2), d0 = (u16)(d + w * 2);
+                    if (check(r3_dst[d0] == r3_src[s0] &&
+                              r3_dst[(u16)(d0 + 1)] == r3_src[(u16)(s0 + 1)],
+                              "ring3: 1cb8 bytes")) return 1;
+                    if (!r3_mark[d0]) { r3_mark[d0] = 1; marked++; }
+                    if (!r3_mark[(u16)(d0 + 1)]) {
+                        r3_mark[(u16)(d0 + 1)] = 1; marked++;
+                    }
+                }
+                si = (u16)(si + 0x6C + 0x34);
+                di = (u16)(di + 0x6C);
+                if (copy < 3)
+                    di = (u16)(di + 0x1F94);
+                else
+                    di = (u16)(di - 0x5FCC);
+            }
+            dx--;
+        }
+        /* (2c) 200 copies x 108 bytes, all disjoint: 21600 distinct bytes. */
+        if (check(marked == 21600, "ring3: 1cb8 count")) return 1;
+        /* No stray writes anywhere in the 64KB dest. */
+        for (i = 0; i < sizeof r3_dst; i++) {
+            if (check((r3_mark[i] != 0) || (r3_dst[i] == 0),
+                      "ring3: 1cb8 strays")) return 1;
+        }
+    }
+
+    /* (3) blit_24d7_strip: mid-loop state, flat-VRAM geometry, finals.
+     * Context BX=0x1B rows=200 start=0x0D, stride 0x28
+     * (live ES=0xA000 DS=0xAC00; file 0x1E147, label l207F_2557). */
+    {
+        StripState st;
+        u32 i;
+        int j;
+        u32 written = 0;
+        for (i = 0; i < sizeof r3_ssrc; i++)
+            r3_ssrc[i] = (u8)((i * 7 + 1) & 0xFF);
+        memset(r3_sdst, 0, sizeof r3_sdst);
+        memset(r3_sdst2, 0, sizeof r3_sdst2);
+        /* (3a) after one full row from start: SI==DI==0x0D+0x28, DX=199. */
+        strip_state_init(&st);
+        if (check(st.si == 0x0D && st.di == 0x0D && st.bx == 0x1B &&
+                  st.dx == 200, "ring3: 24d7 init")) return 1;
+        blit_24d7_step(&st, r3_sdst2, r3_ssrc);
+        if (check(st.si == 0x0D + 0x28, "ring3: 24d7 mid SI")) return 1;
+        if (check(st.di == 0x0D + 0x28, "ring3: 24d7 mid DI")) return 1;
+        if (check(st.dx == 199, "ring3: 24d7 mid DX")) return 1;
+        /* (3c) finals via the stepped run: SI==DI==0x0D+200*40, DX==0. */
+        while (st.dx != 0)
+            blit_24d7_step(&st, r3_sdst2, r3_ssrc);
+        if (check(st.si == (u16)(0x0D + 200 * 40),
+                  "ring3: 24d7 final SI")) return 1;
+        if (check(st.di == (u16)(0x0D + 200 * 40),
+                  "ring3: 24d7 final DI")) return 1;
+        if (check(st.dx == 0, "ring3: 24d7 final DX")) return 1;
+        /* Full-run entry must match the stepped run byte-for-byte. */
+        blit_24d7_strip(r3_sdst, r3_ssrc);
+        if (check(memcmp(r3_sdst, r3_sdst2, sizeof r3_sdst) == 0,
+                  "ring3: 24d7 full==stepped")) return 1;
+        /* (3b) written set is EXACTLY 27 bytes/row at columns 13..39, i.e.
+         * [40k+0x0D, 40k+0x0D+0x1B) for k in 0..199 (the brief's
+         * "[40k+0x0D, 40k+0x1B)" read as base + length: end-exclusive
+         * 40k+0x28; cols 13-39 per the live A000 diffs, 5400 bytes total). */
+        for (i = 0; i < sizeof r3_sdst; i++) {
+            int in_rows = (i < 8000);
+            int in_cols = ((i % 40) >= 13);
+            if (in_rows && in_cols) {
+                if (check(r3_sdst[i] == r3_ssrc[i],
+                          "ring3: 24d7 bytes")) return 1;
+                written++;
+            } else {
+                if (check(r3_sdst[i] == 0, "ring3: 24d7 strays")) return 1;
+            }
+        }
+        if (check(written == 5400, "ring3: 24d7 count")) return 1;
+        /* Row spot-check: row 0 lands at [13,40), row 199 at [7973,8000). */
+        for (j = 0; j < 27; j++) {
+            if (check(r3_sdst[13 + (u32)j] == r3_ssrc[13 + (u32)j] &&
+                      r3_sdst[7973u + (u32)j] == r3_ssrc[7973u + (u32)j],
+                      "ring3: 24d7 spots")) return 1;
+        }
+    }
     return 0;
 }
 
