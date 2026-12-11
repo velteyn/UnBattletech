@@ -219,7 +219,10 @@ Source `BTBORDER.CMP` decodes to only ~451 content pixels, so the full frame is
 strip of 1-byte-per-pixel EGA graphics** in the render segment at base `0x244B`
 (= `049D` dest; 176 rows of 44 from marker `0x2471`, blank row 176;
 see `border-strip-live.png`, extracted live from
-`0x1DE9:0x244B`). Row census (offsets relative to strip start):
+`0x1DE9:0x244B`). File bytes → strip bytes is **NOT** a direct copy or transpose
+(tested row-major, col-major-transpose, C#-transpose — all fail against the census):
+the bytes pass through the loader chain below, whose tail (`0163`) is mapped but
+whose exact in/out geometry is still open (Ring-3b).
 
 | Rows | Content | Screen match |
 |------|---------|--------------|
@@ -237,8 +240,27 @@ see `border-strip-live.png`, extracted live from
 
 Screen-verified anchors (320×200 screenshot, true RGB): top band rows 0–1 = white
 (255,255,255); corner ornament cols 0–7 = EGA 15/7/8 on black; straight runs =
-`F 7×10 8 8 1` + black. All values match the strip — only the strip→VRAM walk
-order is still open (see below).
+`F 7×10 8 8 1` + black. All values match the strip.
+
+#### Loader chain file → strip (mapped 2026-12-11, geometry open)
+
+`fn1F3D_049D` (`UNBTECH_1F3D.asm:831`): reads the format byte at `es:[src]` —
+`==1` → `fn207F_22F8`, else `fn207F_2368` (the `22F8`/`2368` pair = format dispatch);
+then `fn207F_0163` (6 args: `0x3E80`, width `0x50`/`0x04` by `w4FBA`/`w4FBC`, dst/src
+pairs) plus the `01D7` 4 px strip iff `w4FBC != 0`. So the visible `A000` commit is
+`049D`'s **tail**, not the per-frame blits — consistent with the corruption test.
+`fn207F_22F8` (`UNBTECH_207F.asm:5746`) is byte-for-byte the Python
+`decompress_format_01`: nonzero = N distinct literal bytes (`jns`), negative =
+repeat `-N` (`neg`), zero = LE-word count + 1 repeated byte, `DX=0x7D00` countdown
+to `retf` — **linear `stosb` write, NO transpose**: the Python Ring-2 port is the
+exact in-game decoder. `fn207F_0163` (`UNBTECH_207F.asm:280`) is the XLAT expander
+that must produce the unpacked 44 B strip: per output byte it consumes 2 input
+bytes — `out = (XLAT(in[i])<<4) | XLAT(in[i+1])`, `SI+=2`, `DI+=stride` — with two
+passes selected by `dh` toggle (`BX=0` vs `BX=0x100` XLAT tables live at render-seg
+`0x0000`/`0x0100`): **table0 = `x&3`** (`00 01 02 03…`), **table1 = `x>>2`**
+(`00×4 01×4 02×4…`, dumped live 2026-12-11). Open: pass order/counts, exact
+`0163` in/out geometry from `049D`'s call args for the BTBORDER load, and where
+each pass lands (two 1bpp planes? strip + elsewhere?). This is Ring-3b.
 
 > **Open (walk mechanics):** `fn207F_1CB8` reads with `SI+=0x34` (52) and copies
 > `0x6C` (108) bytes per step, while strip rows are 44 px — so the copy windows
