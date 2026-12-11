@@ -1305,11 +1305,11 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `0xA452`, `0xA454`, `0xA456` | uint16 | VGA drawing parameters (damage VFX) |
 | `0x9ED` | address | Screen buffer position (damage coordinate conversion result) |
 | `ES:0x0012` | uint8[] | Digit input array (max 7 digits, fn1543_0CDE) |
-| `BTBORDER.TIL` | tileset | Border tiles (loaded into segment 1A58 tile cache) |
+| `BTBORDER.CMP` | tileset | Border tiles (DS filename `DS:0x0CAE`; loaded via `fn1F3D_063B` → `3092:4614`, blitted to render seg link `246C:244B` — old "BTBORDER.TIL / 1A58 tile cache" claim retired 2026-12-11: no such file, no such segment in code) |
 | `0x3092` segment | mech struct[] | Mechanized unit story slot array (aC724[0..7], stride 125) |
 | `0x54C8` segment | — | Template arrays (a01CC[] name strings, a01CA[] type strings) |
 | `0x1A00` segment | — | Static mech definitions |
-| `0x1A58` segment | — | BTBORDER tile cache |
+| `0x1A58` segment | — | RETIRED 2026-12-11 — no such tile cache; border tiles live in render seg (link `246C`, runtime `0x1DE9` observed) |
 | `3EDB:32F0` | string | "They're trying to actually kill you!" text |
 | `0xCC30` at segment 3000 | string[] | BLD filename list |
 | `0x33FC` | BLD index | Encounter narration BLD script index |

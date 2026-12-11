@@ -170,7 +170,7 @@ Controls which rendering mode is active. Checked by 60+ code paths across 8 code
 
 ### Border Drawing System
 
-Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations across all major rendering paths. Uses `BTBORDER.TIL` tileset loaded into segment 1A58's tile cache.
+Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations across all major rendering paths. Border graphics come from **`BTBORDER.CMP`** (DS filename at `DS:0x0CAE`, verified live at `0x3922:0x000E`): the boot/title loader (`fn0D27`, ~`0D27:0211`) loads it via the standard CMP path `fn1F3D_063B` into `3092:4614`, then `fn1F3D_049D` blits it to the render segment (link `246C`, offset `0x244B`; observed runtime `0x1DE9:0x244B` in the 2026-12-11 live session). `fn207F_1CB8` then copies the tiles to VRAM (`B800`). There is no `.TIL` file on disk and no `0x1A58` reference anywhere in the decompilation — the old "BTBORDER.TIL / 1A58 tile cache" claim was unsourced and is retired.
 
 1. **Full border** (`fn207F_1CB8`, default for w4FBA=0,1): decorative frame around the entire 320×200 screen. Two sub-variants by `tB764`:
    - `tB764 == 0`: standard frame, 0x1A offset, 54-byte tiles, 100-row loop

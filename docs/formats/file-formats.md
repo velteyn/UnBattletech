@@ -23,6 +23,8 @@ Two formats used across CMP, ICN, and ANM files.
 
 **Format 0x02** (column-major): Same RLE scheme but column-oriented. Used for sprite sheets (MECHSHAP) and tile sets (BTBORDER).
 
+> **Exception observed 2026-12-11:** `BTBORDER.CMP` carries format byte `0x01` (`1d 01 01 f9…`) yet decodes correctly only with the column-major walk (row-major yields vertical-stripe garbage). So the header format byte does **not** reliably distinguish row- vs column-major — verify visually per file.
+
 RLE output = 32000 bytes (320x200, 4-bit nibbles) → converted to 1 byte/pixel.
 
 **ANM format**: XOR-based delta decompression with accumulative frames.
