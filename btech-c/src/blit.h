@@ -3,12 +3,16 @@
  * Segments are caller-managed: the original's DS/ES segment registers are
  * modelled as plain byte arrays passed in by the caller.
  *
- * OPEN ring-3 (recorded, not solved):
- * - BTBORDER file-decode -> render-seg-strip transform is UNKNOWN (row-major,
- *   col-major-transpose, and C#-transpose mappings were all tested against
- *   docs/engine/border-strip-live.png and failed; do NOT attempt strip
- *   extraction from the file here — the walk below starts from the live
- *   strip base 0x244B, whose layout is taken as given).
+ * RESOLVED 2026-12-11 (Ring-3b, see docs/engine/viewport.md):
+ * - BTBORDER file-decode: fmt byte 0x01 -> fn207F_22F8 row-major to 0x244B
+ *   (buffer = file[2:]; live-verified; assets.c format_01, MAP.ICN-gated).
+ * - fn207F_0163 XLAT model proven byte-exact vs 4 live CGA-boot captures
+ *   (docs/engine/0163-vectors/): in-place, DL=width, CX=count, per-load
+ *   tables at render-seg 0x0000/0x0100. CGA-only (skipped when w4FBA != 0).
+ * - border-strip-live.png is screen-derived, NOT a loader product: do NOT
+ *   gate any loader/blitter work against it (it fuzzy-matches screen pixels,
+ *   occurs in no pipeline stage).
+ * - fn207F_0163 itself is UNPORTED (next: port + gate vs 0163-vectors).
  * - fn207F_1C83/fn207F_1B71 per-plane details (which painter writes which
  *   plane/segment; planes 1-3 still homeless) — see docs/engine/viewport.md.
  * - Composer table population (what fills the 2A93 object table; combat/E4
