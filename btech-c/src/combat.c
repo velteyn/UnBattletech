@@ -667,8 +667,13 @@ static int combat_selftest_kick(void)
     /* Image seed first raw draw is 4 -> &8==0 -> 0x13; 0x11/5 = 3. */
     if (combat_kick_override(combat_kick_window, raw) != 0x13)
         return cbad("kick override seed1");
-    if ((u8)(0x11 / 5) != 3 || (u8)(0x1B / 5) != 5)
-        return cbad("kick quotient");
+    /* idiv-5 quotient mapping used by the kick gate (kept in variables so
+     * MSVC /W4 doesn't flag the constant-folded comparison, C4127). */
+    {
+        u8 qlo = (u8)(0x11 / 5), qhi = (u8)(0x1B / 5);
+        if (qlo != 3 || qhi != 5)
+            return cbad("kick quotient");
+    }
     q = (u8)(0x11 / 5);
     (void)q;
     if (st[0] != 2 || st[1] != 6 || st[2] != 4)

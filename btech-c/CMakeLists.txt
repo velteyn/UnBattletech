@@ -58,7 +58,18 @@ if(NOT SDL2_FOUND)
         "  Linux:  your distro's SDL2 dev package (or keep using the Makefile)")
 endif()
 
-target_link_libraries(btech-c PRIVATE SDL2::SDL2)
+# SDL2main first: on Windows <SDL2/SDL.h> renames main() to SDL_main and
+# SDL2main.lib provides the real WinMain entry point that calls it.
+# (On Unix the rename is compiled out, so this changes nothing there.)
+target_link_libraries(btech-c PRIVATE SDL2::SDL2main SDL2::SDL2)
+
+# MSVC deprecates standard C library calls (strcpy/fopen/strtok, C4996).
+# The calls in-tree are bounds-checked at each site; the portable spelling
+# stays, and the Windows-only deprecation notice is silenced here instead
+# of rewriting everything into non-portable fopen_s/strcpy_s.
+if(MSVC)
+    target_compile_definitions(btech-c PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 
 # On Windows the SDL2 DLL must sit next to the .exe; copy it automatically
 # (no-op on other platforms / static builds).
