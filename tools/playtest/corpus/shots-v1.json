@@ -1404,7 +1404,7 @@
    "weapon": "Med Laser",
    "hit": true,
    "hitloc": 23,
-   "note": "Text 'Med Laser ... Hit Right Torso' (loc6, story 0x17). Round combined delta loc6 -7 shared with live_srm2_hit_r1. Candidate decompositions: (X) ML halve 5>>1=2 + SRM2 10>>1=5 [cluster S=9]; (Y) SRM2 15>>1=7 alone + ML phantom-0. Per-shot total NOT isolated -> total omitted. Halve (085B sar, armor>0) applies to at least one shot. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39."
+   "note": "Text 'Med Laser ... Hit Right Torso' (loc6, story 0x17). Round combined delta loc6 -7 shared with live_srm2_hit_r1 (same round, same location). Per-shot total NOT isolated -> total omitted. Halve (085B sar, armor>0) applies to at least one shot per the corrected table (no unhalved combination sums to 7); see live_srm2_hit_r1 note for the arithmetic. Earlier 'full 5' ML readings (E4) need re-audit as unhalved-vs-other-shooter cases. Draw stream shared (18)."
   },
   {
    "id": "live_srm2_hit_r1",
@@ -1426,7 +1426,7 @@
    "flag": 8,
    "hit": true,
    "hitloc": 23,
-   "note": "Text 'SRMissile2 ... Hit Right Torso' (loc6). Record idx 0x1C (dmg 1, flag 8) is LIVE (not stale). Cluster table 93B @file 0x3D00E has NO 7 and NO 14: flag-8 column = {6,6,9,9,12,12,12,10,15,20,20} for S=2..12, so 7 total is impossible unhalved -> halve MUST apply (085B sar): 15>>1=7 (S=10) or 10>>1=5 (S=9, paired with ML halve 2). Cluster dice unassigned pending site-order resolution; sums in naive partition (7,8,4,7,7,4) contain neither 9 nor 10, so census site order is incomplete. hits/total omitted (not isolated)."
+   "note": "Text 'SRMissile2 ... Hit Right Torso' (loc6, story 0x17). Record idx 0x1C (dmg 1, flag 8) is LIVE. CORRECTED 2026-12-11 (was misread hex): flag-8 column for S=2..12 = {6,6,9,12,12,12,12,16,16,20,20} (93B table @file 0x3D00E, sha-pinned; verified against EXE bytes). Round total loc6 -7 is ML+SRM2 combined (ML also Hit Right Torso; Rifle no-result): NO clean two-way split exists under table+halve (sar-halved set {3,3,4,6,6,6,6,8,8,10,10}; pairs to 7: none). Decomposition is OPEN for the differential (needs pinned site order + halve rule). Cluster dice unassigned; naive-partition sums (7,8,4,7,7,4) are positional only. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39. hits/total omitted (not isolated)."
   },
   {
    "id": "live_phantom_mg_r1",

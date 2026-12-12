@@ -8,6 +8,7 @@
 #include "platform.h"
 #include "assets.h"
 #include "blit.h"
+#include "combat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +18,9 @@
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-        "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n",
-        argv0);
+        "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
+        "       %s --shot 'op=... ...'  (combat differential entry, no window)\n",
+        argv0, argv0);
 }
 
 /* Headless invariant check: phase order + state machine shape, no window.
@@ -199,6 +201,8 @@ static int selftest(void)
     printf("selftest: OK (ring3: border dispatch + blitters green)\n");
     if (selftest_xlat() != 0) return 1;
     printf("selftest: OK (xlat 0163: spot + 4/4 live vectors + perturbation green)\n");
+    if (selftest_combat() != 0) return 1;
+    printf("selftest: OK (ring5a: combat resolution core green)\n");
     return 0;
 }
 
@@ -614,6 +618,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--dump-fb") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--selftest")) return selftest();
+        else if (!strcmp(argv[i], "--shot") && i + 1 < argc) return combat_shot_cli(argv[++i]);
         else { usage(argv[0]); return 2; }
     }
 
