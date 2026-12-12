@@ -12,6 +12,7 @@ should summarise and link here rather than restate.
 | [`WIP.md`](WIP.md) | **Work in progress** — open gaps + next actions (living doc, update each session) |
 | [`context.md`](context.md) | Master overview + what's known / unknown |
 | [`SOURCES.md`](SOURCES.md) | Sources & evidence policy — what each source (binary, manual, walkthroughs, personal playtesting, sibling games) is authoritative for, and how a claim becomes *verified* |
+| [`techniques.md`](techniques.md) | Cross-cutting RE + verification techniques (bytes-over-labels, live traps, BDA injection, implant staging, determinism harness, DiD differentials, anti-tautology, subagent ops) |
 
 ## Canonical references
 
