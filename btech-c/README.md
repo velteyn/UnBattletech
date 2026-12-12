@@ -33,10 +33,33 @@ make            # builds build/btech-c (cc -std=c99 -Wall; needs SDL2 dev)
 ./build/btech-c --dump-fb frame.ppm   # headless: run N frames, dump framebuffer
 make run        # xvfb-run equivalent for headless hosts (uses SDL dummy if needed)
 ./build/btech-c --selftest  # no window: executes main-loop phases, checks invariants
+./build/btech-c --workdir /path/to/repo  # same, with game data resolved
+                                         # from DIR instead of the CWD
 ```
 
 Key bindings mirror the original scancodes (`docs/engine/input-navigation.md`):
 arrows move the cursor, SPACE opens the action menu, ENTER confirms, ESC quits.
+
+### Original game data (optional, needed for file-backed checks only)
+
+`--selftest` runs fully from in-code vectors except the Ring 2 decoders and
+the 0163 live vectors, which read the original game files:
+
+- `original/cmp/BTBORDER.CMP`, `original/cmp/BTTITLE.CMP`,
+  `original/icn/MAP.ICN` (gitignored — extract from your copy of the game)
+- `docs/engine/0163-vectors/*.bin` (checked in)
+
+Run from the repo root or `btech-c/`, or point anywhere else explicitly:
+
+```bash
+./build/btech-c --workdir /path/to/repo --selftest
+```
+
+Without the files, those checks print `selftest: SKIP ...` lines plus a
+final `NOTE N file-dependent check(s) skipped` summary — everything else
+still gates normally, and the exit code stays 0. This is the normal state
+on a fresh clone: the game itself never needs the files (all loop phases
+are stubs or in-code tables so far).
 
 ### Build on Windows (CMake)
 

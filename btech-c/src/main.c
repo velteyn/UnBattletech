@@ -20,8 +20,25 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
         "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
-        "       %s --shot 'op=... ...'  (combat differential entry, no window)\n",
-        argv0, argv0);
+        "       %s --shot 'op=... ...'  (combat differential entry, no window)\n"
+        "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
+        "                                default: current directory)\n",
+        argv0, argv0, argv0);
+}
+
+/* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
+static char g_workdir[1024] = { 0 };
+
+/* File-dependent checks skipped for lack of original game data (normal on
+ * a fresh clone: original/ is gitignored local game data). Skips are loud
+ * but not failures: everything checkable in-code still gates. */
+static int g_selftest_skipped = 0;
+static void selftest_skip(const char *what, const char *rel)
+{
+    fprintf(stderr, "selftest: SKIP %s (%s not found; "
+            "extract the original game files under original/ or pass "
+            "--workdir DIR to enable)\n", what, rel);
+    g_selftest_skipped++;
 }
 
 /* Headless invariant check: phase order + state machine shape, no window.
@@ -206,6 +223,10 @@ static int selftest(void)
     printf("selftest: OK (ring5a: combat resolution core green)\n");
     if (selftest_battle() != 0) return 1;
     printf("selftest: OK (ring5b: battle scaffold green)\n");
+    if (g_selftest_skipped)
+        printf("selftest: NOTE %d file-dependent check(s) skipped "
+               "(original game data absent; in-code vectors all green)\n",
+               g_selftest_skipped);
     return 0;
 }
 
@@ -229,10 +250,11 @@ static u32 r2_fnv(const u8 *d, size_t n)
 }
 
 /* Open a repo-relative data file (HARNESS helper, not ported behavior).
- * Tries CWD layouts first (repo root, then btech-c/), then the directory
- * containing the executable (SDL_GetBasePath): installed trees keep data
- * next to the binary, while dev trees keep it at ../../original (Unix
- * btech-c/build/) or ../../../original (VS btech-c/build/Release/).
+ * Order: explicit --workdir DIR first, then CWD layouts (repo root, then
+ * btech-c/), then the directory containing the executable
+ * (SDL_GetBasePath): installed trees keep data next to the binary, while
+ * dev trees keep it at ../../original (Unix btech-c/build/) or
+ * ../../../original (VS btech-c/build/Release/).
  * Lets the selftest run from any working directory, including
  * build/Release on Windows. */
 static FILE *open_repo_file(const char *rel)
@@ -243,6 +265,21 @@ static FILE *open_repo_file(const char *rel)
     size_t i;
     FILE *f = NULL;
     char *base;
+    if (g_workdir[0]) {
+        /* Bounded join (see below): overlong workdirs are skipped, not
+         * truncated. */
+        size_t lw = strlen(g_workdir), lr = strlen(rel);
+        if (lw + 1 + lr + 1 <= sizeof path) {
+            size_t k = 0;
+            memcpy(path + k, g_workdir, lw); k += lw;
+            path[k++] = '/';
+            memcpy(path + k, rel, lr); k += lr;
+            path[k] = '\0';
+            f = fopen(path, "rb");
+            if (f)
+                return f;
+        }
+    }
     for (i = 0; i < 2 && !f; i++) {
         snprintf(path, sizeof path, "%s%s", cwdpfx[i], rel);
         f = fopen(path, "rb");
@@ -253,7 +290,17 @@ static FILE *open_repo_file(const char *rel)
     if (!base)
         return NULL;
     for (i = 0; i < 3 && !f; i++) {
-        snprintf(path, sizeof path, "%s%s%s", base, exepfx[i], rel);
+        /* Bounded join with explicit length check instead of snprintf:
+         * no printf-family call, so -Wformat-truncation cannot fire on
+         * any compiler, and overlong candidates are skipped outright. */
+        size_t lb = strlen(base), le = strlen(exepfx[i]), lr = strlen(rel);
+        size_t k = 0;
+        if (lb + le + lr + 1 > sizeof path)
+            continue;
+        memcpy(path + k, base, lb); k += lb;
+        memcpy(path + k, exepfx[i], le); k += le;
+        memcpy(path + k, rel, lr); k += lr;
+        path[k] = '\0';
         f = fopen(path, "rb");
     }
     SDL_free(base);
@@ -309,6 +356,7 @@ static int selftest_ring2(void)
     static const int Ty[4] = { 0, 0, 16, 16 };
     size_t n, got;
     int t, y, b;
+    int have_map = 0;   /* set once MAP.ICN loads; gates the blit block */
     static const u8 ZEROS32[32] =
         {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
          0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
@@ -316,6 +364,9 @@ static int selftest_ring2(void)
     /* (a) BTBORDER.CMP decodes ONLY via the column-major walk, despite its
      * 0x01 header byte (docs/formats/file-formats.md RLE exception). */
     n = r2_load("original/cmp/BTBORDER.CMP", "border");
+    if (n == 0) {
+        selftest_skip("ring2 border decode", "original/cmp/BTBORDER.CMP");
+    } else {
     if (check(n == 287, "ring2: border size")) return 1;
     if (check(asset_format(r2_filebuf, n) == 0x01, "ring2: border hdr")) return 1;
     got = decode_col_major(r2_filebuf + 3, n - 3, r2_packed);
@@ -331,9 +382,14 @@ static int selftest_ring2(void)
     got = decode_row_major(r2_filebuf + 3, n - 3, r2_packed);
     if (check(r2_packed[2] == 0xf7,
               "ring2: border row-major differs")) return 1;
+    } /* end else: border file present */
 
     /* (b) MAP.ICN (fmt 0x01) decodes row-major; art tiles 89..107. */
     n = r2_load("original/icn/MAP.ICN", "map");
+    if (n == 0) {
+        selftest_skip("ring2 map decode + tile blit", "original/icn/MAP.ICN");
+    } else {
+    have_map = 1;
     if (check(n == 12135, "ring2: map size")) return 1;
     if (check(asset_format(r2_filebuf, n) == 0x01, "ring2: map hdr")) return 1;
     got = decode_row_major(r2_filebuf + 3, n - 3, r2_map);
@@ -343,9 +399,13 @@ static int selftest_ring2(void)
     /* tile 89 starts with blank rows (packed zeros at 89*128 = 11392). */
     if (check(memcmp(r2_map + 11392, ZEROS32, 8) == 0,
               "ring2: map tile89 head")) return 1;
+    } /* end else: map file present */
 
     /* (c) BTTITLE.CMP (fmt 0x02, big-file column-major path). */
     n = r2_load("original/cmp/BTTITLE.CMP", "title");
+    if (n == 0) {
+        selftest_skip("ring2 title decode", "original/cmp/BTTITLE.CMP");
+    } else {
     if (check(n == 27488, "ring2: title size")) return 1;
     if (check(asset_format(r2_filebuf, n) == 0x02, "ring2: title hdr")) return 1;
     got = decode_col_major(r2_filebuf + 3, n - 3, r2_packed);
@@ -358,8 +418,13 @@ static int selftest_ring2(void)
               "ring2: title mid")) return 1;
     if (check(memcmp(r2_packed + ASSET_FULL - 8, TITLE_TAIL, 8) == 0,
               "ring2: title tail")) return 1;
+    } /* end else: title file present */
 
-    /* (d) Blit 4 distinct MAP.ICN tiles; check all 16 rows x 2 bytes each. */
+    /* (d) Blit 4 distinct MAP.ICN tiles; check all 16 rows x 2 bytes each.
+     * Needs the MAP decode above; skipped with it when the file is absent. */
+    if (!have_map) {
+        selftest_skip("ring2 tile blit", "original/icn/MAP.ICN");
+    } else {
     memset(r2_comp, 0, sizeof r2_comp);
     for (t = 0; t < 4; t++) {
         tile_pixels(r2_map, TILES[t], r2_px);
@@ -381,6 +446,7 @@ static int selftest_ring2(void)
     if (check(!blit_tile(r2_comp, 305, 0, r2_px), "ring2: blit x-oob")) return 1;
     if (check(!blit_tile(r2_comp, 0, 185, r2_px), "ring2: blit y-oob")) return 1;
     if (check(!blit_tile(r2_comp, 1, 0, r2_px), "ring2: blit misalign")) return 1;
+    } /* end else: blit needs MAP.ICN */
     return 0;
 }
 
@@ -570,25 +636,34 @@ static int selftest_xlat(void)
     if (check(memcmp(x_buf + 0x100, SPOT_WANT, sizeof SPOT_WANT) == 0,
               "xlat: spot offset")) return 1;
 
-    /* File vectors, in the trapped 049D shape (in-place at 0x244B). */
-    for (v = 0; v < 4; v++) {
-        snprintf(rel, sizeof rel,
-                 "docs/engine/0163-vectors/cga_in_%d.bin", IN_ID[v]);
-        if (check(x_load(rel, x_buf + 0x244B, 32000) == 32000,
-                  "xlat: input size")) return 1;
-        snprintf(rel, sizeof rel,
-                 "docs/engine/0163-vectors/cga_tables_%d.bin", IN_ID[v]);
-        if (check(x_load(rel, x_tab, sizeof x_tab) == sizeof x_tab,
-                  "xlat: tables size")) return 1;
-        snprintf(rel, sizeof rel,
-                 "docs/engine/0163-vectors/cga_out_%d.bin", OUT_ID[v]);
-        if (check(x_load(rel, x_want, sizeof x_want) == sizeof x_want,
-                  "xlat: output size")) return 1;
-        xlat_expand(x_buf, 0x244B, x_buf, 0x244B, 0x50, 0x3E80,
-                    x_tab, x_tab + 256);
-        if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) == 0,
-                  "xlat: live vector")) return 1;
-    }
+    /* File vectors, in the trapped 049D shape (in-place at 0x244B).
+     * The whole file-based part (vectors + perturbations below) is
+     * skipped if the vector set is absent; the in-code spot checks above
+     * always run. */
+    snprintf(rel, sizeof rel,
+             "docs/engine/0163-vectors/cga_in_%d.bin", IN_ID[0]);
+    if (x_load(rel, x_buf + 0x244B, 32000) != 32000) {
+        selftest_skip("xlat live vectors + perturbations",
+                      "docs/engine/0163-vectors/cga_in_3.bin");
+    } else {
+        for (v = 0; v < 4; v++) {
+            snprintf(rel, sizeof rel,
+                     "docs/engine/0163-vectors/cga_in_%d.bin", IN_ID[v]);
+            if (check(x_load(rel, x_buf + 0x244B, 32000) == 32000,
+                      "xlat: input size")) return 1;
+            snprintf(rel, sizeof rel,
+                     "docs/engine/0163-vectors/cga_tables_%d.bin", IN_ID[v]);
+            if (check(x_load(rel, x_tab, sizeof x_tab) == sizeof x_tab,
+                      "xlat: tables size")) return 1;
+            snprintf(rel, sizeof rel,
+                     "docs/engine/0163-vectors/cga_out_%d.bin", OUT_ID[v]);
+            if (check(x_load(rel, x_want, sizeof x_want) == sizeof x_want,
+                      "xlat: output size")) return 1;
+            xlat_expand(x_buf, 0x244B, x_buf, 0x244B, 0x50, 0x3E80,
+                        x_tab, x_tab + 256);
+            if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) == 0,
+                      "xlat: live vector")) return 1;
+        }
 
     /* Anti-tautology perturbations on vector 0: each must change the output,
      * proving the file comparisons above are not vacuous. */
@@ -625,6 +700,7 @@ static int selftest_xlat(void)
                 x_tab, x_tab + 256);
     if (check(memcmp(x_buf + 0x244B, x_want, sizeof x_want) != 0,
               "xlat: width change changes output")) return 1;
+    } /* end else: vector files present */
     return 0;
 }
 
@@ -633,11 +709,22 @@ int main(int argc, char **argv)
     u32 frames = 0;
     const char *dump = NULL;
     int scale = 3;
+    int i;
 
-    for (int i = 1; i < argc; i++) {
+    /* Pre-scan for --workdir so it applies no matter where it appears
+     * on the command line (e.g. after --selftest). */
+    for (i = 1; i + 1 < argc; i++) {
+        if (!strcmp(argv[i], "--workdir")) {
+            snprintf(g_workdir, sizeof g_workdir, "%s", argv[i + 1]);
+            break;
+        }
+    }
+
+    for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = (u32)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--dump-fb") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--workdir")) { i++; continue; }
         else if (!strcmp(argv[i], "--selftest")) return selftest();
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) return combat_shot_cli(argv[++i]);
         else { usage(argv[0]); return 2; }
