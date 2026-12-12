@@ -22,7 +22,7 @@ non-borrowing SP passes) and asserts `DS:[0x5330]` stays 0 afterwards.
 call (harness assumption, documented; live DS value open).
 
 Usage:
-    /tmp/opencode/venv-bt/bin/python tools/unicorn/die_bench.py
+    /mnt/data/opencode/venv-bt/bin/python tools/unicorn/die_bench.py
 Exit 0 = all checks pass.
 """
 import struct

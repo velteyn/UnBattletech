@@ -3,7 +3,7 @@
 Usage:
     python3 watch.py once            # single snapshot to stdout
     python3 watch.py monitor [secs]  # sample every <secs> (default 60) until Ctrl-C,
-                                     # logging to /tmp/opencode/watch.log
+                                     # logging to /mnt/data/opencode/watch.log
 
 Every sample records the full money state so no movement can be misattributed
 between player balance (D370) and stock holdings (D374/D378/D37C).
@@ -16,7 +16,7 @@ import hashlib
 import bt
 
 SEG = 0x2A0F
-LOG = "/tmp/opencode/watch.log"
+LOG = "/mnt/data/opencode/watch.log"
 
 
 def snapshot():

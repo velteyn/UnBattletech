@@ -21,11 +21,11 @@ Usage:
     python3 render_capture.py help
 
 Commands:
-  capture   dump one scene to /tmp/opencode/renders/<name>/ + manifest.json
+  capture   dump one scene to /mnt/data/opencode/renders/<name>/ + manifest.json
   selfcheck capture twice <gap_secs> apart (default 60) with zero inputs in
             between; exit 0 + 'agree IDENTICAL' iff staging+AC00 are
             byte-identical, else exit 1 naming the differing region.
-  validate  recompute FNVs from the files in /tmp/opencode/renders/<name>/
+  validate  recompute FNVs from the files in /mnt/data/opencode/renders/<name>/
             and compare against manifest.json; mismatch -> exit 1.
 
 Regions dumped per scene (fixed composition chain):
@@ -75,7 +75,7 @@ import time
 MCP_HOST, MCP_PORT = "localhost", 8086
 API_HOST, API_PORT = "localhost", 20000
 
-RENDER_DIR = "/tmp/opencode/renders"
+RENDER_DIR = "/mnt/data/opencode/renders"
 
 # (seg, off, len, filename) -- the fixed composition chain.
 REGIONS = (

@@ -42,7 +42,7 @@ arrows move the cursor, SPACE opens the action menu, ENTER confirms, ESC quits.
 
 `--selftest` pins lengths, FNV-1a/32 checksums and spot vectors in-code.
 The FULL 32000-byte comparison is a manual step (32 KB vectors don't belong
-in the test binary) — reference outputs live in `/tmp/opencode/ring2/`
+in the test binary) — reference outputs live in `/mnt/data/opencode/ring2/`
 (`border.ref`, `map.ref`, `title.ref`, generated from
 `tools/assets/extract_assets.py`):
 
@@ -52,9 +52,9 @@ python3 -c "
 import sys; sys.path.insert(0,'tools/assets')
 from extract_assets import InceptionExtractor
 ex = InceptionExtractor()
-open('/tmp/opencode/ring2/border.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTBORDER.CMP','rb').read(),3)))
-open('/tmp/opencode/ring2/map.ref','wb').write(bytes(ex.decompress_format_01(open('original/icn/MAP.ICN','rb').read(),3)))
-open('/tmp/opencode/ring2/title.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTTITLE.CMP','rb').read(),3)))"
+open('/mnt/data/opencode/ring2/border.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTBORDER.CMP','rb').read(),3)))
+open('/mnt/data/opencode/ring2/map.ref','wb').write(bytes(ex.decompress_format_01(open('original/icn/MAP.ICN','rb').read(),3)))
+open('/mnt/data/opencode/ring2/title.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTTITLE.CMP','rb').read(),3)))"
 # expected fingerprints (asserted in --selftest too)
 # BTBORDER.CMP col-major: 276 bytes written, FNV 0xb255aaa9
 #   NOTE (Ring-3b correction): the game itself loads BTBORDER via the 22F8

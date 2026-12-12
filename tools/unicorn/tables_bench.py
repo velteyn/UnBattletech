@@ -38,7 +38,7 @@ Records (`0x2EE3` area) are runtime-only: the bench crafts them per run
 (the image holds pointers there, never read by these slices).
 
 Usage:
-    /tmp/opencode/venv-bt/bin/python tools/unicorn/tables_bench.py
+    /mnt/data/opencode/venv-bt/bin/python tools/unicorn/tables_bench.py
 Exit 0 = all checks pass.
 """
 import struct

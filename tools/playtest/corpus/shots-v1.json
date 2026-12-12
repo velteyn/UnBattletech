@@ -1404,7 +1404,7 @@
    "weapon": "Med Laser",
    "hit": true,
    "hitloc": 23,
-   "note": "Text 'Med Laser ... Hit Right Torso' (loc6, story 0x17). CORRECTED 2026-12-12: ML did FULL 5 (record 0x10 via skew); the -7 round total = ML 5 + SRM2 2 (record 0x1D via skew, 1 hit), no halve anywhere. See live_srm2_hit_r1 note. Per-shot total omitted (shared round). Draw stream shared (18)."
+   "note": "RESOLVED 2026-12-12: nat_r1 (ML-solo round, Rifle no-result) dealt full 5 -> ML text = record 0x10 (dmg 5, skewed +1), NOT 0x0F. This kills story B outright; the -7 round decomposition (ML 5 + SRM2 2) stands with no halve. See live_srm2_hit_r1."
   },
   {
    "id": "live_srm2_hit_r1",
@@ -1426,7 +1426,7 @@
    "flag": 8,
    "hit": true,
    "hitloc": 23,
-   "note": "Text 'SRMissile2 ... Hit Right Torso' (loc6, story 0x17). CORRECTED 2026-12-12: the -7 round = ML(5, record 0x10 via skew, UNHALVED) + SRM2(1 hit x dmg 2, record 0x1D via skew, UNHALVED) = 5+2, both full. The earlier X/Y halve story is RETIRED: with the corrected flag-8 column {6,6,9,12,12,12,12,16,16,20,20}, no halve-involving split sums to 7 either, and 6+ live 0BC2 trips show FULL record dmg on story (CX always full). The 085B sar / 08xx halve-absorb fork operate scratch-side ([BP-124]/pre-slot scratch per Nov-08 REA; halve trigger for story writes NEVER observed). Cluster table: flag 2 (S=2..7 -> 1 hit) via skew record 0x1D, NOT flag 8. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39. hits/total omitted (ARC netted per-shot only via the ML+SRM2 pair)."
+   "note": "RESOLVED 2026-12-12 (no live re-run needed): nat_r1 was an ML-SOLO round (Rifle no-result) doing FULL 5 -> ML text pairs with record 0x10 (dmg 5), refuting story B's ML-unskewed-0x0F (dmg 3). By the same systematic +1 skew, SRM2 text pairs with record 0x1D (dmg 2, flag 2): the -7 round = ML 5 (unhalved) + SRM2 1x2 (unhalved). No halve anywhere (6+ live 0BC2 trips all full). Remaining hit-count nuance (1 vs 2 SRM2 hits in the -7 round) affects no port decision: same record, same code path, count comes from the gated cluster table once draw order is pinned. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39."
   },
   {
    "id": "live_phantom_mg_r1",

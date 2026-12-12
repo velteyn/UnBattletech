@@ -14,7 +14,7 @@ Every file becomes one section headed
 `--max-bytes N` the output is split on section boundaries into
 `OUT.partNN.txt` plus `OUT.manifest.txt`; a single oversized section keeps
 its own part. Read-only; packs are regenerable scratch (put them under
-/tmp/opencode/corpus/, not in the repo).
+/mnt/data/opencode/corpus/, not in the repo).
 """
 from __future__ import annotations
 

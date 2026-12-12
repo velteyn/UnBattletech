@@ -183,7 +183,7 @@ def palette():
     return [(e[0] * 255 // 63, e[1] * 255 // 63, e[2] * 255 // 63) for e in sc["Entries"]]
 
 
-def render_png(path="/tmp/opencode/screen.png", scale=3):
+def render_png(path="/mnt/data/opencode/screen.png", scale=3):
     """Render the mode-13h framebuffer to a true-colour PNG using the live DAC palette."""
     from PIL import Image
     pal = palette()
@@ -218,7 +218,7 @@ def main(argv):
     elif cmd == "shot":
         print(shot())
     elif cmd == "png":
-        print(render_png(rest[0] if rest else "/tmp/opencode/screen.png"))
+        print(render_png(rest[0] if rest else "/mnt/data/opencode/screen.png"))
     elif cmd == "boot":
         boot()
         print(json.dumps(snapshot(), indent=2))

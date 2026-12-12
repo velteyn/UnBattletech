@@ -24,7 +24,7 @@ untouched bytes are otherwise identical to the image. This is what the
 loader's relocation entries do; without it ES would point at 0x3BD70.
 
 Usage:
-    /tmp/opencode/venv-bt/bin/python tools/unicorn/rng_bench.py
+    /mnt/data/opencode/venv-bt/bin/python tools/unicorn/rng_bench.py
 Requires: pip install unicorn (NOT system python -- heat-sensitive box)
 Exit 0 = all checks pass.
 """

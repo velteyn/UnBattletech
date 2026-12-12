@@ -17,8 +17,8 @@ Battle ("shot") records use the same file once scripted battles exist
 (see "Battle-record schema" below); v1 ships rule-level records only.
 
 Usage (unicorn venv, like the benches -- no emulator involved):
-    /tmp/opencode/venv-bt/bin/python tools/playtest/replay_corpus.py build
-    /tmp/opencode/venv-bt/bin/python tools/playtest/replay_corpus.py check
+    /mnt/data/opencode/venv-bt/bin/python tools/playtest/replay_corpus.py build
+    /mnt/data/opencode/venv-bt/bin/python tools/playtest/replay_corpus.py check
 Exit 0 iff the self-test passes and every record agrees.
 
 Battle-record schema (for scripted-battle staging; all fields optional
