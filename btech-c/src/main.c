@@ -228,18 +228,43 @@ static u32 r2_fnv(const u8 *d, size_t n)
     return h;
 }
 
+/* Open a repo-relative data file (HARNESS helper, not ported behavior).
+ * Tries CWD layouts first (repo root, then btech-c/), then the directory
+ * containing the executable (SDL_GetBasePath): installed trees keep data
+ * next to the binary, while dev trees keep it at ../../original (Unix
+ * btech-c/build/) or ../../../original (VS btech-c/build/Release/).
+ * Lets the selftest run from any working directory, including
+ * build/Release on Windows. */
+static FILE *open_repo_file(const char *rel)
+{
+    static const char *cwdpfx[2] = { "", "../" };
+    static const char *exepfx[3] = { "", "../../", "../../../" };
+    char path[1024];
+    size_t i;
+    FILE *f = NULL;
+    char *base;
+    for (i = 0; i < 2 && !f; i++) {
+        snprintf(path, sizeof path, "%s%s", cwdpfx[i], rel);
+        f = fopen(path, "rb");
+    }
+    if (f)
+        return f;
+    base = SDL_GetBasePath();
+    if (!base)
+        return NULL;
+    for (i = 0; i < 3 && !f; i++) {
+        snprintf(path, sizeof path, "%s%s%s", base, exepfx[i], rel);
+        f = fopen(path, "rb");
+    }
+    SDL_free(base);
+    return f;
+}
+
 /* Load an original asset, trying repo-root CWD then btech-c/ CWD. */
 static size_t r2_load(const char *rel, const char *label)
 {
-    static const char *pfx[2] = { "", "../" };
-    size_t i;
-    char path[256];
-    FILE *f = NULL;
+    FILE *f = open_repo_file(rel);
     size_t n = 0;
-    for (i = 0; i < 2 && !f; i++) {
-        snprintf(path, sizeof path, "%s%s", pfx[i], rel);
-        f = fopen(path, "rb");
-    }
     if (!f) { fprintf(stderr, "selftest: ring2: cannot open %s\n", rel); return 0; }
     (void)label;
     n = fread(r2_filebuf, 1, sizeof r2_filebuf, f);
@@ -505,19 +530,12 @@ static u8 x_tab[512];     /* per-load pair: table0 first 256 B, table1 next */
 static u8 x_tab2[512];    /* scratch copy for the table-flip perturbation */
 static u8 x_want[16000];  /* expected output bytes */
 
-/* Load a repo file into dst (tries btech-c/ CWD, then repo-root CWD).
+/* Load a repo file into dst (CWD layouts, then exe-dir fallback).
  * HARNESS helper (not ported behavior). */
 static size_t x_load(const char *rel, u8 *dst, size_t cap)
 {
-    static const char *pfx[2] = { "", "../" };
-    size_t i;
-    char path[256];
-    FILE *f = NULL;
+    FILE *f = open_repo_file(rel);
     size_t n = 0;
-    for (i = 0; i < 2 && !f; i++) {
-        snprintf(path, sizeof path, "%s%s", pfx[i], rel);
-        f = fopen(path, "rb");
-    }
     if (!f) { fprintf(stderr, "selftest: xlat: cannot open %s\n", rel); return 0; }
     n = fread(dst, 1, cap, f);
     fclose(f);
