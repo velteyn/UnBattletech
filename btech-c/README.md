@@ -38,6 +38,30 @@ make run        # xvfb-run equivalent for headless hosts (uses SDL dummy if need
 Key bindings mirror the original scancodes (`docs/engine/input-navigation.md`):
 arrows move the cursor, SPACE opens the action menu, ENTER confirms, ESC quits.
 
+### Build on Windows (CMake)
+
+The sources are strict C99 + SDL2 with no Unix-isms (`src/platform.*` is the
+only non-portable file), so the same tree builds natively on Windows via
+`btech-c/CMakeLists.txt`. The Makefile stays the Unix default.
+
+```bat
+:: Visual Studio 2022 + vcpkg (recommended)
+vcpkg install sdl2:x64-windows
+cmake -B build -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake
+cmake --build build --config Release
+.\build\Release\btech-c.exe --selftest
+
+:: MSYS2 MinGW-w64 alternative (inside the MINGW64 shell)
+pacman -S mingw-w64-x86_64-toolchain mingw64-x86_64-cmake mingw-w64-x86_64-SDL2
+cmake -B build -G "MinGW Makefiles" && cmake --build build
+```
+
+Notes: `--selftest` / `--shot` / `--dump-fb` run headless in a console (no
+xvfb equivalent needed — Windows opens a real window only for interactive
+runs). Python tooling (`tools/playtest`, `tools/unicorn`) works in a Windows
+venv (`py -m venv venv; venv\Scripts\activate; pip install unicorn pillow`).
+The DLL is copied next to the `.exe` automatically at build time.
+
 ## Ring 2 verification (decoder equivalence vs the Python reference)
 
 `--selftest` pins lengths, FNV-1a/32 checksums and spot vectors in-code.
