@@ -9,6 +9,7 @@
 #include "assets.h"
 #include "blit.h"
 #include "combat.h"
+#include "battle.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -203,6 +204,8 @@ static int selftest(void)
     printf("selftest: OK (xlat 0163: spot + 4/4 live vectors + perturbation green)\n");
     if (selftest_combat() != 0) return 1;
     printf("selftest: OK (ring5a: combat resolution core green)\n");
+    if (selftest_battle() != 0) return 1;
+    printf("selftest: OK (ring5b: battle scaffold green)\n");
     return 0;
 }
 
