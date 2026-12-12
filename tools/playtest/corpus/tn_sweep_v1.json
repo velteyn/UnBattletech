@@ -1,0 +1,2297 @@
+{
+ "meta": {
+  "tool": "tools/unicorn/tn_bench.py",
+  "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+  "n": 81,
+  "note": "TN slice 1465:0297-0428 (file 0x16517 len 0x191) + to-hit gates 0A42/07DE, all shipped bytes verbatim; skill table = image bytes (file 0x3c7ca); other pools crafted runtime state; TN slice draws=0 asserted; c_tn = btech-c --shot op=tn (combat_target_number)",
+  "anchors": {
+   "tn_slice_file": "0x16517",
+   "tn_len": "0x191",
+   "i144_file": "0x13254",
+   "i144_map": "0xfe54",
+   "f2dc_map2": "0x1b7cc",
+   "skill_file": "0x3ceca",
+   "skill_image_0_32": "00000001010202030303040404000210101002f7f7f7f1f6f6f6fbf6f6f6fc10",
+   "tohit_A_file": "0x16cc2",
+   "tohit_C_file": "0x16a59"
+  },
+  "addrs": {
+   "action": "[BP-92]",
+   "weapon": "[BP-72]",
+   "slot": "[BP-2]",
+   "skill_idx": "[BP+SI-120] SI=[BP-40]",
+   "terrain": "[0x5654:BX+0x32C6] BX=0x30*slot",
+   "skill": "[0x5656:BX+0x2D1A]",
+   "story_party": "[0x5648:SI-14437] SI=0x7D*slot (=+0xC79B)",
+   "story_enemy": "[0x5648:SI-15437] (=+0xC3B3)",
+   "heat_party": "[0x5650:BX+0x6E]",
+   "heat_enemy": "[0x5650:BX+0x66]",
+   "kick1": "[0x558E:BX-14556] BX=0x7D*slot+0x24 (=+0xC748)",
+   "kick2": "[0x558E:BX-14556] BX=0x7D*slot+0x25 (=+0xC749)"
+  }
+ },
+ "records": [
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 10,
+   "c_tn": 10,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 1,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 14,
+   "c_tn": 14,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 3,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 16,
+   "c_tn": 16,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 4,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 18,
+   "c_tn": 18,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 5,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 20,
+   "c_tn": 20,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 6,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 22,
+   "c_tn": 22,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 16,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 42,
+   "c_tn": 42,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 0
+   },
+   "tn": 15,
+   "c_tn": 17,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 32,
+    "skill": 5,
+    "terrain": 3,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 0
+   },
+   "tn": 15,
+   "c_tn": 17,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 9,
+   "c_tn": 9,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 1,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 9,
+   "c_tn": 9,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 2,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 9,
+   "c_tn": 9,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 3,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 10,
+   "c_tn": 10,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 4,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 10,
+   "c_tn": 10,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 6,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 7,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 8,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 9,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 10,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 11,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 12,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 13,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 9,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 14,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 15,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 25,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 255,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 9,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 1,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 2,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 5,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 16,
+   "c_tn": 16,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 127,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 138,
+   "c_tn": 138,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 128,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 65419,
+   "c_tn": 139,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 255,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 10,
+   "c_tn": 266,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 7,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 8,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 12,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 13,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 12,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 16,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 17,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 14,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 23,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 14,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 24,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 15,
+   "c_tn": 14,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 31,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 15,
+   "c_tn": 14,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 7,
+    "story": 0,
+    "slot": 12
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 8,
+    "story": 0,
+    "slot": 12
+   },
+   "tn": 12,
+   "c_tn": 12,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 13,
+    "story": 0,
+    "slot": 12
+   },
+   "tn": 13,
+   "c_tn": 12,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 17,
+    "story": 0,
+    "slot": 12
+   },
+   "tn": 14,
+   "c_tn": 13,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 24,
+    "story": 0,
+    "slot": 12
+   },
+   "tn": 15,
+   "c_tn": 14,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 24,
+    "story": 1,
+    "slot": 4,
+    "note": "skip path"
+   },
+   "tn": 11,
+   "c_tn": 16,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 1,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 255,
+    "slot": 0
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 12
+   },
+   "tn": 11,
+   "c_tn": 11,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 2,
+    "weapon": 16,
+    "skill": 5,
+    "terrain": 0,
+    "heat": 0,
+    "story": 1,
+    "slot": 12
+   },
+   "tn": 13,
+   "c_tn": 13,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 0
+   },
+   "tn": 10,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 1,
+    "kb2": 0
+   },
+   "tn": 9,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 2,
+    "kb2": 0
+   },
+   "tn": 9,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 3,
+    "kb2": 0
+   },
+   "tn": 8,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 4,
+    "kb2": 0
+   },
+   "tn": 9,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 5,
+    "kb2": 0
+   },
+   "tn": 8,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 6,
+    "kb2": 0
+   },
+   "tn": 8,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 7,
+    "kb2": 0
+   },
+   "tn": 7,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 1
+   },
+   "tn": 9,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 2
+   },
+   "tn": 9,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 3
+   },
+   "tn": 8,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 4
+   },
+   "tn": 9,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 5
+   },
+   "tn": 8,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 6
+   },
+   "tn": 8,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 0,
+    "kb2": 7
+   },
+   "tn": 7,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 248,
+    "kb2": 0
+   },
+   "tn": 10,
+   "c_tn": 4,
+   "agree": false,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tn",
+   "site": "1465:0297",
+   "site_file": "0x16517",
+   "inputs": {
+    "action": 0,
+    "weapon": 32,
+    "skill": 0,
+    "terrain": 0,
+    "heat": 0,
+    "story": 0,
+    "slot": 0,
+    "kb1": 255,
+    "kb2": 255
+   },
+   "tn": 4,
+   "c_tn": 4,
+   "agree": true,
+   "rng_before": [
+    4,
+    3,
+    2
+   ],
+   "rng_after": [
+    4,
+    3,
+    2
+   ],
+   "draws": 0
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:0A42",
+   "site_file": "0x16cc2",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "tn": 10,
+   "d1": 5,
+   "d2": 6,
+   "roll": 11,
+   "draws": 2,
+   "rng_after": [
+    129,
+    12,
+    9
+   ],
+   "hit": true,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:0A42",
+   "site_file": "0x16cc2",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "tn": 11,
+   "d1": 5,
+   "d2": 6,
+   "roll": 11,
+   "draws": 2,
+   "rng_after": [
+    129,
+    12,
+    9
+   ],
+   "hit": true,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:0A42",
+   "site_file": "0x16cc2",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "tn": 12,
+   "d1": 5,
+   "d2": 6,
+   "roll": 11,
+   "draws": 2,
+   "rng_after": [
+    129,
+    12,
+    9
+   ],
+   "hit": false,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:0A42",
+   "site_file": "0x16cc2",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "tn": 2,
+   "d1": 2,
+   "d2": 1,
+   "roll": 3,
+   "draws": 4,
+   "rng_after": [
+    121,
+    137,
+    177
+   ],
+   "hit": true,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:0A42",
+   "site_file": "0x16cc2",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "tn": 3,
+   "d1": 2,
+   "d2": 1,
+   "roll": 3,
+   "draws": 4,
+   "rng_after": [
+    121,
+    137,
+    177
+   ],
+   "hit": true,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:0A42",
+   "site_file": "0x16cc2",
+   "seed": [
+    145,
+    184,
+    155
+   ],
+   "tn": 4,
+   "d1": 2,
+   "d2": 1,
+   "roll": 3,
+   "draws": 4,
+   "rng_after": [
+    121,
+    137,
+    177
+   ],
+   "hit": false,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:07DE",
+   "site_file": "0x16a59",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "tn": 10,
+   "d1": 5,
+   "d2": 6,
+   "roll": 11,
+   "draws": 2,
+   "rng_after": [
+    129,
+    12,
+    9
+   ],
+   "hit": true,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:07DE",
+   "site_file": "0x16a59",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "tn": 11,
+   "d1": 5,
+   "d2": 6,
+   "roll": 11,
+   "draws": 2,
+   "rng_after": [
+    129,
+    12,
+    9
+   ],
+   "hit": true,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  },
+  {
+   "kind": "tohit",
+   "site": "1465:07DE",
+   "site_file": "0x16a59",
+   "seed": [
+    4,
+    3,
+    2
+   ],
+   "tn": 12,
+   "d1": 5,
+   "d2": 6,
+   "roll": 11,
+   "draws": 2,
+   "rng_after": [
+    129,
+    12,
+    9
+   ],
+   "hit": false,
+   "rule": "roll<TN->miss",
+   "rule_ok": true
+  }
+ ]
+}
