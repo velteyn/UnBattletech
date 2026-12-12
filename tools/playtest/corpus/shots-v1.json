@@ -2,7 +2,7 @@
  "meta": {
   "tool": "replay_corpus.py build",
   "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
-  "n": 72,
+  "n": 76,
   "note": "observed executed from shipped bytes; 4 live-battle shot records (2026-12-11 direct-implant staging) appended by hand with rng-pinned observations; draw/site attribution open, see notes"
  },
  "records": [
@@ -1445,6 +1445,95 @@
    "weapon": "MachineGun",
    "hit": true,
    "note": "D3 FLAG: two messaged 'MachineGun ... Hit Right Leg / Hit Rear Center Torso' on Jason's WASP with ZERO armor delta on ANY slot/location (snap diff identical). Either phantom writes (0BC2 target elsewhere) or text/desync. Needs MEMORY_WRITE watch on 0BC2 insn + writer regs per shot. Same class as E4 'MG missed + damage elsewhere' misattribution \u2014 do not trust text alone."
+  },
+  {
+   "id": "live_srm2_hit_torso_2",
+   "kind": "shot",
+   "source": "EGA staged WASP battle 2026-12-12, round 1 (ML missed, Crossbow no-result). Trip bp2 @1465:0BC2.",
+   "rng_before": [
+    8,
+    198,
+    28
+   ],
+   "rng_after": [
+    160,
+    132,
+    26
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 18,
+   "hits": 2,
+   "total": 4,
+   "note": "SRM2 text -> record 0x1D (dmg 2, flag 2). 2 hits x 2 = loc1 20->16, unhalved. No other damaging shot (ML missed TN roll, Crossbow bypasses). Eliminates record 0x1C (flag-8 min 6) and any halve variant (halved table has no path to 4: unhalved {6,9,12...}, halved {3,3,4,6...}; neither yields 4 with dmg 2 except flag-2 table value 2 at S 8..12)."
+  },
+  {
+   "id": "live_ml_hit_torso_full",
+   "kind": "shot",
+   "source": "same battle round 2. Trip bp2 @1465:0BC2.",
+   "rng_before": [
+    160,
+    132,
+    26
+   ],
+   "rng_after": [
+    106,
+    65,
+    160
+   ],
+   "weapon": "Med Laser",
+   "weapon_idx": 16,
+   "dmg": 5,
+   "flag": 1,
+   "hit": true,
+   "hitloc": 18,
+   "total": 5,
+   "note": "ML text -> record 0x10 (dmg 5), NOT 0x0F: single damaging shot, loc1 16->11 = FULL 5 vs armor 16. This record alone refutes story B (ML-unskewed dmg 3 impossible: no combination of record/halve gives 5 except full record-0x10). No halve."
+  },
+  {
+   "id": "live_srm2_hit_leg_1",
+   "kind": "shot",
+   "source": "same battle round 3. Trip bp3 @1465:0BC2.",
+   "rng_before": [
+    106,
+    65,
+    160
+   ],
+   "rng_after": [
+    77,
+    160,
+    173
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 19,
+   "hits": 2,
+   "total": 4,
+   "note": "SRM2 -> loc2 (story 0x13, 'Left Leg' text) 20->16 = 2 hits x 2, unhalved. Same record as torso hits: damage path is location-independent."
+  },
+  {
+   "id": "live_double_hit_r4",
+   "kind": "shot",
+   "source": "same battle round 4: ML hit loc1 + SRM2 hit loc2 (two trips bp2,bp3).",
+   "rng_before": [
+    77,
+    160,
+    173
+   ],
+   "rng_after": [
+    7,
+    100,
+    75
+   ],
+   "weapon": "Med Laser+SRMissile2",
+   "hit": true,
+   "note": "Combined round: ML -> loc1 11->6 (full 5, record 0x10); SRM2 -> loc2 16->14 (1 hit x 2, record 0x1D). Verifies per-shot attribution via separate WPs (bp2 then bp3). No halve anywhere."
   }
  ]
 }
