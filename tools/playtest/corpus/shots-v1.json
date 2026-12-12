@@ -2,8 +2,8 @@
  "meta": {
   "tool": "replay_corpus.py build",
   "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
-  "n": 76,
-  "note": "observed executed from shipped bytes; 4 live-battle shot records (2026-12-11 direct-implant staging) appended by hand with rng-pinned observations; draw/site attribution open, see notes"
+  "n": 83,
+  "note": "observed executed from shipped bytes + live staged/natural battles (7 single/multi-shot records with per-shot WP trips); check verifies whatever is present"
  },
  "records": [
   {
@@ -1534,6 +1534,171 @@
    "weapon": "Med Laser+SRMissile2",
    "hit": true,
    "note": "Combined round: ML -> loc1 11->6 (full 5, record 0x10); SRM2 -> loc2 16->14 (1 hit x 2, record 0x1D). Verifies per-shot attribution via separate WPs (bp2 then bp3). No halve anywhere."
+  },
+  {
+   "id": "live_srm2_hit_torso_r1",
+   "kind": "shot",
+   "source": "Staged WASP battle, round 1: ML missed, human Crossbow no-result, SRM2 Hit Left Torso.",
+   "rng_before": [
+    8,
+    198,
+    28
+   ],
+   "rng_after": [
+    160,
+    132,
+    26
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 18,
+   "hits": 2,
+   "total": 4,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc1 20->16 = 2 hits x dmg 2 (trip bp2 @18:03:12). Hit count inferred from total/dmg (flag-2 table value 2 => S in 8..12); single damaging shot this round."
+  },
+  {
+   "id": "live_ml_hit_torso_r1",
+   "kind": "shot",
+   "source": "Same battle round 2: ML Hit Left Torso, no other damaging shots.",
+   "rng_before": [
+    160,
+    132,
+    26
+   ],
+   "rng_after": [
+    106,
+    65,
+    160
+   ],
+   "weapon": "Med Laser",
+   "weapon_idx": 16,
+   "dmg": 5,
+   "flag": 1,
+   "hit": true,
+   "hitloc": 18,
+   "total": 5,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc1 16->11 = FULL 5 vs armor 16 (trip bp2). Refutes unskewed-ML (0x0F dmg 3) and halve hypotheses single-handedly."
+  },
+  {
+   "id": "live_srm2_hit_leg_r1",
+   "kind": "shot",
+   "source": "Same battle round 3: SRM2 Hit Left Leg.",
+   "rng_before": [
+    106,
+    65,
+    160
+   ],
+   "rng_after": [
+    77,
+    160,
+    173
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 19,
+   "hits": 2,
+   "total": 4,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc2 20->16 = 2 hits x dmg 2 (trip bp3 @18:14:14)."
+  },
+  {
+   "id": "live_ml_hit_torso_r2",
+   "kind": "shot",
+   "source": "Same battle round 4, first shot: ML Hit Left Torso.",
+   "rng_before": [
+    77,
+    160,
+    173
+   ],
+   "rng_after": [
+    7,
+    100,
+    75
+   ],
+   "weapon": "Med Laser",
+   "weapon_idx": 16,
+   "dmg": 5,
+   "flag": 1,
+   "hit": true,
+   "hitloc": 18,
+   "total": 5,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc1 16->11 = FULL 5 (shares round with next record; per-shot attribution via distinct loc + distinct 0BC2 trips bp2/bp3 within the round)."
+  },
+  {
+   "id": "live_srm2_hit_leg_r2",
+   "kind": "shot",
+   "source": "Same battle round 4, second shot: SRM2 Hit Left Leg.",
+   "rng_before": [
+    77,
+    160,
+    173
+   ],
+   "rng_after": [
+    7,
+    100,
+    75
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 19,
+   "hits": 1,
+   "total": 2,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc2 16->14 = 1 hit x dmg 2 (trip bp3 @18:23:53). Single-hit case complements the 2-hit records above."
+  },
+  {
+   "id": "live_nat_srm2_hit_r1",
+   "kind": "shot",
+   "source": "Natural-WASP battle (dialog '1 Mech and 4 humans', slot4 live WASP), round 1: ML missed, SRM2 Hit Right Leg.",
+   "rng_before": [
+    197,
+    183,
+    77
+   ],
+   "rng_after": [
+    38,
+    212,
+    108
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 23,
+   "hits": 1,
+   "total": 2,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 20->18 = 1 hit x dmg 2 (trip fired; id cut in log tail). Natural (unstaged) WASP fires identically to implanted ones."
+  },
+  {
+   "id": "live_nat_ml_hit_r1",
+   "kind": "shot",
+   "source": "Same natural battle round 2: ML Hit Right Leg, no other damaging shots.",
+   "rng_before": [
+    38,
+    212,
+    108
+   ],
+   "rng_after": [
+    217,
+    141,
+    153
+   ],
+   "weapon": "Med Laser",
+   "weapon_idx": 16,
+   "dmg": 5,
+   "flag": 1,
+   "hit": true,
+   "hitloc": 23,
+   "total": 5,
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 18->13 = FULL 5 vs armor 18 (trip bp8 region; single-damage-shot round). Definitive ML-record proof."
   }
  ]
 }
