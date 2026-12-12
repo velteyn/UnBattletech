@@ -41,6 +41,7 @@ should summarise and link here rather than restate.
 | Rebuild roadmap (phases, estimates, checklist) | [`rebuild/roadmap.md`](rebuild/roadmap.md) |
 | Rebuild progress / status | [`rebuild/progress.md`](rebuild/progress.md) |
 | C recreation (C99+SDL2, main-loop-first spiral) | [`../btech-c/README.md`](../btech-c/README.md) |
+| C replication plan (rings → slices → visual compares → full loop) | [`../btech-c/PLAN.md`](../btech-c/PLAN.md) |
 | Spice86 MCP runtime tools (23 `bt_*`) | [`tools/spice86-mcp.md`](tools/spice86-mcp.md) |
 | Analysis tooling (Reko/Spice86/Ghidra/InceptionTools/Python) | [`tools/analysis-tools.md`](tools/analysis-tools.md) |
 | Playtest harness (drive the original via MCP) | [`../tools/playtest/bt.py`](../tools/playtest/bt.py) |
