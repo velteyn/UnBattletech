@@ -1404,7 +1404,7 @@
    "weapon": "Med Laser",
    "hit": true,
    "hitloc": 23,
-   "note": "Text 'Med Laser ... Hit Right Torso' (loc6, story 0x17). Round combined delta loc6 -7 shared with live_srm2_hit_r1 (same round, same location). Per-shot total NOT isolated -> total omitted. Halve (085B sar, armor>0) applies to at least one shot per the corrected table (no unhalved combination sums to 7); see live_srm2_hit_r1 note for the arithmetic. Earlier 'full 5' ML readings (E4) need re-audit as unhalved-vs-other-shooter cases. Draw stream shared (18)."
+   "note": "Text 'Med Laser ... Hit Right Torso' (loc6, story 0x17). CORRECTED 2026-12-12: ML did FULL 5 (record 0x10 via skew); the -7 round total = ML 5 + SRM2 2 (record 0x1D via skew, 1 hit), no halve anywhere. See live_srm2_hit_r1 note. Per-shot total omitted (shared round). Draw stream shared (18)."
   },
   {
    "id": "live_srm2_hit_r1",
@@ -1426,7 +1426,7 @@
    "flag": 8,
    "hit": true,
    "hitloc": 23,
-   "note": "Text 'SRMissile2 ... Hit Right Torso' (loc6, story 0x17). Record idx 0x1C (dmg 1, flag 8) is LIVE. CORRECTED 2026-12-11 (was misread hex): flag-8 column for S=2..12 = {6,6,9,12,12,12,12,16,16,20,20} (93B table @file 0x3D00E, sha-pinned; verified against EXE bytes). Round total loc6 -7 is ML+SRM2 combined (ML also Hit Right Torso; Rifle no-result): NO clean two-way split exists under table+halve (sar-halved set {3,3,4,6,6,6,6,8,8,10,10}; pairs to 7: none). Decomposition is OPEN for the differential (needs pinned site order + halve rule). Cluster dice unassigned; naive-partition sums (7,8,4,7,7,4) are positional only. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39. hits/total omitted (not isolated)."
+   "note": "Text 'SRMissile2 ... Hit Right Torso' (loc6, story 0x17). CORRECTED 2026-12-12: the -7 round = ML(5, record 0x10 via skew, UNHALVED) + SRM2(1 hit x dmg 2, record 0x1D via skew, UNHALVED) = 5+2, both full. The earlier X/Y halve story is RETIRED: with the corrected flag-8 column {6,6,9,12,12,12,12,16,16,20,20}, no halve-involving split sums to 7 either, and 6+ live 0BC2 trips show FULL record dmg on story (CX always full). The 085B sar / 08xx halve-absorb fork operate scratch-side ([BP-124]/pre-slot scratch per Nov-08 REA; halve trigger for story writes NEVER observed). Cluster table: flag 2 (S=2..7 -> 1 hit) via skew record 0x1D, NOT flag 8. Draw stream (18): ed 0e 76 58 6b 3b 81 f9 0f 61 fc 67 01 65 f8 e9 df 39. hits/total omitted (ARC netted per-shot only via the ML+SRM2 pair)."
   },
   {
    "id": "live_phantom_mg_r1",

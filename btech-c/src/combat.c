@@ -198,11 +198,7 @@ u8 combat_apply_damage(u8 armor[11], u8 hitloc, u8 dmg)
     if (hitloc < 0x11 || hitloc > 0x1B)
         return 0xFF;                        /* HARNESS guard: never in corpus */
     idx = (u8)(hitloc - 0x11);
-    if (armor[idx] > 0)
-        dmg = (u8)(dmg >> 1);               /* sar: halve-if-armored, 1465:085B */
-    /* Saturate at 0: remainder overflows to structure (open T3 item —
-     * crit path, 1000:0B3D slot-advance tail, and the halve-vs-full-5
-     * tension are documented-model-only here). */
+    /* No halve on the story path (see header): full record dmg, saturate. */
     armor[idx] = (dmg >= armor[idx]) ? 0 : (u8)(armor[idx] - dmg);
     return armor[idx];
 }
@@ -737,9 +733,13 @@ static int combat_selftest_cluster(void)
 static int combat_selftest_damage_tn(void)
 {
     u8 armor[11] = { 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
-    /* Armored: 5>>1 = 2, 10-2 = 8 (hitloc 0x11 = idx 0). */
-    if (combat_apply_damage(armor, 0x11, 5) != 8 || armor[0] != 8)
-        return cbad("damage halve");
+    /* Live ML hit (nat_r1): dmg 5 vs armor 10 -> 5, FULL, no halve. */
+    if (combat_apply_damage(armor, 0x11, 5) != 5 || armor[0] != 5)
+        return cbad("damage full");
+    /* Live SRM2 hit (nat round): dmg 2 vs armor 18 -> 16, FULL, no halve. */
+    armor[7] = 18;
+    if (combat_apply_damage(armor, 0x18, 2) != 16 || armor[7] != 16)
+        return cbad("damage srm2 full");
     /* Unarmored: full 5, saturate 1-5 -> 0 (overflow open T3). */
     if (combat_apply_damage(armor, 0x1A, 5) != 0 || armor[9] != 0)
         return cbad("damage full+sat");

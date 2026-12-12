@@ -74,11 +74,15 @@ u16 combat_cluster_total(const u8 *cluster_table, u8 dmg, u8 flag,
 
 /* Story-direct armor write for one shot: idx=hitloc-0x11 into the 11-byte
  * armor array (hitloc = story offset 0x11..0x1B directly; BX=0x7D*slot+
- * hitloc, -14556 = +0xC724). Halve-if-armored: armor>0 -> dmg>>=1 (sar)
- * BEFORE subtract (1465:085B). Saturates at 0; structure overflow, crits
- * and the halve-vs-full-5 tension are OPEN T3 items (documented model only).
+ * hitloc, -14556 = +0xC724). NO halve on the story path: every live
+ * 0BC2 trip (MG 2x3, ML 5x2, SRM2 2x1, 2026-11-08 + 2026-12-12, incl. vs
+ * armor 11..20) wrote FULL record dmg, so the sar in 1465:085B and the
+ * 08xx halve/absorb fork (armor>=dmg/2) operate scratch-side ([BP-124] /
+ * pre-slot scratch per Nov-08 REA sweep) or on an unobserved gate — never
+ * observed on a story write. Saturates at 0; structure overflow and crits
+ * are OPEN T3 items (documented model only).
  * Out-of-range hitloc: HARNESS guard, array untouched, returns 0xFF.
- * Original: 1465:085B-08FE (halve loop) + 1465:0BC2 (sub ES:[BX-14556],CL). */
+ * Original: 1465:085B-08FE (per-shot loop) + 1465:0BC2 (sub ES:[BX-14556],CL). */
 u8 combat_apply_damage(u8 armor[11], u8 hitloc, u8 dmg);
 
 /* To-hit number: base action*2+4 (kick->3); + skill ([0x5656] table by
