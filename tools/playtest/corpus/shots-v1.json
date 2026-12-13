@@ -2,8 +2,8 @@
  "meta": {
   "tool": "replay_corpus.py build",
   "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
-  "n": 83,
-  "note": "observed executed from shipped bytes + live staged/natural battles (7 single/multi-shot records with per-shot WP trips); check verifies whatever is present"
+  "n": 84,
+  "note": "observed executed from shipped bytes + live staged/natural battles (8 single/multi-shot records with per-shot WP trips); check verifies whatever is present"
  },
  "records": [
   {
@@ -1672,10 +1672,10 @@
    "dmg": 2,
    "flag": 2,
    "hit": true,
-   "hitloc": 23,
+   "hitloc": 24,
    "hits": 1,
    "total": 2,
-   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 20->18 = 1 hit x dmg 2 (trip fired; id cut in log tail). Natural (unstaged) WASP fires identically to implanted ones."
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 20->18 = 1 hit x dmg 2 (trip fired; id cut in log tail). Natural (unstaged) WASP fires identically to implanted ones. (Corrected 2026-12-12: hitloc was 23; WP log shows the round tripped bp8 = armor idx7, i.e. story offset 0x18 = 24.)"
   },
   {
    "id": "live_nat_ml_hit_r1",
@@ -1696,9 +1696,33 @@
    "dmg": 5,
    "flag": 1,
    "hit": true,
-   "hitloc": 23,
+   "hitloc": 24,
    "total": 5,
-   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 18->13 = FULL 5 vs armor 18 (trip bp8 region; single-damage-shot round). Definitive ML-record proof."
-  }
+   "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 18->13 = FULL 5 vs armor 18 (trip bp8 region; single-damage-shot round). Definitive ML-record proof. (Corrected 2026-12-12: hitloc was 23; bp8 = armor idx7, i.e. story offset 0x18 = 24.)"
+   },
+   {
+    "id": "live_nat2_srm2_torso_r1",
+    "kind": "shot",
+    "source": "Second natural battle 2026-12-12 (~22:17, vs Jason's CHAMELEON): SRM2 Hit Right Torso, single-damage-shot round.",
+    "rng_before": [
+     255,
+     38,
+     225
+    ],
+    "rng_after": [
+     102,
+     135,
+     254
+    ],
+    "weapon": "SRMissile2",
+    "weapon_idx": 28,
+    "dmg": 2,
+    "flag": 2,
+    "hit": true,
+    "hitloc": 23,
+    "hits": 1,
+    "total": 2,
+    "note": "Bracketed by per-round snaps trace_proto_pre/post (rng ff26e1 -> 6687fe). Exactly one 0BC2 trip in window (bp7 = armor idx6); full diff: only slot0 loc6 16->14, all other slots identical. SRM2 text 0x1C -> record 0x1D (dmg 2, flag 2): 1 hit x 2, unhalved. Confirms bpN = armor-idx(N-1) mapping (with bp1 = idx0 Left Arm earlier in the same battle). Basis for correcting live_nat_*_r1 hitloc 23 -> 24 (those rounds tripped bp8 = idx7)."
+   }
  ]
 }
