@@ -28,14 +28,23 @@ fn0FDC_0008(building_index) ──► BLD file (MTP building-name list → .BLD)
    `0x406A≠0`, `0x4004[di]+[bp+6]` vs `0x4564[si]` (±1 X tolerance) **and**
    `0x4036[di]+[bp+8]` vs `0x4596[si]` (Y exact). Gates: `wD55C==0` (set to 1 on
    match). **Units follow the cursor** with formation offsets (walk-tracked:
-   **unit0 = cursor+(0,−2 sub-tiles), unit1 = cursor+(0,+4)**). The check evaluates
-   on movement steps (blocked steps count) — a static exact match never fires.
-   Practical recipe: place cursor at (tableX, tableY+2sub) so the formation lands
-   unit0 exactly on the table words, then step → `wD55C=1` → prompt (verified 2x).
-   Cursor teleports + word-PUTs are safe; `bD310=0` suppresses encounters without
-   blocking entry. The Yes/No prompt highlights **Yes** by default.
-   (Corrects the earlier "standing on a building's tile" note: standing never fires;
-   only stepped evaluations do, and they test unit — not cursor — coordinates.)
+   **unit0 = cursor+(0,−2 sub-tiles), unit1 = cursor+(0,+4)**). **The check runs
+   only on steps INTO walkable tiles** (2026-12-14 correction from ASM
+   `0800:201D`: `[bp-4]==0` required; blocked steps set `[bp-12]=8` and skip the
+   unit loop — earlier "blocked steps fire" readings were prompt-frozen walkable
+   steps, the prompt halting the cursor mid-step). **TABLE-STAGING shortcut**
+   (2026-12-14, verified): the comparison is symmetric — write the table entry
+   to the unit (`slot := unit0 words`) instead of walking, then step; fires
+   identically (Weapons Shop entered this way; restore the table after).
+   Practical recipe: place cursor so formation lands unit0 exactly on the table
+   words (verify via live read), take a step into walkability → `wD55C=1` →
+   prompt (verified 5x). Cursor teleports + word-PUTs are safe (teleporting onto
+   walls boxes movement — stage tables or teleport to verified-walkable tiles);
+   `bD310=0` suppresses encounters without blocking entry; `wD55C` stays 1 after
+   entry (PUT 0 before each new attempt); unit-follow frozen indoors.
+   (Corrects the earlier "standing on a building's tile" note and the "blocked
+   steps count" note: standing never fires; only walkable steps evaluate, and
+   they test unit — not cursor — coordinates.)
 2. **Slot → building index.** When the player is on a building's tile, the game shows the
    `fn0800_1A13(1)` **Yes/No** prompt (the same routine as BLD opcode `0xF6`). On **Yes** it calls
    `fn0FDC_0008(slot)`. That function maps the slot through the table at **`[0x5460]:0x4602`**
