@@ -19,9 +19,23 @@ fn0FDC_0008(building_index) ──► BLD file (MTP building-name list → .BLD)
 ```
 
 1. **Building positions.** Two word tables hold each building's tile position:
-   `[0x53CA]:0x4564` = **X**, and `[0x53CC]:17814 (=0x4596)` = **Y** (live: both resolve to
-   segment **`0x2A0F`**). Position is the packed cursor format — `tile = (word & 0x7F) >> 1`
-   (same as the map cursor `A44B/A44D`).
+   `[0x53CA]:0x4564` = **X**, and `[0x53CC]:17814 (=0x4596)` = **Y**. The segment
+   indirection resolves via the **main DS**: `[0x3858:0x53CA] = 0x2A0F` (live-verified
+   2026-12-13; reading under `0x2A0F`/`0x1DE9` as ds gives garbage). Position is the
+   packed cursor format — `tile = (word & 0x7F) >> 1` (same as the map cursor `A44B/A44D`).
+2. **Trigger compares UNIT positions, not the cursor** (decoded 2026-12-13, reko
+   `UNBTECH_0800.c:1833-1838`, live-verified): per step, for unit slots with
+   `0x406A≠0`, `0x4004[di]+[bp+6]` vs `0x4564[si]` (±1 X tolerance) **and**
+   `0x4036[di]+[bp+8]` vs `0x4596[si]` (Y exact). Gates: `wD55C==0` (set to 1 on
+   match). **Units follow the cursor** with formation offsets (walk-tracked:
+   **unit0 = cursor+(0,−2 sub-tiles), unit1 = cursor+(0,+4)**). The check evaluates
+   on movement steps (blocked steps count) — a static exact match never fires.
+   Practical recipe: place cursor at (tableX, tableY+2sub) so the formation lands
+   unit0 exactly on the table words, then step → `wD55C=1` → prompt (verified 2x).
+   Cursor teleports + word-PUTs are safe; `bD310=0` suppresses encounters without
+   blocking entry. The Yes/No prompt highlights **Yes** by default.
+   (Corrects the earlier "standing on a building's tile" note: standing never fires;
+   only stepped evaluations do, and they test unit — not cursor — coordinates.)
 2. **Slot → building index.** When the player is on a building's tile, the game shows the
    `fn0800_1A13(1)` **Yes/No** prompt (the same routine as BLD opcode `0xF6`). On **Yes** it calls
    `fn0FDC_0008(slot)`. That function maps the slot through the table at **`[0x5460]:0x4602`**
@@ -50,8 +64,27 @@ Building positions (`0x2A0F:0x4564` X, `0x2A0F:0x4596` Y) and names (MAP1):
 
 Slots **1** and **2** reproduce the entrance tiles found by walking the live game exactly
 (`Will you enter the Citadel?` at `(34,10)`; `Will you enter the ComStar Station?` at `(51,10)`),
-which validates the position tables + ordering. The remaining rows are read from the tables
-(low-byte packing) but not yet walked tile-by-tile.
+which validates the position tables + ordering.
+
+## Live-decoded tables (second map — GAME5 training-field city, 2026-12-13)
+
+Positions (`0x2A0F:0x4564` X / `0x2A0F:0x4596` Y) on the map GAME5 loads:
+
+| Slot | Table tile | 0x4602 index | Entered? |
+|-----:|-----------|--------------|----------|
+| 0 | `(22, 4)` | 5 | — |
+| 1 | `(15, 7)` | 5 | — |
+| 2 | `(11, 7)` | 5 | — |
+| 3 | `(20, 27)` | 9 | — |
+| 4 | `(17, 27)` | 9 | ✅ **Hospital** (entered 2x via unit-formation recipe) |
+| 5 | `(4, 15)` | 15 | — |
+| 6 | `(5, 15)` | 15 | — |
+| 7 | `(7, 21)` | 4 | — |
+
+Notes: the slot→index table (`[0x5460]:0x4602` → `0x2A0F`, 16 bytes) is NOT identity
+here (`05 05 05 09 09 0F 0F 04 ...`) — unlike the start-map identity table, so the
+table is per-map and/or story-progressed. Slot4→index 9 enters fine, so this map has
+≥10 named buildings (MAP1 names do NOT apply). Slots 8+ are zero (8 buildings).
 
 ## Per-map building-name lists (from the MTP headers)
 

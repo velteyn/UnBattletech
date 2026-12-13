@@ -12,14 +12,23 @@ BIOS getkey wrapper returns negative scancodes for extended keys. Home/End/PgUp/
 
 This is an old DOS game — **WASD was not used**. In the MCP harness use `bt.py`'s `up/down/left/right`.
 
-## Building entry = walk onto the entrance tile
-You do **not** press an "enter" key. Walking onto a building's **entrance tile** triggers a popup:
-`Will you enter the <building>?  Yes No`. Confirming enters the interior (loads that BLD).
+## Building entry = stepped unit-vs-table match (decoded 2026-12-13)
+
+Walking onto a building's **entrance tile** triggers a popup:
+`Will you enter the <building>?  Yes No` (Yes highlighted by default). Confirming enters the interior (loads that BLD).
 - Example (start map, Pacifica Training School): stepping onto ~`(34,10)` → `Will you enter the
   Citadel? Yes/No` → interior: *"You are standing in the House Steiner citadel, the center of Lyran
   Commonwealth operations on Pacifica. Will you: Request to see Katrina / Visit Hall of Legends /
   Enroll in combat class / Talk to others / Leave the citadel."*
+- Example (GAME5 city): unit-formation alignment onto slot4 `(17,27)` → `Will you enter the
+  Hospital?` → interior with heal/seminar/records/talk/kit/leave menu.
 - Movement is blocked by building walls except at these entrance gaps.
+- Mechanism (reko `UNBTECH_0800.c:1833`, live-verified): each movement step tests
+  **party-unit** positions (`0x2A0F:0x4004/0x4036`, slots gated by `0x406A≠0`) against the
+  building tables (Y exact, X ±1, plus the step delta). Units trail the cursor in formation
+  (**unit0 = cursor+(0,−2 sub-tiles)**), so the cursor must lead unit0 onto the table tile;
+  standing still never fires, blocked steps count. Full recipe in
+  [`formats/map-bld-triggers.md`](formats/map-bld-triggers.md).
 
 ## Trigger-spot quirk
 An entrance tile stays "armed": after leaving a building, **walk DOWN (south)** to step off the
