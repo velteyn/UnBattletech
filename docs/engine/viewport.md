@@ -172,6 +172,8 @@ Live-verified constant `2` across a full session (EGA answer `3`).
 - Adapter 2: composition buffer at 0xAC00, row stride = 40 text columns
 - Adapter 3: overlay with 0x0A00 stride (2560 = character row * 320 * 8), 8× pixel font
 
+**Font glyph table (live-verified 2026-12-13):** 256 entries × 8 B, MSB-first, `(char & 0x7F) * 8`, at render-segment offset **`0xA661`** (read by all four `207F:21A8/2209/2251/22A5` blitters via `fn1F3D_00D5` dispatch). This boot render seg = `0x1DE9` (phys `0x1DE90+0xA661 = 0x284F1`; same seg the capture harness dumps staging/AC00 from — stable across two boots; Reko's `seg246C` is link-time). EXE file has zeros there (file `0x32121`) → **runtime-populated** (771/2048 nonzero live; classic IBM 8x8 shapes verified for A/B/0/space/M/e/J/R/C/:/H/S/p/7/$//-). Dump: `/mnt/data/opencode/font_table_live.bin`. Note: AC00 1bpp plane visualised live holds tile stripes, NOT text pixels — EGA text goes direct-to-VRAM via the 2251-style read-modify-write path.
+
 ### `w4FBC` — Secondary Viewport Flag (Combat/Building Panel Narrowing)
 
 **Location**: Selector `0x53E8` (adjacent to `0x53A0` which holds w4FBA), offset `0x4FBC`. Stored as `uint16` but used as boolean (only values 0x00 and 0x01).
