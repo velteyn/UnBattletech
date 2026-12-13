@@ -74,12 +74,12 @@ Positions (`0x2A0F:0x4564` X / `0x2A0F:0x4596` Y) on the map GAME5 loads:
 |-----:|-----------|--------------|----------|
 | 0 | `(22, 4)` | 5 | — |
 | 1 | `(15, 7)` | 5 | — |
-| 2 | `(11, 7)` | 5 | — |
+| 2 | `(11, 7)` | 5 | ✅ **Mechit-Lube** (entered via recipe; static illustrated interior, talk/visit/repair/ammo/leave) |
 | 3 | `(20, 27)` | 9 | — |
 | 4 | `(17, 27)` | 9 | ✅ **Hospital** (entered 2x via unit-formation recipe) |
 | 5 | `(4, 15)` | 15 | — |
 | 6 | `(5, 15)` | 15 | — |
-| 7 | `(7, 21)` | 4 | — |
+| 7 | `(7, 21)` | 4 | ✅ **Armor Shop** (entered via recipe; static illustrated interior, browse/obtain/talk/leave) |
 
 Notes: the slot→index table (`[0x5460]:0x4602` → `0x2A0F`, 16 bytes) is NOT identity
 here (`05 05 05 09 09 0F 0F 04 ...`) — unlike the start-map identity table, so the
