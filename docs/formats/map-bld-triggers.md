@@ -36,6 +36,10 @@ fn0FDC_0008(building_index) ──► BLD file (MTP building-name list → .BLD)
    (2026-12-14, verified): the comparison is symmetric — write the table entry
    to the unit (`slot := unit0 words`) instead of walking, then step; fires
    identically (Weapons Shop entered this way; restore the table after).
+   **UNIT-STAGING variant** (2026-12-14, verified): write the unit instead
+   (`unit0 := table words` + `0x406A[di]=1` to arm the slot gate), then step
+   IMMEDIATELY — staged unit words evaporate back to `FFFF` within seconds
+   when no follow loop maintains them, so verify-then-step in one script.
    Practical recipe: place cursor so formation lands unit0 exactly on the table
    words (verify via live read), take a step into walkability → `wD55C=1` →
    prompt (verified 5x). Cursor teleports + word-PUTs are safe (teleporting onto
