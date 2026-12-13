@@ -32,7 +32,7 @@ Callees (all shipped bytes, verbatim, zero patches):
   19FC:0BC0 via rng_bench.load_function() @0x0BC0.
 Data: one region [0x2A000,0x40000). DS=0x2A0F crafted (story/map/heat/
   kick/accumulator pools); ES=0x3858 image bytes for the skill table
-  (file 0x3C7CA = 0x3A1B0+0x2D1A; first 13 pinned vs combat.c, rest recorded).
+  (file 0x3CECA = 0x3A1B0+0x2D1A; first 13 pinned vs combat.c, rest recorded).
   Skill table is STATIC image data (combat.c's "runtime table" comment is
   stale for the table itself; only the SEGMENT is runtime-selected).
 
@@ -82,7 +82,7 @@ TO_A, TO_A_MISS, TO_A_HIT = 0x0A42, 0x0A4F, 0x0B23
 TO_A_FILE = TN_BASE + TO_A            # 0x16CC2
 TO_C, TO_C_LT, TO_C_GE = 0x07D9, 0x07E3, 0x084B
 TO_C_FILE = TN_BASE + TO_C            # 0x16A59
-SKILL_FILE = 0x3A1B0 + 0x2D1A         # 0x3C7CA
+SKILL_FILE = 0x3A1B0 + 0x2D1A         # 0x3CECA
 SKILL_IMG = IMG[SKILL_FILE:SKILL_FILE + 32]
 C_SKILL13 = [0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4]
 assert list(SKILL_IMG[:13]) == C_SKILL13, "skill image head changed"
@@ -289,10 +289,12 @@ def base_writes(terrain=0, heat=0, story=0, kb1=0, kb2=0, slot=0,
     return w
 
 
-def c_tn(action, kick, skill, terrain, heat, story):
+def c_tn(action, kick, skill, terrain, heat, story, slot=0, kb1=0,
+         kb2=0):
     assert os.path.exists(CBIN), "btech-c binary missing: %s" % CBIN
-    flat = ("op=tn action=%d kick=%d skill=%d terrain=%d heat=%d story=%d"
-            % (action, kick, skill, terrain, heat, story))
+    flat = ("op=tn action=%d kick=%d skill=%d terrain=%d heat=%d story=%d "
+            "slot=%d kb1=%d kb2=%d"
+            % (action, kick, skill, terrain, heat, story, slot, kb1, kb2))
     out = subprocess.run([CBIN, "--shot", flat], capture_output=True,
                          text=True, check=True).stdout
     for line in out.splitlines():
@@ -314,7 +316,9 @@ def main():
             "TN slice drew! %r %s" % (inputs, after)
         kick = 1 if weapon == 0x20 else 0
         pred = c_tn(inputs["action"], kick, inputs["skill"],
-                    inputs["terrain"], inputs["heat"], inputs["story"])
+                    inputs["terrain"], inputs["heat"], inputs["story"],
+                    inputs.get("slot", 0), inputs.get("kb1", 0),
+                    inputs.get("kb2", 0))
         rec = {"kind": "tn", "site": "1465:0297",
                "site_file": "0x%x" % TN_FILE, "inputs": inputs, "tn": tn,
                "c_tn": pred, "agree": tn == pred,

@@ -85,15 +85,31 @@ u16 combat_cluster_total(const u8 *cluster_table, u8 dmg, u8 flag,
  * Original: 1465:085B-08FE (per-shot loop) + 1465:0BC2 (sub ES:[BX-14556],CL). */
 u8 combat_apply_damage(u8 armor[11], u8 hitloc, u8 dmg);
 
-/* To-hit number: base action*2+4 (kick->3); + skill ([0x5656] table by
- * index, or skill*2 from the 1B44 byte for kick); + terrain ([0x5654]+1);
- * + heat>>3 ([0x32AE] hypothesis); + story (+2 on nonzero byte [0xC79B]).
- * NOTE (surfaced, not resolved): combat-system B2 documents the heat term
- * as four threshold INCs (8/13/17/24 on [BX+0x6E], 1000:48FD) while
- * docs/t3-differential.md specifies heat>>3 — this ports the t3 formula.
- * Original: 1000:481A-48CC. */
+/* To-hit number (TN slice 1465:0297-0428): base action*2+4 (weapon 0x20
+ * kick -> 3, action ignored); + kick popcounts (two 0FAE:1B44 calls on the
+ * kick bytes, 3 minus set-bit count of each byte's low 3 bits); + terrain
+ * ([0x5654:BX+0x32C6] BX=0x30*slot, cbw sign-extended, +1 — negative bytes
+ * subtract); + skill ([0x5656:BX+0x2D1A], NO clamp); + story (+2 on
+ * nonzero test byte [0xC79B] party / [0xC3B3] enemy) and heat (four
+ * threshold INCs on [BX+0x6E] party / [BX+0x66] enemy: >=8, >=0x0D,
+ * >=0x11, >=0x18) ONLY for party slots 0-3 and enemy slots 12-15.
+ * NOTE: the separate >>3 term lives LATER at 1465:0924 ([BX+0x32AE]>>3,
+ * 091D-path only) and is NOT part of this slice.
+ * Original: 1465:0297-0428 (unicorn tn_bench). */
 u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
                          u8 heat, u8 story_byte);
+/* Slot-aware TN builder (same slice): story/heat addends apply only to
+ * party slots 0-3 and enemy slots 12-15; slots 4..11 get neither.
+ * Kick bytes kb1/kb2 are the pool bytes at +0xC748/+0xC749 for `slot`
+ * (only read when is_kick). The 6-arg wrapper assumes party slot 0 scope
+ * with zeroed kick bytes (battle.c callers pass no slot; slot-aware
+ * callers use this). HARNESS: --shot op=tn takes optional slot=/kb1=/kb2=
+ * keys (default 0) for the differential driver. */
+u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 terrain,
+                            u8 heat, u8 story_byte, u8 slot, u8 kb1,
+                            u8 kb2);
+/* One 0FAE:1B44 popcount: count of CLEAR bits among kb's low 3 bits. */
+u8 combat_kick_popcount(u8 kb);
 
 /* Weapon record: byte0=dmg, byte1=count/flags, stride 0x11 stats[6]+name[11].
  * Baked from the runtime-captured table (NOT in image — file shows pointers
@@ -120,7 +136,7 @@ extern const u8 combat_hitloc_table[46];   /* FE 05 pad + R0..R3 */
 extern const u8 combat_link_rows[11];      /* [0x2D11] link-base 0..10 */
 extern const u8 combat_kick_window[9];     /* [0x2E43] window HIT[3..11] */
 extern const u8 combat_cluster_table[93];  /* [0x2E5E] flat, file 0x3D00E */
-extern const u8 combat_skill_tn[13];       /* [0x5656] TN addends */
+extern const u8 combat_skill_tn[384];       /* [0x5656] window, S-0x80..S+0xFF */
 extern const u8 combat_text_to_stats[33];  /* skew lookup */
 extern const CombatWeapon combat_weapons[33];
 

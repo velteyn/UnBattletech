@@ -66,12 +66,52 @@ const u8 combat_cluster_table[93] = {
     0x0F, 0x14,
 };
 
-/* Skill TN addends at [0x5656]: 00 00 00 01 01 02 02 03 03 03 04 04 04...
- * Values per docs/t3-differential.md TN formula. NOTE: not present in the
- * image at link (far pointers sit at file 0x3A1B0+0x5656) — runtime table,
- * full extent open, so the port clamps indices above 12 (open T3 item). */
-const u8 combat_skill_tn[13] =
-    { 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4 };
+/* Skill TN addends: static IMAGE bytes (file 0x3CE4A, 384 B), the window
+ * [0x5656:0x2D1A-0x80 .. 0x2D1A+0xFF] around the slice's read point.
+ * Index is BX=(s16)(s8)index_byte ([BP+SI-120] via cbw at 1465:02F9-02FD),
+ * used as an unsigned 16-bit offset from 0x2D1A: idx=(BX+0x80) into this
+ * window, so every one of the 256 skill bytes maps to its shipped image
+ * byte with NO clamp (e.g. skill 15 -> image +15 = 0x10; skill 0xFF ->
+ * BX=0xFFFF -> image S-1 = 0x00). Bytes S..S+12 are the 13 addends pinned
+ * vs the bench (file 0x3CECA: 00 00 00 01 01 02 02 03 03 03 04 04 04);
+ * S+13..S+15 = 00 02 10; S-1 (file 0x3CEC9) = 0x00. Only the SEGMENT base
+ * ([0x5656]) is runtime-selected; the bytes themselves are static image
+ * data (the old "runtime table" note was stale). Original: 1465:02F6-0309
+ * (unicorn tn_bench skill sweep; oracle maps these image bytes at ES). */
+const u8 combat_skill_tn[384] = {
+    0x6E, 0x67, 0x20, 0x74, 0x6F, 0x20, 0x67, 0x65, 0x74, 0x20, 0x6D, 0x61,
+    0x64, 0x2E, 0x00, 0x20, 0x69, 0x73, 0x20, 0x6A, 0x75, 0x73, 0x74, 0x20,
+    0x67, 0x65, 0x74, 0x74, 0x69, 0x6E, 0x67, 0x20, 0x77, 0x61, 0x72, 0x6D,
+    0x65, 0x64, 0x20, 0x75, 0x70, 0x2E, 0x00, 0x20, 0x69, 0x73, 0x20, 0x74,
+    0x68, 0x65, 0x20, 0x70, 0x69, 0x63, 0x74, 0x75, 0x72, 0x65, 0x20, 0x6F,
+    0x66, 0x20, 0x68, 0x65, 0x61, 0x6C, 0x74, 0x68, 0x2E, 0x00, 0x53, 0x68,
+    0x6F, 0x72, 0x74, 0x00, 0x4D, 0x65, 0x64, 0x00, 0x4C, 0x6F, 0x6E, 0x67,
+    0x00, 0x4F, 0x55, 0x54, 0x00, 0x00, 0x0A, 0x0C, 0x09, 0x07, 0x00, 0x08,
+    0x01, 0x03, 0x05, 0x07, 0x07, 0x08, 0x06, 0x04, 0x03, 0x02, 0x00, 0x00,
+    0x08, 0x09, 0x0D, 0x0B, 0x01, 0x01, 0x00, 0x00, 0x00, 0x03, 0x03, 0x02,
+    0x01, 0x01, 0x00, 0x00, 0x00, 0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01,
+    0x01, 0x02, 0x02, 0x03, 0x03, 0x03, 0x04, 0x04, 0x04, 0x00, 0x02, 0x10,
+    0x10, 0x10, 0x02, 0xF7, 0xF7, 0xF7, 0xF1, 0xF6, 0xF6, 0xF6, 0xFB, 0xF6,
+    0xF6, 0xF6, 0xFC, 0x10, 0x10, 0x10, 0x08, 0xF7, 0xF7, 0xF7, 0xFA, 0xF6,
+    0xF6, 0xF6, 0xF8, 0xF6, 0xF6, 0xF6, 0x05, 0x07, 0x07, 0x07, 0x02, 0x00,
+    0x00, 0x00, 0x03, 0x03, 0x03, 0x03, 0x04, 0x04, 0x04, 0x04, 0xF0, 0x3E,
+    0xDB, 0x36, 0xF4, 0x3E, 0xDB, 0x36, 0xF4, 0x3E, 0xDB, 0x36, 0xF4, 0x3E,
+    0xDB, 0x36, 0xF8, 0x3E, 0xDB, 0x36, 0xFC, 0x3E, 0xDB, 0x36, 0xFC, 0x3E,
+    0xDB, 0x36, 0xFC, 0x3E, 0xDB, 0x36, 0x00, 0x3F, 0xDB, 0x36, 0x02, 0x3F,
+    0xDB, 0x36, 0x02, 0x3F, 0xDB, 0x36, 0x02, 0x3F, 0xDB, 0x36, 0x06, 0x3F,
+    0xDB, 0x36, 0x08, 0x3F, 0xDB, 0x36, 0x08, 0x3F, 0xDB, 0x36, 0x08, 0x3F,
+    0xDB, 0x36, 0x0C, 0x3F, 0xDB, 0x36, 0x10, 0x3F, 0xDB, 0x36, 0x10, 0x3F,
+    0xDB, 0x36, 0x10, 0x3F, 0xDB, 0x36, 0x14, 0x3F, 0xDB, 0x36, 0x18, 0x3F,
+    0xDB, 0x36, 0x18, 0x3F, 0xDB, 0x36, 0x18, 0x3F, 0xDB, 0x36, 0x1C, 0x3F,
+    0xDB, 0x36, 0x20, 0x3F, 0xDB, 0x36, 0x20, 0x3F, 0xDB, 0x36, 0x20, 0x3F,
+    0xDB, 0x36, 0x24, 0x3F, 0xDB, 0x36, 0x28, 0x3F, 0xDB, 0x36, 0x28, 0x3F,
+    0xDB, 0x36, 0x28, 0x3F, 0xDB, 0x36, 0xD8, 0x3F, 0xDB, 0x36, 0xE0, 0x3F,
+    0xDB, 0x36, 0xE0, 0x3F, 0xDB, 0x36, 0xE0, 0x3F, 0xDB, 0x36, 0xE8, 0x3F,
+    0xDB, 0x36, 0xF0, 0x3F, 0xDB, 0x36, 0xF0, 0x3F, 0xDB, 0x36, 0xF0, 0x3F,
+    0xDB, 0x36, 0xF0, 0x02, 0xE8, 0x27, 0x6D, 0x03, 0xE8, 0x27, 0xEA, 0x03,
+    0xE8, 0x27, 0x67, 0x04, 0xE8, 0x27, 0x61, 0x05, 0xE8, 0x27, 0xB4, 0x2B,
+    0xDB, 0x36, 0xCF, 0x2B, 0xDB, 0x36, 0xEE, 0x2B, 0xDB, 0x36, 0x07, 0x2C,
+};
 
 /* Displayed-text -> stats-record skew lookup (identity + 8 overrides):
  * text name = stats[idx-1] for MG 0x16->0x17, ML 0x0F->0x10, LL 0x10->0x11,
@@ -203,16 +243,93 @@ u8 combat_apply_damage(u8 armor[11], u8 hitloc, u8 dmg)
     return armor[idx];
 }
 
+/* Skill-table addend (slice 02F6): BX=(s16)(s8)index byte, used as an
+ * unsigned 16-bit offset from [0x5656:0x2D1A]. The baked window starts
+ * 0x80 bytes below the read point, so idx=BX+0x80 covers every skill byte
+ * value with NO clamp (the binary has none). Original: 1465:02F6-0309. */
+static u16 combat_skill_addend(u8 skill)
+{
+    int bx = (int)(s8)skill;
+    return combat_skill_tn[bx + 0x80];
+}
+
+/* Kick-byte popcount (0FAE:1B44): reads the kick byte at
+ * [0x558E:0x7D*slot+arg-0x38DC] (arg 0x24/0x25 -> +0xC748/+0xC749) and
+ * returns the count of CLEAR bits among 0x04, 0x02, 0x01 (test/jne ladder
+ * at 1B6D-1B87: each set bit SKIPS its inc, 3 max for byte 0x00). The
+ * leading 187F:2FDC call (AX=4) draws nothing — the bench asserts the TN
+ * slice draws=0 — so this port is pure. `kb` is the pool byte for the
+ * caller's slot. Original: 0FAE:1B44 (shipped bytes file 0x13254). */
+u8 combat_kick_popcount(u8 kb)
+{
+    u8 n = 0;
+    if (!(kb & 0x04))
+        n++;
+    if (!(kb & 0x02))
+        n++;
+    if (!(kb & 0x01))
+        n++;
+    return n;
+}
+
 u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
                          u8 heat, u8 story_byte)
 {
-    u16 tn = is_kick ? 3 : (u16)(action * 2 + 4);
-    tn += is_kick ? (u16)((u16)skill * 2)
-                  : (u16)combat_skill_tn[skill <= 12 ? skill : 12];
-    tn += (u16)terrain + 1;
-    tn += (u16)(heat >> 3);
+    return combat_target_number_ex(action, is_kick, skill, terrain, heat,
+                                   story_byte, 0, 0, 0);
+}
+
+/* Full slice shape: story +2 and the heat INC ladder apply ONLY to party
+ * slots 0-3 and enemy slots 12-15 (slice 0330 gates slot>=4 to the enemy
+ * path at 03A9, which gates slot<12 and slot>=16 straight to 0428).
+ * Slots 4..11 get NO story/heat addends. Story test bytes: nonzero
+ * [SI+0xC79B] party (value byte [SI+0xC79D] goes to scratch only) /
+ * [SI+0xC3B3] enemy. Heat pools: [BX+0x6E] seg 0x5650 party /
+ * [BX+0x66] enemy (the single `heat` arg is the pool byte for `slot`).
+ * Original: 1465:0330-0428 (unicorn tn_bench slot sweeps). */
+u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 terrain,
+                            u8 heat, u8 story_byte, u8 slot, u8 kb1, u8 kb2)
+{
+    int in_scope = (slot < 4) || (slot >= 12 && slot < 16);
+    u16 tn;
+    if (is_kick) {
+        /* Kick (slice 02A2): TN=3 + 1B44(0x24,slot) + 1B44(0x25,slot);
+         * action is ignored. The 02F6 skill addend below still applies. */
+        tn = (u16)(3 + combat_kick_popcount(kb1) +
+                   combat_kick_popcount(kb2));
+    } else {
+        tn = (u16)(action * 2 + 4);
+    }
+    /* Skill (slice 02F6): SI=[BP-40]; AL=[BP+SI-120]; ES=[0x5656];
+     * AL=[BX+0x2D1A]; cbw; TN+=AX. Runs on BOTH paths (no branch around
+     * 02F6 for kick). No clamp in the binary. Original: 1465:02F6-0309. */
+    tn += combat_skill_addend(skill);
+    /* Terrain (slice 02E0): BX=0x30*slot; AL=[BX+0x32C6] seg 0x5654; cbw;
+     * TN+=AX with +1. The cbw sign-extends: a negative terrain byte
+     * SUBTRACTS (e.g. 0xFF -> -1+1 = +0, 0x80 -> -128+1 = -127, which
+     * wraps the u16 TN). Original: 1465:02E0-02F3. */
+    tn = (u16)((int)tn + (int)(s8)terrain + 1);
+    if (!in_scope)
+        return tn;
     if (story_byte)
         tn += 2;
+    /* Heat INC ladder (slice 0336 party / 03AF enemy): one INC per threshold
+     * met. cmp is 8-bit with jl (signed): heat is an s8 for the compares.
+     * Original: 1465:037D-03A6 ([BX+0x6E] seg 0x5650, party slots 0-3) and
+     * 1465:03FC-0425 ([BX+0x66], enemy slots 12-15): >=8, >=0x0D, >=0x11,
+     * >=0x18 -> +1 each. The separate >>3 term lives LATER at 1465:0924
+     * ([BX+0x32AE]>>3, 091D-path only) and is NOT part of this slice. */
+    {
+        s8 h = (s8)heat;
+        if (h >= 8)
+            tn++;
+        if (h >= 0x0D)
+            tn++;
+        if (h >= 0x11)
+            tn++;
+        if (h >= 0x18)
+            tn++;
+    }
     return tn;
 }
 
@@ -480,7 +597,8 @@ int combat_shot_cli(const char *flatargs)
     }
 
     if (!strcmp(op, "tn")) {
-        u8 action = 0, skill = 0, terrain = 0, heat = 0, story = 0;
+        u8 action = 0, skill = 0, terrain = 0, heat = 0, story = 0, slot = 0;
+        u8 kb1 = 0, kb2 = 0;
         int is_kick = 0;
         s = shot_get(keys, vals, n, "kick");
         if (s) {
@@ -508,9 +626,27 @@ int combat_shot_cli(const char *flatargs)
         if (!s || !shot_num(s, &lv))
             return shot_err("need story=");
         story = (u8)lv;
+        s = shot_get(keys, vals, n, "slot");
+        if (s) {
+            if (!shot_num(s, &lv))
+                return shot_err("bad slot=");
+            slot = (u8)lv;
+        }
+        s = shot_get(keys, vals, n, "kb1");
+        if (s) {
+            if (!shot_num(s, &lv))
+                return shot_err("bad kb1=");
+            kb1 = (u8)lv;
+        }
+        s = shot_get(keys, vals, n, "kb2");
+        if (s) {
+            if (!shot_num(s, &lv))
+                return shot_err("bad kb2=");
+            kb2 = (u8)lv;
+        }
         printf("tn=%u\n",
-               combat_target_number(action, is_kick, skill, terrain, heat,
-                                    story));
+               combat_target_number_ex(action, is_kick, skill, terrain, heat,
+                                       story, slot, kb1, kb2));
         return 0;
     }
 
@@ -752,12 +888,30 @@ static int combat_selftest_damage_tn(void)
     armor[0] = 10;
     if (combat_apply_damage(armor, 0x10, 5) != 0xFF || armor[0] != 10)
         return cbad("damage guard");
-    /* TN: base 2*2+4=8 + skill[5]=2 + (3+1) + (16>>3)=2 + story 2 = 18. */
+    /* TN: base 2*2+4=8 + skill[5]=2 + (3+1) + ladder(16)=2 + story 2 = 18. */
     if (combat_target_number(2, 0, 5, 3, 16, 1) != 18)
         return cbad("tn spot");
-    /* Kick: 3 + 3*2 + (2+1) + (8>>3) + 0 = 13. */
-    if (combat_target_number(0, 1, 3, 2, 8, 0) != 13)
+    /* Kick (wrapper: slot 0, kb1=kb2=0 -> 3+3 each): 3 + 6 + skill[3]=1
+     * + (2+1) + ladder(8)=1 + 0 = 14. Original slice 02A2 (1B44 bytes). */
+    if (combat_target_number(0, 1, 3, 2, 8, 0) != 14)
         return cbad("tn kick");
+    /* Kick popcounts: 1B44 test/jne ladder = clear-bit count of low 3. */
+    if (combat_kick_popcount(0x00) != 3 || combat_kick_popcount(0x07) != 0 ||
+        combat_kick_popcount(0x01) != 2 || combat_kick_popcount(0x03) != 1 ||
+        combat_kick_popcount(0xF8) != 3 || combat_kick_popcount(0xFF) != 0)
+        return cbad("tn kick pop");
+    /* ex pins: skill 15 -> image +15 = 0x10 (no clamp): 8+16+1 = 25. */
+    if (combat_target_number_ex(2, 0, 15, 0, 0, 0, 0, 0, 0) != 25)
+        return cbad("tn skill15");
+    /* Slot 4 skips story+heat: 8+2+1 = 11 even with heat 24, story 1. */
+    if (combat_target_number_ex(2, 0, 5, 0, 24, 1, 4, 0, 0) != 11)
+        return cbad("tn slot4 skip");
+    /* Enemy slot 12 keeps both: 8+2+1 + story 2 + ladder(24)=4 = 17. */
+    if (combat_target_number_ex(2, 0, 5, 0, 24, 1, 12, 0, 0) != 17)
+        return cbad("tn slot12");
+    /* Signed terrain: 0xFF -> -1+1 = +0: 8+2+0 = 10. */
+    if (combat_target_number_ex(2, 0, 5, 0xFF, 0, 0, 0, 0, 0) != 10)
+        return cbad("tn terrain sign");
     /* Weapon records + skew map. */
     if (combat_weapons[0x10].dmg != 5 || combat_weapons[0x17].dmg != 2)
         return cbad("weapon dmg");
@@ -794,6 +948,9 @@ static int combat_selftest_perturb(void)
     if (combat_target_number(2, 0, 5, 3, 16, 1) ==
         combat_target_number(2, 0, 5, 3, 24, 1))
         return cbad("perturb tn heat");
+    if (combat_target_number_ex(0, 1, 0, 0, 0, 0, 0, 0, 0) ==
+        combat_target_number_ex(0, 1, 0, 0, 0, 0, 0, 7, 0))
+        return cbad("perturb tn kb1");
     if (combat_hitloc(combat_hitloc_table,
                       combat_link_row(combat_link_rows, 0x11, 0x11, 0x15),
                       5, 6) ==
