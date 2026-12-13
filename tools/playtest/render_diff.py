@@ -15,12 +15,12 @@ reference captures (read-only; never modified), per scene:
   4. AC00 rows [2940:]: reported per-location variants, not gated
      byte-exact (per-scene plane content + cursor/blink bytes; each delta
      must fall in the documented explained set or the gate fails).
-  5. font strings ("C-Bills:", "Jason"): C --render-text output vs an
-     independent Python render of the same vendored glyphs must be EMPTY
-     (real-glyph blitter gate); best-match search of each string over the
-     corresponding screenshot reports scores (strings not located at
-     matchable recall are an explicitly explained open delta: the
-     on-screen text color/OR mechanism is open).
+  5. font strings (live SPACE-menu options, "East", "C-Bills:", "Jason"
+     roster): C --render-text output vs an independent Python render of the
+     same vendored glyphs must be EMPTY (real-glyph blitter gate); best-match
+     search of hinted strings over the corresponding screenshot reports
+     scores (strings not located at matchable recall are explicitly explained:
+     text bypasses the A000 shadow per the live exhaustive-search proof).
 
 Tolerance policy (PLAN.md Phase B): chunky buffers byte-exact; colours
 EGA-exact; these scenes are static (selfcheck-identical captures) so EMPTY
@@ -215,8 +215,29 @@ def check_variants(rdir):
     return lines, 0
 
 
-FONT_STRS = (("C-Bills:", "hospital_interior"),
-               ("Jason", "map_game5_start"))
+# Live string vectors (bytes verified by read-only HTTP GETs 2026-12-14;
+# instance addresses are state-dependent, bytes are the gate data):
+# - SPACE-menu options 0-7 at 3858:0x051F ("Return to game" first).
+# - Trap-time far ptr 3858:0x5F34 (menu descriptor this state; its row/col/
+#   colors parse via font_00d5_parse; ASCII now lives at 0x051F table).
+# - "East" at 3858:0x007F (0x0D-prefixed direction record; full list at
+#   0x007E+: N/NE/E/SE/S/SW/W/NW).
+# - "C-Bills:" at 3858:0x32DC (06 0F record header; story text follows).
+# - "Jason" roster at 3858:0x00B2/0x00F1 (direction/roster string area).
+# (string, scene-hint or None, provenance note)
+FONT_STRS = (
+    ("Return to game", None, "trap 3858:0x5F34; ascii now 3858:0x051F"),
+    ("Change game settings", None, "menu opt1 3858:0x052E+"),
+    ("Allocate men in 'Mechs", None, "menu opt2"),
+    ("Inspect Character", None, "menu opt3"),
+    ("Heal Characters", None, "menu opt4"),
+    ("Load Game", None, "menu opt5"),
+    ("Save Game", None, "menu opt6"),
+    ("Show Overhead Map", None, "menu opt7"),
+    ("East", None, "live 3858:0x007F"),
+    ("C-Bills:", "hospital_interior", "live 3858:0x32DC"),
+    ("Jason", "map_game5_start", "live roster 3858:0x00B2"),
+)
 
 
 def find_testdata():
@@ -276,40 +297,50 @@ def check_font_strings(btech, rdir, outdir):
         lines.append("font-strings: SKIP (testdata absent)")
         return lines, 0
     font = load(tpath)[:1024]
-    for s, scene in FONT_STRS:
-        dest = os.path.join(outdir, "text_%s.bin" % s.replace(":", ""))
+    # EGA lookup shared by the screen searches below.
+    ega = {(0, 0, 0): 0, (0, 0, 170): 1, (0, 170, 0): 2,
+           (0, 170, 170): 3, (170, 0, 0): 4, (170, 0, 170): 5,
+           (170, 85, 0): 6, (170, 170, 170): 7, (85, 85, 85): 8,
+           (85, 85, 255): 9, (85, 255, 85): 10, (85, 255, 255): 11,
+           (255, 85, 85): 12, (255, 85, 255): 13,
+           (255, 255, 85): 14, (255, 255, 255): 15}
+    inks = {}
+    for s, scene, _note in FONT_STRS:
+        dest = os.path.join(outdir, "text_%s.bin"
+                            % s.replace(":", "").replace(" ", "_")
+                            .replace("'", ""))
         r = subprocess.run([btech, "--render-text", s, dest],
                            capture_output=True, text=True)
         if r.returncode != 0:
-            lines.append("font-strings %-10s RENDER-FAIL %s" % (s, r.stderr.strip()))
+            lines.append("font-strings %-18s RENDER-FAIL %s"
+                         % (s, r.stderr.strip()))
             unexpected += 1
             continue
         got = load(dest)
         want = py_render_text(font, s)
         if got == want:
-            lines.append("font-strings %-10s C-vs-Python EMPTY (%d bytes)"
+            lines.append("font-strings %-18s C-vs-Python EMPTY (%d bytes)"
                          % (s, len(want)))
         else:
             n = sum(1 for a, b in zip(got, want) if a != b)
-            lines.append("font-strings %-10s DIFF %d bytes UNEXPECTED" % (s, n))
+            lines.append("font-strings %-18s DIFF %d bytes UNEXPECTED" % (s, n))
             unexpected += 1
-        # Screen-region search (informational; explained either way).
-        d = load(os.path.join(rdir, scene, "screenshot.ppm"))
-        px = d[d.index(b"255\n") + 4:]
-        ega = {(0, 0, 0): 0, (0, 0, 170): 1, (0, 170, 0): 2,
-               (0, 170, 170): 3, (170, 0, 0): 4, (170, 0, 170): 5,
-               (170, 85, 0): 6, (170, 170, 170): 7, (85, 85, 85): 8,
-               (85, 85, 255): 9, (85, 255, 85): 10, (85, 255, 255): 11,
-               (255, 85, 85): 12, (255, 85, 255): 13,
-               (255, 255, 85): 14, (255, 255, 255): 15}
-        fr = bytearray(ega[(px[3 * p], px[3 * p + 1], px[3 * p + 2])]
-                           for p in range(320 * 200))
-        ink = bytearray(1 if v else 0 for v in fr)
-        rec, x, y = screen_best(ink, font, s)
+        # Screen-region search only for strings with a scene hint
+        # (informational; explained either way).
+        if scene is None:
+            continue
+        if scene not in inks:
+            d = load(os.path.join(rdir, scene, "screenshot.ppm"))
+            px = d[d.index(b"255\n") + 4:]
+            fr = bytearray(ega[(px[3 * p], px[3 * p + 1], px[3 * p + 2])]
+                               for p in range(320 * 200))
+            inks[scene] = bytearray(1 if v else 0 for v in fr)
+        rec, x, y = screen_best(inks[scene], font, s)
         verdict = "EXPLAINED-NOT-LOCATED (max recall %.2f << 1.0; " \
-                  "on-screen text mechanism open)" % rec if rec < 0.90 \
+                  "text bypasses the A000 shadow per live proof)" % rec \
+            if rec < 0.90 \
             else "LOCATED @(%d,%d) recall %.2f" % (x, y, rec)
-        lines.append("font-strings %-10s screen %s: %s"
+        lines.append("font-strings %-18s screen %s: %s"
                      % (s, scene, verdict))
     return lines, unexpected
 

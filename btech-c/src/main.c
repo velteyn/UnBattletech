@@ -802,22 +802,23 @@ static int selftest_font(void)
         }
     }
 
-    /* Mask writer (Original: 2251 core): full mask sets fg bits. */
+    /* Mask writer (Original: 2251 core, STORE semantics: both GC passes
+     * always run, so out = mask ? fg : bg with no latch kept). */
     memset(f_dst, 0, sizeof f_dst);
     memset(f_tab, 0xFF, 8);
     font_blit8_mask(f_dst, 0, f_tab, 0x00, 1, 0);
     for (r = 0; r < 8; r++) {
         if (check(f_dst[r * 0x28] == 0xFF, "font: mask fg")) return 1;
     }
-    /* bg pass with bg_bit=0 clears unmasked bits, keeps nothing. */
+    /* mask=0, bg=0 -> 0x00 even over 0xFF latch (bg pass overwrites). */
     memset(f_dst, 0xFF, sizeof f_dst);
     memset(f_tab, 0x00, 8);
     font_blit8_mask(f_dst, 0, f_tab, 0x00, 1, 0);
     if (check(f_dst[0] == 0x00, "font: mask bg-clear")) return 1;
-    /* bg_bit=1 keeps the latch where the mask is clear. */
-    memset(f_dst, 0xA5, sizeof f_dst);
+    /* mask=0, bg=1 -> 0xFF even over 0x00 latch (bg pass sets). */
+    memset(f_dst, 0x00, sizeof f_dst);
     font_blit8_mask(f_dst, 0, f_tab, 0x00, 1, 1);
-    if (check(f_dst[0] == 0xA5, "font: mask bg-keep")) return 1;
+    if (check(f_dst[0] == 0xFF, "font: mask bg-set")) return 1;
 
     /* CGA word (Original: 2209 body). Hand-computed. */
     if (check(font_cga_mask_word(0xFFFF, 0xFF00, 0x00FF) == 0xFF00,
@@ -875,6 +876,30 @@ static int selftest_font(void)
     p = font_cell_pos(0, 7, 0);
     if (check(p.x == 7 && p.y_base == 0 && p.row_stride == 0x140,
               "font: cell cga-open")) return 1;
+
+    /* 00D5 argument frame (Original: entry prologue + 2127 color chain +
+     * live trap 0x18C75). Trap stack words for the "Return to game" draw:
+     * [0x5F34, 0x3858, 0x000E, 0x000C, 0x000F, 0x0000]. */
+    {
+        static const u16 TRAP_W[6] =
+            { 0x5F34, 0x3858, 0x000E, 0x000C, 0x000F, 0x0000 };
+        FontArgs00D5 a = font_00d5_parse(TRAP_W);
+        if (check(a.str_off == 0x5F34 && a.str_seg == 0x3858,
+                  "font: arg farptr")) return 1;
+        if (check(a.col == 0x000E && a.row == 0x000C,
+                  "font: arg colrow")) return 1;
+        if (check(a.fg == 0x000F && a.bg == 0x0000,
+                  "font: arg colors")) return 1;
+        /* Row math: y_base = 0x140*row (adapter 2); the trap's row 12 ->
+         * 0xF00 = pixel row 96 in a 40 B/row plane; x = col bytes. */
+        p = font_cell_pos(2, a.col, a.row);
+        if (check(p.y_base == 0x0F00u && p.x == 0x000Eu,
+                  "font: arg rowmath")) return 1;
+        /* GC write-mode-2 program constant (Original: 2251 prologue). */
+        if (check(FONT_GC_WRITE_MODE_2 == 0x0205u &&
+                  FONT_GC_INDEX_PORT == 0x03CEu,
+                  "font: gc consts")) return 1;
+    }
 
     /* Live font table (vendored testdata); SKIP the whole file-backed
      * block when absent. */
@@ -952,6 +977,93 @@ static int selftest_font(void)
                         f_dst[4096 + rr * 320 + cc])
                         diff++;
             if (check(diff == 1, "font: glyph perturb 1px")) return 1;
+        }
+        /* 2251 call shape on live glyphs (fg=1/bg=0 per-plane model):
+         * render "East" (E/a/s/t at x=0..3, y_base=0); rows hand-checked
+         * against the dump (E:fe 62 68 78 68 62 fe 00 / a:00 00 78 0c 7c
+         * cc 76 00 / s:00 00 7c c0 78 0c f8 00 / t:10 30 7c 30 30 34
+         * 18 00). Di composition x_col + y_base per the 2251 prologue. */
+        {
+            static const u8 EAST_WANT[4][4] = {
+                { 0xFE, 0x00, 0x00, 0x10 },
+                { 0x68, 0x78, 0x7C, 0x7C },
+                { 0x68, 0x7C, 0x78, 0x30 },
+                { 0xFE, 0x76, 0xF8, 0x18 },
+            };
+            const char *ew = "East";
+            size_t k;
+            memset(f_dst, 0xA5, sizeof f_dst);
+            for (k = 0; k < 4; k++)
+                font_blit8_2251(f_dst, font_table, (u8)ew[k],
+                                 (u16)k, 0, 1, 0);
+            if (check(f_dst[0] == 0xFE && f_dst[1] == 0x00 &&
+                      f_dst[2] == 0x00 && f_dst[3] == 0x10,
+                      "font: 2251 east r0")) return 1;
+            if (check(f_dst[2 * 0x28] == 0x68 && f_dst[2 * 0x28 + 1] == 0x78 &&
+                      f_dst[2 * 0x28 + 2] == 0x7C && f_dst[2 * 0x28 + 3] == 0x7C,
+                      "font: 2251 east r2")) return 1;
+            if (check(f_dst[4 * 0x28] == 0x68 && f_dst[4 * 0x28 + 1] == 0x7C &&
+                      f_dst[4 * 0x28 + 2] == 0x78 && f_dst[4 * 0x28 + 3] == 0x30,
+                      "font: 2251 east r4")) return 1;
+            if (check(f_dst[6 * 0x28] == 0xFE && f_dst[6 * 0x28 + 1] == 0x76 &&
+                      f_dst[6 * 0x28 + 2] == 0xF8 && f_dst[6 * 0x28 + 3] == 0x18,
+                      "font: 2251 east r6")) return 1;
+            if (check(memcmp(&f_dst[2 * 0x28], EAST_WANT[1], 4) == 0 &&
+                      memcmp(&f_dst[4 * 0x28], EAST_WANT[2], 4) == 0,
+                      "font: 2251 east rows")) return 1;
+            /* "Jason" row 0 (J:1E 0c ...): 1E 00 00 00 00. */
+            memset(f_dst, 0xA5, sizeof f_dst);
+            {
+                const char *jw = "Jason";
+                for (k = 0; k < 5; k++)
+                    font_blit8_2251(f_dst, font_table, (u8)jw[k],
+                                     (u16)k, 0, 1, 0);
+            }
+            if (check(f_dst[0] == 0x1E && f_dst[1] == 0x00 &&
+                      f_dst[2] == 0x00 && f_dst[3] == 0x00 &&
+                      f_dst[4] == 0x00, "font: 2251 jason r0")) return 1;
+            /* Color perturbation: fg 1->0 over "East" changes exactly
+             * the ink pixels (popcount of the 4 glyphs = 85, counted
+             * independently with plain code below). Pixel-level diff. */
+            {
+                int pxdiff = 0, pc = 0, rr2, cc2;
+                size_t b;
+                const char *ew2 = "East";
+                static u8 f_b[8192];
+                memset(f_dst, 0xA5, sizeof f_dst);
+                for (k = 0; k < 4; k++)
+                    font_blit8_2251(f_dst, font_table, (u8)ew2[k],
+                                     (u16)k, 0, 1, 0);
+                memset(f_b, 0xA5, sizeof f_b);
+                for (k = 0; k < 4; k++)
+                    font_blit8_2251(f_b, font_table, (u8)ew2[k],
+                                     (u16)k, 0, 0, 0);
+                for (rr2 = 0; rr2 < 8; rr2++) {
+                    for (cc2 = 0; cc2 < 4 * 8; cc2++) {
+                        u8 a = (u8)((f_dst[(size_t)rr2 * 0x28u +
+                                           (size_t)(cc2 / 8)] >>
+                                     (unsigned)(7 - (cc2 % 8))) & 1u);
+                        u8 bb = (u8)((f_b[(size_t)rr2 * 0x28u +
+                                           (size_t)(cc2 / 8)] >>
+                                     (unsigned)(7 - (cc2 % 8))) & 1u);
+                        if (a != bb)
+                            pxdiff++;
+                    }
+                }
+                for (k = 0; k < 4; k++) {
+                    const u8 *g = f_live + (size_t)(ew2[k] & 0x7F) * 8u;
+                    for (b = 0; b < 8; b++) {
+                        u8 v = g[b];
+                        while (v) {
+                            pc += (int)(v & 1u);
+                            v >>= 1;
+                        }
+                    }
+                }
+                if (check(pc == 85, "font: east popcount")) return 1;
+                if (check(pxdiff == pc && pxdiff == 85,
+                          "font: color perturb ink")) return 1;
+            }
         }
     }
     return 0;

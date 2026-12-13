@@ -68,12 +68,13 @@ u16 font_glyph_off(u8 ch);
 void font_blit8_chunky(u8 *dst, u16 dst_off, const u8 *table, u8 ch,
                        u8 fg, u8 bg);
 
-/* 1bpp mask writer (the 2251 core with planes caller-managed): for each of
- * the 8 rows, out = (old & ~mask) | (fg_row & mask) | (bg_row & ~mask),
- * where fg_row/bg_row are the caller's per-plane color bits replicated to
- * all 8 pixels (the original programs these via GC set/reset + bit mask:
- * `out 0x3CE,0x0205` = write mode 2, mask = glyph byte, fg = [0xB772],
- * bg = [0xB775], `xchg es:[di],ah` twice per row, `add di,0x28`).
+/* 1bpp mask writer (the 2251 core with planes caller-managed): both GC
+ * passes run unconditionally, so each pixel is a STORE:
+ * out = (mask & fg_row) | (~mask & bg_row), where fg_row/bg_row are the
+ * caller's per-plane color bits replicated to all 8 pixels (the original
+ * programs these via GC set/reset + bit mask: `out 0x3CE,0x0205` = write
+ * mode 2, mask = glyph byte for the fg `xchg`, `~mask` for the bg `xchg`,
+ * fg = render-seg [0xB772] via bl, bg = [0xB775] via bh, `add di,0x28`).
  * Original: fn207F_2251 (207F:2251). */
 void font_blit8_mask(u8 *plane, u16 dst_off, const u8 *table, u8 ch,
                      u8 fg_bit, u8 bg_bit);
@@ -115,6 +116,68 @@ typedef struct {
     u16 row_stride; /* added per newline */
 } FontCellPos;
 FontCellPos font_cell_pos(u16 adapter, u16 col, u16 row);
+
+/* 00D5 argument frame: the 6 stack words at [BP+6]..[BP+10] on entry.
+ * Decoded from the live CPU-execution trap (00D5 entry, SPACE-menu text)
+ * plus the Reko body: [BP+6]=string offset, [BP+8]=string segment (far
+ * pointer copied to [BP-4]/[BP-2], fetched via `les BX,[BP-4]`),
+ * [BP+0A]=column, [BP+0C]=row, [BP+0E]=fg color, [BP+10]=bg color.
+ * Colors flow through fn207F_2127 into render-seg [0xB772] (fg) / [0xB775]
+ * (bg), which the blitters read (2251: bl/bh). Measured live pairs:
+ * menu normal fg=15/bg=0, highlighted row fg=11/bg=7.
+ * Char fetch (Original: 1F3D:013F + loop bottom 1F3D:01E7): post-increment
+ * `les BX,[BP-4]; inc [BP-4]; AL=ES:[BX]` (fetch-then-advance, NO header
+ * skip in 00D5 itself), `and 7Fh; shl 3` = glyph offset; byte 0x0D is a
+ * newline (row advance + skip, 1F3D:011C), 0x00 ends the string.
+ * Row base (Original: 1F3D:010A): [BP-0A] = 0x140*[BP+0C] (0xA00*row when
+ * w4FBA == 3); NOTE the slot is [BP-0A], not [BP-10].
+ * Worked trap ("Return to game" row, w4FBA=2, EGA boot with adapter
+ * key 3): trap at 00D5 entry (live linear 0x18C75, prologue bytes
+ * 55 8B EC B8 0E 00 9A DC 2F) with regs AX=14 BX=24288 CX=2006 DX=6099
+ * SI=4 DI=2 BP=24308 SP=24270 and stack words [0x5F34, 0x3858, 0x000E,
+ * 0x000C, 0x000F, 0x0000] = [BP+6..BP+10]. Parsed: string far pointer
+ * 0x3858:0x5F34 (state-dependent: a menu descriptor at trap time; the
+ * ASCII now lives in the menu table at 0x3858:0x051F), col 14, row 12,
+ * fg 15, bg 0. Row math: y_base = 0x140*12 = 0xF00. 2251 call for the
+ * first glyph: di = 14 + 0xF00, mask = table byte, GC 0x3CE<-0x0205
+ * (write mode 2), fg from tB772 <- 15, bg from tB775 <- 0,
+ * `add di,0x28` per row, ES = 0xA000. Full chain: BLD/engine string
+ * bytes -> 03F5 word-wrap -> 07CB line setup -> 00D5 per-char dispatch
+ * (fetches bytes via les/inc, 0x0D = newline, 0x00 = end, glyph =
+ * (byte & 0x7F) * 8) -> 2251 GC read-modify-write into VRAM planes
+ * (bypasses the A000 chunky shadow, which is why capture reads show no
+ * text: verified by exhaustive per-(fg,bg) glyph search over the
+ * top-32768 A000 bytes = zero matches).
+ * Instance addresses are state-dependent (currently 0x5F34 holds a menu
+ * descriptor, ASCII table at 0x051F; "East" at 0x007F, "C-Bills:" at
+ * 0x32DC, both with 1-2 B record prefixes); the frame layout is stable.
+ * Original: reko UNBTECH_1F3D.asm fn1F3D_00D5 + UNBTECH_207F.asm
+ * fn207F_2251/fn207F_2127 + live trap + live memory reads 2026-12-14. */
+typedef struct {
+    u16 str_off;
+    u16 str_seg;
+    u16 col;
+    u16 row;
+    u16 fg;
+    u16 bg;
+} FontArgs00D5;
+
+/* Parses the 6 entry words [BP+6]..[BP+10] into the frame above.
+ * Original: fn1F3D_00D5 prologue slot order. */
+FontArgs00D5 font_00d5_parse(const u16 w[6]);
+
+/* GC program constants for the 2251 plane blitter.
+ * Original: fn207F_2251 prologue (`mov dx,3CEh; mov ax,205h; out dx,ax`
+ * = write mode 2; per-row `out` of the bit-mask register). */
+#define FONT_GC_WRITE_MODE_2 0x0205u
+#define FONT_GC_INDEX_PORT   0x03CEu
+
+/* One 2251 glyph call: di = x_col + y_base (exact add order
+ * `mov di,[BP+0A]; add di,ax`), then the 8-row mask/fg/bg write.
+ * Colors are the live tB772/tB775 values (fg 15/0 menu, 11/7 highlight).
+ * Original: fn1F3D_01C1 push sequence + fn207F_2251. */
+void font_blit8_2251(u8 *plane, const u8 *table, u8 ch,
+                     u16 x_col, u16 y_base, u8 fg_bit, u8 bg_bit);
 
 /* Zeroed glyph table + HARNESS loader (glyph bytes are caller-supplied
  * until the runtime fill source is mapped; see header note). */

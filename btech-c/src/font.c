@@ -35,6 +35,33 @@ u16 font_glyph_off(u8 ch)
     return (u16)((ch & 0x7Fu) * 8u);
 }
 
+/* Parses the 6 entry words [BP+6]..[BP+10] into the 00D5 argument frame.
+ * Original: fn1F3D_00D5 prologue slot order ([BP+6]=str offset,
+ * [BP+8]=str segment, [BP+0A]=col, [BP+0C]=row, [BP+0E]=fg, [BP+10]=bg;
+ * colors confirmed via the fn207F_2127 chain into [0xB772]/[0xB775]). */
+FontArgs00D5 font_00d5_parse(const u16 w[6])
+{
+    FontArgs00D5 a;
+    a.str_off = w[0];
+    a.str_seg = w[1];
+    a.col = w[2];
+    a.row = w[3];
+    a.fg = w[4];
+    a.bg = w[5];
+    return a;
+}
+
+/* One 2251 glyph call.
+ * Original: fn1F3D_01C1 push sequence + fn207F_2251. */
+void font_blit8_2251(u8 *plane, const u8 *table, u8 ch,
+                     u16 x_col, u16 y_base, u8 fg_bit, u8 bg_bit)
+{
+    /* l207F_2251 prologue: `mov di,[BP+0A]; add di,ax` with ax = y_base,
+     * i.e. di = x_col + y_base (col arrives in [BP+0A] via the 01C1 push
+     * of [bp-8h], y_base arrives in [BP+8] via the push of [bp-0Ah]). */
+    font_blit8_mask(plane, (u16)(x_col + y_base), table, ch, fg_bit, bg_bit);
+}
+
 /* Chunky 8x8 glyph write.
  * Original: fn207F_22A5 (207F:22A5). */
 void font_blit8_chunky(u8 *dst, u16 dst_off, const u8 *table, u8 ch,
@@ -59,8 +86,17 @@ void font_blit8_chunky(u8 *dst, u16 dst_off, const u8 *table, u8 ch,
     }
 }
 
-/* 1bpp mask writer (2251 core, planes caller-managed).
- * Original: fn207F_2251 (207F:2251) minus the GC programming. */
+/* 1bpp mask writer (2251 core, planes caller-managed). Both GC passes run
+ * unconditionally (no skips in l207F_2286), so per plane and per pixel the
+ * net effect is a STORE: out = mask ? fg_bit : bg_bit, where fg_bit/bg_bit
+ * are the caller's per-plane color bits (the original programs these via
+ * GC set/reset + bit mask: `out 0x3CE,0x0205` = write mode 2,
+ * mask = glyph byte for the fg `xchg`, `~mask` for the bg `xchg`,
+ * fg = [0xB772] via bl, bg = [0xB775] via bh, `add di,0x28` per row).
+ * The two passes compose as: fg pass selects glyph pixels, bg pass selects
+ * the rest; masked-off pixels keep the latch inside each pass, but across
+ * both passes every pixel is written.
+ * Original: fn207F_2251 (207F:2251). */
 void font_blit8_mask(u8 *plane, u16 dst_off, const u8 *table, u8 ch,
                      u8 fg_bit, u8 bg_bit)
 {
@@ -69,22 +105,16 @@ void font_blit8_mask(u8 *plane, u16 dst_off, const u8 *table, u8 ch,
     u16 di = dst_off;
     int row;
     for (row = 0; row < 8; row++) {
-        /* `mov ah,[si]` = mask; fg pass then `not ah` bg pass. */
+        /* `mov ah,[si]` = mask for the fg pass, `not ah` for the bg pass. */
         u8 mask = table[si++];
-        u8 old = plane[di];
         u8 out = 0;
         int b;
         /* Bit 7 first (MSB = leftmost pixel, cf. the shl/jc blitters). */
         for (b = 7; b >= 0; b--) {
             u8 m = (u8)((mask >> (unsigned)b) & 1u);
-            u8 oldb = (u8)((old >> (unsigned)b) & 1u);
-            /* Selected pixels take the new color bit, the rest keep latch. */
-            u8 nb = m ? (u8)(fg_bit & 1u) : oldb;
-            /* The bg pass can only clear (bg write through ~mask):
-             * model the pair as mask ? fg : (bg ? keep : clear). Since the
-             * original always runs both passes, fold them here. */
-            if (!m)
-                nb = (u8)(bg_bit ? oldb : 0u);
+            /* fg pass writes fg_bit where m=1, bg pass writes bg_bit
+             * where m=0; every pixel is written by exactly one pass. */
+            u8 nb = m ? (u8)(fg_bit & 1u) : (u8)(bg_bit & 1u);
             out |= (u8)(nb << (unsigned)b);
         }
         plane[di] = out;
