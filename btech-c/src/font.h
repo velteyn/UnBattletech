@@ -16,15 +16,19 @@
  * - cell = 8x8 pixels, 1 bit per pixel, MSB-first (leftmost pixel = bit 7),
  *   8 bytes per glyph, 128 glyphs = 1024 bytes.
  *
- * Glyph DATA status (OPEN): the table lives in uninitialised render-seg
- * memory. At link 246C:0A661 the EXE image holds zeros (file 0x32121 =
- * link_phys 0x2ED21 + 0x3400 reads 0x00 x1024), so it is filled at runtime
- * by an as-yet-unmapped path (no ROM-segment read and no INT 10h AH=1130h
- * font fetch found in any segment; the stdvga BIOS 8x8 font correlates with
- * live AC00 cells at chance level: 2/18091 windows). The capture regions do
- * not cover it (staging ends at render-seg 0xA14B, AC00 capture starts at
- * 0xAC00; the table sits in the 0xA661-0xAE61 gap). Callers supply the table;
- * `font_table` below is zeros until filled via font_table_set (HARNESS).
+ * Glyph DATA status (closed 2026-12-14, live capture). The table is
+ * 256 entries x 8 B at render-seg + 0xA661 (2048 B): entries 0x00-0x7F
+ * are the live IBM 8x8 glyphs (textbook shapes, MSB-first), entries
+ * 0x80-0xFF read all-zero this boot (2CF7 expansion scratch for tB764
+ * 0/1; untouched because this boot never takes those paths).
+ * Independently verified: live HTTP read of phys 0x284F1 (render-seg
+ * 0x1DE9 + 0xA661; seg resolved per boot as the world-map DS via
+ * bt_read_ds, this boot 0x1DE9) matches btech-c/testdata/font_live.bin
+ * byte-for-byte (2048 B, 771 nonzero, low-1024 FNV daf6074d). The EXE
+ * image holds zeros there (file 0x32121), so the table is runtime-
+ * populated (likely BIOS ROM font copy at boot; fill mechanism OPEN).
+ * `font_table` below mirrors the vendored bytes when loaded via
+ * font_table_set (HARNESS); zeros until then.
  */
 #ifndef BTECH_FONT_H
 #define BTECH_FONT_H

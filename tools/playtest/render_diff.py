@@ -9,11 +9,18 @@ reference captures (read-only; never modified), per scene:
   2. DAC top frame: C a000.bin -> RGB via the recovered DAC table must equal
      screenshot.ppm's top 32768 pixels byte-exact (DAC table gate; EGA-exact
      colours, no scaling or gamma anywhere in the chain).
-  3. AC00 menu block [0:2940): byte-identical across all static scenes
-     (shared-menu staticity gate).
-  4. AC00 dialogue rows [2940:]: reported per-location variants, not gated
-     byte-exact (per-scene dialogue text + cursor/blink bytes; each delta
+  3. AC00 shared block [0:2940): byte-identical across all static
+     scenes (composition-plane staticity gate; the plane holds tile
+     stripes, not text -- corrected 2026-12-14).
+  4. AC00 rows [2940:]: reported per-location variants, not gated
+     byte-exact (per-scene plane content + cursor/blink bytes; each delta
      must fall in the documented explained set or the gate fails).
+  5. font strings ("C-Bills:", "Jason"): C --render-text output vs an
+     independent Python render of the same vendored glyphs must be EMPTY
+     (real-glyph blitter gate); best-match search of each string over the
+     corresponding screenshot reports scores (strings not located at
+     matchable recall are an explicitly explained open delta: the
+     on-screen text color/OR mechanism is open).
 
 Tolerance policy (PLAN.md Phase B): chunky buffers byte-exact; colours
 EGA-exact; these scenes are static (selfcheck-identical captures) so EMPTY
@@ -49,10 +56,12 @@ SCENES = (
 )
 
 A000_LEN = 32768  # top-frame pixels backed by capture bytes
-MENU_LEN = 2940   # AC00 shared-menu block (rows 0-73)
+MENU_LEN = 2940   # AC00 shared block (rows 0-73; tile plane, not text)
 
 # Explained (non-gating) AC00 deltas: (scene, offset, base_byte, scene_byte).
-# All other AC00 menu-block deltas fail the gate.
+# All other AC00 shared-block deltas fail the gate.
+# (Staticity gate on plane bytes; not a text gate -- the plane carries
+# tile stripes per live visualization, corrected 2026-12-14.)
 EXPLAINED_MENU = {
     # hospital_exit: single blink bit, byte 2930 (row 73 col 10):
     # baseline 0x0F vs exit 0x0A (bit 0 cleared). One dynamic bit.
@@ -150,16 +159,16 @@ def check_scene(scene, rdir, outdir):
     lines.append("%-22s bottom-%dpx: UNVERIFIED (no capture bytes; masked)"
                  % (scene, 320 * 200 - A000_LEN))
 
-    # 4. AC00 dialogue rows: report variant class (informational here;
+    # 4. AC00 rows [2940:]: report variant class (informational here;
     # cross-scene grouping is checked globally below).
     ac = load(os.path.join(cap, "ac00.bin"))
-    lines.append("%-22s ac00 dialogue: %d bytes rows74+ (grouped below)"
+    lines.append("%-22s ac00 rows2940+: %d bytes (grouped below)"
                  % (scene, len(ac) - MENU_LEN))
     return lines, unexpected
 
 
 def check_menu_block(rdir):
-    """Cross-scene AC00 menu staticity. Returns (lines, unexpected)."""
+    """Cross-scene AC00 shared-block staticity. Returns (lines, unexpected)."""
     lines = []
     base = load(os.path.join(rdir, SCENES[0], "ac00.bin"))[:MENU_LEN]
     unexpected = 0
@@ -168,16 +177,16 @@ def check_menu_block(rdir):
         diffs = [(i, base[i], ac[i]) for i in range(MENU_LEN)
                  if base[i] != ac[i]]
         if not diffs:
-            lines.append("menu-block %-16s EMPTY" % scene)
+            lines.append("shared-block %-16s EMPTY" % scene)
             continue
         ok = [(scene, i, a, b) in EXPLAINED_MENU for (i, a, b) in diffs]
         if all(ok):
-            lines.append("menu-block %-16s EXPLAINED %s"
+            lines.append("shared-block %-16s EXPLAINED %s"
                          % (scene, ",".join("@%d:%02x->%02x" % d
                                             for d in diffs)))
         else:
             bad = [d for d, e in zip(diffs, ok) if not e]
-            lines.append("menu-block %-16s UNEXPECTED %s"
+            lines.append("shared-block %-16s UNEXPECTED %s"
                          % (scene, ",".join("@%d:%02x->%02x" % d
                                             for d in bad)))
             unexpected += 1
@@ -185,7 +194,7 @@ def check_menu_block(rdir):
 
 
 def check_variants(rdir):
-    """Group AC00 dialogue rows; every scene must sit in a documented
+    """Group AC00 rows [2940:]; every scene must sit in a documented
     per-location group with only cursor/blink-scale deltas inside."""
     lines = []
     groups = {}
@@ -194,7 +203,7 @@ def check_variants(rdir):
         ac = load(os.path.join(rdir, scene, "ac00.bin"))[MENU_LEN:]
         blobs[scene] = ac
         groups.setdefault(fnv1a(ac), []).append(scene)
-    lines.append("ac00 dialogue variants: %d distinct" % len(groups))
+    lines.append("ac00 rows2940+ variants: %d distinct" % len(groups))
     for h, members in sorted(groups.items()):
         lines.append("  %08x: %s" % (h, ",".join(members)))
     # Pairwise byte-diffs vs map_game5_start (location-scale vs
@@ -204,6 +213,105 @@ def check_variants(rdir):
         n = sum(1 for a, b in zip(base, blobs[scene]) if a != b)
         lines.append("  vs map_start: %-18s %d bytes" % (scene, n))
     return lines, 0
+
+
+FONT_STRS = (("C-Bills:", "hospital_interior"),
+               ("Jason", "map_game5_start"))
+
+
+def find_testdata():
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(os.path.dirname(here))
+    cand = os.path.join(root, "btech-c", "testdata", "font_live.bin")
+    if os.path.isfile(cand):
+        return cand
+    return None
+
+
+def py_render_text(font, s, fg=15, bg=0):
+    """Independent Python render of a string (chunky 22A5 model)."""
+    out = bytearray(len(s) * 8 * 8)
+    for k, ch in enumerate(s):
+        g = font[(ord(ch) & 0x7F) * 8:(ord(ch) & 0x7F) * 8 + 8]
+        for r in range(8):
+            for b in range(8):
+                out[r * len(s) * 8 + k * 8 + b] = \
+                    fg if (g[r] >> (7 - b)) & 1 else bg
+    return bytes(out)
+
+
+def screen_best(shot_ink, font, s):
+    """Best full-mask match of s over the whole frame (recall focus).
+    Returns (recall, x, y)."""
+    m = [[(font[(ord(ch) & 0x7F) * 8 + r] >> (7 - b)) & 1
+          for ch in s for b in range(8)] for r in range(8)]
+    W = len(m[0])
+    best = (0.0, 0, 0)
+    for y in range(40, 192):
+        for x in range(0, 320 - W, 2):
+            tp = fn = 0
+            for r in range(8):
+                base = (y + r) * 320 + x
+                row = m[r]
+                for c in range(W):
+                    if row[c]:
+                        if shot_ink[base + c]:
+                            tp += 1
+                        else:
+                            fn += 1
+            rec = tp / (tp + fn) if tp + fn else 0
+            if rec > best[0]:
+                best = (rec, x, y)
+    return best
+
+
+def check_font_strings(btech, rdir, outdir):
+    """C-vs-Python string renders (must be EMPTY) + screen-region search
+    (reported with scores; strings not located at matchable recall are an
+    explicitly explained open delta, not a failure of the renderer)."""
+    lines = []
+    unexpected = 0
+    tpath = find_testdata()
+    if tpath is None:
+        lines.append("font-strings: SKIP (testdata absent)")
+        return lines, 0
+    font = load(tpath)[:1024]
+    for s, scene in FONT_STRS:
+        dest = os.path.join(outdir, "text_%s.bin" % s.replace(":", ""))
+        r = subprocess.run([btech, "--render-text", s, dest],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            lines.append("font-strings %-10s RENDER-FAIL %s" % (s, r.stderr.strip()))
+            unexpected += 1
+            continue
+        got = load(dest)
+        want = py_render_text(font, s)
+        if got == want:
+            lines.append("font-strings %-10s C-vs-Python EMPTY (%d bytes)"
+                         % (s, len(want)))
+        else:
+            n = sum(1 for a, b in zip(got, want) if a != b)
+            lines.append("font-strings %-10s DIFF %d bytes UNEXPECTED" % (s, n))
+            unexpected += 1
+        # Screen-region search (informational; explained either way).
+        d = load(os.path.join(rdir, scene, "screenshot.ppm"))
+        px = d[d.index(b"255\n") + 4:]
+        ega = {(0, 0, 0): 0, (0, 0, 170): 1, (0, 170, 0): 2,
+               (0, 170, 170): 3, (170, 0, 0): 4, (170, 0, 170): 5,
+               (170, 85, 0): 6, (170, 170, 170): 7, (85, 85, 85): 8,
+               (85, 85, 255): 9, (85, 255, 85): 10, (85, 255, 255): 11,
+               (255, 85, 85): 12, (255, 85, 255): 13,
+               (255, 255, 85): 14, (255, 255, 255): 15}
+        fr = bytearray(ega[(px[3 * p], px[3 * p + 1], px[3 * p + 2])]
+                           for p in range(320 * 200))
+        ink = bytearray(1 if v else 0 for v in fr)
+        rec, x, y = screen_best(ink, font, s)
+        verdict = "EXPLAINED-NOT-LOCATED (max recall %.2f << 1.0; " \
+                  "on-screen text mechanism open)" % rec if rec < 0.90 \
+            else "LOCATED @(%d,%d) recall %.2f" % (x, y, rec)
+        lines.append("font-strings %-10s screen %s: %s"
+                     % (s, scene, verdict))
+    return lines, unexpected
 
 
 def main(argv):
@@ -264,6 +372,9 @@ def main(argv):
         lines, unexp = check_variants(rdir)
         all_lines.extend(lines)
         unexpected += unexp
+        lines, unexp = check_font_strings(btech, rdir, outdir)
+        all_lines.extend(lines)
+        unexpected += unexp
 
     print("render_diff gate: %s"
           % ("EMPTY-OR-EXPLAINED" if unexpected == 0
@@ -271,7 +382,7 @@ def main(argv):
     for ln in all_lines:
         print("  " + ln)
     print("tolerance: chunky buffers byte-exact; colours EGA-exact; "
-          "bottom-half masked (unverified); dialogue variants grouped.")
+          "bottom-half masked (unverified); plane variants grouped.")
     return 1 if unexpected else 0
 
 

@@ -3,8 +3,16 @@
  * Phase-B render chain (PLAN.md section 3):
  *
  *   staging nibbles (render-seg 0x244B, 32000 B, 2 px/byte, hi = even x)
- *     -> 1bpp AC00-equivalent plane (40 B/row) via the tile/text blitters
+ *     -> 1bpp tile-plane buffer (40 B/row) via the tile blitters
  *     -> chunky-index framebuffer (g_fb in render.h) via the DAC.
+ *
+ * NOTE (corrected 2026-12-14): the 1bpp composition plane does NOT carry
+ * text pixels (live visualization shows tile stripes, no readable text
+ * MSB- or LSB-first). EGA text reaches VRAM via the direct 2251-style
+ * read-modify-write path (reko UNBTECH_207F.c fn207F_2251 + fn1F3D_00D5
+ * dispatch; see font.h), bypassing the tile plane. The tile plane's
+ * content is verified only for staticity/grouping (see render_diff.py),
+ * not as text.
  *
  * Provenance per routine. HARNESS-only helpers are marked HARNESS.
  * Render-seg staging layout (Original: fn1F3D_049D dest 246C:244B, 32000 B
@@ -42,11 +50,12 @@ void scene_unpack(const u8 *nibbles, u8 *px);
 void scene_pack(const u8 *px, u8 *nibbles);
 
 /* Expands one 1bpp row-plane (40 B/row, MSB-first) to chunky indices with
- * explicit fg/bg (the color-select half of the 2251/22A5 pair; the GC
+ * explicit fg/bg (the color-select half of the 2251 mask writer; the GC
  * set/reset programming is modeled by the caller's fg/bg choice).
  * Original: 1bpp plane layout (AC00-style 40 B/row x 200, cf.
  * docs/engine/viewport.md "composition buffer is segment 0xAC00: a 1-bpp
- * plane, 40 B/row x 200 rows"). */
+ * plane, 40 B/row x 200 rows"). Text itself bypasses this plane (see the
+ * header note); this routine covers the tile-plane expansion mechanics. */
 void scene_expand_bits(const u8 *plane, u8 *px, size_t rows, u8 fg, u8 bg);
 
 /* Recovered 256-entry DAC (chunky byte -> EGA index). Derived live 2026-12-13

@@ -25,9 +25,11 @@ static void usage(const char *argv0)
         "       %s --shot 'op=... ...'  (combat differential entry, no window)\n"
         "       %s --render-scene CAPDIR OUTDIR  (Phase-B HARNESS: render a\n"
         "                                render_capture.py scene dir to OUTDIR)\n"
+        "       %s --render-text \"STR\" OUT.bin  (Phase-B HARNESS: render STR\n"
+        "                                with the vendored font to OUT.bin)\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -58,6 +60,7 @@ static int selftest_ring3(void);  /* HARNESS: defined below selftest */
 static int selftest_xlat(void);   /* HARNESS: defined below selftest */
 static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
+static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
 {
@@ -717,6 +720,25 @@ static int selftest_xlat(void)
 /* --- Phase B font (1E56:03F5 path): HARNESS vectors (not ported behavior) --- */
 static u8 f_tab[FONT_TABLE_SIZE];
 static u8 f_dst[8192];
+static u8 f_live[2048];
+
+/* Load the vendored live font table (HARNESS helper, not ported behavior).
+ * Returns true on success (table installed in font_table); false when the
+ * file is absent (fresh clone without testdata): callers SKIP, never fail.
+ * Original bytes: live render-seg 0x1DE9:0xA661 (phys 0x284F1), 2048 B. */
+static int load_live_font(void)
+{
+    FILE *f = open_repo_file("btech-c/testdata/font_live.bin");
+    size_t n;
+    if (!f)
+        return 0;
+    n = fread(f_live, 1, sizeof f_live, f);
+    fclose(f);
+    if (n != sizeof f_live)
+        return 0;
+    font_table_set(f_live);
+    return 1;
+}
 
 static int selftest_font(void)
 {
@@ -853,6 +875,85 @@ static int selftest_font(void)
     p = font_cell_pos(0, 7, 0);
     if (check(p.x == 7 && p.y_base == 0 && p.row_stride == 0x140,
               "font: cell cga-open")) return 1;
+
+    /* Live font table (vendored testdata); SKIP the whole file-backed
+     * block when absent. */
+    if (!load_live_font()) {
+        selftest_skip("font live table + string renders",
+                      "btech-c/testdata/font_live.bin");
+    } else {
+        /* Textbook glyphs, read from the dump's ASCII art independently
+         * (row strings, not bytes): 'A' = ..##.... / .####... /
+         * ##..##.. x2 / ######.. / ##..##.. x2 / ........ =
+         * 30 78 CC CC FC CC CC 00; ':' = blank / two-dot pairs =
+         * 00 30 30 00 00 30 30 00; space = all zero. */
+        static const u8 A_WANT[8] =
+            { 0x30, 0x78, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0x00 };
+        static const u8 COLON_WANT[8] =
+            { 0x00, 0x30, 0x30, 0x00, 0x00, 0x30, 0x30, 0x00 };
+        static const u8 ZEROS8[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+        static const u8 *STRS[2] = { (const u8 *)"C-Bills:",
+                                     (const u8 *)"Jason" };
+        int s, rr, cc;
+        if (check(memcmp(f_live + 0x41u * 8u, A_WANT, 8) == 0,
+                  "font: live A")) return 1;
+        if (check(memcmp(f_live + 0x3Au * 8u, COLON_WANT, 8) == 0,
+                  "font: live colon")) return 1;
+        if (check(memcmp(f_live + 0x20u * 8u, ZEROS8, 8) == 0,
+                  "font: live space")) return 1;
+        /* Low-1024 FNV (recovered mapping, 2048 B file, 771 nonzero). */
+        if (check(s_fnv(f_live, 1024) == 0xdaf6074du,
+                  "font: live fnv")) return 1;
+        /* High 1024 must be zeros (no 2CF7 expansion on this boot). */
+        for (rr = 0; rr < 1024; rr++) {
+            if (check(f_live[1024 + rr] == 0, "font: live high zero"))
+                return 1;
+        }
+        /* Render real strings with the vendored table (chunky 22A5).
+         * Structural checks here (width/stride/determinism); exact
+         * C-vs-Python byte compare lives in render_diff.py. */
+        for (s = 0; s < 2; s++) {
+            const u8 *str = STRS[s];
+            size_t len = strlen((const char *)str);
+            size_t k;
+            memset(f_dst, 0xA5, sizeof f_dst);
+            for (k = 0; k < len; k++)
+                font_blit8_chunky(f_dst, (u16)(k * 8u), font_table,
+                                   str[k], 15, 0);
+            /* Glyph row stride: second row of first char at +320. */
+            if (check(f_dst[320] ==
+                      ((font_table[font_glyph_off(str[0]) + 1u] & 0x80u) ?
+                       15 : 0), "font: live stride")) return 1;
+            /* Determinism: re-render over the same buffer, identical. */
+            {
+                static u8 f_again[8192];
+                memset(f_again, 0xA5, sizeof f_again);
+                for (k = 0; k < len; k++)
+                    font_blit8_chunky(f_again, (u16)(k * 8u), font_table,
+                                       str[k], 15, 0);
+                if (check(memcmp(f_dst, f_again, len * 8u + 7u * 320u) == 0,
+                          "font: live determinism")) return 1;
+            }
+        }
+        /* Perturbation on a COPY of the table: flip one bit of glyph 'A'
+         * row 4 (0x7E -> 0x7F); the 'A' render must gain exactly 1 px. */
+        {
+            u8 mod[8];
+            int diff = 0;
+            memcpy(mod, f_live + 0x41u * 8u, 8);
+            mod[4] ^= 0x01u;
+            memcpy(f_tab, f_live, 1024);
+            memcpy(f_tab + 0x41u * 8u, mod, 8);
+            font_blit8_chunky(f_dst, 0, f_live, 0x41, 15, 0);
+            font_blit8_chunky(f_dst, 4096, f_tab, 0x41, 15, 0);
+            for (rr = 0; rr < 8; rr++)
+                for (cc = 0; cc < 8; cc++)
+                    if (f_dst[rr * 320 + cc] !=
+                        f_dst[4096 + rr * 320 + cc])
+                        diff++;
+            if (check(diff == 1, "font: glyph perturb 1px")) return 1;
+        }
+    }
     return 0;
 }
 
@@ -1110,9 +1211,11 @@ static int selftest_scene(void)
                                   "scene: dac top-frame")) return 1;
                     }
                 }
-                /* AC00 menu block [0,2940): identical across all scenes
-                 * except hospital_exit's single blink bit (byte 2930:
-                 * 0x0F vs 0x0A, documented dynamic bit). */
+                /* AC00 shared block [0,2940): byte-identical across all
+                 * scenes except hospital_exit's single blink bit (byte
+                 * 2930: 0x0F vs 0x0A, documented dynamic bit). This is a
+                 * staticity gate on the composition plane, NOT a text
+                 * gate (the plane holds tile stripes, not text pixels). */
                 snprintf(name, sizeof name, "%s/ac00.bin", s_scenes[t]);
                 f = open_render_file(name);
                 if (!f || fread(s_ac00, 1, sizeof s_ac00, f) !=
@@ -1168,6 +1271,44 @@ static int selftest_scene(void)
     return 0;
 }
 
+/* HARNESS: render a string with the vendored live font (chunky 22A5,
+ * fg=15, bg=0) into OUT.bin ((len*8) x 8 raw chunky bytes). Returns 0 ok,
+ * 1 on I/O error or missing font file. */
+static int render_text_file(const char *str, const char *outpath)
+{
+    FILE *f;
+    size_t len, k;
+    /* 320-wide canvas (faithful 22A5 stride); compacted on write. */
+    static u8 tbuf[8 * 320];
+    if (!load_live_font()) {
+        fprintf(stderr, "render-text: cannot load vendored font\n");
+        return 1;
+    }
+    len = strlen(str);
+    if (len == 0 || len > 40) {
+        fprintf(stderr, "render-text: bad string length\n");
+        return 1;
+    }
+    memset(tbuf, 0, sizeof tbuf);
+    for (k = 0; k < len; k++)
+        font_blit8_chunky(tbuf, (u16)(k * 8u), font_table,
+                           (u8)str[k], 15, 0);
+    f = fopen(outpath, "wb");
+    if (!f) {
+        fprintf(stderr, "render-text: cannot write %s\n", outpath);
+        return 1;
+    }
+    /* 8 rows of len*8 bytes (320-stride render collapsed per row). */
+    for (k = 0; k < 8; k++) {
+        if (fwrite(tbuf + k * 320u, 1, len * 8u, f) != len * 8u) {
+            fclose(f);
+            return 1;
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     u32 frames = 0;
@@ -1195,6 +1336,11 @@ int main(int argc, char **argv)
             const char *dir = argv[++i];
             const char *out = argv[++i];
             return scene_render_capture(dir, out);
+        }
+        else if (!strcmp(argv[i], "--render-text") && i + 2 < argc) {
+            const char *s = argv[++i];
+            const char *out = argv[++i];
+            return render_text_file(s, out);
         }
         else { usage(argv[0]); return 2; }
     }
