@@ -10,6 +10,8 @@
 #include "blit.h"
 #include "combat.h"
 #include "battle.h"
+#include "font.h"
+#include "scene.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,9 +23,11 @@ static void usage(const char *argv0)
     fprintf(stderr,
         "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
         "       %s --shot 'op=... ...'  (combat differential entry, no window)\n"
+        "       %s --render-scene CAPDIR OUTDIR  (Phase-B HARNESS: render a\n"
+        "                                render_capture.py scene dir to OUTDIR)\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -52,6 +56,8 @@ static int check(int cond, const char *msg)
 static int selftest_ring2(void);  /* HARNESS: defined below selftest */
 static int selftest_ring3(void);  /* HARNESS: defined below selftest */
 static int selftest_xlat(void);   /* HARNESS: defined below selftest */
+static int selftest_font(void);   /* HARNESS: defined below selftest */
+static int selftest_scene(void);  /* HARNESS: defined below selftest */
 
 static int selftest(void)
 {
@@ -223,6 +229,10 @@ static int selftest(void)
     printf("selftest: OK (ring5a: combat resolution core green)\n");
     if (selftest_battle() != 0) return 1;
     printf("selftest: OK (ring5b: battle scaffold green)\n");
+    if (selftest_font() != 0) return 1;
+    printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
+    if (selftest_scene() != 0) return 1;
+    printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -704,6 +714,460 @@ static int selftest_xlat(void)
     return 0;
 }
 
+/* --- Phase B font (1E56:03F5 path): HARNESS vectors (not ported behavior) --- */
+static u8 f_tab[FONT_TABLE_SIZE];
+static u8 f_dst[8192];
+
+static int selftest_font(void)
+{
+    static const u8 HAND_GLYPH[8] =
+        { 0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81 };
+    int r;
+    FontCellPos p;
+
+    /* Dispatch by adapter (Original: 1F3D:0186/0199/01BA/01D1). */
+    if (check(font_dispatch(0) == FONT_BLIT_CGA_ODD, "font: disp 0")) return 1;
+    if (check(font_dispatch(1) == FONT_BLIT_CGA_EVEN, "font: disp 1")) return 1;
+    if (check(font_dispatch(2) == FONT_BLIT_PLANE, "font: disp 2")) return 1;
+    if (check(font_dispatch(3) == FONT_BLIT_CHUNKY, "font: disp 3")) return 1;
+    if (check(font_dispatch(4) == FONT_BLIT_CHUNKY, "font: disp else")) return 1;
+    if (check(font_dispatch(0xFFFF) == FONT_BLIT_CHUNKY,
+              "font: disp else2")) return 1;
+
+    /* Glyph offsets (Original: `and 7Fh; shl 3`). */
+    if (check(font_glyph_off(0x00) == 0x000, "font: off 0")) return 1;
+    if (check(font_glyph_off(0x41) == 0x208, "font: off A")) return 1;
+    if (check(font_glyph_off(0xFF) == 0x3F8, "font: off FF")) return 1;
+    if (check(font_glyph_off(0x80) == 0x000, "font: off 80")) return 1;
+
+    /* Chunky blit, hand-computed (Original: 207F:22A5).
+     * Glyph row 0x81 = 10000001 -> [fg,bg,bg,bg,bg,bg,bg,fg]; rows land
+     * 320 apart (di += 0x138 after 8 pixels). */
+    memset(f_tab, 0, sizeof f_tab);
+    memcpy(f_tab + font_glyph_off(0x41), HAND_GLYPH, 8);
+    memset(f_dst, 0xAA, sizeof f_dst);
+    font_blit8_chunky(f_dst, 0, f_tab, 0x41, 15, 0);
+    if (check(f_dst[0] == 15 && f_dst[1] == 0 && f_dst[6] == 0 &&
+              f_dst[7] == 15, "font: chunky row0")) return 1;
+    if (check(f_dst[320] == 0 && f_dst[321] == 15 && f_dst[326] == 15 &&
+              f_dst[327] == 0, "font: chunky row1")) return 1;
+    if (check(f_dst[7 * 320] == 15 && f_dst[7 * 320 + 7] == 15,
+              "font: chunky row7")) return 1;
+    if (check(f_dst[8] == 0xAA && f_dst[7 * 320 + 8] == 0xAA,
+              "font: chunky bounds")) return 1;
+
+    /* Perturbation: flip one glyph bit -> exactly one output pixel changes. */
+    {
+        u8 bit;
+        memset(f_dst, 0, sizeof f_dst);
+        font_blit8_chunky(f_dst, 0, f_tab, 0x41, 15, 0);
+        for (bit = 0; bit < 8; bit++) {
+            u8 mod[8];
+            int diff = 0;
+            int rr, cc;
+            memcpy(mod, HAND_GLYPH, 8);
+            mod[3] ^= (u8)(0x80u >> bit);
+            memcpy(f_tab + font_glyph_off(0x42), mod, 8);
+            memset(f_dst + 4096, 0, 8 * 320);
+            font_blit8_chunky(f_dst, 0, f_tab, 0x41, 15, 0);
+            font_blit8_chunky(f_dst, 4096, f_tab, 0x42, 15, 0);
+            for (rr = 0; rr < 8; rr++)
+                for (cc = 0; cc < 8; cc++)
+                    if (f_dst[rr * 320 + cc] !=
+                        f_dst[4096 + rr * 320 + cc])
+                        diff++;
+            if (check(diff == 1, "font: perturb 1px")) return 1;
+        }
+    }
+
+    /* Mask writer (Original: 2251 core): full mask sets fg bits. */
+    memset(f_dst, 0, sizeof f_dst);
+    memset(f_tab, 0xFF, 8);
+    font_blit8_mask(f_dst, 0, f_tab, 0x00, 1, 0);
+    for (r = 0; r < 8; r++) {
+        if (check(f_dst[r * 0x28] == 0xFF, "font: mask fg")) return 1;
+    }
+    /* bg pass with bg_bit=0 clears unmasked bits, keeps nothing. */
+    memset(f_dst, 0xFF, sizeof f_dst);
+    memset(f_tab, 0x00, 8);
+    font_blit8_mask(f_dst, 0, f_tab, 0x00, 1, 0);
+    if (check(f_dst[0] == 0x00, "font: mask bg-clear")) return 1;
+    /* bg_bit=1 keeps the latch where the mask is clear. */
+    memset(f_dst, 0xA5, sizeof f_dst);
+    font_blit8_mask(f_dst, 0, f_tab, 0x00, 1, 1);
+    if (check(f_dst[0] == 0xA5, "font: mask bg-keep")) return 1;
+
+    /* CGA word (Original: 2209 body). Hand-computed. */
+    if (check(font_cga_mask_word(0xFFFF, 0xFF00, 0x00FF) == 0xFF00,
+              "font: cga word")) return 1;
+    if (check(font_cga_mask_word(0x1234, 0xFFFF, 0x0000) == 0x1234,
+              "font: cga ident")) return 1;
+
+    /* CGA expansion (Original: 2CF7 tB764==0): 0x80 -> 0xC000,
+     * 0x01 -> 0x0003 (hand-computed bit pairs). Quirk: src[0] unread. */
+    {
+        static u8 esrc[1024];
+        static u16 edst[1023];
+        unsigned k;
+        memset(esrc, 0, sizeof esrc);
+        esrc[0x3FF] = 0x80;
+        esrc[0x3FE] = 0x01;
+        esrc[0] = 0xFF;   /* must never be read (quirk probe) */
+        font_expand_cga(esrc, edst);
+        if (check(edst[0] == 0xC000, "font: cga exp 80")) return 1;
+        if (check(edst[1] == 0x0003, "font: cga exp 01")) return 1;
+        for (k = 2; k < 1023; k++) {
+            if (check(edst[k] == 0x0000, "font: cga exp zero")) return 1;
+        }
+    }
+
+    /* EGA expansion (Original: 2D64): 0xF0 -> FF FF 00 00,
+     * 0x0F -> 00 00 FF FF (hand-computed nibbles). */
+    {
+        static u8 esrc[1024];
+        static u8 edst[1023 * 8];
+        unsigned k;
+        memset(esrc, 0, sizeof esrc);
+        esrc[0x3FF] = 0xF0;
+        esrc[0x3FE] = 0x0F;
+        esrc[0] = 0xFF;   /* quirk probe: unread */
+        font_expand_ega(esrc, edst);
+        if (check(edst[0] == 0xFF && edst[1] == 0xFF &&
+                  edst[2] == 0x00 && edst[3] == 0x00,
+                  "font: ega exp F0")) return 1;
+        if (check(edst[8] == 0x00 && edst[9] == 0x00 &&
+                  edst[10] == 0xFF && edst[11] == 0xFF,
+                  "font: ega exp 0F")) return 1;
+        for (k = 16; k < sizeof edst; k++) {
+            if (check(edst[k] == 0x00, "font: ega exp zero")) return 1;
+        }
+    }
+
+    /* Cell addressing (Original: 00D5 010A/011C/01D1). */
+    p = font_cell_pos(3, 2, 1);
+    if (check(p.x == 16 && p.y_base == 0x140 && p.row_stride == 0xA00,
+              "font: cell chunky")) return 1;
+    p = font_cell_pos(2, 5, 3);
+    if (check(p.x == 5 && p.y_base == 0x3C0 && p.row_stride == 0x140,
+              "font: cell plane")) return 1;
+    p = font_cell_pos(0, 7, 0);
+    if (check(p.x == 7 && p.y_base == 0 && p.row_stride == 0x140,
+              "font: cell cga-open")) return 1;
+    return 0;
+}
+
+/* --- Phase B scene: HARNESS buffers + capture-file vectors --- */
+static u8 s_stage[SCENE_STAGING_LEN];
+static u8 s_stage2[SCENE_STAGING_LEN];
+static u8 s_px[SCENE_FRAME_N];
+static u8 s_px2[SCENE_FRAME_N];
+static u8 s_ac00[SCENE_AC00_LEN];
+static u8 s_base[SCENE_AC00_LEN];
+static u8 s_a000[SCENE_A000_LEN];
+static u8 s_ppm[200000];
+
+/* The 10 static captures (PLAN.md Phase B gate set). */
+static const char *s_scenes[10] = {
+    "map_game5_start", "map_game5_rigged", "hospital_interior",
+    "hospital_exit", "hospital_interior2", "armor_interior",
+    "armor_entry", "armor_settled", "mechitlube_interior", "hospital_entry"
+};
+
+/* Open a render-capture file (HARNESS helper, not ported behavior).
+ * Tries --workdir DIR/renders/, CWD layouts, exe-dir fallback (same pattern
+ * as open_repo_file), then the canonical scratch tree. Returns NULL when
+ * the capture set is absent (fresh clone): callers SKIP, never fail. */
+static FILE *open_render_file(const char *name)
+{
+    static const char *cwdpfx[2] = { "renders/", "../renders/" };
+    static const char *exepfx[3] = { "renders/", "../../renders/",
+                                     "../../../renders/" };
+    static const char *absdir = "/mnt/data/opencode/renders/";
+    char path[1024];
+    size_t i;
+    FILE *f = NULL;
+    char *base;
+    if (g_workdir[0]) {
+        size_t lw = strlen(g_workdir), ln = strlen(name);
+        /* Bounded join (see open_repo_file): overlong skipped, not cut. */
+        if (lw + 9u + ln + 1u <= sizeof path) {
+            size_t k = 0;
+            memcpy(path + k, g_workdir, lw); k += lw;
+            memcpy(path + k, "/renders/", 9u); k += 9u;
+            memcpy(path + k, name, ln); k += ln;
+            path[k] = '\0';
+            f = fopen(path, "rb");
+            if (f)
+                return f;
+        }
+    }
+    for (i = 0; i < 2 && !f; i++) {
+        snprintf(path, sizeof path, "%s%s", cwdpfx[i], name);
+        f = fopen(path, "rb");
+    }
+    if (f)
+        return f;
+    base = SDL_GetBasePath();
+    if (base) {
+        for (i = 0; i < 3 && !f; i++) {
+            size_t lb = strlen(base), le = strlen(exepfx[i]), ln = strlen(name);
+            size_t k = 0;
+            if (lb + le + ln + 1 > sizeof path)
+                continue;
+            memcpy(path + k, base, lb); k += lb;
+            memcpy(path + k, exepfx[i], le); k += le;
+            memcpy(path + k, name, ln); k += ln;
+            path[k] = '\0';
+            f = fopen(path, "rb");
+        }
+        SDL_free(base);
+    }
+    if (f)
+        return f;
+    {
+        size_t la = strlen(absdir), ln = strlen(name);
+        if (la + ln + 1 <= sizeof path) {
+            memcpy(path, absdir, la);
+            memcpy(path + la, name, ln + 1u);
+            f = fopen(path, "rb");
+        }
+    }
+    return f;
+}
+
+/* FNV-1a 32-bit (HARNESS fingerprint, mirrors r2_fnv). */
+static u32 s_fnv(const u8 *d, size_t n)
+{
+    u32 h = 0x811c9dc5u;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= d[i];
+        h *= 0x01000193u;
+    }
+    return h;
+}
+
+static int selftest_scene(void)
+{
+    /* In-code nibble vectors (independent hand computation):
+     * byte 0x77 -> pixels (7,7); 0x41 -> (4,1); 0xF0 -> (15,0).
+     * (Full-size buffers: unpack/pack always walk the whole frame.) */
+    static const u8 NIB_PX[8] = { 7, 7, 4, 1, 15, 0, 0, 15 };
+    int i, y, x, t;
+
+    memset(s_stage, 0, sizeof s_stage);
+    s_stage[0] = 0x77; s_stage[1] = 0x41;
+    s_stage[2] = 0xF0; s_stage[3] = 0x0F;
+    scene_unpack(s_stage, s_px);
+    if (check(memcmp(s_px, NIB_PX, 8) == 0, "scene: unpack spots")) return 1;
+    scene_pack(s_px, s_stage2);
+    if (check(memcmp(s_stage2, s_stage, sizeof s_stage) == 0,
+              "scene: pack round")) return 1;
+
+    /* DAC table: cross-check EGA half against types.h + spots.
+     * 0x3E -> yellow (15,255,255); 0x17 -> white; 0x00/0xFF -> black. */
+    for (i = 0; i < 16; i++) {
+        if (check(scene_dac_ega[i][0] == EGA_PALETTE[i][0] &&
+                  scene_dac_ega[i][1] == EGA_PALETTE[i][1] &&
+                  scene_dac_ega[i][2] == EGA_PALETTE[i][2],
+                  "scene: dac ega xcheck")) return 1;
+    }
+    {
+        u8 idx[4] = { 0x3E, 0x17, 0x00, 0xFF };
+        u8 rgb[12];
+        scene_dac_apply(idx, rgb, 4);
+        if (check(rgb[0] == 255 && rgb[1] == 255 && rgb[2] == 85,
+                  "scene: dac 3E yellow")) return 1;
+        if (check(rgb[3] == 255 && rgb[4] == 255 && rgb[5] == 255,
+                  "scene: dac 17 white")) return 1;
+        if (check(rgb[6] == 0 && rgb[7] == 0 && rgb[8] == 0,
+                  "scene: dac 00 black")) return 1;
+        if (check(rgb[9] == 0 && rgb[10] == 0 && rgb[11] == 0,
+                  "scene: dac FF black")) return 1;
+    }
+    /* DAC full-table FNV (recovered mapping, 10-scene identical). */
+    {
+        u8 full[768];
+        for (i = 0; i < 256; i++) {
+            u8 e = scene_dac_idx[i];
+            full[3u * (size_t)i] = scene_dac_ega[e][0];
+            full[3u * (size_t)i + 1u] = scene_dac_ega[e][1];
+            full[3u * (size_t)i + 2u] = scene_dac_ega[e][2];
+        }
+        if (check(s_fnv(full, sizeof full) == 0xf493a475u,
+                  "scene: dac fnv")) return 1;
+    }
+
+    /* Bit expand: mask 0xF0 -> first 4 fg then 4 bg. */
+    {
+        u8 plane[40];
+        u8 out[320];
+        memset(plane, 0, sizeof plane);
+        plane[0] = 0xF0;
+        scene_expand_bits(plane, out, 1, 9, 2);
+        for (x = 0; x < 4; x++) {
+            if (check(out[x] == 9, "scene: expand fg")) return 1;
+        }
+        for (; x < 8; x++) {
+            if (check(out[x] == 2, "scene: expand bg")) return 1;
+        }
+    }
+
+    /* File vectors over the 10 captures; SKIP as a block when absent. */
+    {
+        char name[64];
+        FILE *f;
+        snprintf(name, sizeof name, "%s/staging.bin", s_scenes[0]);
+        f = open_render_file(name);
+        if (!f) {
+            selftest_skip("scene file vectors (staging/AC00/DAC)",
+                          "/mnt/data/opencode/renders/<scene>/");
+        } else {
+            fclose(f);
+            for (t = 0; t < 10; t++) {
+                size_t n;
+                /* Staging round-trip must be byte-exact. */
+                snprintf(name, sizeof name, "%s/staging.bin", s_scenes[t]);
+                f = open_render_file(name);
+                if (!f || fread(s_stage, 1, sizeof s_stage, f) !=
+                    sizeof s_stage) {
+                    if (f) fclose(f);
+                    fprintf(stderr, "selftest: scene: cannot read %s\n", name);
+                    return 1;
+                }
+                fclose(f);
+                scene_unpack(s_stage, s_px);
+                scene_pack(s_px, s_stage2);
+                if (check(memcmp(s_stage, s_stage2, sizeof s_stage) == 0,
+                          "scene: staging round-trip")) return 1;
+                /* Spot: map/hospital staging head nibble is 7 (light gray
+                 * fill 0x77); armor head is 0xCC; lube head is 0x55. */
+                if (check(s_stage[0] == 0x77 || s_stage[0] == 0xCC ||
+                          s_stage[0] == 0x55, "scene: staging head")) return 1;
+                /* File-backed perturbation on scene 0's real bytes: flip
+                 * one staging byte in a COPY; only its tile may change. */
+                if (t == 0) {
+                    int diff = 0, dtx = -1, dty = -1;
+                    memcpy(s_stage2, s_stage, sizeof s_stage);
+                    /* ^0xFF always changes both nibbles (2 pixels). */
+                    s_stage2[100] ^= 0xFF;
+                    scene_unpack(s_stage, s_px);
+                    scene_unpack(s_stage2, s_px2);
+                    for (y = 0; y < 200; y++) {
+                        for (x = 0; x < 320; x++) {
+                            if (s_px[y * 320 + x] != s_px2[y * 320 + x]) {
+                                diff++;
+                                dtx = x / 16;
+                                dty = y / 16;
+                            }
+                        }
+                    }
+                    /* Byte 100 = pixels 200,201 = (x 200..201, y 0):
+                     * tile (12,0). */
+                    if (check(diff == 2, "scene: file perturb 2px")) return 1;
+                    if (check(dtx == 12 && dty == 0,
+                              "scene: file perturb tile")) return 1;
+                }
+                /* DAC-mapped a000 top must equal the screenshot PPM top. */
+                snprintf(name, sizeof name, "%s/a000.bin", s_scenes[t]);
+                f = open_render_file(name);
+                if (!f || fread(s_a000, 1, sizeof s_a000, f) !=
+                    sizeof s_a000) {
+                    if (f) fclose(f);
+                    fprintf(stderr, "selftest: scene: cannot read %s\n", name);
+                    return 1;
+                }
+                fclose(f);
+                snprintf(name, sizeof name, "%s/screenshot.ppm", s_scenes[t]);
+                f = open_render_file(name);
+                if (!f) {
+                    fprintf(stderr, "selftest: scene: cannot read %s\n", name);
+                    return 1;
+                }
+                n = fread(s_ppm, 1, sizeof s_ppm, f);
+                fclose(f);
+                {
+                    /* P6 header ends at "255\n"; pixels follow. */
+                    size_t h = 0, k = 0;
+                    int ok = 0;
+                    for (h = 0; h + 4 < n; h++) {
+                        if (s_ppm[h] == '2' && s_ppm[h + 1] == '5' &&
+                            s_ppm[h + 2] == '5' && s_ppm[h + 3] == '\n') {
+                            h += 4;
+                            ok = 1;
+                            break;
+                        }
+                    }
+                    if (check(ok && n - h >= SCENE_A000_LEN * 3u,
+                              "scene: ppm shape")) return 1;
+                    for (k = 0; k < SCENE_A000_LEN; k++) {
+                        u8 e = scene_dac_idx[s_a000[k]];
+                        if (check(s_ppm[h + 3u * k] == scene_dac_ega[e][0] &&
+                                  s_ppm[h + 3u * k + 1u] ==
+                                      scene_dac_ega[e][1] &&
+                                  s_ppm[h + 3u * k + 2u] ==
+                                      scene_dac_ega[e][2],
+                                  "scene: dac top-frame")) return 1;
+                    }
+                }
+                /* AC00 menu block [0,2940): identical across all scenes
+                 * except hospital_exit's single blink bit (byte 2930:
+                 * 0x0F vs 0x0A, documented dynamic bit). */
+                snprintf(name, sizeof name, "%s/ac00.bin", s_scenes[t]);
+                f = open_render_file(name);
+                if (!f || fread(s_ac00, 1, sizeof s_ac00, f) !=
+                    sizeof s_ac00) {
+                    if (f) fclose(f);
+                    fprintf(stderr, "selftest: scene: cannot read %s\n", name);
+                    return 1;
+                }
+                fclose(f);
+                if (t == 0) {
+                    memcpy(s_base, s_ac00, sizeof s_base);
+                } else {
+                    size_t k;
+                    for (k = 0; k < 2940u; k++) {
+                        int dyn = (t == 3 && k == 2930u);
+                        if (s_ac00[k] == s_base[k])
+                            continue;
+                        if (dyn && s_ac00[k] == 0x0A && s_base[k] == 0x0F)
+                            continue;
+                        fprintf(stderr,
+                            "selftest: scene: menu byte %u differs "
+                            "(scene %s)\n", (unsigned)k, s_scenes[t]);
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /* Perturbation: flip one staging byte in a COPY; the unpacked render
+     * must change in exactly the 2 pixels of that byte, inside one tile.
+     * In-code vector first (synthetic buffer). */
+    {
+        int diff = 0, dtx = -1, dty = -1;
+        memset(s_stage, 0x11, sizeof s_stage);
+        scene_unpack(s_stage, s_px);
+        memcpy(s_stage2, s_stage, sizeof s_stage);
+        s_stage2[5000] ^= 0xFF;
+        scene_unpack(s_stage2, s_px2);
+        for (y = 0; y < 200; y++) {
+            for (x = 0; x < 320; x++) {
+                if (s_px[y * 320 + x] != s_px2[y * 320 + x]) {
+                    diff++;
+                    dtx = x / 16;
+                    dty = y / 16;
+                }
+            }
+        }
+        /* Byte 5000 = pixels 10000,10001 = (x 80..81, y 31): tile (5,1). */
+        if (check(diff == 2, "scene: perturb 2px")) return 1;
+        if (check(dtx == 5 && dty == 1, "scene: perturb tile")) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     u32 frames = 0;
@@ -727,6 +1191,11 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--workdir")) { i++; continue; }
         else if (!strcmp(argv[i], "--selftest")) return selftest();
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) return combat_shot_cli(argv[++i]);
+        else if (!strcmp(argv[i], "--render-scene") && i + 2 < argc) {
+            const char *dir = argv[++i];
+            const char *out = argv[++i];
+            return scene_render_capture(dir, out);
+        }
         else { usage(argv[0]); return 2; }
     }
 
