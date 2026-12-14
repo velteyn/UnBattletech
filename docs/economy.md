@@ -127,3 +127,52 @@ scripted bytes into map movement.
   to `D370` (**`+=`, not a deduction** — Reko `fn0DAB_094B`). A fee would subtract;
   this reads like a payout/award path whose trigger condition is not yet mapped.
   Do not model as a fee.
+
+## Session 2026-12-14 — full transaction matrix on fresh boot (all @1cr, flat in/out)
+
+Fresh boot → adapter 3 → ComStar via table-staging (unit0 := slot-2 words
+`0x0C66/0xC014`, `0x406A[0]=1`, step E; `wD55C` fired first try). Every trade below
+read back from `D370/D374/D378/D37C` immediately after confirm — wealth stayed
+exactly 50 through the whole matrix (conservation: every credit accounted for).
+
+- **Buy 5 DefHes:** 50→45, D374 0→5. **Sell 5:** 45→50, D374→0. Exact, no fee.
+- **Buy 1 NasDiv:** 50→49, D378→1. **Sell 1:** 49→50, D378→0. Symmetry holds —
+  all shares cost/redeem **1 cr**; no price movement in either session.
+- **Overbuy clamp:** asked 99 with 50 cr → filled 50 (credits 0, D374 50) with
+  `You don't have that much, but you invest all that you do have.` + normal
+  confirm. No error path — clamp, not reject.
+- **Broke gate:** Buy with 0 cash → `You need some cash in your C-bill account
+  before you can buy stock.` (no picker at all).
+- **Wrong-stock sell:** `You can't sell any stock you don't own!` (selling
+  NasDiv at 0 holdings). Sell picker **defaults to NasDiv (row 1)** while Buy
+  defaults to DefHes (row 0) — the asymmetry that produced the earlier +1
+  misnavigation sells.
+- **Bottom-line model (kills the wealth-display theory):** `C-bill account: N`
+  on buy/sell screens is an **entry-cash snapshot, not re-rendered after the
+  debit** — buy-5 shows 50 while live C-Bills reads 45; overbuy shows 50 vs 0;
+  NasDiv buy shows 50 vs 49; NasDiv sell `Stock account: 1` vs live 0 (4
+  independent stale reads). Left-panel `C-Bills:` is live. Same-label account
+  screen top (`C-bill account: 0` at 0 cash) is live — two different render
+  paths, one stale (transaction screens) one live (account screen).
+- **`Stock account: N`** = per-stock holdings at screen entry (50/5/1 observed).
+- **Fresh-boot determinism:** Price `0x0C20/0x0C45/0x0C0F`, PC
+  `0xC02C/0xC014/0xC06D`, Trend 99/81/53, `D55D` (+5=150, +14=146), threshold
+  `D33F/340` = 50 — **byte-identical to the Oct-14 session**. Table seeding is
+  deterministic per fresh boot, not visit-driven.
+- **Prospectuses:** all three screenshotted (`comstar_prospectus` DefHes,
+  `comstar_prospectus_nasdiv`, `comstar_prospectus_bakphar` under
+  `/mnt/data/opencode/renders/`) + BLD text blocks mapped in
+  `json/COMSTAR.BLD.json` (Defiance ~122–173 incl. ratio 2.19, Nashan ~179–212,
+  Baker ~222–252). Prospectus dismiss (Space) returns straight to the account
+  menu. Confirm wordings: buy `You have invested a total of N in X…balance…N`,
+  sell `You have sold a total of N at X stock…balance…0`.
+- **BLD wiring:** `06` after both `bill ceeownt:` and `Current investments:`
+  labels (credits + list), `07` buy / `08` sell, `0c` close; `JUMP_INDEXED`
+  menu `0x0B` = Change/Review/Leave (targets `034A/038A/08D6`), `0x07` =
+  Buy/Sell/Cancel (targets `0380/0385/02CD`). Exit via Leave ComStar → map.
+- **Tooling caution:** BDA-held keys can auto-repeat (one Down double-stepped
+  DefHes→BakPhar past NasDiv); single keys + screenshot verify each step.
+
+Still open: any share price ≠ 1 (never observed — the "market" may be
+flavor-only with flat pricing); allowance tick live fire (wealth never dropped
+below 50 this session); −6/+6 (not observed; conservation held throughout).
