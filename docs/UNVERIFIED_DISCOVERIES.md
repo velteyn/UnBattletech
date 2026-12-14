@@ -143,9 +143,9 @@ Attempts to reach combat for a **live** confirmation of the combat segment (see 
 - **No separate main menu is observed.** Boot goes title → copyright + "Is this your first time
   playing BattleTech? Yes/No" → gameplay. The game starts (or continues) automatically.
 - **A fresh boot (all `GAME*` saves removed) starts in the Pacifica Training School city** with
-  character `Jason` and a **starting balance of 50 cr** (display-verified 2026-11-05 on the world
-  map; re-verified at ComStar Oct-14 and Dec-14 — supersedes the old "~20") that ticks up by +15
-  while wealth stays under 50 (`D33F/340` threshold) — the
+  character `Jason` and a **starting balance of 20 cr** (`tD370 = 0x14` in new-game init
+  `fn0800_4DC7`, Reko `UNBTECH_0800.c:5427`) that ticks up by +15 while wealth stays under 50,
+  settling at the 50 cap (live chain 2026-12-14: 35 at map entry = 20 + first tick → 50) — the
   walkthrough confirms this: *"Every five minutes or so your account is boosted by fifteen credits as
   your parents send you more allowance."* So the docs' **`NEW_GAME_INIT` = 1500 cr is WRONG**; the real
   new-game start is 50 cr + allowance ticks while under the cap. (Docs corrected.)
