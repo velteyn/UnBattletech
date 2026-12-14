@@ -143,10 +143,12 @@ Attempts to reach combat for a **live** confirmation of the combat segment (see 
 - **No separate main menu is observed.** Boot goes title → copyright + "Is this your first time
   playing BattleTech? Yes/No" → gameplay. The game starts (or continues) automatically.
 - **A fresh boot (all `GAME*` saves removed) starts in the Pacifica Training School city** with
-  character `Jason` and a **small starting balance (~20) that ticks up by +15 periodically** — the
+  character `Jason` and a **starting balance of 50 cr** (display-verified 2026-11-05 on the world
+  map; re-verified at ComStar Oct-14 and Dec-14 — supersedes the old "~20") that ticks up by +15
+  while wealth stays under 50 (`D33F/340` threshold) — the
   walkthrough confirms this: *"Every five minutes or so your account is boosted by fifteen credits as
   your parents send you more allowance."* So the docs' **`NEW_GAME_INIT` = 1500 cr is WRONG**; the real
-  new-game start is a low balance + allowance ticks. (Docs corrected.)
+  new-game start is 50 cr + allowance ticks while under the cap. (Docs corrected.)
 - **Combat was not reachable this session**: random encounters did not fire (state array all zero →
   encounter mask unset), and entering the training building was not achieved (world-map `(26,5)` is a
   *local-map* coordinate; the world-map building tile for the training center wasn't located).
@@ -164,7 +166,9 @@ Per `docs/walkthrough/bt-walkthrough-1.md`: at the start you are in the **Pacifi
 *"opposite the Citadel"*, with **Comstar next door** (the stock market) and the **barracks to your far
 left**; southeast of the barracks is the Mech training center. Other buildings: Weapons, Armor, Lounge,
 Mechit-Lube. The stock market is also active in the other cities.
-`fn1CD3` case **0x07** is the COMSTAR stock-market handler (INVEST strings at `DS:0x4B3B`, shown via `1CD3:0734+`); `fn0800_35D3` is the **Save Game** handler (shows `"Save Game:\rOne..."` at `DS:0x673`), and `fn0800_32B3` is **Load Game** (shows `"Load Game:\rOne..."` at `DS:0x5C7`). Corrected 2026-11-05 (was: case 0x05 = stock via 35D3).
+`fn1CD3` shop cases run the COMSTAR market with a stock strategy (not a ComStar-specific case):
+`0x06` display, **0x07** bulk buy at 1 cr/unit (INVEST strings at `DS:0x4B3B`, shown via `1CD3:0734+`),
+`0x08` bulk sell, `0x0C` close; `fn0800_35D3` is the **Save Game** handler (shows `"Save Game:\rOne..."` at `DS:0x673`), and `fn0800_32B3` is **Load Game** (shows `"Load Game:\rOne..."` at `DS:0x5C7`). Corrected 2026-11-05 (was: case 0x05 = stock via 35D3); shop-case framing corrected 2026-12-14 (was: "case 0x07 is the COMSTAR handler").
 
 **Reaching it live (VERIFIED 2026-09-28)**: COMSTAR is entered on the **start map** (a city/local map,
 not the world map). The buildings are joined by a road: walk **east along y=12** to the road's east end

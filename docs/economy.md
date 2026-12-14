@@ -93,11 +93,16 @@ scripted bytes into map movement.
   resolved 2026-10-14: both **+1s were the operator's own misnavigated sells** (reproduced:
   unintended Sell-confirm = credits +1 with DefHes −1; isolated sells exact). **−6 and +6 stay
   unexplained**, one occurrence each inside heavy menu-wandering windows — never under isolation,
-  never while idle-flat (6–10 min). Ruled out: timers, invest-cancel, prospectus, esc, torn reads
+  never while idle-flat (6–10 min). Partial execution 2026-12-14: fresh-boot session with a
+  credit+holdings read after EVERY confirm across a 10-trade matrix (buy/sell/clamp/gates) —
+  wealth conserved at exactly 50 throughout, −6/+6 unobserved. Per-keystroke granularity (the
+  decisive isolation for menu-wandering side effects) is still open. Ruled out: timers,
+  invest-cancel, prospectus, esc, torn reads
   (doubled reads stable), allowance. No SUB-6/ADD-6 credit path exists in any segment (known fees:
   4/9/320/12C/C8). Candidates: (a) unseen menu side effect, (b) Spice86 glitch (cannot rule out —
-  but with both +1s explained, no confirmed glitch instance remains). Decisive next test:
-  fresh-boot session with a credit read after EVERY keystroke.
+  but with both +1s explained, no confirmed glitch instance remains). Remaining isolation:
+  fresh-boot session with a credit read after EVERY keystroke (per-keystroke granularity —
+  today's matrix read after every confirm, not every key).
 - **Per-keystroke watch resumed 2026-10-14 (3 clean samples):** from the live ComStar
   session (credits=22, DefHes=23/NasDiv=5/BakPhar=0, wealth=50 = allowance cap,
   stock table + finance block byte-identical to the earlier session) sent

@@ -629,7 +629,7 @@ Line 384: `C618[bD314] += 1` — this increments the value in C618. If C618 stor
 **Case 0x07 — Bulk buy at 1 credit/unit**
 ```
 quantity = fn1543_0CDE()  // digit input → uint32
-if (quantity > tD370) quantity = tD370  // cap to credits
+if (quantity > tD370) quantity = tD370  // cap to credits (live-confirmed 2026-12-14: asked 99 @50cr → filled 50)
 aD374[sel] += quantity    // player receives items
 tD370 -= quantity          // player pays quantity credits
 ```
@@ -641,6 +641,9 @@ if (quantity > aD374[sel]) quantity = aD374[sel]  // cap to owned
 aD374[sel] -= quantity     // player loses items
 tD370 += quantity           // player receives quantity credits
 ```
+(Live matrix 2026-12-14: buy 5/sell 5 DefHes + buy 1/sell 1 NasDiv all exact @1cr; zero-holding
+selection errors pre-quantity — *"You can't sell any stock you don't own!"* — matching the
+broke-buy pre-picker gate; oversell-clamp itself decoded-not-live-tested. See `docs/economy.md`.)
 
 #### fn1543_0CDE — Numeric Input Function
 
