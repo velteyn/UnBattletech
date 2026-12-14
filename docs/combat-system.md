@@ -742,6 +742,20 @@ else (column ≥ 2):
 The class byte `ES:[SI + 0x2EE4]` (record `+0x0C`) is **read-only during combat** — the code only
 tests bit 7 and compares the low bits.
 
+**091D-path exit for bit-7 records (mapped 2026-12-14, live-verified):** the gate above is
+`09F1–0A12`, and its bit-7 branch is `0A03: je 0A08 / 0A05: jmp 0CD3` — a record with bit 7 set
+fired from a 091D-slot attacker (0–3/12–15) exits the per-shot loop **before** the to-hit roll:
+sequence = hitloc `0971` (1×2D6, consumed) → `09F1` index → `09FD` test → `0CD3` wrap-up
+(presentation `12C7`, no 1DAB message, no damage — verified: dr1's Rifle/Crossbow silent shots
+consume exactly one 2D6 each with zero armor/message effects; dr2 live flag read:
+rec `0x06/0x07/0x08/0x05` flag `0x81` exit, rec `0x0F/0x10/0x11/0x17` flag `0x01` continue,
+rec `0x1E/0x1F` flags `0x03/0x05` → cluster). The middle path has **no** such exit: middle
+flag-`0x80` shots run the `07BA` `19F3` loop (zero draws — no `0x36DB` refs, no far calls in
+proc+callees) then confirm at `07D9` with print + direct damage. So "skip cluster table" means
+*no cluster multiplication on a hit*, not *no to-hit*: 091D bit-7 shots never reach a to-hit.
+Rebuild gap (for the Ring-5 brief): `battle.c` tests `flags >= 2` for cluster — must mask
+(`flag & 0x7F` column; `flag & 0x80` → 091D visuals-only exit), else Rifle/Crossbow wrongly cluster.
+
 Ammo is tracked entirely on the **mech's 125-byte per-unit struct** in segment `0x2A02`:
 
 **Player units (0-3):**
