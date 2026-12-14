@@ -181,3 +181,23 @@ exactly 50 through the whole matrix (conservation: every credit accounted for).
 Still open: any share price ≠ 1 (never observed — the "market" may be
 flavor-only with flat pricing); allowance tick live fire (wealth never dropped
 below 50 this session); −6/+6 (not observed; conservation held throughout).
+
+## Session 2026-12-14 (economy live-CLOSED: BakPhar + oversell clamp; growth tick)
+
+Fresh boot (init 20 + 2 ticks → settled 50, wealth-capped ⇒ tick-free session):
+- **Buy 1 BakPhar @1cr:** 50→49, D37C 0→1. **All three stocks confirmed @1cr**, symmetric.
+- **Oversell clamp:** asked 99 with 1 held → filled 1 (49→50, D37C→0) with
+  `You don't have that much, but you sell all that you do have.` + normal sell confirm.
+  Mirrors the overbuy clamp message. No error path — clamp, not reject.
+- Stale bottom-line now 5× independent (buy-5 50/45, overbuy 50/0, NasDiv buy 50/49,
+  NasDiv sell 1/0, BakPhar sell 1/0): `C-bill account:` = entry-cash snapshot,
+  left `C-Bills:` live. `Stock account:` = per-stock holdings at entry.
+- Sell picker defaults NasDiv (row 1), Buy defaults DefHes (row 0) — re-confirmed.
+- Flat in/out: 50/0/0/0. Emulator paused on MAP1 outside ComStar.
+- **Growth tick (GAME5 save, same day):** NasDiv D378 16451 → 18278 walking, untouched
+  credits, finance byte +14 146→0 — exactly ×100/90 (NasDiv ticker divisor), i.e. the
+  stock-growth branch fired at wealth 16508 >> threshold 50. This CONTRADICTS the
+  "skip tickers iff threshold ≤ wealth" gating as the growth gate (loop.c carries a
+  DO-NOT-FIX note; needs a Unicorn re-decode of 0800:029F..0448 with nonzero holdings).
+  Also reframes GAME5: its 16451 NasDiv is a legit mid-game portfolio, not scratch
+  clobbering (D374/D37C stayed 0/0 through two battles + walks).

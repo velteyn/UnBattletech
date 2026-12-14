@@ -141,6 +141,17 @@ void phase_economy(void)
     /* 0800:0348: wealth = D370+D372 + D374+D376 + D378+D37A + D37C+D37E
      * (three adc-chained u32 adds; plain u32 + wraps identically). */
     wealth = g.credits + g.holdings[0] + g.holdings[1] + g.holdings[2];
+    /* LIVE CONTRADICTION 2026-12-14 (GAME5 save, map walking, no battle):
+     * NasDiv holdings D378 16451 -> 18278 = EXACTLY x100/90 (NasDiv ticker
+     * divisor), credits untouched, finance byte +14 146 -> 0 — a stock-
+     * growth tick fired with wealth = 57+16451 = 16508 >> threshold 50.
+     * The "skip tickers iff threshold <= wealth" gate below (decoded
+     * 0800:0358..0377) therefore does NOT gate growth the way modeled
+     * here — the growth path/gating needs a re-decode (Unicorn slice of
+     * 0800:029F..0448 with nonzero holdings + wealth above cap; observe
+     * writes). Do NOT "fix" by deleting the skip: the skip is decoded
+     * bytes; what is OPEN is which branch grows holdings and when.
+     * See docs/WIP.md 2026-12-14. */
     if (g.econ_gate == 0x00) {
         /* First threshold pass (0800:0333..0353): +15 iff threshold > wealth. */
         thr = allowance_threshold();
