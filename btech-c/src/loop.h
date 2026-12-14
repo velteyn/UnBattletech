@@ -5,6 +5,7 @@
 #define BTECH_LOOP_H
 
 #include "types.h"
+#include "battle.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -33,6 +34,36 @@ void phase_render(void);
  * Original: fn1CD3_17C6, fn1E56_03F5, fn1E56_0388, fn0800_1A13/4DC7
  * (runs when w014A == 0 || w01A8 != 0). */
 void phase_bld(void);
+
+/* Combat phase (harness-gated: returns immediately unless
+ * g.encounter_pending is set, the latch the timer-block encounter roll
+ * 0800:0287..02B5 raises). When set: builds a BattleState via
+ * battle_setup_story from the staged story bytes, runs the staged
+ * scripted orders (default all HOLD when unstaged) round by round until
+ * one side is stripped or has fled (harness cap 64 rounds; AI targeting
+ * is a separate open work order — orders are caller-staged, never
+ * invented here), battle_wrap_up by outcome (fled -> ELUDE which skips,
+ * else VICTORY which restores armor from max; both live-verified), then
+ * clears the latch. Deterministic: consumes the g RNG bytes as the
+ * battle roller and writes them back. The last battle + round count are
+ * kept for HARNESS audit (loop_combat_last/loop_combat_rounds).
+ * Original: fn183B_000A (combat init) + 1000:458C (combat loop shape);
+ * trigger latch 0800:0287..02B5. */
+void phase_combat(void);
+
+/* HARNESS staging for phase_combat (not ported behavior): copy 8 story
+ * slots (stride bytes each; only the first BATTLE_STORY_STRIDE bytes per
+ * slot are kept) / the 24 scripted orders. Pass NULL to clear back to
+ * unstaged (empty story / all HOLD). Story + orders persist across
+ * phase_combat calls until restaged. */
+void loop_stage_combat_story(const u8 *story, size_t stride);
+void loop_stage_combat_orders(const BattleOrder orders[BATTLE_UNITS]);
+
+/* HARNESS audit of the last phase_combat run (not ported behavior):
+ * the final battle state + rounds executed (0 when the latch was
+ * clear). */
+const BattleState *loop_combat_last(void);
+int loop_combat_rounds(void);
 
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */

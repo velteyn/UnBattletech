@@ -16,6 +16,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 |---|---|---|
 | Rings 0–3 (loop, timer/economy, RLE, border dispatch, 1CB8, 24D7, 0163 XLAT) | done | `--selftest` green incl. live vectors + perturbations |
 | `tools/playtest/corpus/shots-v1.json` | 72 records (68 rule + 4 live) | `replay_corpus.py check` + `combat_diff.py` green, negative controls green |
+| Ring 5 combat (DG order + 0x80 exit + tail/kick/middle paths + loop latch; dr1 round replays exact, 17 draws) | done 2026-12-14 | `./build/btech-c --selftest` green (V1-V6 + perturbations) + `replay_corpus`/`combat_diff` 84/84 |
 | Ring 5a combat core (rng/die/2d6/hitloc/kick/cluster/damage/TN/weapons+skew) | done | `--shot` CLI + `combat_diff.py` 72/72 |
 | Open T3 items (carried, not blocking) | halve trigger (sar/08xx scratch-side hypothesis); draw-order pinning; slot-swap timing; phantom hits D3; E5 per-shot refuted→per-battle | recorded in corpus notes + `docs/WIP.md` |
 

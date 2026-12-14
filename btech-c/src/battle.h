@@ -26,6 +26,8 @@
 #define BATTLE_FOG_W 24
 #define BATTLE_STORY_STRIDE 0x7D /* 125 B story slots (Eq_107947) */
 #define BATTLE_NO_TARGET 0xFF    /* FIRE order: pick nearest enemy */
+#define BATTLE_MID_HITLOC_DEFAULT 0x11 /* staged middle-path hitloc default
+                                        * (original source OPEN) */
 
 /* Mirrors CombatPhase (Godot CombatTypes.cs): Init/UnitLoop/Movement /
  * Targeting/ToHit/Fire/PostFire/HeatDissipation/Complete. */
@@ -83,6 +85,13 @@ typedef struct {
     u8 link;               /* hitloc link byte (defender-staged; source open) */
     u8 link_base;          /* link table base ([BP-96]; corpus: 0x11) */
     u8 link_fallback;      /* FF-link alternate (corpus: 0x15) */
+    u16 tn_scratch;        /* caller-staged 092E >>3 scratch addend (OPEN:
+                            * source byte unmodeled; default 0). Added to
+                            * the TN draw-free. */
+    u8 mid_hitloc;         /* caller-staged middle-path damage location
+                            * (0x11..0x1B story offset; original source
+                            * OPEN — document only; default
+                            * BATTLE_MID_HITLOC_DEFAULT). Never rolled. */
 } BattleUnit;
 
 /* One scripted order, indexed by unit slot in battle_run_round. */
@@ -93,18 +102,44 @@ typedef struct {
     u8 range;            /* scripted engage range (Manhattan); over -> step */
 } BattleOrder;
 
-/* Single-shot dice audit trail (draw order: TN 2d6 -> hitloc 2 dice ->
- * cluster 2d6 only when flags>=2; cf. OPEN draw-census note in battle.c). */
+/* Single-shot dice audit trail. Draw order is the verified per-shot order
+ * (live 2026-12-14, supersedes everything older): 091D path = hitloc 2D6
+ * -> [kick raw + override] -> [cluster 2D6 iff (flag&0x7F)>1] -> to-hit
+ * 2D6 -> [tail 2D6 on gated miss]; middle path = confirm 2D6 only
+ * (+ [tail 2D6 on gated miss]). TN itself is draw-free. */
 typedef struct {
     int hit;
     u16 tn;
     u8 d_tn[2];
     u8 d_hit[2];
     u8 d_clu[2];
+    u8 d_tail[2];   /* tail 2D6 dice (valid iff tail_fired) */
     u8 hitloc;
     u16 damage;
     int killed;
+    int exited;     /* 0x80 silent-shot exit (091D bit-7 path): no to-hit,
+                     * no message, no damage. Consumed exactly hitloc 2D6
+                     * (+ raw if kick). */
+    int path091d;   /* 1 = 091D path (attacker slot 0-3/12-15), 0 = middle */
+    int tail_fired; /* tail 2D6 consumed (miss + gate all-set) */
+    u8 kick_raw;    /* kick raw 0BC0 draw (valid iff widx==0x20, 091D only) */
+    u8 kick_quot;   /* kick idiv-5 quotient (link/5; OPEN: exact dividend
+                     * source is presentation-side — tables_bench K-slice
+                     * pins quotient=linkbyte/5; modeled here as the
+                     * defender effective link / 5). Draw-free, feeds
+                     * presentation only. */
 } BattleShot;
+
+/* Tail-gate scratch inputs (all unmodeled bytes are OPEN). The tail
+ * (1465:1E46 2D6, inside the 1E46 proc) fires on a MISS only when all three
+ * hold: scratch_nz != 0 AND weapon record index in {0x0B,0x10,0x11,0x12}
+ * AND range word in [0x10,0x3F]. MG records (0x17/0x08) are byte-proven
+ * tail-incapable (never in the weapon set). NULL or zeroed -> no tail, so
+ * a future slice can drive the gate without touching this path. */
+typedef struct {
+    u8 scratch_nz; /* nonzero = first scratch condition met (OPEN) */
+    u16 range;     /* range word; tail needs 0x10..0x3F */
+} BattleTailGate;
 
 /* Mirrors CombatState (Godot CombatState.cs): twin fog grids, 24 slots,
  * phase + kill-chain state. Segments are caller-managed (weapons table is
@@ -147,18 +182,50 @@ int battle_nearest_enemy(const BattleState *b, int slot);
  * collision, no fog writes — original approach/collision open, C2). */
 void battle_move_toward(BattleState *b, int slot, int tx, int ty);
 
+/* 091D-path predicate (attacker slot dispatch).
+ * Original: 1465:0743-0758 (thresholds 4/0x0C/0x10): slot<4 -> 091D;
+ * 12<=slot<=15 -> 091D (jmp 091D); else (4-11, 16+) -> middle path. */
+int battle_is_091d_slot(int slot);
+
 /* Resolve one shot attacker->target with weapon record weapons[widx].
- * Drives phases TARGETING/TOHIT/FIRE/POSTFIRE. Hit rule: hit iff
- * (d1+d2) >= tn — read exactly off replay_corpus check_shot, which flags
- * (sum(tn_roll) < tn) != (not hit), i.e. sum<tn ⟺ miss. Dice order:
- * TN 2d6, then hitloc 2 dice (link row via combat_link_row), then cluster
- * 2d6 iff flags>=2 (combat_cluster_total), then combat_apply_damage
- * (full record dmg, saturate; crits/aux/structure OPEN). Kills via
- * battle_mark_kill_if_stripped. Draw-order vs the t3 census (A9) is OPEN:
- * this order is the one implemented; deviation risk noted in battle.c. */
+ * Exact verified per-shot model (live 2026-12-14, byte-proven from shipped
+ * UNBTECH.exe + live execution traps; supersedes everything older).
+ * 091D path (attacker slot 0-3/12-15), in order: (1) hitloc 2D6
+ * (die+die via combat_rng_2d6 -> row via combat_link_row -> combat_hitloc;
+ * no TN involved yet); (2) kick iff widx==0x20: one raw combat_rng_next,
+ * override via combat_kick_override + idiv-5 quotient into kick_quot
+ * (OPEN dividend note in BattleShot; presentation only, draws nothing);
+ * (3) si = 0x11*widx, test record flag bit 7: SET -> EXIT immediately
+ * (original 0A03/0A05 jmp 0CD3 wrap-up; exited=1): consumed exactly the
+ * hitloc 2D6 (+ raw if kick); NO to-hit roll, NO message, NO damage
+ * (silent-shot path; live Rifle/Crossbow/Pistol/human-MG records flag
+ * 0x81); (4) else col = flag&0x7F (CRITICAL: mask first — a 0x81 Rifle
+ * must NOT cluster): col<=1 -> single-shot (record dmg, NO cluster draw);
+ * else cluster 2D6 -> combat_cluster_total(table, dmg, col, d1, d2) with
+ * the MASKED col; (5) to-hit 2D6 AFTER hitloc/cluster dice (CRITICAL
+ * order fix — TN first was wrong); TN = combat_target_number_ex(...,
+ * attacker slot) + attacker tn_scratch (092E >>3 term; scratch source
+ * OPEN, default 0; TN value draw-free); hit iff roll >= TN; (6) hit ->
+ * combat_apply_damage (FULL record dmg, saturate; live rule) + kill
+ * marking; miss -> tail check, no damage.
+ * Middle path (slots 4-11/16+), in order: (1) NO hitloc dice (the
+ * 0781-07D6 19F3-loop for flag&0x80 runs zero RNG draws — statically
+ * proven; modeled as no-op); (2) confirm 2D6 (TN-roll position):
+ * miss -> tail check; hit -> FULL record damage (no cluster) to the
+ * caller-staged target mid_hitloc (original source OPEN — document only;
+ * default per scenario; never roll dice for it) + kill marking.
+ * Tail (BOTH paths, miss ONLY): fires iff tail && tail->scratch_nz &&
+ * widx in {0x0B,0x10,0x11,0x12} && tail->range in [0x10,0x3F]: consumes
+ * exactly one extra 2D6 (tail_fired=1, dice in d_tail; the [5,9]-skip vs
+ * 27C9-call branch + position call are presentation/position, OPEN —
+ * unmodeled beyond the dice). NULL or zeroed tail -> no tail.
+ * Hit rule: hit iff (d1+d2) >= tn — read exactly off replay_corpus
+ * check_shot. Drives phases TARGETING/TOHIT/FIRE/POSTFIRE.
+ * HARNESS guards: bad slots or widx>=33 return a zeroed shot. */
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
-                            const CombatWeapon *weapons);
+                            const CombatWeapon *weapons,
+                            const BattleTailGate *tail);
 
 /* All-zero armor -> alive=0 + kill-chain bump. SIMPLIFIED kill rule: the
  * real cleanup (0EC0 roster scan + fog writes + destroyed markers, A6) is
@@ -185,10 +252,18 @@ int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
 
 /* In-code vectors from live observations (ground truth; corpus
  * transcription stays with the primary — vectors here are in-code only):
- * (a) nat_r1 ML text->rec 0x10 dmg 5 -> RRT loc10 (0x1B) 20->15;
- * (b) srm nat_r2 SRM2 text->rec 0x1D dmg 2 flag 2 1 hit -> RCT loc9
- * (0x1A) 18->16; (c) elude wrap-up no-restore. Plus setup/move/kill
- * spots and anti-tautology perturbations. HARNESS. Returns 0 green. */
+ * (V1) dr1 5-shot direct sequence (seed {8,198,28}, attacker 12, weapons
+ * [0x17,0x07,0x05,0x17,0x10], TN 8): exact armor (idx0 18, idx4 15) + exact
+ * rng end {106,65,160} (17 draws) + perturbation; (V2) 0x80-exit (Rifle
+ * 0x07: exactly one 2D6, armor untouched) + perturbation; (V3) kick
+ * (0x20: hitloc + 1 raw + override + to-hit, exact rng) + perturbation;
+ * (V4) tail gate (off: no extra dice; on: exactly one extra 2D6; weapon-
+ * set + scratch gating) ; (V5) middle path (slot 5: exactly one confirm
+ * 2D6; hit -> staged mid_hitloc full dmg; miss -> nothing) +
+ * perturbation; (a/b) legacy nat_r1/srm round spots (srm re-pinned to the
+ * corrected hitloc-first order); (c) elude wrap-up no-restore. Plus
+ * setup/move/kill spots and anti-tautology perturbations. HARNESS.
+ * Returns 0 green. */
 int selftest_battle(void);
 
 #endif /* BTECH_BATTLE_H */

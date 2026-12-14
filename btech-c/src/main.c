@@ -60,6 +60,7 @@ static int selftest_ring3(void);  /* HARNESS: defined below selftest */
 static int selftest_xlat(void);   /* HARNESS: defined below selftest */
 static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
+static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -232,6 +233,8 @@ static int selftest(void)
     printf("selftest: OK (ring5a: combat resolution core green)\n");
     if (selftest_battle() != 0) return 1;
     printf("selftest: OK (ring5b: battle scaffold green)\n");
+    if (selftest_loop_latch() != 0) return 1;
+    printf("selftest: OK (ring5: combat phase latch green)\n");
     if (selftest_font() != 0) return 1;
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
     if (selftest_scene() != 0) return 1;
@@ -240,6 +243,109 @@ static int selftest(void)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
                g_selftest_skipped);
+    return 0;
+}
+
+/* --- Ring 5 loop latch (V6): HARNESS (not ported behavior) ---
+ * Stage story+orders, set g.encounter_pending, call phase_combat, assert
+ * the latch clears and the run is deterministic. Story slot 0 -> unit 0
+ * (party), slot 4 -> unit 16 (enemy); both FIRE rec 0x10 at each other
+ * from the staged origin tiles (positions zeroed by setup, range 10
+ * covers). Attacker 0 takes the 091D path, attacker 16 the middle path;
+ * TN fields zeroed -> TN 5 both sides. No FLEE orders -> VICTORY wrap-up
+ * restores armor from max (pins the victory path behind the latch).
+ * Perturbation twin: all-HOLD orders consume no draws and leave armor
+ * pristine (pins that the phase ran the staged battle, not a script). */
+static int selftest_loop_latch(void)
+{
+    static u8 story[8 * BATTLE_STORY_STRIDE];
+    BattleOrder orders[BATTLE_UNITS];
+    const BattleState *last;
+    u8 rng_end[3];
+    u8 arm0_end[BATTLE_LOCS], arm16_end[BATTLE_LOCS];
+    int i, rounds_end;
+    /* Latch clear: phase_combat is a no-op (rounds 0, no draws). */
+    g.encounter_pending = false;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    phase_combat();
+    if (check(loop_combat_rounds() == 0, "v6: clear latch no-op")) return 1;
+    if (check(g.rng_s0 == 8 && g.rng_s1 == 198 && g.rng_s2 == 28,
+              "v6: clear latch no draws")) return 1;
+    /* Stage story: slots 0 (party) + 4 (enemy) occupied, armor/max 20. */
+    memset(story, 0, sizeof story);
+    story[0] = 'W';
+    story[4 * BATTLE_STORY_STRIDE] = 'L';
+    memset(story + 0x11, 20, BATTLE_LOCS);
+    memset(story + 0x56, 20, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 20,
+           BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 20,
+           BATTLE_LOCS);
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    /* Stage orders: cross-fire, everything else HOLD. */
+    memset(orders, 0, sizeof orders);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        orders[i].kind = ORDER_HOLD;
+    orders[0].kind = ORDER_FIRE;
+    orders[0].weapon_stats_idx = 0x10;
+    orders[0].target = 16;
+    orders[0].range = 10;
+    orders[16].kind = ORDER_FIRE;
+    orders[16].weapon_stats_idx = 0x10;
+    orders[16].target = 0;
+    orders[16].range = 10;
+    loop_stage_combat_orders(orders);
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(!g.encounter_pending, "v6: latch cleared")) return 1;
+    if (check(loop_combat_rounds() > 0, "v6: rounds ran")) return 1;
+    if (check(g.rng_s0 != 8 || g.rng_s1 != 198 || g.rng_s2 != 28,
+              "v6: draws consumed")) return 1;
+    last = loop_combat_last();
+    if (check(!last->fled, "v6: victory path")) return 1;
+    if (check(last->units[0].alive && last->units[16].alive,
+              "v6: no kills")) return 1;
+    /* Victory wrap-up restores armor from max (live-verified E4 twin). */
+    if (check(memcmp(last->units[0].armor, last->units[0].maxarmor,
+                     BATTLE_LOCS) == 0 &&
+              memcmp(last->units[16].armor, last->units[16].maxarmor,
+                     BATTLE_LOCS) == 0, "v6: victory restore")) return 1;
+    rounds_end = loop_combat_rounds();
+    rng_end[0] = g.rng_s0; rng_end[1] = g.rng_s1; rng_end[2] = g.rng_s2;
+    memcpy(arm0_end, last->units[0].armor, BATTLE_LOCS);
+    memcpy(arm16_end, last->units[16].armor, BATTLE_LOCS);
+    /* Determinism twin: identical staging -> identical end state. */
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    loop_stage_combat_orders(orders);
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(!g.encounter_pending, "v6: relatch cleared")) return 1;
+    if (check(loop_combat_rounds() == rounds_end, "v6: same rounds"))
+        return 1;
+    if (check(g.rng_s0 == rng_end[0] && g.rng_s1 == rng_end[1] &&
+              g.rng_s2 == rng_end[2], "v6: same draws")) return 1;
+    last = loop_combat_last();
+    if (check(memcmp(last->units[0].armor, arm0_end, BATTLE_LOCS) == 0 &&
+              memcmp(last->units[16].armor, arm16_end, BATTLE_LOCS) == 0,
+              "v6: same armor")) return 1;
+    /* Perturbation twin: all-HOLD orders consume no draws. */
+    memset(orders, 0, sizeof orders);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        orders[i].kind = ORDER_HOLD;
+    loop_stage_combat_orders(orders);
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(!g.encounter_pending, "v6: hold latch cleared")) return 1;
+    if (check(g.rng_s0 == 8 && g.rng_s1 == 198 && g.rng_s2 == 28,
+              "v6: hold no draws")) return 1;
+    last = loop_combat_last();
+    if (check(memcmp(last->units[0].armor, last->units[0].maxarmor,
+                     BATTLE_LOCS) == 0, "v6: hold pristine")) return 1;
+    loop_stage_combat_story(NULL, 0);
+    loop_stage_combat_orders(NULL);
     return 0;
 }
 

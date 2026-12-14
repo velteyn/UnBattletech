@@ -22,7 +22,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       in the original); pinned by `--selftest` (branch/args,
       SI=0xA17F/DI=0x1F74/DX=0 finals, 21600/5400-byte geometry, no strays).
 - [ ] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).
-- [ ] Ring 5 — combat (`19EF`/`1000` systems, driven by `corpus/shots-v1.json`).
+- [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
+      `battle_fire_shot` implements the verified per-shot order (hitloc →
+      [kick raw] → [cluster iff masked col>1] → to-hit; 0x80-record silent
+      exit; miss-only tail gate; middle confirm path by attacker slot) with
+      the dr1 5-shot round replaying EXACT (seed `08c61c` → `6a41a0`, 17
+      draws, armor idx0 20→18 / idx4 20→15). Open: AI targeting (C2), halve
+      (A4), wrap-up detail (A6/A7), scratch/`tn_scratch`/`mid_hitloc` sources.
 - [ ] Ring 6 — sound (trivial beeps last, per project policy).
 
 ## Build & run

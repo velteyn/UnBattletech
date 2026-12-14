@@ -5,8 +5,11 @@
 #include "state.h"
 #include "render.h"
 #include "platform.h"
+#include "battle.h"
+#include "combat.h"
 
 #include <stdio.h>
+#include <string.h>
 
 GameState g;
 
@@ -200,6 +203,109 @@ void phase_bld(void)
 {
 }
 
+/* HARNESS staging for phase_combat (not ported behavior). Persists until
+ * restaged; NULL clears to unstaged. */
+static u8 s_combat_story[8 * BATTLE_STORY_STRIDE];
+static int s_combat_has_story;
+static BattleOrder s_combat_orders[BATTLE_UNITS];
+static int s_combat_has_orders;
+static BattleState s_combat_last;
+static int s_combat_rounds;
+
+void loop_stage_combat_story(const u8 *story, size_t stride)
+{
+    int i;
+    if (!story) {
+        s_combat_has_story = 0;
+        return;
+    }
+    for (i = 0; i < 8; i++) {
+        size_t n = stride < BATTLE_STORY_STRIDE ? stride
+                                                : BATTLE_STORY_STRIDE;
+        memset(s_combat_story + (size_t)i * BATTLE_STORY_STRIDE, 0,
+               BATTLE_STORY_STRIDE);
+        memcpy(s_combat_story + (size_t)i * BATTLE_STORY_STRIDE,
+               story + (size_t)i * stride, n);
+    }
+    s_combat_has_story = 1;
+}
+
+void loop_stage_combat_orders(const BattleOrder orders[BATTLE_UNITS])
+{
+    if (!orders) {
+        s_combat_has_orders = 0;
+        return;
+    }
+    memcpy(s_combat_orders, orders, sizeof s_combat_orders);
+    s_combat_has_orders = 1;
+}
+
+const BattleState *loop_combat_last(void)
+{
+    return &s_combat_last;
+}
+
+int loop_combat_rounds(void)
+{
+    return s_combat_rounds;
+}
+
+/* Count alive non-fled units on a side (harness loop predicate). */
+static int combat_side_up(const BattleState *b, BattleSide side)
+{
+    int i, n = 0;
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        if (b->units[i].alive && !b->units[i].fled &&
+            b->units[i].side == (u8)side)
+            n++;
+    }
+    return n;
+}
+
+/* Combat phase (harness-gated on g.encounter_pending).
+ * Original: fn183B_000A (combat init) + 1000:458C (combat loop shape);
+ * trigger latch 0800:0287..02B5. */
+void phase_combat(void)
+{
+    BattleState b;
+    BattleOrder orders[BATTLE_UNITS];
+    u8 rng[3];
+    int i, rounds = 0;
+    if (!g.encounter_pending)
+        return;
+    battle_init(&b);
+    if (s_combat_has_story)
+        battle_setup_story(&b, s_combat_story, BATTLE_STORY_STRIDE);
+    /* Else: empty battle (no alive units) — terminates immediately. */
+    if (s_combat_has_orders) {
+        memcpy(orders, s_combat_orders, sizeof orders);
+    } else {
+        memset(orders, 0, sizeof orders);
+        for (i = 0; i < BATTLE_UNITS; i++)
+            orders[i].kind = ORDER_HOLD; /* default: hold (OPEN: AI
+                                          * targeting is a separate
+                                          * work order) */
+    }
+    rng[0] = g.rng_s0;
+    rng[1] = g.rng_s1;
+    rng[2] = g.rng_s2;
+    /* Harness round cap 64 (OPEN: the original per-round sequencing past
+     * the strip/flee checks is unmodeled; the cap only guarantees
+     * termination for order sets that never strip, e.g. all HOLD). */
+    while (rounds < 64 && !b.fled && combat_side_up(&b, SIDE_PARTY) > 0 &&
+           combat_side_up(&b, SIDE_ENEMY) > 0) {
+        battle_run_round(&b, orders, rng, combat_weapons);
+        rounds++;
+    }
+    battle_wrap_up(&b, b.fled ? OUTCOME_ELUDE : OUTCOME_VICTORY);
+    g.rng_s0 = rng[0];
+    g.rng_s1 = rng[1];
+    g.rng_s2 = rng[2];
+    s_combat_last = b;
+    s_combat_rounds = rounds;
+    g.encounter_pending = false;
+}
+
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init: fn207F_2FDC(0x30) save context +
  * fn0800_48B7(0x0F) init state machine). */
@@ -213,6 +319,8 @@ void loop_run(void)
         phase_dispatch();
         phase_timer();
         phase_economy();
+        phase_combat(); /* harness-gated: no-op unless the encounter
+                         * roll latched encounter_pending */
         phase_render();
         phase_bld();
         plat_present(g_fb);
