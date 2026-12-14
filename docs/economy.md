@@ -182,7 +182,7 @@ Still open: any share price ≠ 1 (never observed — the "market" may be
 flavor-only with flat pricing); allowance tick live fire (wealth never dropped
 below 50 this session); −6/+6 (not observed; conservation held throughout).
 
-## Session 2026-12-14 (economy live-CLOSED: BakPhar + oversell clamp; growth tick)
+## Session 2026-12-14 (ComStar matrix closed: BakPhar + oversell clamp; growth tick)
 
 Fresh boot (init 20 + 2 ticks → settled 50, wealth-capped ⇒ tick-free session):
 - **Buy 1 BakPhar @1cr:** 50→49, D37C 0→1. **All three stocks confirmed @1cr**, symmetric.
