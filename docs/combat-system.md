@@ -2535,6 +2535,33 @@ overwrite mechanism is unconfirmed (scavenge-code trips vs resumed
 battle). `next_idx` verified sound post-hoc (returns 41/38). Sessions
 spanning a mid-battle scavenge page should snapshot BEFORE pressing
 through wrap-up keys.
+
+### dr7 full reconstruction (2026-12-15 — CLOSED: 29 shots, 25 corpus records, zero D-check failures)
+Third battle, new rig: 4 breakpoints (E=live `0x14E29`/link `0x13659` early compare, Q=0971, C=live `0x1506A`/link `0x1389A` cluster, A=0A47) + C614 records + Verbose. Manual-mode setup (computer=No default) with per-unit Computer handoff; `2 Mechs + 5 humans`. 72 trip snaps (41×Q, 30×A incl. init a00, 1×C, **0×E**) + 14 orphans. Arrival pairing with orphan-skip (pair each non-0x81 q with next a): constancy 27/27, hit⟺roll≥TN 27/27.
+| # | att | weapon | TN | roll | damage |
+|---|-----|--------|----|------|----------|
+| 0 | enemy-12 | SRM2 | 3 | 7 | slot0 idx0 −2 (+c00 cluster roll) |
+| 1 | enemy-13 | MG | 9 | 3 | MISS (clean) |
+| 2 | enemy-13 | ML | 5 | 9 | slot0 idx3 −5 |
+| 3/6/11/16/21/23 | Jason | SL | 7/5/5/4/4/4 | 10/7/7/8/8/7 | slot4/5 −3..−4 each (one two-loc: shot25 omitted hl) |
+| 4/19 | Rex | ML | 2/0 | 6/5 | slot4 idx6 −5 / slot5 idx1 −5 (TN=0 again) |
+| 5/10/15/20/24 | enemy-13 | MG | 6/3/6/3/3 | 11/5/7/6/4 | slot0/1 −2 each |
+| 7 | Jason | LL | 5 | 5 | slot4 idx2 −5 + struct idx2 −3 (=8) |
+| 8 | enemy-12 | Kick | 8 | 7 | MISS (clean; TN 8 not 5) |
+| 9/18 | **QLESS** Jason ML | 2/4 | 9/5 | slot5 idx6 −5 / idx6 −1 + struct idx6 −4 (=5; no 0971) |
+| 12/13 | enemy-12 Kick / enemy-13 ML | 5/3 | 11/11 | slot0 idx2 −4 (=Kick 4) / slot0 idx1 −5 |
+| 22 | enemy-13 | ML | 3 | 5 | slot1 idx4 −5 |
+| 14/17/26/28 | Jason | SL | 4/4/5/4 | 7/7/6/7 | struct-only (HELD OUT ×4) |
+Corpus: 25 dr7 records (`dr7_s00..s27` minus struct-only 14/17/26/28, + 2 qless) → `shots-v1.json` 142→167, `agree 167/167 (D1 0, D2 0, D3 0)`.
+Findings that close threads:
+- **ORPHANS = 0x81-CLASS SILENT SHOTS — CLOSED (14 cases + dr2 t01 retro-explained).** Every unpaired q-trip carries a personal weapon with the 0x80 bit set in table byte `+0x2EE4` (live-verified: Shortbow `0x81`, Crossbow `0x88`, Pistol `0x65`, Rifle `0xF0`; mech weapons all clear). Code path: 0971 executes (hitloc roll), then link `0x1387D` `test es:[si+0x2EE4],0x80` → `jmp 0x13B53` silent exit — no cluster, no tohit, no result, no damage. All 14 target combat-0 (Jason) with SI=0 (infantry firer encoding unmapped). dr2 t01 (Crossbow, 0971-only, no result) was this class all along.
+- **`[BP-0x28]` = TARGET combat slot** (not actor). Map: combat 0→story 0 (Jason), 1→1 (Rex), 12→4, 13→5. Verified on all 27 paired shots (damage slot always matches). Combat≠story for enemies (roster note independently confirmed).
+- **Q-less ×2 more** (shots 9/18, both Jason ML per order+target pattern, siA=272, TN 2/4, full ML-5 accounting). 4 total across dr6/dr7 — always Jason ML, always the second Jason weapon after an LL/SL shot. Mechanism still open (no static path: single caller `fcn.00014D34@0x10C39`, no jumps into 0A47 bypassing 0971; E/C/0971 all silent for them).
+- **Path A (0x13659 early compare) NEVER taken**: 0 E-trips in the only battle with the breakpoint armed. Player infantry on foot (actors 4-11, the burst path) was never fielded — all our pilots mounted; enemy infantry fires via Path B with actor=0 + 0x81 weapons. The E-site's purpose (infantry burst compare?) needs a foot-infantry battle.
+- **TN=0 Rex-ML band hardens** (6th case, shot19 TN 0 roll 5): all TN=0 shots ever observed are Rex ML (dr6 ×5 + dr7 ×1). Mechanism open.
+- **Kick TN varies**: 5,5,5 (dr6) + 5,8 (dr7: shot12 TN 5 hit, shot08 TN 8 miss). The kick override (TN=3 downstream) does not flatten the compare value.
+- Manual-mode UI lesson: order menus replace prologue panels, so q-less attacker attribution is by pattern+target (caveated in records); use full-computer mode for transcript capture.
+- Harness: manual setup needs per-unit Computer handoff (Jason: up×4+enter; Next Unit; Rex: up×2+enter, down×4+Begin); key-wait stalls need space-nudges between drains; snapshot BEFORE wrap-up keys (stall6 clean: 1-byte kill-flag diff only); the 6-human opener fled instantly (1 orphan q00) — re-trigger for real fights.
 ---
 
 ## 23. INFANTRY / SOLDIER COMBAT (personal weapons & armour)

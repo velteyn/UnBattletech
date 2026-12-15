@@ -3141,6 +3141,626 @@
     156
    ],
    "note": "clean miss (roll 2 < TN 5), no damage TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11)."
+  },
+  {
+   "id": "dr7_s00_srm2_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-12",
+   "weapon": "SRM2",
+   "weapon_idx": 29,
+   "tn": 3,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    17,
+    119,
+    129
+   ],
+   "rng_after": [
+    4,
+    129,
+    16
+   ],
+   "note": "armor idx0 -2 = SRM2 1x2 (slot0 Jason; single missile observed) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 17
+  },
+  {
+   "id": "dr7_s01_mgm_miss",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 9,
+   "tn_roll": [
+    3
+   ],
+   "hit": false,
+   "rng_before": [
+    4,
+    129,
+    16
+   ],
+   "rng_after": [
+    176,
+    17,
+    4
+   ],
+   "note": "clean miss (roll 3 < TN 9), no damage TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11)."
+  },
+  {
+   "id": "dr7_s02_ml_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 5,
+   "tn_roll": [
+    9
+   ],
+   "hit": true,
+   "rng_before": [
+    93,
+    32,
+    131
+   ],
+   "rng_after": [
+    197,
+    32,
+    221
+   ],
+   "note": "armor idx3 -5 = ML full (slot0 Jason) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 20
+  },
+  {
+   "id": "dr7_s03_sl_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 7,
+   "tn_roll": [
+    10
+   ],
+   "hit": true,
+   "rng_before": [
+    63,
+    55,
+    81
+   ],
+   "rng_after": [
+    25,
+    234,
+    63
+   ],
+   "note": "armor idx7 -3 = SL full (slot4) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 24
+  },
+  {
+   "id": "dr7_s04_ml_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Rex",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 2,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    140,
+    212,
+    126
+   ],
+   "rng_after": [
+    238,
+    31,
+    152
+   ],
+   "note": "armor idx6 -5 = ML full (slot4) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 23
+  },
+  {
+   "id": "dr7_s05_mgm_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 6,
+   "tn_roll": [
+    11
+   ],
+   "hit": true,
+   "rng_before": [
+    119,
+    63,
+    49
+   ],
+   "rng_after": [
+    75,
+    230,
+    59
+   ],
+   "note": "armor idx4 -2 = MG full (slot0 Jason) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 21
+  },
+  {
+   "id": "dr7_s06_sl_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 5,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    82,
+    152,
+    238
+   ],
+   "rng_after": [
+    129,
+    59,
+    165
+   ],
+   "note": "armor idx4 -3 = SL full (slot4) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 21
+  },
+  {
+   "id": "dr7_s07_ll_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "LL",
+   "weapon_idx": 17,
+   "tn": 5,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    64,
+    119,
+    74
+   ],
+   "rng_after": [
+    10,
+    233,
+    64
+   ],
+   "note": "armor idx2 -5 + struct idx2 -3 = LL 8 split (slot4) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 19
+  },
+  {
+   "id": "dr7_s08_kick_miss",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-12",
+   "weapon": "Kick",
+   "weapon_idx": 32,
+   "tn": 8,
+   "tn_roll": [
+    7
+   ],
+   "hit": false,
+   "rng_before": [
+    192,
+    160,
+    80
+   ],
+   "rng_after": [
+    86,
+    10,
+    0
+   ],
+   "note": "clean miss (Kick roll 7 < TN 8; TN 8 not 5 \u2014 range/mod variance), no damage TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11)."
+  },
+  {
+   "id": "dr7_s09_ml_qless",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 2,
+   "tn_roll": [
+    9
+   ],
+   "hit": true,
+   "rng_before": [
+    86,
+    10,
+    0
+   ],
+   "rng_after": [
+    98,
+    64,
+    26
+   ],
+   "note": "QLESS (no 0971 trip): Jason inferred (order-pattern + target combat-13 = Jason late focus; TN=2 is Rex-like, prologue unavailable in manual-mode UI), armor idx6 -5 = ML full (slot5); siA=272 TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11)."
+  },
+  {
+   "id": "dr7_s10_mgm_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    177,
+    128,
+    53
+   ],
+   "rng_after": [
+    29,
+    6,
+    163
+   ],
+   "note": "armor idx6 -2 = MG full (slot0 Jason) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 23
+  },
+  {
+   "id": "dr7_s11_ml_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 4,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    177,
+    141,
+    197
+   ],
+   "rng_after": [
+    157,
+    184,
+    163
+   ],
+   "note": "armor idx4 -3 + struct idx4 -2 = ML 5 split (slot4) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 21
+  },
+  {
+   "id": "dr7_s12_kick_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-12",
+   "weapon": "Kick",
+   "weapon_idx": 32,
+   "tn": 5,
+   "tn_roll": [
+    11
+   ],
+   "hit": true,
+   "rng_before": [
+    44,
+    70,
+    228
+   ],
+   "rng_after": [
+    209,
+    220,
+    141
+   ],
+   "note": "armor idx2 -4 = Kick 4 (slot0 Jason; TN 5) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 19
+  },
+  {
+   "id": "dr7_s13_ml_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    11
+   ],
+   "hit": true,
+   "rng_before": [
+    209,
+    220,
+    141
+   ],
+   "rng_after": [
+    195,
+    70,
+    139
+   ],
+   "note": "armor idx1 -5 = ML full (slot0 Jason) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr7_s15_mgm_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 6,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    125,
+    92,
+    55
+   ],
+   "rng_after": [
+    206,
+    27,
+    190
+   ],
+   "note": "armor idx0 -2 = MG full (slot0 Jason) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 17
+  },
+  {
+   "id": "dr7_s16_sl_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 4,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    206,
+    27,
+    190
+   ],
+   "rng_after": [
+    214,
+    119,
+    220
+   ],
+   "note": "armor idx1 -3 = SL full (slot4) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr7_s18_ml_qless",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 4,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    150,
+    251,
+    154
+   ],
+   "rng_after": [
+    83,
+    154,
+    211
+   ],
+   "note": "QLESS (no 0971 trip): Jason inferred (prev Jason-LL a18, target combat-13; siA=272), armor idx6 -1 + struct idx6 -4 = ML 5 split (slot5) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11)."
+  },
+  {
+   "id": "dr7_s19_ml_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Rex",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 0,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    133,
+    180,
+    229
+   ],
+   "rng_after": [
+    218,
+    57,
+    80
+   ],
+   "note": "armor idx1 -5 = ML full (slot5); TN=0 (Rex-ML band) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr7_s20_mgm_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    237,
+    114,
+    161
+   ],
+   "rng_after": [
+    126,
+    42,
+    22
+   ],
+   "note": "armor idx2 -2 = MG full (slot1 Rex) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 19
+  },
+  {
+   "id": "dr7_s21_sl_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 4,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    122,
+    223,
+    148
+   ],
+   "rng_after": [
+    3,
+    242,
+    151
+   ],
+   "note": "armor idx5 -3 = SL full (slot5) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 22
+  },
+  {
+   "id": "dr7_s22_ml_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    129,
+    229,
+    47
+   ],
+   "rng_after": [
+    152,
+    82,
+    240
+   ],
+   "note": "armor idx4 -5 = ML full (slot1 Rex) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 21
+  },
+  {
+   "id": "dr7_s23_sl_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 4,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    152,
+    82,
+    240
+   ],
+   "rng_after": [
+    92,
+    94,
+    6
+   ],
+   "note": "armor idx4 -3 = SL full (slot5) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 21
+  },
+  {
+   "id": "dr7_s24_mgm_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    4
+   ],
+   "hit": true,
+   "rng_before": [
+    46,
+    188,
+    12
+   ],
+   "rng_after": [
+    57,
+    129,
+    157
+   ],
+   "note": "armor idx5 -2 = MG full (slot1 Rex) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 22
+  },
+  {
+   "id": "dr7_s25_ll_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "LL",
+   "weapon_idx": 17,
+   "tn": 4,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    57,
+    129,
+    157
+   ],
+   "rng_after": [
+    73,
+    51,
+    167
+   ],
+   "note": "armor idx4 -3 + idx5 -1 + struct idx5 -3 + idx6 -1 = LL two-loc split (slot5; hitloc omitted, multi armor idx) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11)."
+  },
+  {
+   "id": "dr7_s27_sl_hit",
+   "kind": "shot",
+   "source": "live battle 2026-12-15 (GAME5 city map, 2 Mechs + 5 humans; manual setup w/ per-unit computer handoff, Verbose+graphics, trip+regs+RNG+armor+C614 instrumentation, /mnt/data/opencode/dr7/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 4,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    150,
+    66,
+    194
+   ],
+   "rng_after": [
+    58,
+    176,
+    180
+   ],
+   "note": "armor idx2 -3 = SL full (slot5) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
+   "hitloc": 19
   }
  ]
 }
