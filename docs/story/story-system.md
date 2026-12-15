@@ -1057,14 +1057,24 @@ allowance**: the account ticks up by **+15 cr**. **Mechanism decoded 2026-10-14*
   family; cf. the 3-day-cycle note in `engine/viewport.md`.)
 - **Wealth-cap gate** (this is the "finite" mechanism — not a day count): wealth =
   `D370+D374+D378+D37C` dword sum (credits + 3 stock holdings); `fn0800_29F5` builds threshold
-  `DX:AX = ([0xD340]<<8)|[0xD33F]`; **+15 fires iff wealth < threshold** (`ADD [0xD370],15`
-  with carry at `0800:0343`). Live threshold: `D33F/D340 = 32 00` → **cap = 50**
-  (observed: 35→50 fires once, then stops; 55-wealth never fires).
-- **Arena latch**: `D310≠0` (set once in `0FDC:0CFA` when `[3772]≠0`, never cleared in static
-  code) suppresses the allowance and forces the growth path below.
-- **Stock growth** (same block, `0800:037A` loop over 3 stocks): `RNG & mask[0x2A2+i*2]`; zero →
-  base path, else `holdings×100 ÷ divisor[0x2A8+i*2]` via the `3D1C/3D44` math wrappers, plus a
-  BakPhar clamp (`÷4` if `>18000` or `D37E≠0`). Mask/divisor segment TBD (not `0x2A0F`).
+  `DX:AX = ([0xD340]<<8)|[0xD33F]` (machine-proven 2026-12-15: `mov al,[D33F];
+  sub ah,ah` + `mov al,[D340]` + `or` — Reko's `SEQ` rendering was noise);
+  **+15 fires iff wealth < threshold** (`ADD [0xD370],15`
+  with carry at `0800:0343`). Threshold is SAVE-DEPENDENT: `32 00` = 50 at
+  new-game init (observed: 35→50 fires once, then stops; 55-wealth never fires),
+  `B8 0B` = 3000 in the GAME5 save (the progression writer is unmapped).
+- **World-map gate** (machine-proven 2026-12-15, `JNE`-skip at image `0x32B` and
+  `0x35C`): BOTH passes are skipped unless `bD310 == 0`. `bD310` has exactly one
+  writer in the image (`0FDC:1075`, =1 on world-map entry), so the economy block
+  runs only PRE-ENTRY (boot/title/load windows) — never on the live map. (The
+  older "arena latch forces the growth path" wording was inverted: `D310≠0`
+  skips everything.)
+- **Stock growth** (same block, `0800:037A` loop over 3 stocks): `cx = RNG &
+  mask[0x2A8+i*2]` (mask table lives in the MAIN segment `0x3858`, not `0x2A0F`);
+  `cx==0` → `holdings×table ÷ 110`, else `holdings×100 ÷ divisor[0x2A8+i*2]`
+  (live divisors DasDiv 96 / NasDiv 90 / BakPhar 48) via the `3D1C` (u32*=) /
+  `3D44` (u32/=) math wrappers, plus a BakPhar clamp path (`3D6C`) if `D37E≠0`
+  or `D37C>18000` (machine-confirmed branch shape; wrapper internals per Reko).
 - Walkthrough corroboration: *"every five minutes or so… fifteen credits"* (≈256 loop passes),
   *"you may not even be earning any more allowance"* (cap reached).
 
@@ -1074,7 +1084,9 @@ So the core early-game loop is:
 
 > training-center mission (1/day) → **sleep at the barracks** → new day → allowance/salary accrues again → repeat
 
-- Allowance tick: **+15 cr** iff wealth < 50 (threshold bytes `D33F/D340`), every 256 loop passes.
+- Allowance tick: **+15 cr** iff wealth < threshold (bytes `D33F/D340`, 50 at
+  init, 3000 in the GAME5 save), every 256 loop passes — but only while
+  `bD310 == 0` (pre world-map entry; single writer `0FDC:1075`).
 - Day advance: **sleep at the barracks**.
 - Sleep gate: **one training-center mission per day** must be completed first.
 - Live anomalies under isolation (2026-10-14, 10-min no-input sampler running): one-time **−6**

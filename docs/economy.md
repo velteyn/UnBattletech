@@ -59,10 +59,18 @@ assets/liabilities ratio (DefHes 2.19) — no price shown.
 Each tick compares wealth `= tD370 + (tD37C + (dwD374 + dwD378))` (credits +
 all three holdings) against the threshold; if wealth is lower, `tD370 += 0x0F`
 (+15 cr). So the allowance fires while total wealth (not just credits) stays
-under the `0x32`-init threshold — this is the decoded form of the +15 rule
-(story-system §17.11). Re-verify against a live tick before wiring into the
-rebuild (threshold source `bD33F/bD340` is written once at new-game; mid-game
-writes, if any, are open).
+under the threshold — this is the decoded form of the +15 rule
+(story-system §17.11). Machine-verified 2026-12-15 (r2 disasm at image
+0x329-0x37A): both gates require `bD310 == 0` (`JNE` skips), compares are
+unsigned and complementary (allowance iff wealth < T, growth iff wealth ≥ T).
+`bD310` has exactly one writer in the image (`0FDC:1075` sets =1 on world-map
+entry), so the gates open only PRE-ENTRY (boot/title/load windows). The
+threshold word is SAVE-DEPENDENT: 50 at init, `0x0BB8` = 3000 in the GAME5 save
+(the progression writer is unmapped) — which dissolves the 2026-12-14
+"growth at wealth 16508 >> 50" contradiction (16508 ≥ 3000: growth side;
+observed during load-window ticks). Re-verified against a live tick before
+wiring into the rebuild (threshold source `bD33F/bD340` is written once at
+new-game; mid-game writes, if any, are open).
 
 ## Movement-script consumer (decoded 2026-12-11, `fn0800_24C2`)
 
@@ -201,3 +209,10 @@ Fresh boot (init 20 + 2 ticks → settled 50, wealth-capped ⇒ tick-free sessio
   DO-NOT-FIX note; needs a Unicorn re-decode of 0800:029F..0448 with nonzero holdings).
   Also reframes GAME5: its 16451 NasDiv is a legit mid-game portfolio, not scratch
   clobbering (D374/D37C stayed 0/0 through two battles + walks).
+  **RESOLVED 2026-12-15 — no contradiction:** the threshold is the full
+  `D340:D33F` WORD and is save-dependent (50 at init, **3000 in the GAME5
+  save**); 16508 ≥ 3000 puts GAME5 on the growth side exactly as observed, and
+  the gates (`bD310 == 0`, machine-proven `JNE` skips) open in pre-entry
+  load windows — i.e. the growth fired during load-sequence ticks, not on the
+  map. loop.c note updated; NO Unicorn run needed (branches unambiguous in
+  machine code — the ambiguity was Reko-level).

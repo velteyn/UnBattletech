@@ -141,17 +141,25 @@ void phase_economy(void)
     /* 0800:0348: wealth = D370+D372 + D374+D376 + D378+D37A + D37C+D37E
      * (three adc-chained u32 adds; plain u32 + wraps identically). */
     wealth = g.credits + g.holdings[0] + g.holdings[1] + g.holdings[2];
-    /* LIVE CONTRADICTION 2026-12-14 (GAME5 save, map walking, no battle):
-     * NasDiv holdings D378 16451 -> 18278 = EXACTLY x100/90 (NasDiv ticker
-     * divisor), credits untouched, finance byte +14 146 -> 0 — a stock-
-     * growth tick fired with wealth = 57+16451 = 16508 >> threshold 50.
-     * The "skip tickers iff threshold <= wealth" gate below (decoded
-     * 0800:0358..0377) therefore does NOT gate growth the way modeled
-     * here — the growth path/gating needs a re-decode (Unicorn slice of
-     * 0800:029F..0448 with nonzero holdings + wealth above cap; observe
-     * writes). Do NOT "fix" by deleting the skip: the skip is decoded
-     * bytes; what is OPEN is which branch grows holdings and when.
-     * See docs/WIP.md 2026-12-14. */
+    /* RESOLVED 2026-12-15 (was flagged as a live contradiction): the gate below
+     * is exactly what the machine does (JNE skips on bD310!=0; unsigned
+     * JL/JG/JBE + JGE/JG/JA chains; verified byte-for-byte at image
+     * 0x329-0x37A via r2 disasm). The contradiction dissolved on two facts:
+     * (a) the threshold is the full D340:D33F WORD and is SAVE-DEPENDENT —
+     * 50 at new-game init but 0x0BB8 = 3000 in the GAME5 save (single writer
+     * is the init; the progression writer is unmapped). GAME5 wealth 14863
+     * (resp. 16508 at observation time) >= 3000, i.e. firmly on the growth
+     * side — exactly where the observed x100/90 ticks land;
+     * (b) bD310 has exactly ONE writer (0FDC:1075 sets =1 on world-map entry;
+     * exhaustive image-wide write grep) — both gates open only PRE-ENTRY
+     * (boot/title/load windows), which is when the observed growth ticks
+     * fired (load-sequence ticks with the save's holdings already loaded).
+     * Fresh-boot allowance (20->35->50, cap holds) runs in the same pre-entry
+     * window with T=50. No Unicorn run needed: every branch in the gate
+     * region is an unambiguous JNE/Jcc (the old ambiguity was Reko-level).
+     * OPEN micro-items: what raises T 50->3000 (scripted writer unmapped);
+     * a mid-session D378 14806->13326 dip (mechanism unmapped; credits
+     * untouched; needs a controlled battle with pre/post holding reads). */
     if (g.econ_gate == 0x00) {
         /* First threshold pass (0800:0333..0353): +15 iff threshold > wealth. */
         thr = allowance_threshold();
