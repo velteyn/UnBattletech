@@ -1699,30 +1699,81 @@
    "hitloc": 24,
    "total": 5,
    "note": "Staged/natural WASP battle 2026-12-12, WPs on slot0 armor + text probes + per-round snaps. Unified model: text->record +1 skew (MG->0x17, ML->0x10, SRM2->0x1D), full record dmg, never halved on story. loc7 18->13 = FULL 5 vs armor 18 (trip bp8 region; single-damage-shot round). Definitive ML-record proof. (Corrected 2026-12-12: hitloc was 23; bp8 = armor idx7, i.e. story offset 0x18 = 24.)"
-   },
-   {
-    "id": "live_nat2_srm2_torso_r1",
-    "kind": "shot",
-    "source": "Second natural battle 2026-12-12 (~22:17, vs Jason's CHAMELEON): SRM2 Hit Right Torso, single-damage-shot round.",
-    "rng_before": [
-     255,
-     38,
-     225
-    ],
-    "rng_after": [
-     102,
-     135,
-     254
-    ],
-    "weapon": "SRMissile2",
-    "weapon_idx": 28,
-    "dmg": 2,
-    "flag": 2,
-    "hit": true,
-    "hitloc": 23,
-    "hits": 1,
-    "total": 2,
-    "note": "Bracketed by per-round snaps trace_proto_pre/post (rng ff26e1 -> 6687fe). Exactly one 0BC2 trip in window (bp7 = armor idx6); full diff: only slot0 loc6 16->14, all other slots identical. SRM2 text 0x1C -> record 0x1D (dmg 2, flag 2): 1 hit x 2, unhalved. Confirms bpN = armor-idx(N-1) mapping (with bp1 = idx0 Left Arm earlier in the same battle). Basis for correcting live_nat_*_r1 hitloc 23 -> 24 (those rounds tripped bp8 = idx7)."
-   }
+  },
+  {
+   "id": "live_nat2_srm2_torso_r1",
+   "kind": "shot",
+   "source": "Second natural battle 2026-12-12 (~22:17, vs Jason's CHAMELEON): SRM2 Hit Right Torso, single-damage-shot round.",
+   "rng_before": [
+    255,
+    38,
+    225
+   ],
+   "rng_after": [
+    102,
+    135,
+    254
+   ],
+   "weapon": "SRMissile2",
+   "weapon_idx": 28,
+   "dmg": 2,
+   "flag": 2,
+   "hit": true,
+   "hitloc": 23,
+   "hits": 1,
+   "total": 2,
+   "note": "Bracketed by per-round snaps trace_proto_pre/post (rng ff26e1 -> 6687fe). Exactly one 0BC2 trip in window (bp7 = armor idx6); full diff: only slot0 loc6 16->14, all other slots identical. SRM2 text 0x1C -> record 0x1D (dmg 2, flag 2): 1 hit x 2, unhalved. Confirms bpN = armor-idx(N-1) mapping (with bp1 = idx0 Left Arm earlier in the same battle). Basis for correcting live_nat_*_r1 hitloc 23 -> 24 (those rounds tripped bp8 = idx7)."
+  },
+  {
+   "id": "dr2b_s1_smalllaser_miss",
+   "kind": "shot",
+   "source": "dr2b live battle 2026-12-14 (slot-12 enemy mech, SmallLaser 0x0F, TN 8): paired 0976/0A47 trips (AX rolls + row/story hitloc)",
+   "weapon": "SmallLaser",
+   "weapon_idx": 15,
+   "tn": 8,
+   "tn_roll": [
+    4
+   ],
+   "hit": false,
+   "hitloc": 22,
+   "ax_hitloc_roll": 5,
+   "hitloc_row": 4,
+   "ax_tohit_roll": 4,
+   "note": "Paired-site v2 order proof: 0976 hitloc roll (AX=5, row 4) THEN 0A47 to-hit (AX=4 < TN 8 -> miss); story loc 0x16 recorded even on the miss, so hitloc is computed before and independent of the to-hit outcome. tn_roll holds the observed 2D6 sum (die split unrecorded). No rng/armor snapshot for dr2b (D1 open)."
+  },
+  {
+   "id": "dr2b_s2_mgmech_hit",
+   "kind": "shot",
+   "source": "dr2b live battle 2026-12-14 (slot-12 enemy mech, MG-mech 0x17, TN 8)",
+   "weapon": "MachineGun",
+   "weapon_idx": 23,
+   "tn": 8,
+   "tn_roll": [
+    10
+   ],
+   "hit": true,
+   "hitloc": 17,
+   "ax_hitloc_roll": 10,
+   "hitloc_row": 3,
+   "ax_tohit_roll": 10,
+   "note": "10 >= TN 8 -> HIT, story loc 0x11. MG-mech dmg 2 (flag 0x01 single-shot; hits/total/dmg omitted: no armor snapshot for dr2b). Same row 3 as s3 but different story loc (0x11 vs 0x13): story loc is not a function of row alone."
+  },
+  {
+   "id": "dr2b_s3_mgmech_miss",
+   "kind": "shot",
+   "source": "dr2b live battle 2026-12-14 (slot-12 enemy mech, MG-mech 0x17, TN 8)",
+   "weapon": "MachineGun",
+   "weapon_idx": 23,
+   "tn": 8,
+   "tn_roll": [
+    7
+   ],
+   "hit": false,
+   "hitloc": 19,
+   "ax_hitloc_roll": 9,
+   "hitloc_row": 3,
+   "ax_tohit_roll": 7,
+   "note": "7 < TN 8 -> miss; story loc 0x13 recorded anyway. Row 3 shared with s2 (which hit 0x11): confirms row->story mapping needs the roll, not just the row."
+  }
  ]
 }

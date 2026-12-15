@@ -2356,6 +2356,36 @@ fog grids `0x40B4` / `0x41D4` (12×24), fully fogged (`0x02`) at start.
 - The encounter fires while pressing movement keys (`w`/`x` reliably) on the world map.
 - The setup prompts and the command menu respond to **Space** (confirm) + **Up/Down** (navigate).
 - Menu highlight can be position-sensitive; re-sample the screen between steps.
+
+### dr2 full-reconstruction dossier (2026-12-15 — trip↔armor evidenced; transcript mostly absent)
+dr2 (GAME5 load, slots buffed 0-2 → `0x14`, computer-fights Jason+Rex, Russ benched, rng
+`08c61c`, battle to victory, 406 draws): 14 `CPU_EXECUTION_ADDRESS` trips, all site
+`0971-091D`, + roster snapshots `trace_dr2_{pre,mid,post}.json` (rng `08c61c` → `6cd128` →
+`d14103`) + trip screenshots `dr2_t00-t13` (`/mnt/data/opencode/`).
+| # | slot | weapon | TN | best-effort attribution |
+|---|------|--------|----|--------------------------|
+| 0 | 0 | 0x17 MG-mech | 9 | t00 prologue `An enemy Mech uses a MachineGun on…` (target cut off). Roster t00 CLOSED by this line shape (see §22 roster note). |
+| 1 | 0 | 0x06 Crossbow | 8 | 0x81-flag silent exit (Rifle/Crossbow class): no-result line expected. |
+| 2,5,11,13 | 12 | 0x0F SmallLaser | 7/6/7/8 | flag `0x01` single-shots, dmg 3. |
+| 3,10 | 12 | 0x10 Med Laser | 4/7 | dmg 5. |
+| 4 | 0 | 0x17 MG-mech | 7 | dmg 2. |
+| 6 | 12 | 0x1E SRMissile4 | 3 | cluster col 3, dmg 2/missile. |
+| 7 | 0 | 0x10 Med Laser | 6 | — |
+| 8 | 12 | 0x11 LargeLaser | 6 | dmg 8. |
+| 9 | 12 | 0x1F SRMissile6 | 3 | cluster col 5, dmg 2/missile. |
+| 12 | 0 | 0x20 Kick | 9 | TN read at 0971 is PRE-override (kick override forces TN=3 downstream at `1000:4822`), so 9 stands as observed. |
+Armor deltas (11-location arrays, pre/mid/post snapshots, rng `08c61c` → `6cd128` → `d14103`):
+pre→mid — slot0 idx6 20→18 (exactly one MG-mech dmg-2 hit landed on Jason pre-mid;
+consistent with trip 0 or 4, both slot-0 MG-mech; timing vs the mid snapshot unlogged);
+slot4 LOCUST idx0/1/3/5/6 [-2,-8,-8,-4,-8] (computer-fired player damage).
+Mid→post — player slots return to template (buff removal + wrap-up repair, NOT new
+damage: slot0 20s→template, slot1 likewise); enemy slots are REPOPULATED, not cleared
+(post slot4 = pristine STINGER template) — do not attribute post-battle enemy armor.
+Which exact trip caused the slot0 hit is unattributable (no per-trip rolls or text
+beyond t00).
+NOT recoverable from these artifacts: per-shot 2D6 rolls, hit/miss per trip (except via armor where unique), hit locations on misses, exact RNG states per trip (WP captured registers only). The trip screenshots catch pre-text states (panels empty except t00) — no transcript log exists.
+Gap ledger for a live re-run (recipe): (1) at each `0971` WP trip, ALSO snapshot `0x3858:0x4FC0` (3B RNG) + full slot armors — gives rng_before/after per shot; (2) run the battle in text mode (graphics No, Verbose) and log every panel line — full transcript; (3) map the encounter spawner first (C1: templates, slot picks, ~84-draw fresh-spawn burst per dr3 model). With (1)+(2), every trip becomes a dr1-V1-grade corpus record.
+Companion: dr2b (smaller battle, same rig) yielded 3 paired-site corpus records (`dr2b_s1/s2/s3_*` in `tools/playtest/corpus/shots-v1.json`, 87/87 green): each shot has BOTH the 0976 hitloc trip (AX roll + row) and the 0A47 to-hit trip (AX roll + story loc) — proving hitloc is computed before and independent of the to-hit outcome (misses still record 0x16/0x13), and that story loc needs roll+row (row 3 → 0x11 on a hit, 0x13 on a miss).
 ---
 
 ## 23. INFANTRY / SOLDIER COMBAT (personal weapons & armour)
