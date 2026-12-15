@@ -36,7 +36,15 @@
 > table to *decrypted* bytes (double-map) and garble text (`equipment` →
 > `gswipmgnt`, `quite` → tool `ouite`); decrypted text bytes are literal ASCII
 > (see `file-formats.md` § Text decoding). Do not cite any `decoded` text —
-> decrypt first AND read literally. F9 jump tables decode to explicit
+> decrypt first AND read literally. Two more converter-only artifacts, game
+> unaffected (surveyed 2026-12-15): text runs crossing the `0xA0` decrypt
+> boundary get half double-mapped (`miraculously untouched` →
+> `miracwlowulK wntowexgd`, ARENA `fun and` → `fwn cnd`); inline F3 jump
+> tables are not table-scanned, so table bytes spill into spurious text runs
+> (TRAINING @014E, REPAIR @0363, ARENA @0B70). Gaps at F5 `0x24`/`0x26` sites
+> (`It seems that … was a Kuritan…`, JAIL) are runtime name insertions, and
+> MAYOR's newspaper reads interleaved only because two printed columns
+> linearize — all complete in-game. F9 jump tables decode to explicit
 > `jumptable` blocks with absolute LE targets (same scan-ahead rule as the
 > rebuild). Historical note: before the fix the converter walked raw bytes, so
 > raw `F3`→game `F5` (SHOP_DISPATCH),

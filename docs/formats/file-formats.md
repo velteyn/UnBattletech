@@ -157,7 +157,17 @@ decrypted `0x6B` is plain `'k'`. The game spells `equipment`, `quite`,
 ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON); the `eouipment`/`ouite`/`reouest`
 spellings in `docs/story/STORY_TEXT.txt` and the JSON `decoded` fields are
 **stale tool garble** from the double-map bug (table applied post-decrypt),
-not 1988 typos. Round-trip byte identity of the JSON converter is
+not 1988 typos. Two REAL 1988 typos survive byte-verification (literal
+decrypted bytes, the game displays them as-is): `craftmanship` (ARMOR @02C5,
+missing s) and `proprieter` ×7 (WEAPON @027D/@0A4C/@0B60/@0CDF/@0F35/@1019,
+CLOTHES @016B, for "proprietor"). Everything else a 2026-12-15 survey
+flagged rejoins cleanly once split-runs are rejoined (`CWSE symbol:`,
+`assets/liabilities`, `Buy MedKit`, `Hack surgeon`, `DropShip`,
+`miraculously untouched`, `storeroom, stocked`). OPEN anomaly, needs a live
+screenshot before it is documented as fact: VIEWDISK @088E–@08D7 decrypts
+literally to non-words (`uxxedsd .d.dke 32fffrhntg t`) with clean English on
+both sides — shipped-data corruption, dead branch, or intentional code,
+unjudged. Round-trip byte identity of the JSON converter is
 unaffected (`bytes` fields are raw), but **do not cite any `decoded` text**.
 The same double-map lives in `BattleTechCHI` (`BldLoader` decrypts, then
 `CipherDecoder` re-maps per byte) — known bug, fix queued behind the C port.

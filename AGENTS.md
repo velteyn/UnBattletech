@@ -219,7 +219,7 @@ for full explanation.
 
 **0x81-0x96 in the RAW domain**: raw bytes `0x81`–`0x87`/`0x90`–`0x96` decrypt to capitals (`0x81`→`'C'`, `0x82`→`'B'`, `0x83`→`'E'`, `0x84`→`'D'`, `0x85`→`'G'`, `0x86`→`'F'`, `0x87`→`'Y'`, `0x90`→`'P'`, `0x91`→`'S'`, `0x92`→`'R'`, `0x93`→`'U'`, `0x94`→`'T'`, `0x95`→`'W'`, `0x96`→`'V'`) — i.e. the old table is the decrypt tabulated. After decrypt these arrive as plain ASCII capitals; **decrypted** bytes in `0x81`–`0x96` are NOT letters (corpus: only opcode operands / jump-table bytes). `Godot CipherDecoder` / the JSON converter apply the raw table post-decrypt (double-map) — known bug, do not port that behavior into C.
 
-**No game typos**: the game spells `equipment`, `quite`, `request`, `question` correctly (decrypted bytes verified across ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON). The `eouipment`/`ouite`/`reouest` spellings in `docs/story/STORY_TEXT.txt` and JSON `decoded` fields are **stale tool garble**, not 1988 typos.
+**Nearly typo-free game text**: `equipment`, `quite`, `request`, `question` are spelled correctly (decrypted bytes verified across ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON). The `eouipment`/`ouite`/`reouest` spellings in `docs/story/STORY_TEXT.txt` and JSON `decoded` fields are **stale tool garble**, not 1988 typos. Two REAL typos verified 2026-12-15: `craftmanship` (ARMOR), `proprieter` ×7 (WEAPON, CLOTHES). Survey verdicts live in `docs/formats/file-formats.md` § Text decoding.
 
 ### Key Opcodes
 
