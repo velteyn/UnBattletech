@@ -190,7 +190,10 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 - Sets initial party (Jason Youngblood in slot 0, potentially 0-3 others)
 - Positions player at Training Center: `A44B=0x0C3C`, `A44D=0xC04F` (MAP1: Training Center/Citadel)
 - `b0057 = 0` (training mode)
-- `bD330 = 0` (no random encounters during training — citadel is isolated)
+- `bD330 = 0` (mask value only — training has no random encounters because the
+  main-loop encounter roll never runs there (own loop, `D323` frozen; `bD310`
+  gate), NOT because of the mask: `RNG & 0 == 0` always matches, so a zero mask
+  would mean an encounter every frame — live-confirmed 2026-12-15)
 
 #### Phase 2: Training (TRAINING.BLD / MAP1)
 - Player on MAP1, enters TRAINING.BLD by pressing SPACE at designated tile

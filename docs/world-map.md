@@ -443,6 +443,7 @@ The check is: **`RNG_byte & bD330 == 0`**. Since RNG returns 0-255 uniformly, th
 |-------|--------|----------------|-------------|---------|
 | `0x1F` | `00011111` | 8/256 values match (0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0) | **1/32 ≈ 3.125% per frame** | World map walking (set at `UNBTECH_11B8.c:1120`) |
 | `0x7F` | `01111111` | 2/256 values match (0x00, 0x80) | **1/128 ≈ 0.78% per frame** | After encounter/combat (set at `UNBTECH_183B.c:804`) |
+| `0x00` | `00000000` | 256/256 match (`RNG & 0 == 0` always) | **every frame** | Zeroed mask = MAXIMUM rate, not suppression — live 2026-12-15: encounter fired on the immediate next step after zeroing. Never use 0 to suppress; the suppression gate is `bD310` (off-world-map). |
 
 **There is NO terrain/tile modifier**: the probability is flat regardless of which tile the player is on. No encounter rate table per tile type exists.
 

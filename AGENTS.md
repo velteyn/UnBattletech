@@ -260,7 +260,7 @@ Located at `original/bld/` relative to repository root. Loaded via
 | CLOTHES.BLD | Clothes shop | (27,10) map 2 |
 | LOUNGE.BLD | Lounge | (30,11) map 2 |
 | THEATER.BLD | Theater | (27,12) map 2 |
-| VIEWDISK.BLD | Viewdisk | (27,12) map 2 |
+| VIEWDISK.BLD | Jeremiah's holodisk message (damaged-disk fiction; garble @088E is diegetic) | Cache interior (MAP14); early view via BARRACK2 wreckage path (flag `D30C[0x0E]`, writer unmapped) |
 | JAIL.BLD | Jail | (5,54) map 3 |
 | MAYOR.BLD | Mayor | (5,55) map 3 |
 | FINDIT.BLD | Cache island | (55,8) map 4 |

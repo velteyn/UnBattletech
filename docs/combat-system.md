@@ -2303,6 +2303,25 @@ units 2→10: party slots 0–1 + enemies 12,13 (mechs) + 16,17,19,21,22,23 (inf
 - **Kick target selection** (physical attack): header `Choose the enemy to kick:`, `Target: <MECH>`,
   `Range: IN/OUT`; options `Target here / Next enemy / Cancel`.
 - **Flee** (menu option): → `You have eluded your enemies! Press a key.` → returns to the world map.
+  Failed pre-combat evade → `You did not evade them!` → forced setup → battle.
+  Failed in-battle Flee → `You do not escape! The enemies engage in combat.`
+  (live 2026-12-15: 0/3 then success on a later round — keep ordering Flee;
+  each failure costs a full enemy-action round, Verbose shows every shot).
+- **Post-battle return restores positions**: `You return to where you were
+  before combat took place.` resets cursor AND the `0x4004`/`0x4036` unit
+  arrays — staged/teleported coordinates are wiped (live 2026-12-15: party
+  back at GAME5 originals). Stage AFTER the last battle, never before.
+
+### Combat-roster slots vs allegiance (t00 — CLOSED live 2026-12-15)
+City-map battle transcript: `An enemy Mech uses a SRMissile2 on Rex's Mech.
+Hit Right Leg.` — the attacker carries the `An enemy` article on the exact
+dr2-pattern shot (`An enemy Mech uses a MachineGun…`, attacker `[BP-0x28]` =
+slot 0). So combat-roster slot 0 is NOT story slot 0 (Jason — ours read
+`<Pilot>'s <Mech>`): the C7 `0-3 = P-mech` labels describe DG routing/recompute
+entry, not allegiance; story slots ≠ combat slots 1:1. Naming rule, both
+directions observed live: enemies get the article (`An enemy human uses a
+Rifle on Rex's Mech.`), ours get the owner (`Jason's Mech uses a
+MachineGun on an enemy Mech. Hit Center Torso.`).
 
 ### Auto-pilot battle transcript (live 2026-10-14, Verbose + graphics Yes, vs `2 Mechs and 6 humans.`)
 - `An enemy human uses a Rifle on Jason's Mech.` (infantry shoot at mechs — C7)

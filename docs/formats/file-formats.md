@@ -163,11 +163,19 @@ missing s) and `proprieter` ×7 (WEAPON @027D/@0A4C/@0B60/@0CDF/@0F35/@1019,
 CLOTHES @016B, for "proprietor"). Everything else a 2026-12-15 survey
 flagged rejoins cleanly once split-runs are rejoined (`CWSE symbol:`,
 `assets/liabilities`, `Buy MedKit`, `Hack surgeon`, `DropShip`,
-`miraculously untouched`, `storeroom, stocked`). OPEN anomaly, needs a live
-screenshot before it is documented as fact: VIEWDISK @088E–@08D7 decrypts
-literally to non-words (`uxxedsd .d.dke 32fffrhntg t`) with clean English on
-both sides — shipped-data corruption, dead branch, or intentional code,
-unjudged. Round-trip byte identity of the JSON converter is
+`miraculously untouched`, `storeroom, stocked`). VIEWDISK @088E–@08D7 —
+VERDICT 2026-12-15: **intentional diegetic corruption** (best-supported
+reading, not a decode bug): the window decrypts literally to
+`uxxedsd .d.dke 32fffrhntg t` inside an unconditionally rendered story page
+(no branch within @07E0–@09A0 — one `RENDER_TEXT` covers the whole passage),
+degrading exactly at the payload (`When you get to the cache, …`), and the
+very next page frames it (`player tries repeatedly to recover… damage too
+extensive. Without the password`) — matching the file's documented
+damaged-disk fiction (HUT repair + S12 password). Pixel-proof still pending:
+VIEWDISK plays at the cache interior (MAP14) / BARRACK2 wreckage path, both
+endgame-gated, and a screenshot would show identical pixels either way — the
+discrimination is literary, and it lands on intentional. Round-trip byte
+identity of the JSON converter is
 unaffected (`bytes` fields are raw), but **do not cite any `decoded` text**.
 The same double-map lives in `BattleTechCHI` (`BldLoader` decrypts, then
 `CipherDecoder` re-maps per byte) — known bug, fix queued behind the C port.
