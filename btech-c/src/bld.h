@@ -1,0 +1,135 @@
+/* BattleTech CHI C recreation — BLD bytecode interpreter core (library only).
+ * Mechanical transliteration of the verified interpreter model: loader
+ * decrypt, fetch/dispatch loop with absolute _ip, all 28 opcode bodies.
+ * No main-loop wiring (phase_bld stays a stub — wiring is a LATER work
+ * order, not this one). HARNESS-only helpers are marked HARNESS.
+ *
+ * Original: fn0FDC_1D94 (loader decrypt, in-place from 0xA0),
+ *   fn0FDC_01C0 (dispatch loop over the decrypted stream, jump table at
+ *   0FDC:0x5B1), fn207F_0BC0 (single RNG draw for E8), fn0800_1A13 (Yes/No
+ *   prompt for F6 returns 1=Yes 0=No), fn1E56_0B5E (menu index for F9).
+ */
+#ifndef BTECH_BLD_H
+#define BTECH_BLD_H
+
+#include "types.h"
+
+#include <stddef.h>
+
+/* Interpreter base: bytecode position 0 == file offset 0xA0; pre-0xA0
+ * bytes are NEVER interpreted (rawmeta).
+ * Original: fn0FDC_01C0 reads from base 0xA0 (verified from the
+ * `mov ax,0A0h` prologue, UNBTECH_0FDC.asm:92-98). */
+#define BLD_BASE 0xA0u
+
+/* Loader decrypt: plain[i] = ((raw[i] + 0x29) & 0xFF) ^ 0xE9, applied
+ * in place for i in [0xA0, 0xA0+0x2328), clamped to the file size.
+ * Original: fn0FDC_1D94 (`loop i < 0x2328`, UNBTECH_all.asm:18051-18066). */
+#define BLD_CRYPT_ADD 0x29u
+#define BLD_CRYPT_XOR 0xE9u
+#define BLD_CRYPT_LEN 0x2328u
+
+/* D30C state block (the opcode-indexed game-state array). */
+#define BLD_STATE_N 256u
+
+/* HARNESS output capacities (largest BLD is 8501 bytes; traces stay small
+ * because text bytes accumulate silently — only flushes/opcodes trace). */
+#define BLD_TEXT_CAP 32768u
+#define BLD_TRACE_CAP 262144u
+
+/* Yes/No prompt callback (F6): return nonzero for Yes (jump), zero for No
+ * (skip). NULL callback = default Yes (matches original Space/Enter which
+ * keep the entry default 1). Original: fn0800_1A13(0x01). */
+typedef int (*BldYesNoCb)(void *ctx);
+
+/* Menu selection callback (F9): return the chosen table index. NULL
+ * callback = default index 0. Original: fn1E56_0B5E(menuId). */
+typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
+
+/* Caller-provided replay state. Fresh boots zero it (bld_state_reset);
+ * non-callback fields may be pre-staged (credits, state bytes, flags). */
+typedef struct {
+    u8 state[BLD_STATE_N];  /* D30C block (F1/F4/F7/F3 index here) */
+    u32 credits;            /* tD370 32-bit C-Bills (E5/EE/EF) */
+    u8 rng[3];              /* 19FC roller bytes (E8 draws here) */
+    u16 cursor_x;           /* tA44B (E6 set, E7 compare) */
+    u16 cursor_y;           /* tA44D (E6 set) */
+    u8 margin_l;            /* w3748 left margin (F0) */
+    u8 margin_r;            /* w374E right margin (F0) */
+    u8 training_complete;   /* bD450 story flag (EC gate) */
+    u8 milestone;           /* bD451 story flag (EB gate) */
+    BldMenuCb menu_cb;      /* F9 index source (NULL = index 0) */
+    BldYesNoCb yesno_cb;    /* F6 answer source (NULL = Yes) */
+    void *cb_ctx;           /* opaque callback context */
+    /* Outputs: text stream = flushed segments joined by '\n'; trace = one
+     * event per line (TEXT/MODE/OP/HOOK/HALT/ERR, see bld.c). */
+    char text[BLD_TEXT_CAP];
+    size_t text_len;
+    char trace[BLD_TRACE_CAP];
+    size_t trace_len;
+    /* Pending-segment accumulator (current text run; flushed by F2/FC/FB/
+     * F5/FF). Exposed so HARNESS dumps stay reproducible. */
+    char seg[BLD_TEXT_CAP];
+    size_t seg_len;
+    u8 mode;                /* current narrative mode (BldMode) */
+} BldState;
+
+/* Narrative modes (game-domain markers; recorded as MODE switches).
+ * Original: higher-level caller handling (no-ops in fn0FDC_01C0). */
+typedef enum {
+    BLD_MODE_THIRD = 0,     /* 0x9E narrative/description */
+    BLD_MODE_SPEECH = 1,    /* 0x9C character speech */
+    BLD_MODE_THOUGHT = 2,   /* 0x9B player thought */
+    BLD_MODE_DIRECTED = 3,  /* 0x9F player-directed thought */
+    BLD_MODE_CONT = 4       /* 0xA5 sentence continuation */
+} BldMode;
+
+/* Run outcome. HALT_FF = normal STOP (FF); HALT_END = ran off the end of
+ * the buffer (documented open exit per file); ERR_* = harness failure. */
+typedef enum {
+    BLD_HALT_FF = 0,
+    BLD_HALT_END = 1,
+    BLD_ERR_NULL = 2,
+    BLD_ERR_TRUNC = 3,      /* truncated operand/table read */
+    BLD_ERR_OOB = 4,        /* absolute jump target outside the image */
+    BLD_ERR_STEPS = 5,      /* step cap hit (infinite-loop guard) */
+    BLD_ERR_OVERFLOW = 6,   /* text/trace buffer full */
+    BLD_HALT_LOOP = 7       /* revisited an interactive site (F9/F6) with an
+                             * identical machine snapshot under deterministic
+                             * staged inputs: the original would be waiting
+                             * for a keypress that never comes (documented
+                             * open exit, not a failure) */
+} BldStatus;
+
+/* Loader decrypt, in place from BLD_BASE (bound BLD_CRYPT_LEN, clamped).
+ * Original: fn0FDC_1D94. */
+void bld_decrypt(u8 *buf, size_t len);
+
+/* Cipher decode of one game-domain (DECRYPTED) byte: mapped in-stream
+ * uppercase bytes (0x81-0x87, 0x90-0x96) -> mapped char, 0xA0 -> space,
+ * 0x0D/0x0A/0x02/0x06 -> '\n', 0x09 -> '\t', every other byte < 0x80 passed
+ * through literally (decrypted 0x6B is 'k', 0x59 is 'Y'). Returns 1 and
+ * stores the char when the byte contributes text, else 0 (terminator 0x00
+ * and unmapped structural bytes >= 0x80 are skipped).
+ * Original: in-stream uppercase cipher rows (Godot mechanics reference). */
+int bld_decode_char(u8 b, char *out);
+
+/* HARNESS: zero a state to fresh-boot defaults (NULL callbacks = menu
+ * index 0, Yes/No default Yes). */
+void bld_state_reset(BldState *st);
+
+/* Headless replay from _ip=0 over a DECRYPTED image. Text bytes accumulate;
+ * F2/FC/FB/F5/FF flush; branches follow staged/default inputs; F5/EA/E9/FA
+ * only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
+ * byte (combat_rng_next) and tests (draw & mask). Absolute jumps are
+ * bounds-checked (OOB -> BLD_ERR_OOB); step_cap <= 0 means no cap.
+ * Original: fn0FDC_01C0. */
+BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap);
+
+/* HARNESS: FNV-1a/32 fingerprint (same construction as r2_fnv/s_fnv). */
+u32 bld_fnv(const u8 *d, size_t n);
+
+/* HARNESS: opcode mnemonic for trace lines (NULL when not 0xE4-0xFF). */
+const char *bld_op_name(u8 op);
+
+#endif /* BTECH_BLD_H */

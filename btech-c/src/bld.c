@@ -1,0 +1,948 @@
+/* BattleTech CHI C recreation — BLD bytecode interpreter core (library only).
+ * Mechanical transliteration of the verified interpreter model: loader
+ * decrypt, fetch/dispatch loop with absolute _ip, all 28 opcode bodies.
+ * No main-loop wiring (phase_bld stays a stub — a LATER work order).
+ * HARNESS-only helpers are marked HARNESS.
+ *
+ * Original: fn0FDC_1D94 (loader decrypt), fn0FDC_01C0 (dispatch loop),
+ *   fn207F_0BC0 (E8 RNG draw), fn0800_1A13 (F6 Yes/No), fn1E56_0B5E (F9
+ *   menu index), vendored CipherDecoder table (Godot mechanics reference).
+ */
+#include "bld.h"
+#include "combat.h"
+
+#include <string.h>
+
+/* Trace event lines (one per line, '\n'-terminated):
+ *   MODE <name>                       narrative mode switch (0x9E etc.)
+ *   TEXT mode=<name> len=<dec> "<esc>" flushed segment (esc: \\ \n \t \" else raw)
+ *   OP <ip4hex> <NAME>[ ops] [->tgt] [taken=n] [extra k=v ...]
+ *   HOOK F5 case=.. / HOOK EA cond=.. act=.. / HOOK E9 idx=..
+ *     / HOOK FA sprite=..
+ *   HALT FF | HALT END | ERR <reason>
+ * FNV(text) runs over the text stream (segments joined by '\n'); FNV(trace)
+ * over the raw trace bytes. */
+
+static const char *const S_MODES[5] = {
+    "THIRD", "SPEECH", "THOUGHT", "DIRECTED", "CONT"
+};
+
+static const char *const S_OPS[28] = {
+    "E4", "E5", "E6", "E7", "E8", "E9", "EA", "EB",
+    "EC", "ED", "EE", "EF", "F0", "F1", "F2", "F3",
+    "F4", "F5", "F6", "F7", "F8", "F9", "FA", "FB",
+    "FC", "FD", "FE", "FF"
+};
+
+/* --- trace append (warning-clean manual joins; no printf family) --- */
+
+static int tr_room(BldState *st, size_t n)
+{
+    return st->trace_len + n <= BLD_TRACE_CAP;
+}
+
+static int tr_c(BldState *st, char c)
+{
+    if (!tr_room(st, 1))
+        return 0;
+    st->trace[st->trace_len++] = c;
+    return 1;
+}
+
+static int tr_s(BldState *st, const char *s)
+{
+    size_t n = strlen(s);
+    if (!tr_room(st, n))
+        return 0;
+    memcpy(st->trace + st->trace_len, s, n);
+    st->trace_len += n;
+    return 1;
+}
+
+static int tr_u8h(BldState *st, u8 v)
+{
+    static const char *H = "0123456789ABCDEF";
+    return tr_c(st, H[(v >> 4) & 0xF]) && tr_c(st, H[v & 0xF]);
+}
+
+static int tr_u16h(BldState *st, u16 v)
+{
+    return tr_u8h(st, (u8)(v >> 8)) && tr_u8h(st, (u8)v);
+}
+
+/* Unsigned decimal (credits/lengths). */
+static int tr_udec(BldState *st, u32 v)
+{
+    char b[11];
+    int n = 0;
+    if (v == 0)
+        return tr_c(st, '0');
+    while (v > 0) {
+        b[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    while (n > 0) {
+        if (!tr_c(st, b[--n]))
+            return 0;
+    }
+    return 1;
+}
+
+static int tr_sdec(BldState *st, s32 v)
+{
+    if (v < 0) {
+        if (!tr_c(st, '-'))
+            return 0;
+        /* INT_MIN-safe: negate in unsigned domain (values here are |v|<2^15). */
+        return tr_udec(st, (u32)(-(v + 1)) + 1u);
+    }
+    return tr_udec(st, (u32)v);
+}
+
+/* --- interactive-loop guard (HARNESS, not ported behavior) ---
+ * F9/F6 yield for input in the original; headless replay answers from
+ * staged callbacks (menu 0 / Yes). A script whose choice-0 edge cycles back
+ * to the same prompt would spin forever accumulating screen rewrites, so the
+ * replay halts instead: revisiting an F9/F6 _ip with a byte-identical machine
+ * snapshot (state, credits, cursor, margins, flags, RNG) under deterministic
+ * inputs proves the future repeats exactly. File-static, cleared on every
+ * bld_run entry. */
+#define BLD_LOOP_SLOTS 32
+#define BLD_SNAP_N 272
+static struct {
+    unsigned ip;
+    u8 snap[BLD_SNAP_N];
+    int used;
+} s_loop[BLD_LOOP_SLOTS];
+static unsigned s_loop_next;
+
+static void loop_reset(void)
+{
+    unsigned i;
+    for (i = 0; i < (unsigned)BLD_LOOP_SLOTS; i++)
+        s_loop[i].used = 0;
+    s_loop_next = 0;
+}
+
+static void snap_take(const BldState *st, u8 *snap)
+{
+    size_t k = 0;
+    memcpy(snap + k, st->state, sizeof st->state);
+    k += sizeof st->state;
+    snap[k++] = (u8)st->credits;
+    snap[k++] = (u8)(st->credits >> 8);
+    snap[k++] = (u8)(st->credits >> 16);
+    snap[k++] = (u8)(st->credits >> 24);
+    snap[k++] = (u8)st->cursor_x;
+    snap[k++] = (u8)(st->cursor_x >> 8);
+    snap[k++] = (u8)st->cursor_y;
+    snap[k++] = (u8)(st->cursor_y >> 8);
+    snap[k++] = st->margin_l;
+    snap[k++] = st->margin_r;
+    snap[k++] = st->training_complete;
+    snap[k++] = st->milestone;
+    snap[k++] = st->rng[0];
+    snap[k++] = st->rng[1];
+    snap[k++] = st->rng[2];
+}
+
+/* Returns 1 when this (ip, snapshot) was seen before: the walk from here
+ * repeats exactly, so halt as HALT_LOOP. Otherwise records it. */
+static int loop_seen(unsigned ip, const BldState *st)
+{
+    u8 snap[BLD_SNAP_N];
+    unsigned i;
+    snap_take(st, snap);
+    for (i = 0; i < (unsigned)BLD_LOOP_SLOTS; i++) {
+        if (s_loop[i].used && s_loop[i].ip == ip &&
+            memcmp(s_loop[i].snap, snap, sizeof snap) == 0)
+            return 1;
+    }
+    s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].ip = ip;
+    memcpy(s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].snap, snap,
+           sizeof snap);
+    s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].used = 1;
+    s_loop_next++;
+    return 0;
+}
+
+/* --- text/segment append --- */
+
+static int seg_put(BldState *st, char c)
+{
+    if (st->seg_len + 1 >= (size_t)BLD_TEXT_CAP)
+        return 0;
+    st->seg[st->seg_len++] = c;
+    return 1;
+}
+
+/* Flush pending segment: text stream gets seg + '\n'; trace gets a TEXT
+ * line. Empty segments still trace (they mark render sites). */
+static int flush_seg(BldState *st)
+{
+    size_t i;
+    if (st->text_len + st->seg_len + 1 > (size_t)BLD_TEXT_CAP)
+        return 0;
+    memcpy(st->text + st->text_len, st->seg, st->seg_len);
+    st->text_len += st->seg_len;
+    st->text[st->text_len++] = '\n';
+    if (!tr_s(st, "TEXT mode=") || !tr_s(st, S_MODES[st->mode & 5]) ||
+        !tr_s(st, " len=") || !tr_udec(st, (u32)st->seg_len) ||
+        !tr_s(st, " \""))
+        return 0;
+    for (i = 0; i < st->seg_len; i++) {
+        char c = st->seg[i];
+        if (c == '\\') {
+            if (!tr_s(st, "\\\\"))
+                return 0;
+        } else if (c == '"') {
+            if (!tr_s(st, "\\\""))
+                return 0;
+        } else if (c == '\n') {
+            if (!tr_s(st, "\\n"))
+                return 0;
+        } else if (c == '\t') {
+            if (!tr_s(st, "\\t"))
+                return 0;
+        } else if (c < 0x20 || c > 0x7E) {
+            if (!tr_s(st, "\\x") || !tr_u8h(st, (u8)c))
+                return 0;
+        } else {
+            if (!tr_c(st, c))
+                return 0;
+        }
+    }
+    if (!tr_s(st, "\"\n"))
+        return 0;
+    st->seg_len = 0;
+    return 1;
+}
+
+static int tr_err(BldState *st, const char *why)
+{
+    /* Best effort: the ERR line is diagnostic, overflow keeps the code. */
+    tr_s(st, "ERR ");
+    tr_s(st, why);
+    tr_c(st, '\n');
+    return 1;
+}
+
+void bld_decrypt(u8 *buf, size_t len)
+{
+    size_t i, n;
+    if (!buf || len <= (size_t)BLD_BASE)
+        return;
+    /* Clamp the 0x2328 bound to the file size. */
+    n = (size_t)BLD_BASE + (size_t)BLD_CRYPT_LEN;
+    if (n > len)
+        n = len;
+    for (i = (size_t)BLD_BASE; i < n; i++)
+        buf[i] = (u8)(((buf[i] + BLD_CRYPT_ADD) & 0xFFu) ^ BLD_CRYPT_XOR);
+}
+
+/* Decrypted-domain bytes 0x81-0x87 / 0x90-0x96: KEPT as a no-effect
+ * fallback (returns a letter), but a 26-file sweep (2026-12-15) shows every
+ * post-0xA0 occurrence is an opcode operand or jump-table byte (COMSTAR
+ * 0x37e/0x3e4 = F9-table words, HOSPITAL 0x262 = ED target, TRAINING F9
+ * tables, etc.) — never a text character. The interpreter consumes those
+ * as operands, so this path never fires on real text; decrypted
+ * structural bytes (0x84/0x87/0x94 markers etc.) must be SKIPPED, not
+ * letter-mapped. Original: none (dead fallback, do not extend).
+ *   Full meta-domain table below is the RAW (pre-0xA0, pre-decrypt) map —
+ * rows 0x57-0x5F, 0x60, 0x61-0x6A, 0x6C-0x7F turn raw bytes like 0x87 into
+ * 'Y' ("You are standing..."). Applying those rows to DECRYPTED bytes
+ * scrambles plain English (decrypted 0x59 in "Youngblood" must stay 'Y',
+ * not 'k'; decrypted 0x6B is word-internal 'k' 19x in COMSTAR, never a
+ * skip). It is vendored here for the FUTURE entry-display work order and is
+ * NOT used by the interpreter stream path.
+ *   Full meta-domain table (RAW domain; UNUSED by bld_decode_char):
+ *   0x57-0x5F: i h k j m l o n a | 0x60: q
+ *   0x61-0x6A: c b e d g f y x i z
+ *   0x6C-0x7F: l m n o p s r u t w v I H K J M L O N A
+ *   0x81-0x87: C B E D G F Y | 0x90-0x96: P S R U T W V
+ * Original: Godot CipherDecoder.DecodeTable (meta domain). */
+static int cipher_map_stream(u8 b, char *out)
+{
+    if (b >= 0x81u && b <= 0x87u) {
+        static const char M[7] = { 'C', 'B', 'E', 'D', 'G', 'F', 'Y' };
+        *out = M[b - 0x81u];
+        return 1;
+    }
+    if (b >= 0x90u && b <= 0x96u) {
+        static const char M[7] = { 'P', 'S', 'R', 'U', 'T', 'W', 'V' };
+        *out = M[b - 0x90u];
+        return 1;
+    }
+    return 0;
+}
+
+int bld_decode_char(u8 b, char *out)
+{
+    char c;
+    if (!out)
+        return 0;
+    if (b == 0xA0u) {
+        *out = ' ';
+        return 1;
+    }
+    if (b == 0x00u)
+        return 0;
+    if (cipher_map_stream(b, &c)) {
+        *out = c;
+        return 1;
+    }
+    if (b == 0x0Du || b == 0x0Au || b == 0x02u || b == 0x06u) {
+        *out = '\n';
+        return 1;
+    }
+    if (b == 0x09u) {
+        *out = '\t';
+        return 1;
+    }
+    /* Decrypted bytes < 0x80 are literal ASCII (0x6B is 'k', 0x59 is 'Y'). */
+    if (b < 0x80u) {
+        *out = (char)b;
+        return 1;
+    }
+    return 0;
+}
+
+void bld_state_reset(BldState *st)
+{
+    memset(st, 0, sizeof *st);
+    st->mode = (u8)BLD_MODE_THIRD;
+    st->rng[0] = COMBAT_RNG_DEFAULT_S0;
+    st->rng[1] = COMBAT_RNG_DEFAULT_S1;
+    st->rng[2] = COMBAT_RNG_DEFAULT_S2;
+}
+
+u32 bld_fnv(const u8 *d, size_t n)
+{
+    u32 h = 0x811c9dc5u;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= d[i];
+        h *= 0x01000193u;
+    }
+    return h;
+}
+
+const char *bld_op_name(u8 op)
+{
+    if (op < 0xE4u)
+        return NULL;
+    return S_OPS[op - 0xE4u];
+}
+
+/* Bounds: bytes [base+ip, base+ip+n) must exist. */
+static int have(size_t len, unsigned ip, unsigned n)
+{
+    size_t base = (size_t)BLD_BASE;
+    size_t end = len - base;
+    return (size_t)ip <= end && (size_t)n <= end - (size_t)ip;
+}
+
+static u8 rd8(const u8 *img, unsigned ip)
+{
+    return img[(size_t)BLD_BASE + (size_t)ip];
+}
+
+static u16 rd16(const u8 *img, unsigned ip)
+{
+    return (u16)((u16)img[(size_t)BLD_BASE + (size_t)ip] |
+                 ((u16)img[(size_t)BLD_BASE + (size_t)ip + 1u] << 8));
+}
+
+static int tr_op(BldState *st, unsigned ip, u8 op)
+{
+    return tr_s(st, "OP ") && tr_u16h(st, (u16)ip) &&
+        tr_c(st, ' ') && tr_s(st, S_OPS[op - 0xE4u]);
+}
+
+BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
+{
+    unsigned end;   /* max valid _ip (== len - base) */
+    unsigned ip = 0;
+    int steps = 0;
+    if (!img || !st)
+        return BLD_ERR_NULL;
+    if (len <= (size_t)BLD_BASE) {
+        tr_err(st, "empty");
+        return BLD_ERR_TRUNC;
+    }
+    end = (unsigned)(len - (size_t)BLD_BASE);
+    st->seg_len = 0;
+    st->mode = (u8)BLD_MODE_THIRD;
+    loop_reset();
+
+    for (;;) {
+        u8 b;
+        if (step_cap > 0 && steps >= step_cap) {
+            tr_err(st, "steps");
+            return BLD_ERR_STEPS;
+        }
+        steps++;
+        if (ip >= end) {
+            if (!tr_s(st, "HALT END\n"))
+                return BLD_ERR_OVERFLOW;
+            return BLD_HALT_END;
+        }
+        b = img[(size_t)BLD_BASE + (size_t)ip];
+
+        /* Cipher text (< 0x80): accumulate, never traced per byte. */
+        if (b < 0x80u) {
+            char c;
+            if (bld_decode_char(b, &c) && !seg_put(st, c))
+                return BLD_ERR_OVERFLOW;
+            ip++;
+            continue;
+        }
+        /* Narrative mode switches (higher-layer no-ops in the original). */
+        if (b == 0x9Eu || b == 0x9Cu || b == 0x9Bu || b == 0x9Fu || b == 0xA5u) {
+            u8 m = (u8)BLD_MODE_THIRD;
+            if (b == 0x9Cu)
+                m = (u8)BLD_MODE_SPEECH;
+            else if (b == 0x9Bu)
+                m = (u8)BLD_MODE_THOUGHT;
+            else if (b == 0x9Fu)
+                m = (u8)BLD_MODE_DIRECTED;
+            else if (b == 0xA5u)
+                m = (u8)BLD_MODE_CONT;
+            if (m != st->mode) {
+                st->mode = m;
+                if (!tr_s(st, "MODE ") || !tr_s(st, S_MODES[m]) ||
+                    !tr_c(st, '\n'))
+                    return BLD_ERR_OVERFLOW;
+            }
+            ip++;
+            continue;
+        }
+        /* Structural markers / mapped uppercase cipher bytes (< 0xE4). */
+        if (b < 0xE4u) {
+            char c;
+            if (bld_decode_char(b, &c) && !seg_put(st, c))
+                return BLD_ERR_OVERFLOW;
+            ip++;
+            continue;
+        }
+
+        /* Opcode range 0xE4-0xFF. */
+        switch (b) {
+        case 0xE4u: { /* WRITE_CHAR: operand byte written as char. */
+            u8 ob;
+            char c;
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "e4-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            ob = rd8(img, ip + 1u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " ch=") ||
+                !tr_u8h(st, ob) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            if (bld_decode_char(ob, &c)) {
+                if (!seg_put(st, c))
+                    return BLD_ERR_OVERFLOW;
+            } else if (!seg_put(st, '?')) {
+                return BLD_ERR_OVERFLOW;
+            }
+            ip += 2u;
+            break;
+        }
+        case 0xE5u: { /* ADD_CREDITS: signed word added to tD370. */
+            s16 v;
+            s32 acc;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "e5-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            v = (s16)rd16(img, ip + 1u);
+            acc = (s32)st->credits + (s32)v;
+            st->credits = acc < 0 ? 0u : (u32)acc;
+            if (!tr_op(st, ip, b) || !tr_s(st, " val=") ||
+                !tr_sdec(st, (s32)v) || !tr_s(st, " credits=") ||
+                !tr_udec(st, st->credits) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 3u;
+            break;
+        }
+        case 0xE6u: { /* SET_CURSOR_XY: two signed words to tA44B/tA44D. */
+            s16 x, y;
+            if (!have(len, ip, 5u)) {
+                tr_err(st, "e6-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            x = (s16)rd16(img, ip + 1u);
+            y = (s16)rd16(img, ip + 3u);
+            st->cursor_x = (u16)x;
+            st->cursor_y = (u16)y;
+            if (!tr_op(st, ip, b) || !tr_s(st, " x=") ||
+                !tr_sdec(st, (s32)x) || !tr_s(st, " y=") ||
+                !tr_sdec(st, (s32)y) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 5u;
+            break;
+        }
+        case 0xE7u: { /* CMP_CURSOR_X: jump iff cursor_x == value word. */
+            u16 v, tgt;
+            int taken;
+            if (!have(len, ip, 5u)) {
+                tr_err(st, "e7-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            v = rd16(img, ip + 1u);
+            tgt = rd16(img, ip + 3u);
+            taken = (st->cursor_x == v);
+            if (!tr_op(st, ip, b) || !tr_s(st, " val=") ||
+                !tr_u16h(st, v) || !tr_s(st, " cur=") ||
+                !tr_u16h(st, st->cursor_x) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, taken ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (taken) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "e7-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 5u;
+            }
+            break;
+        }
+        case 0xE8u: { /* RNG_CHECK: one 19FC draw; jump iff (draw&mask)!=0. */
+            u8 mask, draw;
+            u16 tgt;
+            int taken;
+            if (!have(len, ip, 4u)) {
+                tr_err(st, "e8-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            mask = rd8(img, ip + 1u);
+            tgt = rd16(img, ip + 2u);
+            draw = combat_rng_next(st->rng);
+            taken = ((draw & mask) != 0u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " mask=") ||
+                !tr_u8h(st, mask) || !tr_s(st, " draw=") ||
+                !tr_u8h(st, draw) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, taken ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (taken) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "e8-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 4u;
+            }
+            break;
+        }
+        case 0xE9u: { /* CALL_ROOM_HANDLER: record only (body: NEXT order). */
+            u8 idx;
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "e9-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            idx = rd8(img, ip + 1u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
+                !tr_u8h(st, idx) || !tr_c(st, '\n') ||
+                !tr_s(st, "HOOK E9 idx=") || !tr_u8h(st, idx) ||
+                !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 2u;
+            break;
+        }
+        case 0xEAu: { /* COND_STATE_ACTION: record pair, no branch. */
+            u8 cond, act;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "ea-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            cond = rd8(img, ip + 1u);
+            act = rd8(img, ip + 2u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " cond=") ||
+                !tr_u8h(st, cond) || !tr_s(st, " act=") ||
+                !tr_u8h(st, act) || !tr_c(st, '\n') ||
+                !tr_s(st, "HOOK EA cond=") || !tr_u8h(st, cond) ||
+                !tr_s(st, " act=") || !tr_u8h(st, act) ||
+                !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 3u;
+            break;
+        }
+        case 0xEBu:
+        case 0xECu: { /* CHECK_FLAG_EB/EC: jump iff milestone/training. */
+            u16 tgt;
+            int flag, taken;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "ebc-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            tgt = rd16(img, ip + 1u);
+            flag = (b == 0xEBu) ? (st->milestone != 0u)
+                                : (st->training_complete != 0u);
+            taken = flag;
+            if (!tr_op(st, ip, b) || !tr_s(st, " flag=") ||
+                !tr_udec(st, (u32)(flag ? 1 : 0)) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, taken ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (taken) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "ebc-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 3u;
+            }
+            break;
+        }
+        case 0xEDu: { /* UNIT_CHECK_LOOP: idx+thresh+target; match -> jump.
+                       * Fresh-boot default: unit records read zero (no
+                       * aC614/aC618 staging in this work order — OPEN, loop
+                       * wiring), so the compared byte is 0 and the loop
+                       * matches only when thresh == 0. No shipped ED site
+                       * uses thresh 0 (corpus: 1,3,4,244), and thresholds
+                       * >= 244 are unmeetable by construction. */
+            u8 idx, thresh;
+            u16 tgt;
+            int match;
+            if (!have(len, ip, 5u)) {
+                tr_err(st, "ed-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            idx = rd8(img, ip + 1u);
+            thresh = rd8(img, ip + 2u);
+            tgt = rd16(img, ip + 3u);
+            (void)idx;
+            match = (0u >= (unsigned)thresh);
+            if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
+                !tr_u8h(st, idx) || !tr_s(st, " thresh=") ||
+                !tr_u8h(st, thresh) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, match ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (match) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "ed-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 5u;
+            }
+            break;
+        }
+        case 0xEEu: { /* SPEND_CREDITS: deduct; insufficient zeroes both. */
+            s16 v;
+            s32 acc;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "ee-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            v = (s16)rd16(img, ip + 1u);
+            acc = (s32)st->credits - (s32)v;
+            st->credits = acc < 0 ? 0u : (u32)acc;
+            if (!tr_op(st, ip, b) || !tr_s(st, " val=") ||
+                !tr_sdec(st, (s32)v) || !tr_s(st, " credits=") ||
+                !tr_udec(st, st->credits) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 3u;
+            break;
+        }
+        case 0xEFu: { /* CHECK_CREDITS: value+target; jump iff affordable. */
+            s16 v;
+            u16 tgt;
+            int taken;
+            if (!have(len, ip, 5u)) {
+                tr_err(st, "ef-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            v = (s16)rd16(img, ip + 1u);
+            tgt = rd16(img, ip + 3u);
+            taken = ((s32)st->credits >= (s32)v);
+            if (!tr_op(st, ip, b) || !tr_s(st, " val=") ||
+                !tr_sdec(st, (s32)v) || !tr_s(st, " credits=") ||
+                !tr_udec(st, st->credits) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, taken ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (taken) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "ef-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 5u;
+            }
+            break;
+        }
+        case 0xF0u: { /* SET_TEXT_MARGINS: two margin bytes. */
+            u8 l, r;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "f0-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            l = rd8(img, ip + 1u);
+            r = rd8(img, ip + 2u);
+            st->margin_l = l;
+            st->margin_r = r;
+            if (!tr_op(st, ip, b) || !tr_s(st, " l=") ||
+                !tr_u8h(st, l) || !tr_s(st, " r=") ||
+                !tr_u8h(st, r) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 3u;
+            break;
+        }
+        case 0xF1u: { /* ADD_TO_STATE: state[idx] += val (u8 wrap). */
+            u8 idx, v;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "f1-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            idx = rd8(img, ip + 1u);
+            v = rd8(img, ip + 2u);
+            st->state[idx] = (u8)(st->state[idx] + v);
+            if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
+                !tr_u8h(st, idx) || !tr_s(st, " val=") ||
+                !tr_u8h(st, v) || !tr_s(st, " now=") ||
+                !tr_u8h(st, st->state[idx]) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 3u;
+            break;
+        }
+        case 0xF2u: { /* ROOM_DESCRIPTION: render (flush) accumulated text. */
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+                return BLD_ERR_OVERFLOW;
+            ip += 1u;
+            break;
+        }
+        case 0xF3u: { /* SHOP_INTERACTION: WORD at base+ip+2+(s8)state*2. */
+            u8 idx;
+            s32 t;
+            u16 tgt;
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "f3-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            idx = rd8(img, ip + 1u);
+            t = (s32)(ip + 1u) + (s32)(s8)st->state[idx] * 2;
+            if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
+                !tr_u8h(st, idx) || !tr_s(st, " sval=") ||
+                !tr_sdec(st, (s32)(s8)st->state[idx]))
+                return BLD_ERR_OVERFLOW;
+            if (t < 0 || (unsigned)t + 2u > end) {
+                tr_err(st, "f3-tab");
+                return BLD_ERR_TRUNC;
+            }
+            tgt = rd16(img, (unsigned)t);
+            if (!tr_s(st, " ->") || !tr_u16h(st, tgt) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            if ((unsigned)tgt > end) {
+                tr_err(st, "f3-oob");
+                return BLD_ERR_OOB;
+            }
+            ip = (unsigned)tgt;
+            break;
+        }
+        case 0xF4u: { /* SET_STATE_VALUE: state[idx] = val. */
+            u8 idx, v;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "f4-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            idx = rd8(img, ip + 1u);
+            v = rd8(img, ip + 2u);
+            st->state[idx] = v;
+            if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
+                !tr_u8h(st, idx) || !tr_s(st, " val=") ||
+                !tr_u8h(st, v) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 3u;
+            break;
+        }
+        case 0xF5u: { /* SHOP_DISPATCH: record case, continue (NEXT order). */
+            u8 c;
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "f5-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            c = rd8(img, ip + 1u);
+            if (!flush_seg(st) || !tr_op(st, ip, b) ||
+                !tr_s(st, " case=") || !tr_u8h(st, c) ||
+                !tr_c(st, '\n') || !tr_s(st, "HOOK F5 case=") ||
+                !tr_u8h(st, c) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 2u;
+            break;
+        }
+        case 0xF6u: { /* CHECK_CONDITION: Yes/No prompt; jump on Yes. */
+            u16 tgt;
+            int ans, taken;
+            if (loop_seen(ip, st)) {
+                if (!tr_s(st, "HALT LOOP at=") || !tr_u16h(st, (u16)ip) ||
+                    !tr_s(st, " op=F6\n"))
+                    return BLD_ERR_OVERFLOW;
+                return BLD_HALT_LOOP;
+            }
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "f6-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            tgt = rd16(img, ip + 1u);
+            ans = st->yesno_cb ? st->yesno_cb(st->cb_ctx) : 1;
+            taken = (ans != 0);
+            if (!tr_op(st, ip, b) || !tr_s(st, " answer=") ||
+                !tr_udec(st, (u32)(taken ? 1 : 0)) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, taken ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (taken) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "f6-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 3u;
+            }
+            break;
+        }
+        case 0xF7u: { /* STATE_COND_CHECK: jump iff state[idx] != 0. */
+            u8 idx;
+            u16 tgt;
+            int taken;
+            if (!have(len, ip, 4u)) {
+                tr_err(st, "f7-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            idx = rd8(img, ip + 1u);
+            tgt = rd16(img, ip + 2u);
+            taken = (st->state[idx] != 0u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
+                !tr_u8h(st, idx) || !tr_s(st, " is=") ||
+                !tr_u8h(st, st->state[idx]) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_s(st, taken ? " taken=1\n" : " taken=0\n"))
+                return BLD_ERR_OVERFLOW;
+            if (taken) {
+                if ((unsigned)tgt > end) {
+                    tr_err(st, "f7-oob");
+                    return BLD_ERR_OOB;
+                }
+                ip = (unsigned)tgt;
+            } else {
+                ip += 4u;
+            }
+            break;
+        }
+        case 0xF8u: { /* JUMP_FORWARD: absolute _ip. */
+            u16 tgt;
+            if (!have(len, ip, 3u)) {
+                tr_err(st, "f8-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            tgt = rd16(img, ip + 1u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " ->") ||
+                !tr_u16h(st, tgt) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            if ((unsigned)tgt > end) {
+                tr_err(st, "f8-oob");
+                return BLD_ERR_OOB;
+            }
+            ip = (unsigned)tgt;
+            break;
+        }
+        case 0xF9u: { /* JUMP_INDEXED: WORD at base+ip+2+index*2. */
+            u8 menu;
+            int idx;
+            s32 t;
+            u16 tgt;
+            if (loop_seen(ip, st)) {
+                if (!tr_s(st, "HALT LOOP at=") || !tr_u16h(st, (u16)ip) ||
+                    !tr_s(st, " op=F9\n"))
+                    return BLD_ERR_OVERFLOW;
+                return BLD_HALT_LOOP;
+            }
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "f9-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            menu = rd8(img, ip + 1u);
+            idx = st->menu_cb ? st->menu_cb(st->cb_ctx, menu) : 0;
+            if (idx < 0)
+                idx = 0;
+            t = (s32)(ip + 2u) + (s32)idx * 2;
+            if (!tr_op(st, ip, b) || !tr_s(st, " menu=") ||
+                !tr_u8h(st, menu) || !tr_s(st, " idx=") ||
+                !tr_udec(st, (u32)idx))
+                return BLD_ERR_OVERFLOW;
+            if (t < 0 || (unsigned)t + 2u > end) {
+                tr_err(st, "f9-tab");
+                return BLD_ERR_TRUNC;
+            }
+            tgt = rd16(img, (unsigned)t);
+            if (!tr_s(st, " ->") || !tr_u16h(st, tgt) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            if ((unsigned)tgt > end) {
+                tr_err(st, "f9-oob");
+                return BLD_ERR_OOB;
+            }
+            ip = (unsigned)tgt;
+            break;
+        }
+        case 0xFAu: { /* DRAW_SPRITE: record request (body: NEXT order). */
+            u8 id;
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "fa-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            id = rd8(img, ip + 1u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " sprite=") ||
+                !tr_u8h(st, id) || !tr_c(st, '\n') ||
+                !tr_s(st, "HOOK FA sprite=") || !tr_u8h(st, id) ||
+                !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 2u;
+            break;
+        }
+        case 0xFBu: { /* ADVANCE_INPUT: flush, continue (no wait headless). */
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+                return BLD_ERR_OVERFLOW;
+            ip += 1u;
+            break;
+        }
+        case 0xFCu: { /* RENDER_TEXT: flush accumulated text. */
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+                return BLD_ERR_OVERFLOW;
+            ip += 1u;
+            break;
+        }
+        case 0xFDu: { /* SET_FONT2: no-op. */
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 1u;
+            break;
+        }
+        case 0xFEu: { /* SET_FONT: consume font id. */
+            u8 id;
+            if (!have(len, ip, 2u)) {
+                tr_err(st, "fe-trunc");
+                return BLD_ERR_TRUNC;
+            }
+            id = rd8(img, ip + 1u);
+            if (!tr_op(st, ip, b) || !tr_s(st, " font=") ||
+                !tr_u8h(st, id) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            ip += 2u;
+            break;
+        }
+        case 0xFFu: { /* STOP_INTERPRETER: flush, halt normally. */
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+                return BLD_ERR_OVERFLOW;
+            if (!tr_s(st, "HALT FF\n"))
+                return BLD_ERR_OVERFLOW;
+            return BLD_HALT_FF;
+        }
+        default:
+            tr_err(st, "badop");
+            return BLD_ERR_TRUNC;
+        }
+    }
+}

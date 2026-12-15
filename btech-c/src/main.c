@@ -12,6 +12,7 @@
 #include "battle.h"
 #include "font.h"
 #include "scene.h"
+#include "bld.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +62,7 @@ static int selftest_xlat(void);   /* HARNESS: defined below selftest */
 static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
+static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -237,6 +239,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: combat phase latch green)\n");
     if (selftest_font() != 0) return 1;
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
+    if (selftest_bld() != 0) return 1;
+    printf("selftest: OK (ring4a: BLD interpreter core green)\n");
     if (selftest_scene() != 0) return 1;
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (g_selftest_skipped)
@@ -1524,6 +1528,319 @@ static int render_text_file(const char *str, const char *outpath)
         }
     }
     fclose(f);
+    return 0;
+}
+
+/* --- Ring 4a BLD interpreter core (library only, headless replay) ---
+ * HARNESS (not ported behavior). Replays all 26 shipped BLD scripts from
+ * _ip=0 with default staged inputs (menu index 0, Yes/No default Yes) and a
+ * 100k step cap. Expectations pin the verified default walk per file:
+ *   HALT_FF (18) — normal STOP; HALT_LOOP (5) — revisited an F9/F6 prompt
+ *     with an identical snapshot (the original waits for input; open exit);
+ *   ERR_OOB (3) — a scripted absolute jump lands just past EOF (inside the
+ *     original's 0x2328+0xA0 load buffer, i.e. buffer slack — open exit).
+ * FNV(text) runs over flushed segments joined by '\n'; FNV(trace) over the
+ * raw trace bytes. Derived from this C replay, cross-checked against the
+ * independent reference json files game-domain op annotations (F5 case
+ * numbers, F9/F8/F3 targets — the JSON decoded TEXT is not a reference: it
+ * drops raw capitals and breaks runs on 0x6B) plus full hand-verification
+ * of the INSTRUCT (father's note: "yellow code", "Love, Dad",
+ * "Star League cache") and FROB (shop: "Holodisk", "Terrain Mappers",
+ * "7000 C-bill", "gabbing") traces, which now read as clean English
+ * matching the live screenshots. Which-opcodes-executed notes below come from the default-walk
+ * traces (stage-variable branches not listed stay Reko-verbatim but
+ * unexercised: E8/E7/EB/EC never fire on any default walk; EE/E9/F3 fire
+ * only off-default; the single FA fires in ENDMECH).
+ * Hand-verified vs JSON ops + clean-English content: INSTRUCT + FROB (see
+ * report). COMSTAR opens with "mmunication equipment" — the first two
+ * bytes decode to 'm','m' under every byte-wise map (unmappable to "co"):
+ * a game-data quirk, reproduced faithfully, never "fixed". */
+static u8 bld_filebuf[32768];
+static u8 bld_copybuf[32768];
+static BldState bld_st;
+
+static const char *bld_stname(BldStatus s)
+{
+    switch (s) {
+    case BLD_HALT_FF: return "HALT_FF";
+    case BLD_HALT_END: return "HALT_END";
+    case BLD_ERR_NULL: return "ERR_NULL";
+    case BLD_ERR_TRUNC: return "ERR_TRUNC";
+    case BLD_ERR_OOB: return "ERR_OOB";
+    case BLD_ERR_STEPS: return "ERR_STEPS";
+    case BLD_ERR_OVERFLOW: return "ERR_OVERFLOW";
+    case BLD_HALT_LOOP: return "HALT_LOOP";
+    }
+    return "?";
+}
+
+/* HARNESS staged inputs: menu index 1 / answer No (divergence twins). */
+static int bld_menu_1(void *ctx, u8 menu_id)
+{
+    (void)ctx; (void)menu_id;
+    return 1;
+}
+
+static int bld_answer_no(void *ctx)
+{
+    (void)ctx;
+    return 0;
+}
+
+/* HARNESS: bounded substring search inside a byte buffer. */
+static int buf_has(const char *buf, size_t len, const char *sub)
+{
+    size_t n = strlen(sub), i;
+    if (n == 0 || n > len)
+        return 0;
+    for (i = 0; i + n <= len; i++) {
+        if (memcmp(buf + i, sub, n) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/* HARNESS: bounded substring search inside the trace buffer. */
+static int bld_trace_has(const BldState *st, const char *sub)
+{
+    return buf_has(st->trace, st->trace_len, sub);
+}
+
+/* HARNESS: bounded substring search inside the text stream. */
+static int bld_text_has(const BldState *st, const char *sub)
+{
+    return buf_has(st->text, st->text_len, sub);
+}
+
+static size_t bld_load(const char *name)
+{
+    char rel[64];
+    FILE *f;
+    size_t n = 0;
+    snprintf(rel, sizeof rel, "original/bld/%s.BLD", name);
+    f = open_repo_file(rel);
+    if (!f)
+        return 0;
+    n = fread(bld_filebuf, 1, sizeof bld_filebuf, f);
+    fclose(f);
+    return n;
+}
+
+static int selftest_bld(void)
+{
+    /* name, expected status, FNV(text), FNV(trace). */
+    static const struct {
+        const char *name;
+        BldStatus want;
+        u32 text_fnv;
+        u32 trace_fnv;
+    } FILES[26] = {
+        /* ARENA: F6 Yes->027B, F5 1D, F7 0x10 not-taken, EF 250 skip, FF. */
+        { "ARENA", BLD_HALT_FF, 0x7c64f92bu, 0xec2ad894u },
+        /* ARMOR: F9 menu 0C->00EF, 2x F5 0A, F7 0x0A not-taken, FF. */
+        { "ARMOR", BLD_HALT_FF, 0x4026c8adu, 0xe54f8102u },
+        /* BARRACK2: F5 0E, F7 0x0E not-taken, FF. */
+        { "BARRACK2", BLD_HALT_FF, 0x2b517355u, 0xee4106f6u },
+        /* BARRACKS: linear text + F2/FB/FD/FC/FF only. */
+        { "BARRACKS", BLD_HALT_FF, 0x64233b9au, 0xbed6fbc6u },
+        /* CITADEL: F9 menu 08->00EA cycles (F9/F8/F7 0x00 not-taken): LOOP. */
+        { "CITADEL", BLD_HALT_LOOP, 0x11e35beeu, 0x1c50c7b9u },
+        /* CLOTHES: F5 0A, F9 menu 1D->0161, FF. */
+        { "CLOTHES", BLD_HALT_FF, 0x713dc679u, 0x060f5882u },
+        /* COMSTAR: F9 0A->01B6, F5 06, F9 0B->034A, F9 07->0380 cycles: LOOP. */
+        { "COMSTAR", BLD_HALT_LOOP, 0x62881b4bu, 0xdc1dd220u },
+        /* ENDMECH: F5 2D, FA sprite 00 (only FA on any default walk), FF. */
+        { "ENDMECH", BLD_HALT_FF, 0x08078dabu, 0x23adb8ccu },
+        /* ENTRANCE: F7 0x36 not-taken, FF. */
+        { "ENTRANCE", BLD_HALT_FF, 0x518cc841u, 0x58364cbau },
+        /* FINDIT: linear text + F2/FB/FD/FC/FF only. */
+        { "FINDIT", BLD_HALT_FF, 0x8f7ebf43u, 0x573c9166u },
+        /* FROB: F9 menu 24->[02BB] single-entry table, F6 Yes->0695, FF. */
+        { "FROB", BLD_HALT_FF, 0x6303edeeu, 0x1ae3e501u },
+        /* GARAGE: F6 Yes->01CE, F5 2E, FF. */
+        { "GARAGE", BLD_HALT_FF, 0x3a54ecfdu, 0x65e32beau },
+        /* HOSPITAL: ED 06/03 not-taken (zeroed-unit default), F9 1B cycles. */
+        { "HOSPITAL", BLD_HALT_LOOP, 0x6541f1e3u, 0x4fdf661cu },
+        /* HUT: ED 05/04 not-taken, 24 TEXT segs, FF. */
+        { "HUT", BLD_HALT_FF, 0x77a0439bu, 0x98f18205u },
+        /* INSTRUCT: linear (F2/FB/FD/FC x2 + FF). Hand-verified vs JSON. */
+        { "INSTRUCT", BLD_HALT_FF, 0x6ed38f4cu, 0xec7dd2b4u },
+        /* JAIL: F5 24 + F5 25, FF. */
+        { "JAIL", BLD_HALT_FF, 0xda5fc31au, 0x0d70662du },
+        /* LOUNGE: F9 menu 18->00B6, then F8 ->071C past EOF (slack): OOB. */
+        { "LOUNGE", BLD_ERR_OOB, 0x0650d58au, 0x2204b471u },
+        /* MAYOR: F5 0E, F7 0x0E not-taken, F9 menu 20->0302 cycles: LOOP. */
+        { "MAYOR", BLD_HALT_LOOP, 0xc198d87au, 0xb8e5ed78u },
+        /* PARTY: F7 0x1E not-taken, FF. */
+        { "PARTY", BLD_HALT_FF, 0x326c6672u, 0xff061517u },
+        /* REPAIR: F9 menu 15->0C1A, F6 Yes->0D33, F8 ->0000 restarts: LOOP. */
+        { "REPAIR", BLD_HALT_LOOP, 0xf687c1a1u, 0x509df3b9u },
+        /* THEATER: linear text + F2/FB/FF (F5 2A off-default). */
+        { "THEATER", BLD_HALT_FF, 0x68a61ff7u, 0x099f6820u },
+        /* TRAINING: F8 ->1BE6, 20 bytes past EOF (slack): OOB. */
+        { "TRAINING", BLD_ERR_OOB, 0xd10e8fdbu, 0x37d4d2ccu },
+        /* VIEWDISK: 39 TEXT segs, FF. */
+        { "VIEWDISK", BLD_HALT_FF, 0xfeff1165u, 0x92797109u },
+        /* WEAPON: F9 1E->00E8, F5 0A, F9 0F->[16D5,...] past EOF: OOB. */
+        { "WEAPON", BLD_ERR_OOB, 0xd1a0a0ecu, 0x2d41ca65u },
+        /* WEAPON2: F9 menu 1E->01CB, F6 Yes->05DC, FF. */
+        { "WEAPON2", BLD_HALT_FF, 0xf0eb57e2u, 0x543dc281u },
+        /* WINSCENE: 4x EA pairs (cond 0B..0E/act 01), F7 0x3F not-taken, FF.
+         * EA consumes 2 operand bytes (Reko/Godot); the converter's 3-byte
+         * EA parse is stale (its "align" byte is the next FE opcode). */
+        { "WINSCENE", BLD_HALT_FF, 0x468cdc87u, 0x1812e166u },
+    };
+    int i;
+    size_t n;
+
+    /* The whole file-backed block is skipped when original/bld/ is absent
+     * (fresh clone): the dir holds all 26 files, so one probe suffices. */
+    n = bld_load("INSTRUCT");
+    if (n == 0) {
+        selftest_skip("ring4a BLD replays", "original/bld/INSTRUCT.BLD");
+        return 0;
+    }
+    for (i = 0; i < 26; i++) {
+        BldStatus s;
+        u32 ft, fr;
+        n = bld_load(FILES[i].name);
+        if (n == 0) {
+            fprintf(stderr, "selftest: bld: missing %s.BLD\n",
+                    FILES[i].name);
+            return 1;
+        }
+        bld_decrypt(bld_filebuf, n);
+        bld_state_reset(&bld_st);
+        s = bld_run(bld_filebuf, n, &bld_st, 100000);
+        if (check(s == FILES[i].want, "bld: halt kind")) {
+            fprintf(stderr, "selftest: bld: %s: got %s want %s\n",
+                    FILES[i].name, bld_stname(s),
+                    bld_stname(FILES[i].want));
+            return 1;
+        }
+        ft = bld_fnv((const u8 *)bld_st.text, bld_st.text_len);
+        fr = bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len);
+        if (check(ft == FILES[i].text_fnv, "bld: text fnv")) {
+            fprintf(stderr, "selftest: bld: %s: text fnv %08x want %08x\n",
+                    FILES[i].name, ft, FILES[i].text_fnv);
+            return 1;
+        }
+        if (check(fr == FILES[i].trace_fnv, "bld: trace fnv")) {
+            fprintf(stderr, "selftest: bld: %s: trace fnv %08x want %08x\n",
+                    FILES[i].name, fr, FILES[i].trace_fnv);
+            return 1;
+        }
+    }
+
+    /* Double-map regression: COMSTAR's walked text must read as the clean
+     * English the live screenshots show ("equipment", "Talk to others" —
+     * the latter carries word-internal 0x6B 'k', which the old table
+     * skipped). "Nashsan" (5 in-stream sites, verified by formula-decrypt
+     * byte inspection) is not reachable by staged menu/yes prefixes
+     * (5- and 6-deep exhaustive prefixes all miss — menu-tree work), so the
+     * walked-text guard is "equipment" + the k-word, and the 0x59/0x6B
+     * boundary proofs below pin the map itself. */
+    n = bld_load("COMSTAR");
+    if (check(n != 0, "bld: comstar load")) return 1;
+    bld_decrypt(bld_filebuf, n);
+    bld_state_reset(&bld_st);
+    if (check(bld_run(bld_filebuf, n, &bld_st, 100000) == BLD_HALT_LOOP,
+              "bld: comstar halt")) return 1;
+    if (check(bld_text_has(&bld_st, "equipment"),
+              "bld: comstar equipment")) return 1;
+    if (check(bld_text_has(&bld_st, "Talk to others"),
+              "bld: comstar k-word")) return 1;
+    {
+        char c = 0;
+        /* Boundary proofs: decrypted 0x59 is literal 'Y' ("Youngblood"),
+         * decrypted 0x6B is literal 'k' (word-internal, 19x in COMSTAR). */
+        if (check(bld_decode_char(0x59u, &c) == 1 && c == 'Y',
+                  "bld: 0x59 is Y")) return 1;
+        if (check(bld_decode_char(0x6Bu, &c) == 1 && c == 'k',
+                  "bld: 0x6B is k")) return 1;
+    }
+
+    /* Perturbation twin A: flip one cipher byte in a copy of INSTRUCT.
+     * Both FNVs must change AND the trace must show the altered decode
+     * (the flipped 'c' renders as the literal backtick byte). */
+    n = bld_load("INSTRUCT");
+    if (check(n != 0, "bld: twin load")) return 1;
+    memcpy(bld_copybuf, bld_filebuf, n);
+    bld_copybuf[0xA0 + 10] ^= 0x01u;
+    bld_decrypt(bld_copybuf, n);
+    bld_state_reset(&bld_st);
+    if (check(bld_run(bld_copybuf, n, &bld_st, 100000) == BLD_HALT_FF,
+              "bld: twin halt")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) !=
+              0x6ed38f4cu, "bld: twin text fnv changes")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) !=
+              0xec7dd2b4u, "bld: twin trace fnv changes")) return 1;
+    if (check(bld_trace_has(&bld_st, "`odes onto it"),
+              "bld: twin altered decode")) return 1;
+
+    /* Perturbation twin B: stage menu index 1 + answer No on FROB.
+     * The trace must diverge exactly at the first F9 (idx=1 reads past the
+     * single-entry table) and take the No edge at the first F6. */
+    n = bld_load("FROB");
+    if (check(n != 0, "bld: twin load")) return 1;
+    bld_decrypt(bld_filebuf, n);
+    bld_state_reset(&bld_st);
+    bld_st.menu_cb = bld_menu_1;
+    bld_st.yesno_cb = bld_answer_no;
+    bld_run(bld_filebuf, n, &bld_st, 100000);
+    if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) !=
+              0x1ae3e501u, "bld: twinB trace diverges")) return 1;
+    if (check(bld_trace_has(&bld_st, "OP 0217 F9 menu=24 idx=1"),
+              "bld: twinB first-F9 divergence")) return 1;
+    if (check(bld_trace_has(&bld_st, "answer=0") &&
+              bld_trace_has(&bld_st, "taken=0"),
+              "bld: twinB No edge")) return 1;
+
+    /* Taken-path twin: stage state[0x10]=1 on ARENA so F7 jumps (taken=1
+     * ->0127) instead of skipping; both FNVs must move. */
+    n = bld_load("ARENA");
+    if (check(n != 0, "bld: twin load")) return 1;
+    bld_decrypt(bld_filebuf, n);
+    bld_state_reset(&bld_st);
+    bld_st.state[0x10] = 1;
+    if (check(bld_run(bld_filebuf, n, &bld_st, 100000) == BLD_HALT_FF,
+              "bld: twinC halt")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) !=
+              0x7c64f92bu, "bld: twinC text fnv moves")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) !=
+              0xec2ad894u, "bld: twinC trace fnv moves")) return 1;
+    if (check(bld_trace_has(&bld_st, "F7 idx=10 is=01 ->0127 taken=1"),
+              "bld: twinC taken edge")) return 1;
+
+    /* HARNESS guards: NULL image, truncated image, truncated operands, OOB
+     * jump, and the step-cap infinite-loop guard (COMSTAR loops by design).
+     * No weapons/state story here (widx-free, NULL story: the BLD layer has
+     * no story concept — NULL means a null image pointer). */
+    {
+        static u8 tiny[BLD_BASE + 4];
+        BldStatus s;
+        if (check(bld_run(NULL, 0, &bld_st, 100000) == BLD_ERR_NULL,
+                  "bld: null guard")) return 1;
+        if (check(bld_run(tiny, 4, &bld_st, 100000) == BLD_ERR_TRUNC,
+                  "bld: short guard")) return 1;
+        memset(tiny, 0, sizeof tiny);
+        tiny[BLD_BASE] = 0xE5; /* ADD_CREDITS needs 2 operand bytes; 1 given */
+        bld_state_reset(&bld_st);
+        s = bld_run(tiny, sizeof tiny - 2, &bld_st, 100000);
+        if (check(s == BLD_ERR_TRUNC, "bld: trunc guard")) return 1;
+        tiny[BLD_BASE] = 0xF8; /* JUMP_FORWARD to 0xFFFF: outside any image */
+        tiny[BLD_BASE + 1] = 0xFF;
+        tiny[BLD_BASE + 2] = 0xFF;
+        bld_state_reset(&bld_st);
+        s = bld_run(tiny, sizeof tiny, &bld_st, 100000);
+        if (check(s == BLD_ERR_OOB, "bld: oob guard")) return 1;
+        n = bld_load("COMSTAR");
+        if (check(n != 0, "bld: guard load")) return 1;
+        bld_decrypt(bld_filebuf, n);
+        bld_state_reset(&bld_st);
+        s = bld_run(bld_filebuf, n, &bld_st, 10);
+        if (check(s == BLD_ERR_STEPS, "bld: steps guard")) return 1;
+    }
     return 0;
 }
 
