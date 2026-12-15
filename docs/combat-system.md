@@ -2506,12 +2506,10 @@ Findings that close dr5 threads:
   snapshot ES:actor-base per trip — see §23).
 - **Q-less (0A47-only) shots ×2**: both Jason ML (prologue-verified:
   `Jason's Mech uses a Med Laser on an enemy Mech.`), TN 4/5, rolls 9/4
-  (hit HW + clean miss), full ML-5 damage accounting on the hit. The
-  `0971` hitloc roller is skipped via an unmapped path — but nearby
-  `lcall 0:0x19DD` sites exist (link `0x13659/0x137F1/0x1389A` → live
-  `0x14E29/0x14FC1/0x15097+?`; `0x137F1` = our 0971, `0x1389A`-link =
-  live `0x1506A` sits between 0971 and 0A47). Static follow-up: disasm
-  the 4 sites + who-calls-them.
+  (hit HW + clean miss), full ML-5 damage accounting on the hit. **RESOLVED
+  by dr8 (§22 dr8 section): Q-breakpoint trap flake (~1–2%; the R-trail proves
+  the hitloc 19DD call executed without a Q-trip). Retract the "second weapon"
+  pattern as small-sample noise (dr8's case is enemy MGm).**
 - **SI fully decoded (both sites)**: `SI@0971 = attacker_slot × 0x7D`
   (re-verified); **`SI@0A47 = weapon_idx × 0x11`** (SL 255, ML 272,
   LL 289, MGm 391, SRM6 527, Kick 544 — exact, all 40 shots). Closes the
@@ -2556,12 +2554,30 @@ Corpus: 25 dr7 records (`dr7_s00..s27` minus struct-only 14/17/26/28, + 2 qless)
 Findings that close threads:
 - **ORPHANS = 0x81-CLASS SILENT SHOTS — CLOSED (14 cases + dr2 t01 retro-explained).** Every unpaired q-trip carries a personal weapon with the 0x80 bit set in table byte `+0x2EE4` (live-verified: Shortbow `0x81`, Crossbow `0x88`, Pistol `0x65`, Rifle `0xF0`; mech weapons all clear). Code path: 0971 executes (hitloc roll), then link `0x1387D` `test es:[si+0x2EE4],0x80` → `jmp 0x13B53` silent exit — no cluster, no tohit, no result, no damage. All 14 target combat-0 (Jason) with SI=0 (infantry firer encoding unmapped). dr2 t01 (Crossbow, 0971-only, no result) was this class all along.
 - **`[BP-0x28]` = TARGET combat slot** (not actor). Map: combat 0→story 0 (Jason), 1→1 (Rex), 12→4, 13→5. Verified on all 27 paired shots (damage slot always matches). Combat≠story for enemies (roster note independently confirmed).
-- **Q-less ×2 more** (shots 9/18, both Jason ML per order+target pattern, siA=272, TN 2/4, full ML-5 accounting). 4 total across dr6/dr7 — always Jason ML, always the second Jason weapon after an LL/SL shot. Mechanism still open (no static path: single caller `fcn.00014D34@0x10C39`, no jumps into 0A47 bypassing 0971; E/C/0971 all silent for them).
-- **Path A (0x13659 early compare) NEVER taken**: 0 E-trips in the only battle with the breakpoint armed. Player infantry on foot (actors 4-11, the burst path) was never fielded — all our pilots mounted; enemy infantry fires via Path B with actor=0 + 0x81 weapons. The E-site's purpose (infantry burst compare?) needs a foot-infantry battle.
+- **Q-less ×2 more** (shots 9/18, both Jason ML per order+target pattern, siA=272, TN 2/4, full ML-5 accounting). **RESOLVED by dr8 (same trap-flake class; dr8's case is enemy MGm — retract the Jason-ML/second-weapon pattern).**
+- **Path A (0x13659 early compare) NEVER taken** [SUPERSEDED BY DR8: E-site fired 12× — Path A is the anti-infantry path, see §22 dr8]:
 - **TN=0 Rex-ML band hardens** (6th case, shot19 TN 0 roll 5): all TN=0 shots ever observed are Rex ML (dr6 ×5 + dr7 ×1). Mechanism open.
 - **Kick TN varies**: 5,5,5 (dr6) + 5,8 (dr7: shot12 TN 5 hit, shot08 TN 8 miss). The kick override (TN=3 downstream) does not flatten the compare value.
 - Manual-mode UI lesson: order menus replace prologue panels, so q-less attacker attribution is by pattern+target (caveated in records); use full-computer mode for transcript capture.
 - Harness: manual setup needs per-unit Computer handoff (Jason: up×4+enter; Next Unit; Rex: up×2+enter, down×4+Begin); key-wait stalls need space-nudges between drains; snapshot BEFORE wrap-up keys (stall6 clean: 1-byte kill-flag diff only); the 6-human opener fled instantly (1 orphan q00) — re-trigger for real fights.
+
+### dr8 full reconstruction (2026-12-15 — CLOSED: 42 shots, 42 corpus records, zero D-check failures)
+Decisive battle: 5 breakpoints (E=live `0x14E29`, Q=0971, C=live `0x1506A`, A=0A47, **R=live `0x31AD` = shipped 19DD 2D6 entry**, verified by byte-match + disasm `xor ax,ax; call 19DD+die+die`), full-computer setup, `1 Mech + 4 humans`. 299 trip snaps (41×Q, 42×A, 12×E, 1×C, ~200×R incl. map-idle noise from seg `0x0728` + text-module `0x0FAE` R-trips) + full transcript.
+**The R-trail pairing model (definitive — subsumes arrival pairing):** every live 19DD call carries its caller's return address on the stack, so each shot's full chain is attributable: paired shot = Q→R(`ret 1465:0976`)→R(`ret 1465:0A47`)→A, verified on ALL 42 paired shots with constancy + TN/roll/hit holding throughout; orphan (0x81) = Q→R(0976) only, then silent exit (4 cases, all Rifle, incl. dr2 t01 class); E-run = E→R(`ret 1465:07DE`) only, silent w.r.t. mech arrays (12 trips, 5 runs: 4/1/1/1/5); cluster gate tripped once (c00, single-shot MGm context — open micro-item, possibly gate-eval or R-flake, n=1, no impact).
+| # | att | weapon | TN | roll | damage |
+|---|-----|--------|----|------|----------|
+| init | — | ML | 5 | 9 | slot5 idx2 −5 (battle-init) |
+| 0-16 (sel.) | Rex/en-13 | ML/MGm/SL | 2-9 | — | mixed (see corpus; includes 2 clean misses) |
+| 17-22 | mixed | MGm/ML | 3 | — | slot1 struct-only −1 + idx4 −1 (Rex depleted) |
+| 23+ | Jason/en-13 | ML/SL/LL | 4-5 | — | slots 0/4/5 (see corpus) |
+Corpus: 42 dr8 records (`dr8_s00..s41` minus init a00; orphans/E/c00 excluded) → `shots-v1.json` 167→209, `agree 209/209 (D1 0, D2 0, D3 0)`. **Rule change (documented): struct-only and 0-armor hits are now FILED with the observed hitloc** (previously held out for lack of hl; hl is now directly read at every A-trip, so the hold-out rationale is gone; dr5–dr7 records stand as-is).
+Findings that close threads:
+- **Q-LESS = TRAP FLAKE — CLOSED (6th case a22, with full R-trail).** a22 (enemy-13 MGm, TN 3, roll 8, HIT, struct-only −1) shows `r134 ret 1465:0976` + `r135 ret 1465:0A47` immediately before it and NO Q-trip anywhere in between — the hitloc 19DD call EXECUTED (its return address proves the caller) but the Q-breakpoint never fired. Static re-verified exhaustive (no CFG path; single caller `fcn.00014D34@0x10C39`; CS constant 0x1465; no indirect branches found): the code path cannot skip 0971, so the breakpoint missed a real execution (~1–2% rate: 6 misses / ~350 Q-executions across dr5–dr8; dr5 clean). **Retraction:** the "Jason ML second weapon" pattern was small-sample noise (4/5; dr8's case is enemy MGm). Corpus, hit logic, and the port are unaffected (all depend on observed rolls, never on trip counts); R-trail pairing is now the REQUIRED verification (arrival pairing alone can be fooled by a missed trip).
+- **Depleted-absorption universal rule (transcript-proven ×3).** Hit ⟺ roll ≥ TN holds with ZERO exceptions (130+ shots); damage lands iff the location has anything left: 0/0 armor+struct absorbs silently (`Hit Left Arm`/`Hit Left Torso`/`Hit Center Torso` all confirmed on-screen with zero array change), struct-only depletes by the remainder, no overkill is recorded. Which location is hit comes from `[BP-0x60]` (observed every shot; story codes `0x11`=LA, `0x12`=LT, `0x15`=CT per transcript; always equals damaged armor idx + `0x11` where damage exists).
+- **Path A (0x13659) = ANTI-INFANTRY fire — found live (12 E-trips).** E-runs target infantry slots (B28=17/19) with mixed weapons (Rifle/Shortbow + Jason ML/LL), each E-trip followed by exactly one R(`ret 07DE`), never by Q/A, never touching mech arrays. Prologues: `Rex uses a Rifle on an enemy human.` / `Jason's Mech uses a Med Laser on an enemy human. Hit! Killed him!` — the anti-infantry event class (dr5/dr6 transcript flukes) is now routine and attributable. Routing rule refined: **the fire routine dispatches by TARGET class** — infantry targets (B28 ≥ 0x10, incl. 17/19) take Path A (E-roll, infantry records unmapped); mech targets take Path B (full 0971→0A47). The 0x81 orphans are the mirror image (infantry weapons vs MECH targets → Path B → hitloc roll → silent exit). Player foot infantry was never fielded, so Path A never fires for us; the burst-cap-4 shape (E-run #1: 4× Rifle) matches docs §23.2.
+- **Machine facts reconfirmed at scale:** TN=`[BP-0x30]` (`cmp ax,[bp-0x30]`); SI@0A47=weapon×0x11; SI@0971=firer×0x7D (`0/125/1500/1625` = Jason/Rex/enemy mechs, prologue-verified); B28=combat-target slot (map 12→4, 13→5, 0→0, 1→1 — damage + prologues agree on all 42).
+- Open threads, all bounded: (a) c00 single cluster-gate trip on a flag-1 MGm shot (gate-eval artifact vs R-flake, n=1); (b) the 0x0FAE:11e2 19DD caller (text/announce module, ~15 post-shot R-trips, unmapped purpose); (c) E-run firer attribution beyond prologues (SI is weapon-derived by E-time; B28=target confirmed, firer only via text); (d) enemy-human HP array (still unmapped — E-runs are its writers; next run must snapshot the combat-state segment per trip).
+Harness notes: R-breakpoint at shipped-19DD entry (live `0x31AD` = file `0x4DDD` = link `0x19DD`, seg `0x017D`) catches every 2D6 incl. spawner/morale/text rolls — filter by retaddr seg (`0x1465` = fire routine); map-idle `0x0728`-loop R-churn (~70 trips) is pre-battle noise (fast-path it: resume without snap); tag slices must use regex (`snap_XX` `[5:8]` aliases r100+); stack offsets must be explicit hex (`-0x30` ≠ decimal `-48` in `raw[]` arithmetic — three scripts mixed these up before the corpus runs).
 ---
 
 ## 23. INFANTRY / SOLDIER COMBAT (personal weapons & armour)

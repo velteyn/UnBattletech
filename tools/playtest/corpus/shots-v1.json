@@ -3761,6 +3761,1050 @@
    ],
    "note": "armor idx2 -3 = SL full (slot5) TN=[BP-0x30] (machine cmp ax,[bp-0x30]); tn_roll is observed 2D6 sum (die split unobserved). 0971=hitloc site (SI=attacker*0x7D), 0A47=tohit site (SI=weapon*0x11).",
    "hitloc": 19
+  },
+  {
+   "id": "dr8_s00_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Rex",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 2,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    114,
+    206,
+    12
+   ],
+   "rng_after": [
+    137,
+    131,
+    39
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 24
+  },
+  {
+   "id": "dr8_s01_mgm_miss",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 7,
+   "tn_roll": [
+    4
+   ],
+   "hit": false,
+   "rng_before": [
+    137,
+    131,
+    39
+   ],
+   "rng_after": [
+    172,
+    100,
+    228
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed."
+  },
+  {
+   "id": "dr8_s02_sl_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 7,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    213,
+    39,
+    35
+   ],
+   "rng_after": [
+    222,
+    228,
+    106
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s03_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 5,
+   "tn_roll": [
+    10
+   ],
+   "hit": true,
+   "rng_before": [
+    239,
+    200,
+    213
+   ],
+   "rng_after": [
+    199,
+    26,
+    189
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s04_mgm_miss",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 6,
+   "tn_roll": [
+    3
+   ],
+   "hit": false,
+   "rng_before": [
+    199,
+    26,
+    189
+   ],
+   "rng_after": [
+    71,
+    175,
+    113
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed."
+  },
+  {
+   "id": "dr8_s05_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Rex",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 2,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    71,
+    175,
+    113
+   ],
+   "rng_after": [
+    196,
+    247,
+    28
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 24
+  },
+  {
+   "id": "dr8_s06_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    184,
+    184,
+    226
+   ],
+   "rng_after": [
+    75,
+    142,
+    35
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 20
+  },
+  {
+   "id": "dr8_s07_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    75,
+    142,
+    35
+   ],
+   "rng_after": [
+    93,
+    136,
+    233
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s08_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    69,
+    142,
+    151
+   ],
+   "rng_after": [
+    210,
+    210,
+    232
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 23
+  },
+  {
+   "id": "dr8_s09_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    210,
+    210,
+    232
+   ],
+   "rng_after": [
+    150,
+    93,
+    18
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 24
+  },
+  {
+   "id": "dr8_s10_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    4
+   ],
+   "hit": true,
+   "rng_before": [
+    150,
+    93,
+    18
+   ],
+   "rng_after": [
+    105,
+    209,
+    45
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s11_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    118,
+    18,
+    210
+   ],
+   "rng_after": [
+    113,
+    180,
+    183
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s12_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    3
+   ],
+   "hit": true,
+   "rng_before": [
+    251,
+    150,
+    227
+   ],
+   "rng_after": [
+    63,
+    110,
+    59
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s13_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    147,
+    227,
+    191
+   ],
+   "rng_after": [
+    62,
+    239,
+    228
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 19
+  },
+  {
+   "id": "dr8_s14_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    12
+   ],
+   "hit": true,
+   "rng_before": [
+    79,
+    191,
+    147
+   ],
+   "rng_after": [
+    228,
+    249,
+    62
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s15_mgm_miss",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    2
+   ],
+   "hit": false,
+   "rng_before": [
+    121,
+    228,
+    249
+   ],
+   "rng_after": [
+    247,
+    79,
+    147
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed."
+  },
+  {
+   "id": "dr8_s16_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    9
+   ],
+   "hit": true,
+   "rng_before": [
+    253,
+    62,
+    79
+   ],
+   "rng_after": [
+    7,
+    147,
+    223
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 23
+  },
+  {
+   "id": "dr8_s17_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    3
+   ],
+   "hit": true,
+   "rng_before": [
+    0,
+    61,
+    252
+   ],
+   "rng_after": [
+    193,
+    248,
+    3
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 21
+  },
+  {
+   "id": "dr8_s18_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    193,
+    248,
+    3
+   ],
+   "rng_after": [
+    28,
+    128,
+    48
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s19_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    9
+   ],
+   "hit": true,
+   "rng_before": [
+    250,
+    7,
+    20
+   ],
+   "rng_after": [
+    111,
+    197,
+    47
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s20_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    11
+   ],
+   "hit": true,
+   "rng_before": [
+    146,
+    254,
+    194
+   ],
+   "rng_after": [
+    180,
+    216,
+    82
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 22
+  },
+  {
+   "id": "dr8_s21_mgm_qless",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    180,
+    216,
+    82
+   ],
+   "rng_after": [
+    246,
+    20,
+    150
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. QLESS: Q-breakpoint missed this 0971 execution (proven by R(0971)+R(0a47) trail, ret 1465:0976/0a47); attacker from R-trail SI=1625 (enemy-13).",
+   "hitloc": 21
+  },
+  {
+   "id": "dr8_s22_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 5,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    191,
+    139,
+    53
+   ],
+   "rng_after": [
+    245,
+    102,
+    191
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 19
+  },
+  {
+   "id": "dr8_s23_ml_miss",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 5,
+   "tn_roll": [
+    3
+   ],
+   "hit": false,
+   "rng_before": [
+    143,
+    215,
+    235
+   ],
+   "rng_after": [
+    226,
+    250,
+    248
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed."
+  },
+  {
+   "id": "dr8_s24_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 5,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    215,
+    95,
+    17
+   ],
+   "rng_after": [
+    125,
+    241,
+    29
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 21
+  },
+  {
+   "id": "dr8_s25_sl_miss",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 5,
+   "tn_roll": [
+    4
+   ],
+   "hit": false,
+   "rng_before": [
+    125,
+    241,
+    29
+   ],
+   "rng_after": [
+    36,
+    142,
+    190
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed."
+  },
+  {
+   "id": "dr8_s26_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 5,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    36,
+    142,
+    190
+   ],
+   "rng_after": [
+    140,
+    175,
+    146
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 19
+  },
+  {
+   "id": "dr8_s27_sl_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 5,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    198,
+    95,
+    36
+   ],
+   "rng_after": [
+    150,
+    228,
+    152
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 20
+  },
+  {
+   "id": "dr8_s28_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 5,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    203,
+    201,
+    49
+   ],
+   "rng_after": [
+    171,
+    152,
+    211
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s29_ll_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "LL",
+   "weapon_idx": 17,
+   "tn": 5,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    171,
+    152,
+    211
+   ],
+   "rng_after": [
+    158,
+    52,
+    234
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 18
+  },
+  {
+   "id": "dr8_s30_ml_miss",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 5,
+   "tn_roll": [
+    2
+   ],
+   "hit": false,
+   "rng_before": [
+    169,
+    78,
+    175
+   ],
+   "rng_after": [
+    234,
+    234,
+    242
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed."
+  },
+  {
+   "id": "dr8_s31_sl_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 5,
+   "tn_roll": [
+    5
+   ],
+   "hit": true,
+   "rng_before": [
+    234,
+    234,
+    242
+   ],
+   "rng_after": [
+    142,
+    175,
+    42
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 19
+  },
+  {
+   "id": "dr8_s32_sl_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 5,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    158,
+    202,
+    184
+   ],
+   "rng_after": [
+    172,
+    87,
+    30
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 23
+  },
+  {
+   "id": "dr8_s33_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 5,
+   "tn_roll": [
+    9
+   ],
+   "hit": true,
+   "rng_before": [
+    86,
+    174,
+    60
+   ],
+   "rng_after": [
+    37,
+    143,
+    53
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 22
+  },
+  {
+   "id": "dr8_s34_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 5,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    37,
+    143,
+    53
+   ],
+   "rng_after": [
+    34,
+    243,
+    84
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 24
+  },
+  {
+   "id": "dr8_s35_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 4,
+   "tn_roll": [
+    7
+   ],
+   "hit": true,
+   "rng_before": [
+    209,
+    106,
+    145
+   ],
+   "rng_after": [
+    153,
+    72,
+    139
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed. No mech damage: destroyed location absorbed the hit (verified 0/0 armor+struct at hitloc).",
+   "hitloc": 24
+  },
+  {
+   "id": "dr8_s36_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    3
+   ],
+   "hit": true,
+   "rng_before": [
+    70,
+    102,
+    82
+   ],
+   "rng_after": [
+    114,
+    202,
+    88
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s37_sl_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 4,
+   "tn_roll": [
+    4
+   ],
+   "hit": true,
+   "rng_before": [
+    78,
+    82,
+    196
+   ],
+   "rng_after": [
+    66,
+    88,
+    156
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s38_ml_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "ML",
+   "weapon_idx": 16,
+   "tn": 3,
+   "tn_roll": [
+    8
+   ],
+   "hit": true,
+   "rng_before": [
+    161,
+    177,
+    57
+   ],
+   "rng_after": [
+    186,
+    19,
+    144
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 21
+  },
+  {
+   "id": "dr8_s39_sl_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "SL",
+   "weapon_idx": 15,
+   "tn": 4,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    221,
+    39,
+    33
+   ],
+   "rng_after": [
+    142,
+    228,
+    46
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 17
+  },
+  {
+   "id": "dr8_s40_mgm_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "enemy-13",
+   "weapon": "MGm",
+   "weapon_idx": 23,
+   "tn": 3,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    172,
+    133,
+    220
+   ],
+   "rng_after": [
+    102,
+    119,
+    26
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 24
+  },
+  {
+   "id": "dr8_s41_ll_hit",
+   "kind": "shot",
+   "source": "live full-computer battle 2026-12-15 (GAME5 city map, 1 Mech + 4 humans; 5-breakpoint E/Q/C/A/R instrumentation, /mnt/data/opencode/dr8/)",
+   "attacker": "Jason",
+   "weapon": "LL",
+   "weapon_idx": 17,
+   "tn": 4,
+   "tn_roll": [
+    6
+   ],
+   "hit": true,
+   "rng_before": [
+    102,
+    119,
+    26
+   ],
+   "rng_after": [
+    115,
+    227,
+    89
+   ],
+   "note": "TN=[BP-0x30]; B28=combat-target slot; Q/R(0976)/R(0a47)/A chain verified per arrival; hitloc=[BP-0x60] observed.",
+   "hitloc": 20
   }
  ]
 }
