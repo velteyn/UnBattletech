@@ -37,7 +37,8 @@ Layer 1: fn0FDC_0008 (0FDC:0008)
 
 Layer 2: fn0FDC_01C0 (0FDC:01C0)
   Bytecode interpreter. Handles opcodes 0xE4-0xFF (see §17.3).
-  Bytes 0x00-0x7F are transparent (cipher text passes through).
+  Bytes 0x00-0x7F are literal (decrypted) text bytes — skipped by the
+  interpreter loop, rendered later by fn1E56_03F5 on opcode 0xFC.
   Bytes 0x80-0xC3 enter switch but match no cases (structural markers/no-ops).
 
 Layer 3: fn1CD3_0004 (1CD3:0004)
@@ -45,7 +46,7 @@ Layer 3: fn1CD3_0004 (1CD3:0004)
   Handles: building entry/exit, shop buy/sell, combat, healing, flags, party.
 
 Layer 4: fn1E56_03F5 (1E56:03F5)
-  Text renderer. Formats cipher-encoded text with word-wrapping, margins.
+  Text renderer. Formats literal (decrypted) text with word-wrapping, margins.
   Special chars: 0x0D=CR, 0x02/0x06=soft break, 0x20=space, 0x09=indent.
 ```
 
@@ -79,7 +80,7 @@ Opcodes 0xE4-0xFF are handled in a switch at `UNBTECH_0FDC.c:197-535`:
 | `0xF9` | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, calls `fn1E56_0B5E(menuId)` → returns index, reads WORD at `base + _ip + index*2` as new IP (absolute jump table) |
 | `0xFA` | `~0x05` | DRAW_SPRITE | 1 byte | Draw sprite via `fn1E56_0004(operand)` |
 | `0xFB` | `~0x04` | ADVANCE_INPUT | 0 bytes | Wait for key via `fn1F3D_0259` |
-| `0xFC` | `~0x03` | RENDER_TEXT | N bytes | Display cipher text via `fn1E56_03F5`. Advance past string |
+| `0xFC` | `~0x03` | RENDER_TEXT | N bytes | Display literal (decrypted) text via `fn1E56_03F5`. Advance past string |
 | `0xFD` | `~0x02` | SET_FONT2 | 0 bytes | Call `fn1E56_0388` for font/display params |
 | `0xFE` | `~0x01` | SET_FONT | 1 byte | Call `fn1E56_0281(operand)` to set font |
 | `0xFF` | `~0x00` | EXIT | 0 bytes | Set exit flag, stop interpreter |

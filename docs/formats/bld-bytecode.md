@@ -31,7 +31,12 @@
 > since the 2026-12-11 fix (decrypt `0xA0+` per file, pre-`0xA0` bytes kept raw
 > for the byte-identical round-trip): `bytes` fields are raw file bytes, while
 > `type`/`annotation`/`operands` are game-domain. Pre-`0xA0` `rawmeta` blocks are
-> *not* opcodes (never interpreted). F9 jump tables decode to explicit
+> *not* opcodes (never interpreted). **Text warning (2026-12-15):** the JSON
+> `decoded` fields and `docs/story/STORY_TEXT.txt` still apply the RAW cipher
+> table to *decrypted* bytes (double-map) and garble text (`equipment` →
+> `gswipmgnt`, `quite` → tool `ouite`); decrypted text bytes are literal ASCII
+> (see `file-formats.md` § Text decoding). Do not cite any `decoded` text —
+> decrypt first AND read literally. F9 jump tables decode to explicit
 > `jumptable` blocks with absolute LE targets (same scan-ahead rule as the
 > rebuild). Historical note: before the fix the converter walked raw bytes, so
 > raw `F3`→game `F5` (SHOP_DISPATCH),
@@ -56,7 +61,8 @@ Layer 1: fn0FDC_0008 (0FDC:0008)
 
 Layer 2: fn0FDC_01C0 (0FDC:01C0)
   Game-logic bytecode interpreter. Handles opcodes 0xE4-0xFF.
-  Bytes 0x00-0x7F are transparent (cipher text, ignored).
+  Bytes 0x00-0x7F are NOT opcodes (literal text bytes, skipped by the
+  interpreter loop — rendered later by fn1E56_03F5 on opcode 0xFC).
   Bytes 0x80-0xC3 enter switch but match no cases (no-ops: includes
   narrative markers 0x9E/0x9C/0x9B/0xBB/0xAA and prefix 0xC0).
 
@@ -78,7 +84,8 @@ Layer 4: fn1E56_03F5 (1E56:03F5)
 2. fn0FDC_1D30 prepares a bytecode buffer from the BLD data
 3. fn0FDC_01C0 reads through the buffer byte-by-byte - the loop at
    0FDC:01D1 reads one byte at a time, checking each byte:
-   a. If byte < 0x80: transparent, continues loop (cipher text passes through)
+   a. If byte < 0x80: not an opcode — literal text byte, skipped by the
+      interpreter loop (rendered later by fn1E56_03F5 on opcode 0xFC)
    b. If byte >= 0x80: enters switch statement
       - 0x80-0xC3: no matching case, falls through (no-op, bytes like
         0x9E/0x9C/0xBB/0xAA/0xC0 are STRUCTURAL MARKERS at this layer)
@@ -103,7 +110,7 @@ So in the BLD data, a sequence like:
 ```
 Works as:
 1. `9c` = narrative mode marker (no-op at this layer, handled higher up)
-2. `[text]` = cipher text (transparent to interpreter)
+2. `[text]` = literal text bytes (decrypted ASCII, skipped by the interpreter loop)
 3. `c0` = structural marker (no-op at this layer)
 4. `e8` = conditional check opcode (HANDLED by interpreter)
 5. `2f bf` = operand (state ID to check)
@@ -170,7 +177,7 @@ In shop/service BLD content (type `c0 f5`), each menu item uses a `c0 e7` block 
 
 ```
 aa bb          menu option start marker
-[item name]    cipher-encoded text (menu option display name)
+[item name]    literal decrypted text (menu option display name)
 bb             separator / next option marker
 ...
 c0             structural prefix (separator between items)
@@ -247,12 +254,15 @@ The argument `wArg04` selects the interaction type.
 
 ## Text Encoding
 
-Text bytes use a substitution cipher (see docs/formats/file-formats.md for the complete table):
-- Ranges: 0x57-0x5F, 0x60, 0x61-0x7F (except 0x6B), specific 0x80-0x96 values
-  (**skip 0x88-0x8F**, which are not mapped)
-- 0xA0 = space separator
-- 0x6B = control byte (not text)
-- 0xAF-0xBF = numeric price-display encoding (canonical: `../story/story-system.md` §17.11)
+Decrypted text bytes are **literal ASCII** — no substitution applies after
+decrypt (canonical: `file-formats.md` § Text decoding). The old
+"substitution cipher" table is the RAW-domain decrypt tabulated: applying it
+post-decrypt garbles text. Concretely: `0x6B` is literal `'k'`
+(Talk/stock/market), `0x59` is `'Y'` (Youngblood), `0x65`/`0x75` are
+`'e'`/`'u'` — never remap them.
+- `0xA0` = space separator
+- `0x00` = string terminator / skip (NOT `0x6B`)
+- `0xAF-0xBF` = numeric price-display encoding (canonical: `../story/story-system.md` §17.11)
 
 ## State Variables Used by BLD Opcodes
 

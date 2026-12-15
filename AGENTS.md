@@ -208,8 +208,8 @@ for full explanation.
 
 | Range (offset from base) | Type | Description |
 |-------|------|-------------|
-| 0x00-0x7F | Cipher text | Passed through `CipherDecoder.DecodeByte()` |
-| 0x80-0xE3 | Structural markers | **Skipped** unless `CipherDecoder.IsMapped()` returns true (only `0x81-0x87`, `0x90-0x96`, `0xA0` have cipher mappings). These are formatting markers (new sentence, paragraph, punctuation, price encoding), NOT cipher text. |
+| 0x00-0x7F | Literal text (decrypted ASCII) | Rendered as-is (`0x6B`=`'k'`, `0x59`=`'Y'`); `0x00` skip, `0x0D` CR. NO table applies post-decrypt (see `docs/formats/file-formats.md` § Text decoding). |
+| 0x80-0xE3 | Structural markers | **Skipped** by the interpreter (narrative modes, separators, price codes, sentence/para markers). The old `CipherDecoder.IsMapped()` letter-mapping for `0x81-0x87`/`0x90-0x96` is dead/wrong in this domain — every post-`0xA0` occurrence in the corpus is an opcode operand or jump-table byte, never text. |
 | 0xE4-0xFF | Opcodes | See `BldOpcode` enum |
 
 **Narrative markers** (subset of 0x80-0xE3, handled before decoder):
@@ -217,9 +217,9 @@ for full explanation.
 
 **Separators** (skipped): `0xC0`, `0xBA`, `0xBB`
 
-**0x81-0x96 uppercase cipher bytes**: These ARE valid cipher text and decoded by `CipherDecoder` (`0x81`='C', `0x82`='B', `0x83`='E', `0x84`='D', `0x85`='G', `0x86`='F', `0x87`='Y', `0x90`='P', `0x91`='S', `0x92`='R', `0x93`='U', `0x94`='T', `0x95`='W', `0x96`='V'). All other bytes 0x80-0xE3 are structural markers and silently skipped.
+**0x81-0x96 in the RAW domain**: raw bytes `0x81`–`0x87`/`0x90`–`0x96` decrypt to capitals (`0x81`→`'C'`, `0x82`→`'B'`, `0x83`→`'E'`, `0x84`→`'D'`, `0x85`→`'G'`, `0x86`→`'F'`, `0x87`→`'Y'`, `0x90`→`'P'`, `0x91`→`'S'`, `0x92`→`'R'`, `0x93`→`'U'`, `0x94`→`'T'`, `0x95`→`'W'`, `0x96`→`'V'`) — i.e. the old table is the decrypt tabulated. After decrypt these arrive as plain ASCII capitals; **decrypted** bytes in `0x81`–`0x96` are NOT letters (corpus: only opcode operands / jump-table bytes). `Godot CipherDecoder` / the JSON converter apply the raw table post-decrypt (double-map) — known bug, do not port that behavior into C.
 
-**Note on original game typos**: The game text contains genuine 1988 typos where 'q' is spelled as 'o' (e.g. "eouipment" for "equipment", "ouite" for "quite", "reouest" for "request"). This is NOT a cipher error — byte 0x60 ('q') exists but is never used; byte 0x6F ('o') appears in its place in misspelled words.
+**No game typos**: the game spells `equipment`, `quite`, `request`, `question` correctly (decrypted bytes verified across ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON). The `eouipment`/`ouite`/`reouest` spellings in `docs/story/STORY_TEXT.txt` and JSON `decoded` fields are **stale tool garble**, not 1988 typos.
 
 ### Key Opcodes
 

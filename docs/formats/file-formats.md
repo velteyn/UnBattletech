@@ -108,8 +108,40 @@ For the complete BLD bytecode opcode reference, see [bld-bytecode.md](bld-byteco
 - `c0 f4` = special
 - `c0 da` = endgame
 
-### Cipher Table
-All dialogue text uses a substitution cipher:
+### Text decoding (two domains — read this first, corrected 2026-12-15)
+
+BLD bytes live in **two domains**. On disk past offset `0xA0` they are
+**encrypted**; at load `fn0FDC_1D30` decrypts in place with
+`dec(b) = ((b + 0x29) & 0xFF) ^ 0xE9` (decrypts `0x2328` bytes from `0xA0`).
+Everything below describes the **decrypted (game-domain)** bytes unless
+marked RAW.
+
+**Decrypted-domain rule (proven against screenshots + byte proofs): text
+bytes are literal ASCII.** No substitution table applies after decrypt:
+
+- Bytes `< 0x80` are literal characters: `0x6B` is `'k'` (19× word-internal
+  in COMSTAR: Talk, stock, market), `0x59` is `'Y'` (Youngblood),
+  `0x65`/`0x75` are `'e'`/`'u'` (equipment, while, your).
+  Byte-proofs: raw `94 5f 5c 59` → dec `54 61 6c 6b` = "Talk";
+  raw `7e 5f 71 58 71 5f 5e` → dec `4e 61 73 68 61 6e` = "Nashsan".
+- `0xA0` = space, `0x00` = string terminator/skip, `0x0D` = CR and the other
+  `< 0x20` controls are formatting.
+- Bytes `0x80–0xE3` are **structural** (interpreter no-ops: narrative modes
+  `0x9E/0x9C/0x9B/0x9F/0xA5`, separators `0xC0/0xBA/0xBB`, price codes
+  `0xAF–0xBF`, sentence/para markers). They are skipped by `fn0FDC_01C0`,
+  never rendered as letters.
+- The `0x81–0x87 / 0x90–0x96` letter-mapping some code carries (C→B→E…)
+  is **dead in the decrypted domain**: every post-`0xA0` occurrence in the
+  26-file corpus is an opcode operand or jump-table byte (e.g. COMSTAR
+  `0x37e/0x3e4` are F9-table words, HOSPITAL `0x262` is an ED target), never
+  a text character. Do not apply it.
+
+**RAW-domain table (pre-decrypt only).** The table below maps RAW bytes to
+the character they decrypt to — i.e. it is the decrypt function tabulated,
+which is why applying it *after* decrypt garbles text (`equipment` →
+`gswipmgnt`, `while` → `Ixilg`, `Talk` → `Tclk`, `Youngblood` →
+`kownyblood`). It is correct ONLY for raw bytes (e.g. raw `0x81` decrypts
+to `'C'`, raw `0x5F` to `'a'`); it must never touch decrypted bytes:
 
 | Range | Bytes | Maps To |
 |-------|-------|---------|
@@ -119,7 +151,16 @@ All dialogue text uses a substitution cipher:
 | 0x77-0x7F | 77 78 79 7A 7B 7C 7D 7E 7F | I H K J M L O N A |
 | 0x80-0x96 | 81 82 83 84 85 86 87 90 91 92 93 94 95 96 | C B E D G F Y P S R U T W V |
 
-Note: 0x6B is a control byte (not text). 0xA0 is space. Original 1988 typos like "eouipment" for "equipment" are game typos, not cipher errors.
+**Corrections to old claims:** `0x6B` is NOT a control byte / terminator —
+decrypted `0x6B` is plain `'k'`. The game spells `equipment`, `quite`,
+`request`, `question` **correctly** (decrypted bytes verified in
+ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON); the `eouipment`/`ouite`/`reouest`
+spellings in `docs/story/STORY_TEXT.txt` and the JSON `decoded` fields are
+**stale tool garble** from the double-map bug (table applied post-decrypt),
+not 1988 typos. Round-trip byte identity of the JSON converter is
+unaffected (`bytes` fields are raw), but **do not cite any `decoded` text**.
+The same double-map lives in `BattleTechCHI` (`BldLoader` decrypts, then
+`CipherDecoder` re-maps per byte) — known bug, fix queued behind the C port.
 
 ### Narrative Mode Markers
 - `0x9E` = ThirdPerson
