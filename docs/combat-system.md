@@ -2427,7 +2427,7 @@ indexing (armor-loc ≠ struct-loc in general — open micro-item, filed).
 | 21 | enemy-12 | MG | 3 | 10 | slot1 idx4 −1 + struct idx6 −1 (Rex) |
 | 22 | Jason | LL | 3 | 5 | slot4 idx1 −6 + struct idx0 −2 |
 | 23 | Jason | ML | 3 | 5 | struct-only idx1 −5 (armor already 0) |
-| 24 | Jason | SL | 3 | 5 | struct-only idx4 −1 (depleted; exact mechanism open) |
+| 24 | Jason | SL | 3 | 5 | struct-only idx4 −1 (depleted; mechanism now CONFIRMED by dr6 shot39: last-shot intervals run into the post-battle template restore — unwritable, always exclude) |
 Corpus: 20 dr5 records (`dr5_s00..s22` minus s12/s15/s18/s23/s24 + s11 miss;
 `s11` included as the clean-miss record) → `shots-v1.json` 87→107,
 `agree 107/107 (D1 0, D2 0, D3 0)`. Struct-only hits (s12/s15/s18/s23/s24)
@@ -2441,6 +2441,100 @@ is unproven — the corpus does NOT depend on it (D1 checks reachability only).
 Gap ledger for the next live run: (1) `C614` infantry records per trip,
 (2) full-color text capture (prologue actor names), (3) per-trip armor AND
 struct with the struct-index map pinned down, (4) C1 spawner mapping.
+
+### dr6 full reconstruction (2026-12-15 — CLOSED: 40 shots, 35 corpus records, zero D-check failures)
+Second auto-pilot battle, same rig + `C614` unit records per trip + Verbose
+messages (full transcript in 1bpp): `2 Mechs + 5 humans`, computer pilots,
+graphics Yes. 79 trips (41× `0A47` incl. init a00, 38× `0971`). Arrival
+pairing (pair each q-arrival with the NEXT a-arrival) verified by weapon
+constancy `[BP-72]` 38/38 — the numbering pairing breaks mid-battle because
+of the q-less class below (constancy violations started at s20 under
+numbering; arrival pairing restores 38/38 + hit⟺roll≥TN 38/38).
+| # | att | weapon | TN | roll | damage (armor + struct) |
+|---|-----|--------|----|------|--------------------------|
+| 0 | enemy-13 | ML | 7 | 4 | MISS (clean) |
+| 1 | Jason | ML | 6 | 10 | slot4 idx0 −4 + struct idx0 −1 (=5) |
+| 2 | enemy-12 | ML | 5 | 2 | MISS (clean) |
+| 3 | enemy-12 | MG | 6 | 4 | MISS (clean) |
+| 4 | Rex | ML | 3 | 8 | slot4 idx5 −4 + struct idx5 −1 (=5) |
+| 5 | Rex | SRM6 | 4 | 9 | slot4 idx1 −6 + struct idx0 −2 + idx1 −2 (=10; cluster accounting open) |
+| 6 | Rex | ML | 0 | 3 | slot4 idx2 −5 (TN=0 auto-hit) |
+| 7–11 | enemy-12 | MG | 3 | 9/9/4 | slot1(Rex) −2 each (idx2/idx0/idx4) |
+| 12,13 | enemy-13 | MG/ML | 3 | 10/6 | slot1 −2 / idx1 −5 (Rex) |
+| 14 | enemy-13 | Kick | 5 | 6 | slot1 idx7 −4 (kick TN reads 5, no forced-3) |
+| 15 | Jason | ML | 5 | 5 | slot5 idx6 −3 + struct idx5 −2 (=5) |
+| 16,17 | Jason | SL | 5 | 7/11 | slot5 idx0/idx7 −3 |
+| 18 | Jason | LL | 5 | 5 | slot5 idx4 −8 |
+| 19 | **QLESS** Jason ML | 4 | 9 | slot4 idx6 −3 + struct idx5 −2 (=5; no 0971 trip) |
+| 20 | Rex | ML | 0 | 10 | slot5 idx6 −5 (TN=0) |
+| 21 | enemy-13 | MG | 3 | 6 | slot1 idx4 −2 (Rex) |
+| 22 | Jason | SL | 4 | 10 | struct-only slot4 idx2 −3 (HELD OUT) |
+| 23 | enemy-13 | ML | 3 | 9 | slot1 idx1 −1 + idx4 −1 + struct idx1 −3 (=5 two-loc; hitloc omitted) |
+| 24 | Jason | SL | 4 | 10 | slot4 idx6 −3 |
+| 25 | enemy-13 | Kick | 5 | 8 | slot1 idx2 −4 (TN 5) |
+| 26 | Jason | LL | 4 | 7 | slot4 idx4 −3 + struct idx6 −5 (=8) |
+| 27 | Jason | ML | 4 | 11 | slot4 idx4 −1 + struct idx2 −1 + idx4 −3 (=5) |
+| 28/32/38 | Jason | SL | 4/5/5 | 9/12/6 | struct-only (HELD OUT: slot4 idx4 −3; slot5 idx6 −3; slot5 idx4 −1 + idx6 −2) |
+| 29 | **QLESS** Jason ML | 5 | 4 | MISS (no 0971 trip; clean, no damage) |
+| 30 | Rex | ML | 0 | 10 | slot5 idx4 −2 + struct idx4 −3 (=5; TN=0) |
+| 31 | enemy-13 | MG | 3 | 4 | slot1 idx4 −2 (Rex) |
+| 33 | enemy-13 | Kick | 5 | 6 | slot1 idx7 −4 (TN 5 ×3) |
+| 34 | Jason | SL | 5 | 11 | slot5 idx0 −1 + struct idx0 −2 (=3) |
+| 35 | Jason | LL | 5 | 5 | slot5 idx1 −8 |
+| 36 | Jason | ML | 5 | 6 | slot5 idx7 −5 |
+| 37 | Jason | SL | 5 | 2 | MISS (clean) |
+| 39 | Jason | MG | 5 | 10 | post-battle restore in interval (EXCLUDED, cf. dr5 s24) |
+Corpus: 35 dr6 records (`dr6_s00..s37` minus struct-only 22/28/32/38 minus
+restore 39, + 2 qless as `dr6_s19/s29_*_qless`) → `shots-v1.json` 107→142,
+`agree 142/142 (D1 0, D2 0, D3 0)`. Rng states: paired `q.rng→a.rng`,
+qless `prev-trip.rng→a.rng` (reachability holds everywhere).
+Findings that close dr5 threads:
+- **Struct-only class ×4 more** (shots 22/28/32/38, all Jason SL, roll≥TN,
+  struct-only on depleted armor). dr5 s12/s15/s18/s23/s24 are almost
+  certainly the same class — the anti-infantry hypothesis is DISFAVORED
+  for all of them (no counterevidence left except the transcript-proven
+  human kill below, whose record mapping is still open).
+- **s24/restore mechanism CONFIRMED**: dr6 shot39's interval (a40→post)
+  contains the post-battle template restore (armor +4..+8) — exactly the
+  dr5 s24 shape. Rule: last shot's interval is unwritable, exclude it.
+- **`C614` verdict**: ZERO changes in any of 8 records across the whole
+  battle (pre→post included). `C614[0-2]` are OUR pilots' records (Jason/
+  Rex/Russ character sheets — all in mechs, never hurt). It is the WRONG
+  array for enemy casualties, and the dr5/dr6 struct-only shots are NOT
+  infantry fire. Enemy-human HP lives in the unmapped combat-state
+  segment (burst block at `1000:4744` indexes it via ES; next run must
+  snapshot ES:actor-base per trip — see §23).
+- **Q-less (0A47-only) shots ×2**: both Jason ML (prologue-verified:
+  `Jason's Mech uses a Med Laser on an enemy Mech.`), TN 4/5, rolls 9/4
+  (hit HW + clean miss), full ML-5 damage accounting on the hit. The
+  `0971` hitloc roller is skipped via an unmapped path — but nearby
+  `lcall 0:0x19DD` sites exist (link `0x13659/0x137F1/0x1389A` → live
+  `0x14E29/0x14FC1/0x15097+?`; `0x137F1` = our 0971, `0x1389A`-link =
+  live `0x1506A` sits between 0971 and 0A47). Static follow-up: disasm
+  the 4 sites + who-calls-them.
+- **SI fully decoded (both sites)**: `SI@0971 = attacker_slot × 0x7D`
+  (re-verified); **`SI@0A47 = weapon_idx × 0x11`** (SL 255, ML 272,
+  LL 289, MGm 391, SRM6 527, Kick 544 — exact, all 40 shots). Closes the
+  "a-trip SI" open item from dr5.
+- **TN=0 band ×5** (shots 6/8/10/20/30 — ALL Rex ML, all hit). Mechanism
+  open (range-0? downed target?); cf. dr5's mid-battle TN drop 8→6.
+- **Battle-init buffs**: pre→a00 armor INCREASES (slot1/4/5 +1..+8) —
+  staging restores/buffs before round 1 (scope open, T5-irrelevant).
+- **No-graphics quick-resolve CONFIRMED**: answering No to `See combat
+  graphics` resolves the battle with ZERO trip executions (breakpoints
+  never fired) — text-mode skips the per-shot path entirely. Mode
+  matters for instrumentation; all corpus battles must use graphics Yes.
+- Transcript (Verbose, 1bpp-readable): `Rex's Mech uses a Med Laser on
+  an enemy human. Hit! Killed him!` — mech-vs-human kill PROVEN as an
+  event class; unattributable to a specific trip here (panel
+  accumulation), record mapping open.
+Harness lesson: two drains re-snapped tags a30..a40/q28..q37 (drain4
+overwrote drain3's 21 files); surviving files verify clean as battle
+shots (arrival pairing + constancy + hit-logic all green), but the
+overwrite mechanism is unconfirmed (scavenge-code trips vs resumed
+battle). `next_idx` verified sound post-hoc (returns 41/38). Sessions
+spanning a mid-battle scavenge page should snapshot BEFORE pressing
+through wrap-up keys.
 ---
 
 ## 23. INFANTRY / SOLDIER COMBAT (personal weapons & armour)
