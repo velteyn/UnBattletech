@@ -2386,6 +2386,61 @@ beyond t00).
 NOT recoverable from these artifacts: per-shot 2D6 rolls, hit/miss per trip (except via armor where unique), hit locations on misses, exact RNG states per trip (WP captured registers only). The trip screenshots catch pre-text states (panels empty except t00) — no transcript log exists.
 Gap ledger for a live re-run (recipe): (1) at each `0971` WP trip, ALSO snapshot `0x3858:0x4FC0` (3B RNG) + full slot armors — gives rng_before/after per shot; (2) run the battle in text mode (graphics No, Verbose) and log every panel line — full transcript; (3) map the encounter spawner first (C1: templates, slot picks, ~84-draw fresh-spawn burst per dr3 model). With (1)+(2), every trip becomes a dr1-V1-grade corpus record.
 Companion: dr2b (smaller battle, same rig) yielded 3 paired-site corpus records (`dr2b_s1/s2/s3_*` in `tools/playtest/corpus/shots-v1.json`, 87/87 green): each shot has BOTH the 0976 hitloc trip (AX roll + row) and the 0A47 to-hit trip (AX roll + story loc) — proving hitloc is computed before and independent of the to-hit outcome (misses still record 0x16/0x13), and that story loc needs roll+row (row 3 → 0x11 on a hit, 0x13 on a miss).
+
+### dr5 full reconstruction (2026-12-15 — CLOSED: 25 shots, 20 corpus records, zero D-check failures)
+Fresh auto-pilot battle (GAME5 city map, `2 Mechs + humans` encounter): 51 trips
+(25× `0971` + 26× `0A47` incl. init trip a00), per-trip regs/stack/RNG/armor +
+1bpp screenshots (`/mnt/data/opencode/dr5/`). Pairing `shot N = (qN hitloc-site,
+aN+1 tohit-site)` + a00 init trip, verified 5 ways: weapon constancy qN==aN+1
+(`[BP-72]`, 52/52 incl. stack), SI=attacker×0x7D at q (`0/1/12/13` =
+Jason/Rex/enemy mechs), RNG always draws q→a / damage only in a→q, prologue
+weapon matches, hit ⟺ roll ≥ TN holds 25/25 with machine TN. TN = `[BP-0x30]`
+(machine `cmp ax,[bp-0x30]` at image `0x138C7`; the old `[BP-0x16]` guess is
+wrong). New machine facts: `0971` = `lcall 0:0x19DD` hitloc roller + table
+lookup (disasm image `0x137F1`); `0A47` = tohit compare + `Missed!`/`Hit!`
+branches (image `0x138C7`); prologue text renders in fragments (weapon name
+visible in 1bpp; full lines need color capture); struct array has independent
+indexing (armor-loc ≠ struct-loc in general — open micro-item, filed).
+| # | att | weapon | TN | roll | hit → damage |
+|---|-----|--------|----|------|---------------|
+| 0 | Rex | ML | 2 | 8 | slot5 idx8 −2 + struct −3 (=5) |
+| 1 | enemy-12 | MG | 3 | 8 | slot1 idx1 −2 (Rex) |
+| 2 | Jason | SL | 7 | 9 | slot5 idx4 −1 + struct −2 (=3) |
+| 3 | Rex | SRM4 | 2 | 8 | slot5 idx7 −5 + struct idx7 −1 (=6 = 3×2) |
+| 4 | enemy-12 | MG | 5 | 9 | slot1 idx6 −2 (Rex) |
+| 5 | enemy-13 | ML | 3 | 9 | slot1 idx5 −5 (Rex) |
+| 6 | Jason | SL | 5 | 6 | slot5 idx0 −3 |
+| 7 | Rex | SRM6 | 2 | 8 | slot5 idx6 −3 + struct idx7 −3 (=6 = 3×2) |
+| 8 | enemy-12 | ML | 6 | 6 | slot1 idx6 −4 + struct idx6 −1 (Rex) |
+| 9 | enemy-13 | MG | 4 | 6 | slot1 idx5 −1 + struct idx5 −1 (Rex) |
+| 10 | Jason | LL | 3 | 5 | slot5 idx9 −4 + struct idx4 −4 (=8) |
+| 11 | enemy-12 | MG | 6 | 4 | MISS (clean — the corpus negative) |
+| 12 | Jason | ML | 3 | 8 | struct-only idx4 −2 (armor already 0) |
+| 13 | Jason | ML | 3 | 4 | slot4 idx0 −4 + struct idx0 −1 |
+| 14 | Rex | ML | 1 | 6 | slot4 idx4 −5 |
+| 15 | enemy-12 | MG | 3 | 6 | struct-only idx6 −2 (armor already 0) |
+| 16 | Jason | SL | 3 | 9 | slot4 idx7 −3 |
+| 17 | Rex | SRM4 | 1 | 10 | slot4 idx4 −1 + struct idx4 −5 (=6 = 3×2) |
+| 18 | enemy-12 | ML | 3 | 10 | struct-only idx5 −3 + idx6 −2 (armor already 0) |
+| 19 | Jason | SL | 3 | 10 | slot4 idx6 −3 |
+| 20 | Rex | SRM6 | 1 | 8 | slot4 idx6 −3 + struct idx6 −5 (=8 = 4×2) |
+| 21 | enemy-12 | MG | 3 | 10 | slot1 idx4 −1 + struct idx6 −1 (Rex) |
+| 22 | Jason | LL | 3 | 5 | slot4 idx1 −6 + struct idx0 −2 |
+| 23 | Jason | ML | 3 | 5 | struct-only idx1 −5 (armor already 0) |
+| 24 | Jason | SL | 3 | 5 | struct-only idx4 −1 (depleted; exact mechanism open) |
+Corpus: 20 dr5 records (`dr5_s00..s22` minus s12/s15/s18/s23/s24 + s11 miss;
+`s11` included as the clean-miss record) → `shots-v1.json` 87→107,
+`agree 107/107 (D1 0, D2 0, D3 0)`. Struct-only hits (s12/s15/s18/s23/s24)
+are real damage on depleted locations (armor already 0) — filed as the
+anti-infantry alternative hypothesis with a concrete check (track `C614`
+per-trip next time; a depleted-mech-location hit looks identical in the
+current record set). RNG-walk verification (`qN.rng` → draw model →
+`aN+1.rng`) stays open: q→a draws are always present and consistent with
+hitloc-2D6 + tohit-2D6 (+ cluster for SRMs), but exact per-die attribution
+is unproven — the corpus does NOT depend on it (D1 checks reachability only).
+Gap ledger for the next live run: (1) `C614` infantry records per trip,
+(2) full-color text capture (prologue actor names), (3) per-trip armor AND
+struct with the struct-index map pinned down, (4) C1 spawner mapping.
 ---
 
 ## 23. INFANTRY / SOLDIER COMBAT (personal weapons & armour)
