@@ -148,6 +148,10 @@ DBG_TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "dbg_break_clear", "description": "Delete one breakpoint by id, or all when omitted.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}}},
+    {"name": "dbg_watch", "description": "Set a memory-change watchpoint on a linear address (e.g. a stack cell). Traps with the writer's CS:IP. Use once:false + dbg_continue to log a write sequence.",
+     "inputSchema": {"type": "object", "properties": {
+         "offset": {"type": "string", "description": "Linear address, hex"},
+         "once": {"type": "boolean"}}, "required": ["offset"]}},
     {"name": "dbg_pause", "description": "Pause the guest.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "dbg_continue", "description": "Resume the guest until the next breakpoint.",
@@ -195,6 +199,10 @@ def handle_dbg(name, args):
         return a.pause(ses)
     if name == "dbg_continue":
         return a.cont(ses)
+    if name == "dbg_watch":
+        return a.call("breakpoints.create", {"session_id": ses, "kind": "memory_change",
+            "address": {"space": "linear", "offset": f"0x{int(args['offset'],16):08x}"},
+            "once": bool(args.get("once", False))})
     raise RuntimeError(f"unknown dbg tool: {name}")
 
 
