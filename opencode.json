@@ -5,6 +5,11 @@
       "type": "remote",
       "url": "http://localhost:8086/mcp",
       "enabled": true
+    },
+    "dosbox-unbtech": {
+      "type": "local",
+      "command": ["python3", "tools/dosbox/bridge.py"],
+      "protocol": "legacy"
     }
   }
 }
