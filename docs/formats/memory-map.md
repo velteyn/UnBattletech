@@ -1509,7 +1509,16 @@ per-shot path exist (exhaustive `axt` over the region). Per-shot phase order:
    A-time armor-band `[BP-0x60]` → guard band `+0x0B` (`0x11→0x1C`,
    `0x12→0x1D`, `0x13→0x1E`, `0x16→0x21`, `0x17→0x22`, `0x18→0x23`), and
    repeated passes step within band (`0x21→0x22`, `0x1C→0x1D`); guard reads
-   never see the A-time armor-band codes. Post-shot exit via `0x13B53` (`call fcn.00014147`,
+   never see the A-time armor-band codes. **Full `0x0E31:0x1122` map (jump
+   table `cs:0x118E` = file `0x1289E`, decoded 2026-12-16):** armor `0x11–0x18`
+   → `+0x0B` (structure); rear armor `0x19`→`0x1D`, `0x1A`→`0x20`, `0x1B`→`0x22`;
+   structure transfers `0x1C` LA→`0x12` LT, `0x1D` LT→`0x15` CT, `0x1E` LL→`0x12` LT,
+   `0x1F` Head→kill flag (`ES:[0xE484]=1`, no transfer), `0x20` CT→kill flag,
+   `0x21` RA→`0x17` RT, `0x22` RT→`0x15` CT, `0x23` RL→`0x17` RT — i.e. the loop
+   is the damage-transfer chain (armor→structure→adjacent armor→…);
+   `ES:[0xE484]≠0` triggers kill cleanup `lcall 0xD43:0xA35` at `0x13B27`.
+   Live check: C8D `0x21`→`0x22` runs via armor pass `0x17` (no crit guard
+   trip). Post-shot exit via `0x13B53` (`call fcn.00014147`,
    `0x3986`/`0x2E3A` checks). Side notes (static): exact-depletion
    (`[BP-0x7C]==[BP-0x52]`, `0x13A16`) and Route-B `0x1C/0x21` hits set
    `ES:0x3986=1`; loop-head exits entirely on actor byte `0xFF`
