@@ -688,7 +688,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 9. **Most function parameter structs in Eq_5 union** — The Reko `Eq_5` union has 70+ member types, most unnamed
 10. **Complete BLD filename mapping** — Which maps reference which BLD files via translation table
 11. **Enemy infantry records location** — E-run Path A anti-infantry fire (0x13659, verified live 2026-12-16, dr8) must write damage somewhere unmapped: our-side infantry damage lands in C614 pilot records (verified: Rex −3/−3), but combat slots 17/19 have no known array. Capture ES:actor-base per E-trip next run.
-12. **`0x0FAE:11e2` 19DD caller** — post-shot text/announce-module 2D6 rolls observed via R-trail retaddr (~15 in dr8); purpose unmapped (prologue/result formatting? morale text selection?).
+12. **`0x0FAE:11e2` 19DD caller — IDENTIFIED as the crit-flagger roll (2026-12-16, static + dr8 live).** Retaddr = 19DD call at link `0x0E31:0x11DD` (file `0x128ED`, `9A DD 19…`) inside fn link `0x0E31:0x11AB` (file `0x128BB`, runtime seg `0x0FAE` = link `+0x17D`) — the crit equipment-damage flagger mapped 2026-11-07 (`.Critical!`, `0x80` prop-band flags; [`combat-system.md`](../combat-system.md) §25.5e). Exactly 2 static callers (exhaustive `9A AB 11`), both in the fire-routine damage loop (`1465:0BDE/0C8D`, reproducing the 11-08 mapping), args `([BP-0x60],[BP-0xC])`, guards `0x1C ≤ [BP-0x60] ≤ 0x23`. **dr8 live (22 trips, correcting the old "~15"):** strictly post-A / pre-next-Q, hits only (0/6 misses), 17/36 hits, 5 shots trip both sites; R-snap `SI` = firing shot's weapon×`0x11` (preserved), `AX` = `0x7D`×arg1 ∈ {`125` (arg 1, 14 trips), `625` (arg 5, 8 trips)} — caller context at 19DD entry, not dice. **Bounded opens:** (a) guard paradox — A-time armor-band hitloc (`0x11–0x18`) cannot pass the `0x1C–0x23` guards (no `[BP-0x60]` writes between 0A47 and site 1), so trips likely come from loop iterations ≥2 after the `0x0E31:0x1122` rewrite at `0x13B20` (back-edge `0x13B50→0x139C3` byte-proven) — needs a live `SS:[BP-0x60]` read at site 1/2 or a trap on `0x0E31:0x1122`; alternative: `[BP-0x60]` holds the crit-band index (`+0x0B`) from the `0x2E40` table all along and the corpus hitloc field is armor-derived; (b) arg1 ∈ {1,5} identity — `625` follows our shots, `125` mostly enemy shots (+s34 Jason-MGm outlier); candidates: target actor vs ledger side (decisive: same live session + per-shot B28); (c) transcript correlation `.Critical!` ↔ FAE trips desk-checkable from dr8 prologues/PNGs, no new battle needed.
 13. **c00 single cluster-gate trip** — one `0x1506A` trip on a flag-1 MGm shot with no following cluster-R (gate-eval artifact vs trap flake, n=1, no impact).
 14. **Q-breakpoint trap flake mechanism** — ~1–2% of 0971 executions don't trip `CPU_EXECUTION_ADDRESS` at live `0x14FC1` (proven by R-trail: hitloc 19DD call fires, compare follows, no Q-trip; dr6 ×2, dr7 ×2, dr8 ×1, dr5 clean). No static path exists (exhaustive axt + single caller). Emulator-side cause unknown; R-trail pairing is the required verification.
 15. **Dismount vs template (Rex) — evidence now favors dismount, not proven.** C614 slot 1 `+0x0C`: `1→8` exactly when Rex's Rifle E-volley starts; paired siQ=125 ML fire stops after q06 (arrival 99) while E-runs start at arrival 185; his mech is never destroyed (post-battle armor intact in 7 locations) yet keeps absorbing paired hits; actuator byte 0 `0xF5→0x05` and crit-zone `+0x33` `0x11→0x91` flip across the q06→e00 window. Bare-name prologues track the Rifle, `'s Mech` tracks paired ML — consistent with mounted-then-dismounted. Remaining alternative: pure template-by-weapon with an unexplained ML ceasefire. Next decisive probe if ever needed: pilot-location memory for Rex during an E-run, or a battle where the dismounted pilot is killed.
@@ -1481,10 +1481,12 @@ per-shot path exist (exhaustive `axt` over the region). Per-shot phase order:
 8. **0A47 tohit site**: 19DD 2D6 → `cmp ax,[BP-0x30]` → `Missed!` (`DS:0x3EDE`) / `Hit!`
    (`DS:0x3EE7`) + hitloc display call. **Universal rule, zero exceptions in 130+ shots:
    hit ⟺ roll ≥ TN.**
-9. Damage loop (`0x139C3`): decrement at `ES:0x38DC`-based per-unit records
-   (`BX` = slot stride `0x7D` + hitloc offset); kill cleanup
-   `lcall 0xD43:0xA35`; crit checks. Post-shot exit via `0x13B53`
-   (`call fcn.00014147`, `0x3986`/`0x2E3A` checks).
+9. Damage loop (`0x139C3`, back-edge `0x13B50→0x139C3` while `[BP-0x7C]≠0`):
+   decrement at `ES:0x38DC`-based per-unit records (`BX` = slot stride `0x7D` +
+   hitloc offset); kill cleanup `lcall 0xD43:0xA35`; per-iteration crit calls
+   (see F-row below; `[BP-0x60]` rewritten each pass via `0x0E31:0x1122` at
+   `0x13B20`). Post-shot exit via `0x13B53` (`call fcn.00014147`,
+   `0x3986`/`0x2E3A` checks).
 10. **Depleted-absorption rule (transcript-verified ×3: `Hit Left Arm` / `Hit Left Torso` /
     `Hit Center Torso` all with zero array change):** damage lands iff the location has
     anything left; all-zero armor+struct absorbs silently; depleted armor + live struct
@@ -1498,7 +1500,8 @@ per-shot path exist (exhaustive `axt` over the region). Per-shot phase order:
 | Q (0971) | `0x137F1` | `0x14FC1` | `1465:0971` | `1465:0976` | Hitloc 2D6 + `0x2E40` table → `[BP-0x60]` |
 | C (cluster gate) | `0x1389A` | `0x1506A` | `1465:0A1A` | (`1465:0x??` predicted, never observed) | `flag>1` gate + cluster 2D6/table `0x2E5E`. Single c00 trip on a flag-1 MGm shot with no following R: gate-eval artifact vs trap flake, open micro-item, n=1, no impact |
 | A (0A47) | `0x138C2` lcall / `0x138C7` cmp | `0x15092` / **`0x15097`** | `1465:0A42/0A47` | `1465:0A47` | Tohit 2D6 → `cmp ax,[BP-0x30]` → branches |
-| 19DD entry | file `0x4DDD` (bytes verified on disk 2026-12-16: `33 C0 9A …`; live match per in-session byte-match) | **`0x31AD`** | `017D:19DD` | caller-dependent (`1465:0976/0A47/07DE`, `0x0FAE:11e2`, `0x0728:*`) | Attested funnel for every observed in-battle 2D6 roll (`die+die` via `19F3` per static disasm) |
+| 19DD entry | file `0x4DDD` (bytes verified on disk 2026-12-16: `33 C0 9A …`; live match per in-session byte-match) | **`0x31AD`** | `017D:19DD` | caller-dependent (`1465:0976/0A47/07DE`, `0x0FAE:11e2`, `0x0728:*`) | Attested funnel for every observed in-battle 2D6 roll (`die+die` via `19F3` per static disasm). NOTE on R-snap `AX`: at 19DD *entry* `AX` is caller context, not dice (callee starts `xor ax,ax`); e.g. `0x0FAE:11e2` trips show `AX` = `0x7D`×arg1 (`125`/`625`), never 2–12 |
+| F (crit flagger) | link `0x13A5E` + `0x13B0D` (files `0x16E5E`/`0x16F0D`, bytes `83 7E A0 1C…23 / FF 76 A0 / FF 76 F4 / 9A AB 11 31 0E` verified on disk 2026-12-16; exhaustive `9A AB 11` search = exactly these 2 callers) | `0x1522E` / `0x152DD` | `1465:0BDE` / `1465:0C8D` (reproduces the 2026-11-08 static mapping) | `0x0FAE:11e2` (19DD *inside* callee `0x0FAE:11AB`, fn start file `0x128BB` = link `0x0E31:0x11AB`, `55 8B EC` prologue) | `0x0FAE:11AB` = crit equipment-damage flagger (est. 2026-11-07 via `.Critical!`, see gap 12): 2D6 → scaled count `[BP-0xA]` → gated text (`1656:0281(4)` + `DS:0x315E`) → `0x80`-bit marking loop → actuator-nibble ANDs (`0x1C/0x1E/0x21/0x23`) → jump table on `arg2−0x1C`. Call args `([BP-0x60],[BP-0xC])`, fired iff `0x1C ≤ [BP-0x60] ≤ 0x23` |
 | 19F3 entry (die) | file `0x4DF3` (verified: clean `55 8B EC` prologue on disk; live address by `file−0x1C30` arithmetic only — confirm by byte-match before trapping) | `0x31C3` | `017D:19F3` | — | `&7 reject>5, +1` single die per static disasm (not routinely trapped) |
 
 > Address math (pinned 2026-12-15/16): `live = file − 0x1C30 = link_phys + 0x17D0`;
@@ -1516,8 +1519,8 @@ orphan = Q + single `R(0976)` (0x81 silent exit); E-run = E + `R(07DE)` only;
 `CPU_EXECUTION_ADDRESS` trap flake (~1–2% of 0971 executions), NOT a game path
 (static impossibility re-verified: single caller, no bypass, constant CS).
 Filter map-idle noise by retaddr seg (`0x0728` loop fires ~70 R-trips/battle window —
-fast-path resume without snap); `0x0FAE:11e2` R-trips are the text/announce module
-(unmapped purpose).
+fast-path resume without snap); `0x0FAE:11e2` R-trips are the crit-flagger's RNG
+roll (22 in dr8: post-A / pre-next-Q, hits only, 17/36 hits, 5 double-site; see gap 12).
 Harness: [`/mnt/data/opencode/dr8_drain.py`](/mnt/data/opencode/dr8_drain.py) v2
 (`NOISE_SEGS` fast path + retaddr capture).
 
