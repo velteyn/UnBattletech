@@ -79,11 +79,22 @@ u16 combat_cluster_total(const u8 *cluster_table, u8 dmg, u8 flag,
  * armor 11..20) wrote FULL record dmg, so the sar in 1465:085B and the
  * 08xx halve/absorb fork (armor>=dmg/2) operate scratch-side ([BP-124] /
  * pre-slot scratch per Nov-08 REA sweep) or on an unobserved gate — never
- * observed on a story write. Saturates at 0; structure overflow and crits
- * are OPEN T3 items (documented model only).
+ * observed on a story write. Saturates at 0. NOTE (v3): this is the legacy
+ * single-write helper (CLI op=damage); the battle damage loop now uses the
+ * decoded armor→structure transfer chain in battle.c plus
+ * combat_damage_transfer_code below.
  * Out-of-range hitloc: HARNESS guard, array untouched, returns 0xFF.
  * Original: 1465:085B-08FE (per-shot loop) + 1465:0BC2 (sub ES:[BX-14556],CL). */
 u8 combat_apply_damage(u8 armor[11], u8 hitloc, u8 dmg);
+
+/* Damage-transfer code rewrite: 0x0E31:0x1122 map (jump table cs:0x118E,
+ * file 0x1289E, decoded 2026-12-16). Armor band 0x11..0x18 -> +0x0B
+ * (structure); rear armor 0x19->0x1D, 0x1A->0x20, 0x1B->0x22; structure
+ * band 0x1C LA->0x12 LT, 0x1D LT->0x15 CT, 0x1E LL->0x12 LT, 0x21 RA->0x17
+ * RT, 0x22 RT->0x15 CT, 0x23 RL->0x17 RT. Head/CT structure 0x1F/0x20
+ * transfer to the kill flag (returns 0; callers test 0x1F/0x20 explicitly).
+ * Unknown inputs return 0. Original: 0x0E31:0x1122 (file 0x12832). */
+u8 combat_damage_transfer_code(u8 code);
 
 /* To-hit number (TN slice 1465:0297-0428): base action*2+4 (weapon 0x20
  * kick -> 3, action ignored); + kick popcounts (two 0FAE:1B44 calls on the

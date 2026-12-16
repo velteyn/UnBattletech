@@ -13,21 +13,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* OPEN draw-order ledger (RESOLVED 2026-12-14 — was t3 A9): per-shot
- * draws are ALL in 1465 on TWO disjoint paths, not one linear order.
- * 091D path (attacker slots 0-3/12-15): 0971 hitloc 2D6 (always) ->
+/* Draw-order ledger (RESOLVED 2026-12-14; v3 target-class dispatch
+ * 2026-12-16): per-shot draws are ALL in 1465 on TWO disjoint paths,
+ * dispatched by TARGET slot class, not one linear order.
+ * Path B (mech targets 0-3/12-15): 0971 hitloc 2D6 (always) ->
  * 09D9 raw (exactly 1, kick widx==0x20 only) -> 0A12 gate (flag&0x80
  * exit, flag&0x7F<=1 single-shot) -> 0A1A cluster 2D6 (masked col>1
- * only) -> 0A42 to-hit 2D6 (always) + conditional 1E46-via-miss-scratch
- * tail. Middle path (slots 4-11/16+): 07D9 TN-confirm 2D6 + conditional
- * 0839-scratch tail; zero hitloc/cluster dice. Compositions land EXACT
- * on corpus records: X1 solo-ML-hit-flag1 = 0971+0A42 (D=4); X2
- * ML+SRM2-1-hit-flag2 = 0971+0A42 + 0971+0A1A+0A42 (D=16). Each 19DD =
- * 2 dice + R rejections (200-seed max 7 raw draws/site). 1000: ZERO dice
- * (4889-4C3F = TN/messages/strings). 0728 (x4) + 0FAE (x1) draws are
- * wrap-up-phase. Open: 1E46 tail-gate scratch values (not in corpus ->
- * miss-round compositions keep a +1x2D6 ambiguity); per-round sequencing
- * for Ring 5. Scripted dice order here = the verified order above. */
+ * only) -> 0A42 to-hit 2D6 (always) -> damage loop: one 0FAE:11AB crit
+ * 2D6 per structure-band pass (site-1 main path / site-2 Route-B), plus
+ * conditional 1E46-via-miss-scratch tail. Path A (infantry targets
+ * 4-11/16-23): pre-roll pool FIRST (bit-7 records consume one
+ * combat_rng_die per high-nibble count on EVERY shot, hit or miss; else
+ * fixed 0x7F, no dice) -> 07D9 TN-confirm 2D6 -> on hit, §23.2b block
+ * repeated (flags&0x7F) passes with the same mutated pool -> hp==0 kill
+ * marker; + conditional 0839-scratch tail; zero hitloc/cluster dice.
+ * Compositions land EXACT on corpus records: X1 solo-ML-hit-flag1 =
+ * 0971+0A42 (D=4); X2 ML+SRM2-1-hit-flag2 = 0971+0A42 +
+ * 0971+0A1A+0A42 (D=16). Each 19DD = 2 dice + R rejections (200-seed max
+ * 7 raw draws/site). 1000: ZERO dice (4889-4C3F = TN/messages/strings).
+ * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Open: 1E46 tail-gate
+ * scratch values (not in corpus -> miss-round compositions keep a +1x2D6
+ * ambiguity); per-round sequencing for Ring 5; crit equipment 0x80
+ * marking (only the 2D6 roll accounting is modeled). Scripted dice order
+ * here = the verified order above. */
 
 void battle_init(BattleState *b)
 {
@@ -59,6 +67,8 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     }
     memcpy(u->armor, armor, BATTLE_LOCS);
     memcpy(u->maxarmor, maxarmor, BATTLE_LOCS);
+    memset(u->structure, BATTLE_DEFAULT_STRUCTURE, BATTLE_STRUCT);
+    u->tonnage = BATTLE_DEFAULT_TONNAGE;
     u->x = x;
     u->y = y;
     u->alive = 1;
@@ -72,8 +82,33 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     u->link_base = 0x11;
     u->link_fallback = 0x15;
     u->tn_scratch = 0;
-    u->mid_hitloc = BATTLE_MID_HITLOC_DEFAULT;
     return slot;
+}
+
+int battle_set_unit_structure(BattleState *b, int slot,
+                              const u8 structure[BATTLE_STRUCT])
+{
+    if (!b || !structure || slot < 0 || slot >= BATTLE_UNITS)
+        return -1;
+    memcpy(b->units[slot].structure, structure, BATTLE_STRUCT);
+    return 0;
+}
+
+int battle_set_unit_tonnage(BattleState *b, int slot, u8 tonnage)
+{
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return -1;
+    b->units[slot].tonnage = tonnage;
+    return 0;
+}
+
+int battle_infantry_record_index(int slot)
+{
+    if (slot >= 4 && slot <= 11)
+        return slot - 4;
+    if (slot >= 16 && slot <= 23)
+        return slot - 8;
+    return -1;
 }
 
 void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
@@ -82,7 +117,7 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
     battle_init(b);
     for (i = 0; i < 8; i++) {
         const u8 *sl = story + (size_t)i * stride;
-        int unit = (i < 4) ? i : 16 + (i - 4);
+        int unit = (i < 4) ? i : 12 + (i - 4);
         BattleUnit *u = &b->units[unit];
         if (sl[0] == 0x00 || sl[0] == 0xFF)
             continue; /* empty slot (status-byte offset assumed 0) */
@@ -92,6 +127,8 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         memset(u->name, 0, sizeof u->name);
         memcpy(u->armor, sl + 0x11, BATTLE_LOCS);
         memcpy(u->maxarmor, sl + 0x56, BATTLE_LOCS);
+        memcpy(u->structure, sl + 0x1C, BATTLE_STRUCT);
+        u->tonnage = sl[0x10];
         u->x = 0;
         u->y = 0;
         u->alive = 1;
@@ -105,7 +142,6 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->link_base = 0x11;
         u->link_fallback = 0x15;
         u->tn_scratch = 0;
-        u->mid_hitloc = BATTLE_MID_HITLOC_DEFAULT;
     }
     b->phase = BATTLE_INIT;
 }
@@ -142,15 +178,22 @@ void battle_move_toward(BattleState *b, int slot, int tx, int ty)
         u->y--;
 }
 
-void battle_mark_kill_if_stripped(BattleState *b, int slot)
+void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag)
 {
     int i;
-    BattleUnit *u = &b->units[slot];
+    BattleUnit *u;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return;
+    u = &b->units[slot];
     if (!u->alive)
         return;
-    for (i = 0; i < BATTLE_LOCS; i++) {
-        if (u->armor[i] != 0)
-            return;
+    if (!kill_flag) {
+        /* Structure-strip rule: armor alone never kills; only a zeroed
+         * CurrentStructure[8] (or the Head/CT kill flag) marks death. */
+        for (i = 0; i < BATTLE_STRUCT; i++) {
+            if (u->structure[i] != 0)
+                return;
+        }
     }
     u->alive = 0;
     b->kills++;
@@ -158,9 +201,9 @@ void battle_mark_kill_if_stripped(BattleState *b, int slot)
     b->last_victim = (u8)slot;
 }
 
-/* Attacker-slot path dispatch.
+/* Target-slot path dispatch (mech-class targets -> Path B).
  * Original: 1465:0743-0758 (thresholds 4/0x0C/0x10). */
-int battle_is_091d_slot(int slot)
+int battle_is_mech_slot(int slot)
 {
     if (slot < 4)
         return 1;
@@ -197,6 +240,149 @@ static void battle_fire_tail(BattleState *b, BattleShot *s, u8 rng[3])
     s->tail_fired = 1;
 }
 
+/* Crit-flagger roll hook: one 2D6 via two 19F3 dice (0x0FAE:11AB calls
+ * 19DD at 0x0E31:11DD), recorded for tests. Equipment 0x80-bit marking is
+ * OPEN (docs/combat-system.md §25.5e); only the dice + call accounting is
+ * modeled here. */
+static void battle_crit_roll(BattleShot *s, u8 rng[3], int site)
+{
+    u8 d1 = combat_rng_die(rng);
+    u8 d2 = combat_rng_die(rng);
+    if (s->crit_calls < BATTLE_CRIT_LOG) {
+        s->crit_dice[s->crit_calls][0] = d1;
+        s->crit_dice[s->crit_calls][1] = d2;
+    }
+    s->crit_calls++;
+    if (site == 1)
+        s->crit_site1++;
+    else
+        s->crit_site2++;
+}
+
+/* Decoded Path B damage-transfer loop (memory-map §33.1 step 9 + 0x1122
+ * map). Returns 1 when a Route-B pass hits Head/CT structure (0x1F/0x20)
+ * and raises the kill flag. Pool is consumed in place by value; armor and
+ * structure are written on BattleUnit. */
+static int battle_apply_damage_loop(BattleUnit *d, u8 code, u16 pool,
+                                    BattleShot *s, u8 rng[3])
+{
+    int kill_flag = 0;
+    int iter;
+    /* Bound: the transfer graph is acyclic; 64 is a defensive guard. */
+    for (iter = 0; pool > 0 && iter < 64; iter++) {
+        if (code >= 0x11 && code <= 0x1B) {
+            int idx = code - 0x11;
+            u16 cur = d->armor[idx];
+            if (pool <= cur) {
+                d->armor[idx] = (u8)(cur - pool);
+                pool = 0;
+                break;
+            }
+            pool -= cur;
+            d->armor[idx] = 0;
+            code = combat_damage_transfer_code(code);
+            if (!code)
+                break;
+            continue;
+        }
+        if (code >= 0x1C && code <= 0x23) {
+            int idx = code - 0x1C;
+            u16 cur = d->structure[idx];
+            if (pool <= cur) {
+                d->structure[idx] = (u8)(cur - pool);
+                pool = 0;
+                battle_crit_roll(s, rng, 1); /* site-1 main path */
+                break;
+            }
+            pool -= cur;
+            d->structure[idx] = 0;
+            battle_crit_roll(s, rng, 2); /* site-2 Route-B transfer path */
+            if (code == 0x1F || code == 0x20) {
+                kill_flag = 1;
+                break;
+            }
+            code = combat_damage_transfer_code(code);
+            if (!code)
+                break;
+            continue;
+        }
+        break;
+    }
+    return kill_flag;
+}
+
+/* Path A damage pool (static decode, memory-map §33.1 phase 3): records
+ * with flag bit 7 set use low-nibble damage plus (high-nibble count) dice;
+ * every other weapon uses the fixed 0x7F pool (live E-site frame). */
+static u16 battle_path_a_pool(const CombatWeapon *w, BattleShot *s, u8 rng[3])
+{
+    u16 pool;
+    if (w->flags & 0x80) {
+        int count = w->dmg >> 4;
+        int i;
+        pool = (u16)(w->dmg & 0x0F);
+        for (i = 0; i < count; i++) {
+            u8 die = combat_rng_die(rng);
+            if (s->inf_dice < BATTLE_CRIT_LOG)
+                s->d_inf[s->inf_dice] = die;
+            s->inf_dice++;
+            pool += die;
+        }
+    } else {
+        pool = 0x7F;
+    }
+    if (pool == 0)
+        pool = 1;
+    return pool;
+}
+
+/* §23.2b infantry armor->health resolution (1000:4DF0-4E8A) against the
+ * 16x0x11 record array (armor +0x0E, health +0x0F). Runs [BP-0x34] =
+ * weapon flags & 0x7F passes (0x13614/0x1364C; loop 0x13771 dec/or/je
+ * 0x136DB); each pass reloads armor/health from the record and reuses the
+ * SAME mutated pool (strong armor halves it in place, weak armor subtracts
+ * and shatters it; a zero-pass weapon applies nothing). After the loop
+ * hp==0 sets the kill marker (0x1377E). Health 0 -> dead. */
+static void battle_apply_infantry_damage(BattleState *b, BattleUnit *d,
+                                         int target, u16 pool, int passes)
+{
+    int idx = battle_infantry_record_index(target);
+    u8 *rec;
+    int pass;
+    if (idx < 0)
+        return; /* Path A guarantee; HARNESS guard */
+    if (passes < 0)
+        passes = 0;
+    if (passes > 64)
+        passes = 64; /* defensive bound; table low-7 max is small */
+    rec = b->infantry_records[idx];
+    for (pass = 0; pass < passes; pass++) {
+        u16 arm = rec[0x0E];
+        u16 hp = rec[0x0F];
+        if (arm != 0) {
+            if (arm < pool / 2) {
+                pool -= arm;
+                arm = 0;
+            } else {
+                pool >>= 1;
+                arm -= pool;
+            }
+            rec[0x0E] = (u8)arm;
+        }
+        if (hp > pool)
+            hp -= pool;
+        else
+            hp = 0;
+        rec[0x0F] = (u8)hp;
+    }
+    if (rec[0x0F] == 0 && d->alive) {
+        d->alive = 0;
+        b->kills++;
+        b->last_killer = (u8)b->current_unit;
+        b->last_victim = (u8)target;
+    }
+}
+
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
                             const CombatWeapon *weapons,
@@ -226,12 +412,15 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                                         a->skill, a->terrain, a->heat,
                                         a->story_byte, (u8)attacker, 0,
                                         0) + a->tn_scratch);
-    s.path091d = battle_is_091d_slot(attacker);
-    if (s.path091d) {
+    /* Dispatch is by TARGET slot class (memory-map §33.1 step 2): mech
+     * targets 0-3/12-15 -> Path B; infantry targets 4-11/16-23 -> Path A. */
+    s.path_b = battle_is_mech_slot(target);
+    if (s.path_b) {
         u8 d1, d2, row;
         u8 col;
         u16 total;
-        /* (1) Hitloc 2D6 first (091D path ALWAYS). No TN involved yet. */
+        int kill_flag;
+        /* (1) Hitloc 2D6 first (Path B ALWAYS). No TN involved yet. */
         row = combat_link_row(combat_link_rows, d->link, d->link_base,
                               d->link_fallback);
         d1 = combat_rng_die(rng);
@@ -242,7 +431,8 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
         /* (2) Kick slice (widx==0x20 only): one raw + override + idiv-5
          * quotient (presentation-side, draws exactly the 1 raw). The
          * override replaces the rolled hitloc ([BP-96]); the quotient
-         * (link/5; OPEN dividend note in battle.h) feeds presentation. */
+         * (defender link/5; OPEN dividend note in battle.h) feeds
+         * presentation only. Damage pool comes from attacker tonnage/5. */
         if (widx == 0x20) {
             u8 raw = combat_rng_next(rng);
             u8 eff = (d->link == 0xFF) ? d->link_fallback : d->link;
@@ -289,29 +479,30 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
             b->phase = BATTLE_POSTFIRE;
             return s;
         }
-        /* (6h) Hit: FULL record dmg (live rule), saturate at 0xFF. */
+        /* (6h) Hit: pool = kick tonnage/5 when widx==0x20 (1000:4F10-
+         * 4F55), else record/cluster total; decoded transfer loop. */
         b->phase = BATTLE_FIRE;
+        if (widx == 0x20)
+            total = (u16)(a->tonnage / 5);
         s.damage = total;
-        combat_apply_damage(d->armor, s.hitloc,
-                            total > 0xFF ? 0xFF : (u8)total);
+        kill_flag = battle_apply_damage_loop(d, s.hitloc, total, &s, rng);
         b->phase = BATTLE_POSTFIRE;
-        battle_mark_kill_if_stripped(b, target);
+        battle_mark_kill_if_stripped(b, target, kill_flag);
         s.killed = !d->alive;
         return s;
     }
-    /* Middle path (slots 4-11/16+): (1) NO hitloc dice at all — the
-     * 0781-07D6 19F3-loop for flag&0x80 runs zero RNG draws (statically
-     * proven: no 0x36DB refs, no far calls in proc+callees), modeled as
-     * no-op. (2) Confirm 2D6 at the TN-roll position. */
+    /* Path A (infantry targets 4-11/16-23): (1) NO hitloc dice at all.
+     * (2) Pre-roll pool BEFORE the E-site 2D6 (0x13601-0x1364A): bit-7
+     * records consume high-nibble 19F3 dice on EVERY shot, hit or miss;
+     * other records use fixed 0x7F with zero dice. (3) Confirm 2D6 at the
+     * TN-roll position (0x13659). */
     {
+        u16 pool = battle_path_a_pool(w, &s, rng);
         u8 d1 = combat_rng_die(rng);
         u8 d2 = combat_rng_die(rng);
         s.d_tn[0] = d1;
         s.d_tn[1] = d2;
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
-        /* Staged middle-hit location (original source OPEN — document
-         * only; default per scenario; never rolled for). */
-        s.hitloc = d->mid_hitloc;
         b->phase = BATTLE_TOHIT;
         if (!s.hit) {
             if (battle_tail_armed(widx, tail))
@@ -319,11 +510,13 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
             b->phase = BATTLE_POSTFIRE;
             return s;
         }
+        /* (4) Hit: §23.2b loop passes = weapon flags & 0x7F (same pool
+         * mutated across passes); hp==0 after loop -> kill marker. */
         b->phase = BATTLE_FIRE;
-        s.damage = w->dmg;
-        combat_apply_damage(d->armor, d->mid_hitloc, w->dmg);
+        s.damage = pool;
+        battle_apply_infantry_damage(b, d, target, pool,
+                                     (int)(w->flags & 0x7F));
         b->phase = BATTLE_POSTFIRE;
-        battle_mark_kill_if_stripped(b, target);
         s.killed = !d->alive;
         return s;
     }
@@ -414,11 +607,10 @@ static int bbad(const char *msg)
 /* Live vector (a) nat_r1: ML text -> record 0x10 (dmg 5, flags 1, single,
  * unhalved) -> Right Rear Torso loc10 (story 0x1B): armor[10] 20 -> 15.
  * Scripted 1-round scenario: party WASP unit 0 fires rec 0x10 at enemy
- * WASP unit 16 (range covers, no step). Seed {24,3,2}: hitloc dice 3,3
- * = 6 -> row 2 (link 0x11) -> 0x1B; to-hit dice 4,2 = 6 (TN 5 -> hit).
- * (Corrected hitloc-first order: the same four dice, regrouped — the old
- * TN-first walk read them as TN(3,3)/hitloc(4,2); both groupings hit the
- * same cells, so this vector is order-invariant.) */
+ * mech WASP unit 12 (Path B target class; enemy mech slots are 12-15
+ * under the verified target-slot dispatch/mapping). Seed {24,3,2}: hitloc
+ * dice 3,3 = 6 -> row 2 (link 0x11) -> 0x1B; to-hit dice 4,2 = 6 (TN 5
+ * -> hit). */
 static int battle_selftest_nat_r1(void)
 {
     BattleState b;
@@ -429,14 +621,14 @@ static int battle_selftest_nat_r1(void)
     int i, shots;
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
                     5, 0);
     memset(orders, 0, sizeof orders);
     for (i = 0; i < BATTLE_UNITS; i++)
         orders[i].kind = ORDER_HOLD;
     orders[0].kind = ORDER_FIRE;
     orders[0].weapon_stats_idx = 0x10;
-    orders[0].target = 16;
+    orders[0].target = 12;
     orders[0].range = 10;
     shots = battle_run_round(&b, orders, rng, combat_weapons);
     if (shots != 1)
@@ -444,14 +636,14 @@ static int battle_selftest_nat_r1(void)
     if (rng[0] != 17 || rng[1] != 48 || rng[2] != 35)
         return bbad("nat_r1 rng end");
     for (i = 0; i < 10; i++) {
-        if (b.units[16].armor[i] != 20)
+        if (b.units[12].armor[i] != 20)
             return bbad("nat_r1 armor stray");
     }
-    if (b.units[16].armor[10] != 15)
+    if (b.units[12].armor[10] != 15)
         return bbad("nat_r1 armor[10] 20->15");
     if (b.units[0].x != 0 || b.units[0].y != 0)
         return bbad("nat_r1 no step in range");
-    if (!b.units[16].alive || b.kills != 0)
+    if (!b.units[12].alive || b.kills != 0)
         return bbad("nat_r1 no kill");
     if (b.phase != BATTLE_COMPLETE)
         return bbad("nat_r1 phase");
@@ -463,10 +655,8 @@ static int battle_selftest_nat_r1(void)
  * Seed {0,1,2} under the corrected hitloc-first order: hitloc dice 3,5
  * = 8 -> row 2 (link 0x11) -> 0x19; cluster dice 1,1 = 2 ->
  * table[7*2+2] = 1 hit x dmg 2 = 2; to-hit dice 1,5 = 6 (TN 5 -> hit).
- * NOTE (2026-12-14): the old TN-first walk read the same six dice as
- * TN(3,5)/hitloc(1,1)/cluster(1,5) and landed loc9 (0x1A); the verified
- * order regroups them to loc8 (0x19). Same dice, same count, same rng
- * end -- the regrouping IS the order fix.
+ * Enemy mech staged at unit 12 (enemy mech slot; target 16 would be Path A
+ * infantry under the v3 target-class dispatch).
  * Uses default targeting (target = NO_TARGET -> nearest enemy). */
 static int battle_selftest_srm_r2(void)
 {
@@ -479,7 +669,7 @@ static int battle_selftest_srm_r2(void)
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "LOCUST", ARM18, ARM18,
                     0, 0);
-    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_MECH, "WASP", ARM18, ARM18,
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM18, ARM18,
                     5, 0);
     memset(orders, 0, sizeof orders);
     for (i = 0; i < BATTLE_UNITS; i++)
@@ -496,12 +686,12 @@ static int battle_selftest_srm_r2(void)
     for (i = 0; i < BATTLE_LOCS; i++) {
         if (i == 8)
             continue;
-        if (b.units[16].armor[i] != 18)
+        if (b.units[12].armor[i] != 18)
             return bbad("srm_r2 armor stray");
     }
-    if (b.units[16].armor[8] != 16)
+    if (b.units[12].armor[8] != 16)
         return bbad("srm_r2 armor[8] 18->16");
-    if (!b.units[16].alive)
+    if (!b.units[12].alive)
         return bbad("srm_r2 no kill");
     return 0;
 }
@@ -548,30 +738,37 @@ static int battle_selftest_setup_move_kill(void)
                BATTLE_LOCS);
         memset(story + (size_t)i * BATTLE_STORY_STRIDE + 0x56, 20,
                BATTLE_LOCS);
+        memset(story + (size_t)i * BATTLE_STORY_STRIDE + 0x1C, 12,
+               BATTLE_STRUCT);
+        story[i * BATTLE_STORY_STRIDE + 0x10] = 55;
     }
     battle_setup_story(&b, story, BATTLE_STORY_STRIDE);
     if (!b.units[0].alive || !b.units[1].alive)
         return bbad("setup party lanes");
-    if (!b.units[16].alive || !b.units[17].alive)
+    if (!b.units[12].alive || !b.units[13].alive)
         return bbad("setup enemy lanes");
-    if (b.units[0].side != SIDE_PARTY || b.units[16].side != SIDE_ENEMY)
+    if (b.units[0].side != SIDE_PARTY || b.units[12].side != SIDE_ENEMY)
         return bbad("setup sides");
-    if (b.units[2].alive || b.units[18].alive)
+    if (b.units[2].alive || b.units[16].alive || b.units[14].alive)
         return bbad("setup empty slots dead");
-    if (b.units[0].armor[10] != 20 || b.units[17].maxarmor[0] != 20)
+    if (b.units[0].armor[10] != 20 || b.units[13].maxarmor[0] != 20)
         return bbad("setup armor copy");
+    if (b.units[0].structure[7] != 12 || b.units[13].structure[0] != 12)
+        return bbad("setup structure copy");
+    if (b.units[0].tonnage != 55 || b.units[13].tonnage != 55)
+        return bbad("setup tonnage copy");
     /* Movement: MOVE steps one 8-dir tile toward nearest enemy. */
     memset(orders, 0, sizeof orders);
     for (i = 0; i < BATTLE_UNITS; i++)
         orders[i].kind = ORDER_HOLD;
     b.units[0].x = 0;
     b.units[0].y = 0;
-    b.units[16].x = 5;
-    b.units[16].y = 3;
-    b.units[1].x = 9; /* park non-combatants far: nearest of 0 must be 16 */
+    b.units[12].x = 5;
+    b.units[12].y = 3;
+    b.units[1].x = 9; /* park non-combatants far: nearest of 0 must be 12 */
     b.units[1].y = 9;
-    b.units[17].x = 9;
-    b.units[17].y = 8;
+    b.units[13].x = 9;
+    b.units[13].y = 8;
     orders[0].kind = ORDER_MOVE;
     if (battle_run_round(&b, orders, rng, combat_weapons) != 0)
         return bbad("move no shots");
@@ -580,34 +777,52 @@ static int battle_selftest_setup_move_kill(void)
     /* Out-of-range FIRE steps instead of shooting. */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM, ARM, 0, 0);
-    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_MECH, "WASP", ARM, ARM, 5, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM, ARM, 5, 0);
     memset(orders, 0, sizeof orders);
     for (i = 0; i < BATTLE_UNITS; i++)
         orders[i].kind = ORDER_HOLD;
     orders[0].kind = ORDER_FIRE;
     orders[0].weapon_stats_idx = 0x10;
-    orders[0].target = 16;
+    orders[0].target = 12;
     orders[0].range = 2;
     rng[0] = 24;
     rng[1] = 3;
     rng[2] = 2;
     if (battle_run_round(&b, orders, rng, combat_weapons) != 0)
         return bbad("oor no shots");
-    if (b.units[0].x != 1 || b.units[16].armor[10] != 20)
+    if (b.units[0].x != 1 || b.units[12].armor[10] != 20)
         return bbad("oor step no fire");
     if (rng[0] != 24 || rng[1] != 3 || rng[2] != 2)
         return bbad("oor no draws");
-    /* Kill marking: fully stripped unit dies with chain bump. */
+    /* Kill marking v3: armor-only strip does NOT kill; zero structure
+     * does; the Head/CT kill flag does. */
     battle_init(&b);
-    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_MECH, "WASP", ARM, ARM, 5,
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM, ARM, 5,
                     0);
-    memset(b.units[16].armor, 0, BATTLE_LOCS);
+    memset(b.units[12].armor, 0, BATTLE_LOCS);
     b.current_unit = 0;
-    battle_mark_kill_if_stripped(&b, 16);
-    if (b.units[16].alive || b.kills != 1)
-        return bbad("kill strip");
-    if (b.last_killer != 0 || b.last_victim != 16)
+    battle_mark_kill_if_stripped(&b, 12, 0);
+    if (!b.units[12].alive || b.kills != 0)
+        return bbad("kill armor-only survives");
+    memset(b.units[12].structure, 0, BATTLE_STRUCT);
+    battle_mark_kill_if_stripped(&b, 12, 0);
+    if (b.units[12].alive || b.kills != 1)
+        return bbad("kill structure strip");
+    if (b.last_killer != 0 || b.last_victim != 12)
         return bbad("kill chain");
+    /* Double kill is a no-op; kill_flag kills with live structure. */
+    battle_mark_kill_if_stripped(&b, 12, 0);
+    if (b.kills != 1)
+        return bbad("kill double bump");
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM, ARM, 5,
+                    0);
+    b.current_unit = 3;
+    battle_mark_kill_if_stripped(&b, 12, 1);
+    if (b.units[12].alive || b.kills != 1)
+        return bbad("kill flag");
+    if (b.last_killer != 3 || b.last_victim != 12)
+        return bbad("kill flag chain");
     return 0;
 }
 
@@ -674,10 +889,12 @@ static int battle_selftest_v1_dr1(void)
                              NULL);
         if (s.hit != WANT_HIT[i] || s.exited != WANT_EXIT[i])
             return bbad("v1 hit/exit flags");
-        if (!s.path091d)
-            return bbad("v1 091d path");
+        if (!s.path_b)
+            return bbad("v1 path B");
         if (s.tn != 8)
             return bbad("v1 tn staged 8");
+        if (s.crit_calls != 0 || s.crit_site1 != 0 || s.crit_site2 != 0)
+            return bbad("v1 armor hits no crit rolls");
     }
     if (rng[0] != 106 || rng[1] != 65 || rng[2] != 160)
         return bbad("v1 rng end");
@@ -734,7 +951,7 @@ static int battle_selftest_v2_exit(void)
     s = battle_fire_shot(&b, 12, 0, 0x07, rng, combat_weapons, NULL);
     if (!s.exited || s.hit || s.damage || s.tail_fired)
         return bbad("v2 silent exit");
-    if (!s.path091d)
+    if (!s.path_b)
         return bbad("v2 091d path");
     if (s.tn != 8)
         return bbad("v2 tn staged 8");
@@ -795,7 +1012,7 @@ static int battle_selftest_v3_kick(void)
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
     s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons, NULL);
-    if (!s.path091d || s.exited || s.tail_fired)
+    if (!s.path_b || s.exited || s.tail_fired)
         return bbad("v3 path/exit/tail");
     if (s.tn != 9)
         return bbad("v3 tn kick 9");
@@ -910,35 +1127,45 @@ static int battle_selftest_v4_tail(void)
     return 0;
 }
 
-/* (V5) Middle path: attacker slot 5 (4-11 -> middle), weapon 0x10,
- * seed {4,3,2}, TN 8 (action 2, skill 0, terrain 0xFF, slot 5 out of
- * story/heat scope). Exactly one confirm 2D6 consumed (dice 5,6 = 11
- * -> rng {129,12,9}; NO hitloc dice — d_hit stays zero, the 0781-07D6
- * 19F3-loop runs zero draws). Hit (11>=8) -> FULL record dmg 5 to the
- * caller-staged mid_hitloc 0x15 (idx4): armor[4] 20->15, rest pristine.
- * Miss twin (tn_scratch=10 -> TN 18): same dice, same rng end (dice
- * precede outcome), armor pristine. Perturbation twins: mid 0x11 ->
- * armor[0] 15 instead (pins staging); weapon 0x07 (flag 0x81) on the
- * middle path -> NO exit (exited==0), confirm-hit applies full dmg 35
- * (pins "the middle path has no 0x80 exit"). HARNESS. */
-static int battle_selftest_v5_middle(void)
+/* (V5) Path A (anti-infantry) v3: target slot 16 (16-23 -> Path A, record
+ * index 16-8 = 8), weapon 0x10 (flag 0x01 -> fixed pool 0x7F), seed
+ * {4,3,2}, TN 8 (attacker 0 action 2, terrain 0xFF). Exactly one confirm
+ * 2D6 consumed (dice 5,6 = 11 -> rng {129,12,9}; NO hitloc dice — d_hit
+ * stays zero; 0781-07D6 19F3-loop runs zero draws) -> hit. §23.2b with
+ * record8 armor=10 health=20: weak armor (10 < 127/2) absorbs/shatters
+ * (pool 127-10=117, arm=0); health 20 <= 117 -> 0 -> target killed,
+ * record armor/health zero, mech armor untouched.
+ * Twins: miss (tn_scratch=10 -> TN 18, same dice/rng, records untouched);
+ * strong armor (arm=100 >= 63 -> pool halves 63, arm=37, hp 100-63=37);
+ * record-index mapping (target 5 -> record 1, record 8 stays staged);
+ * bit-7 personal rifle (0x07 dmg 35=0x23, flags 0x81): pre-roll pool
+ * BEFORE confirm: 2 pool dice (2,1) + low nibble 3 = pool 6, then confirm
+ * d6 (2,6)=8 >= TN8 hit, 1 pass -> hp 10 -> 4, NO 0x80 exit, rng end
+ * {53,8,33}; miss twin seed {4,3,2}: pool dice (5,6) still consumed, then
+ * confirm d6 (1,1)=2 miss, record untouched, rng end {160,48,36}.
+ * HARNESS. */
+static int battle_selftest_v5_path_a(void)
 {
     BattleState b;
     u8 rng[3] = { 4, 3, 2 };
     static const u8 ARM20[BATTLE_LOCS] =
         { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
     BattleShot s;
+    /*
+     * NOTE: record 8 armor/health = 10/20, pool 0x7F -> dead.
+     */
     battle_init(&b);
-    battle_add_unit(&b, 5, SIDE_ENEMY, KIND_MECH, "LOCUST", ARM20, ARM20,
-                    5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    b.units[5].action = 2;
-    b.units[5].terrain = 0xFF;
-    b.units[0].mid_hitloc = 0x15;
-    s = battle_fire_shot(&b, 5, 0, 0x10, rng, combat_weapons, NULL);
-    if (s.path091d || s.exited || s.tail_fired)
-        return bbad("v5 middle path");
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 10;
+    b.infantry_records[8][0x0F] = 20;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    if (s.path_b || s.exited || s.tail_fired)
+        return bbad("v5 path A");
     if (s.tn != 8)
         return bbad("v5 tn staged 8");
     if (s.d_tn[0] != 5 || s.d_tn[1] != 6)
@@ -947,65 +1174,518 @@ static int battle_selftest_v5_middle(void)
         return bbad("v5 no hitloc/cluster dice");
     if (rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
         return bbad("v5 rng end");
-    if (!s.hit || s.hitloc != 0x15 || s.damage != 5)
-        return bbad("v5 hit staged loc dmg");
-    if (b.units[0].armor[4] != 15)
-        return bbad("v5 armor[4] 20->15");
-    if (b.units[0].armor[0] != 20 || b.units[0].armor[10] != 20)
-        return bbad("v5 armor stray");
+    if (!s.hit || s.hitloc != 0 || s.damage != 0x7F || !s.killed)
+        return bbad("v5 hit pool/kill");
+    if (b.infantry_records[8][0x0E] != 0 ||
+        b.infantry_records[8][0x0F] != 0)
+        return bbad("v5 record zeroed");
+    if (b.units[16].alive || b.kills != 1)
+        return bbad("v5 target dead");
+    if (memcmp(b.units[16].armor, ARM20, BATTLE_LOCS) != 0)
+        return bbad("v5 mech armor untouched");
     /* Miss twin: same dice, same rng end, no damage. */
     battle_init(&b);
-    battle_add_unit(&b, 5, SIDE_ENEMY, KIND_MECH, "LOCUST", ARM20, ARM20,
-                    5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    b.units[5].action = 2;
-    b.units[5].terrain = 0xFF;
-    b.units[5].tn_scratch = 10; /* TN 18: 11<18 miss */
-    b.units[0].mid_hitloc = 0x15;
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.units[0].tn_scratch = 10; /* TN 18: 11<18 miss */
+    b.infantry_records[8][0x0E] = 10;
+    b.infantry_records[8][0x0F] = 20;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 5, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
     if (s.hit || s.damage)
         return bbad("v5 miss twin");
     if (rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
         return bbad("v5 miss rng end");
-    if (memcmp(b.units[0].armor, ARM20, BATTLE_LOCS) != 0)
-        return bbad("v5 miss armor");
-    /* Staging twin: mid 0x11 moves the damage to idx0. */
+    if (b.infantry_records[8][0x0E] != 10 ||
+        b.infantry_records[8][0x0F] != 20 || !b.units[16].alive)
+        return bbad("v5 miss record");
+    /* Strong armor twin: pool halved, armor reduced, health survives. */
     battle_init(&b);
-    battle_add_unit(&b, 5, SIDE_ENEMY, KIND_MECH, "LOCUST", ARM20, ARM20,
-                    5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    b.units[5].action = 2;
-    b.units[5].terrain = 0xFF;
-    b.units[0].mid_hitloc = 0x11;
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 100;
+    b.infantry_records[8][0x0F] = 100;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    if (!s.hit || s.damage != 0x7F || s.killed)
+        return bbad("v5 strong armor pool");
+    if (b.infantry_records[8][0x0E] != 37 ||
+        b.infantry_records[8][0x0F] != 37)
+        return bbad("v5 strong armor values");
+    if (!b.units[16].alive)
+        return bbad("v5 strong survives");
+    /* Slot -> record mapping twin: target 5 -> record 1. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 5, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[1][0x0E] = 10;
+    b.infantry_records[1][0x0F] = 20;
+    b.infantry_records[8][0x0E] = 77;
+    b.infantry_records[8][0x0F] = 88;
+    rng[0] = 4;
+    rng[1] = 3;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 5, 0x10, rng, combat_weapons, NULL);
+    if (!s.hit || b.infantry_records[1][0x0F] != 0)
+        return bbad("v5 slot5 record1");
+    if (b.infantry_records[8][0x0E] != 77 ||
+        b.infantry_records[8][0x0F] != 88)
+        return bbad("v5 record8 stray");
+    /* Bit-7 personal rifle: pre-roll pool BEFORE confirm. Seed {8,1,8}:
+     * pool dice 2,1 + low nibble 3 = 6; confirm d6 2,6 = 8 >= TN8 hit;
+     * pass count = flags&0x7F = 1 -> hp 10 -> 4. Path A has no 0x80
+     * silent exit. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 0;
+    b.infantry_records[8][0x0F] = 10;
+    rng[0] = 8;
+    rng[1] = 1;
+    rng[2] = 8;
+    s = battle_fire_shot(&b, 0, 16, 0x07, rng, combat_weapons, NULL);
+    if (s.exited || !s.hit || s.damage != 6 || s.inf_dice != 2)
+        return bbad("v5 rifle pool");
+    if (s.d_inf[0] != 2 || s.d_inf[1] != 1)
+        return bbad("v5 rifle pool dice");
+    if (s.d_tn[0] != 2 || s.d_tn[1] != 6)
+        return bbad("v5 rifle confirm dice after pool");
+    if (b.infantry_records[8][0x0F] != 4)
+        return bbad("v5 rifle hp 10->4");
+    if (rng[0] != 53 || rng[1] != 8 || rng[2] != 33)
+        return bbad("v5 rifle rng end");
+    /* Miss twin: pool dice (5,6) are STILL consumed before confirm d6
+     * (1,1)=2 < TN8; pool 14 ignored, record untouched. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 0;
+    b.infantry_records[8][0x0F] = 10;
+    rng[0] = 4;
+    rng[1] = 3;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x07, rng, combat_weapons, NULL);
+    if (s.hit || s.damage || s.inf_dice != 2)
+        return bbad("v5 rifle miss consumes pool dice");
+    if (s.d_inf[0] != 5 || s.d_inf[1] != 6)
+        return bbad("v5 rifle miss pool dice");
+    if (s.d_tn[0] != 1 || s.d_tn[1] != 1)
+        return bbad("v5 rifle miss confirm dice");
+    if (b.infantry_records[8][0x0E] != 0 ||
+        b.infantry_records[8][0x0F] != 10 || !b.units[16].alive)
+        return bbad("v5 rifle miss record untouched");
+    if (rng[0] != 160 || rng[1] != 48 || rng[2] != 36)
+        return bbad("v5 rifle miss rng end");
+    return 0;
+}
+
+/* (V6) Dispatch is by TARGET slot class, not attacker slot (memory-map
+ * §33.1 step 2). Vectors:
+ *   - attacker 5 (non-mech slot) -> target 0 (mech): Path B (hitloc 2D6
+ *     consumed, d_hit=(5,5), hitloc 0x11, to-hit (3,2)=5>=TN4, ML pool 5
+ *     reduces armor[0] 20->15).
+ *   - attacker 0 (mech slot) -> target 16 (infantry): Path A (no hitloc
+ *     dice, confirm (5,6)=11>=TN8, record8 zeroed/killed, mech arrays
+ *     untouched). HARNESS. */
+static int battle_selftest_v6_dispatch(void)
+{
+    BattleState b;
+    u8 rng[3] = { 16, 2, 0 };
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleShot s;
+    battle_init(&b);
+    battle_add_unit(&b, 5, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[5].action = 0;
+    b.units[5].terrain = 0xFF; /* TN 4 */
     s = battle_fire_shot(&b, 5, 0, 0x10, rng, combat_weapons, NULL);
-    if (!s.hit || b.units[0].armor[0] != 15 ||
-        b.units[0].armor[4] != 20)
-        return bbad("v5 staging moves damage");
-    /* No-exit twin: bit-7 record on the middle path still confirms. */
+    if (!s.path_b || !s.hit || s.hitloc != 0x11)
+        return bbad("v6 attacker5->target0 path B");
+    if (s.d_hit[0] != 5 || s.d_hit[1] != 5)
+        return bbad("v6 path B hitloc dice");
+    if (s.d_tn[0] != 3 || s.d_tn[1] != 2)
+        return bbad("v6 path B to-hit dice");
+    if (s.tn != 4 || s.damage != 5 || s.crit_calls != 0)
+        return bbad("v6 path B tn/dmg");
+    if (b.units[0].armor[0] != 15 || b.units[0].structure[0] != 10)
+        return bbad("v6 path B armor write");
+    if (rng[0] != 177 || rng[1] != 32 || rng[2] != 1)
+        return bbad("v6 path B rng end");
+    /* Attacker 0 -> target 16: Path A. */
     battle_init(&b);
-    battle_add_unit(&b, 5, SIDE_ENEMY, KIND_MECH, "LOCUST", ARM20, ARM20,
-                    5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    b.units[5].action = 2;
-    b.units[5].terrain = 0xFF;
-    b.units[0].mid_hitloc = 0x15;
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF; /* TN 8 */
+    b.infantry_records[8][0x0E] = 10;
+    b.infantry_records[8][0x0F] = 20;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 5, 0, 0x07, rng, combat_weapons, NULL);
-    if (s.exited || !s.hit)
-        return bbad("v5 middle never exits");
-    if (b.units[0].armor[4] != 0) /* Rifle dmg 35 saturates 20 -> 0 */
-        return bbad("v5 middle full dmg");
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    if (s.path_b || s.d_hit[0] || s.d_hit[1])
+        return bbad("v6 attacker0->target16 path A");
+    if (!s.hit || s.d_tn[0] != 5 || s.d_tn[1] != 6)
+        return bbad("v6 path A confirm");
+    if (b.units[16].alive || b.infantry_records[8][0x0F] != 0)
+        return bbad("v6 path A kill");
+    if (memcmp(b.units[16].armor, ARM20, BATTLE_LOCS) != 0)
+        return bbad("v6 path A mech untouched");
+    if (rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
+        return bbad("v6 path A rng end");
+    return 0;
+}
+
+/* (V7) Path B damage-transfer chain + crit hooks + kill rules.
+ * (a) Chain: hitloc 0x11 (armor idx0), pool 5 (ML). armor[0]=2,
+ *     armor[1]=1, structure[0]=1, structure[1]=2:
+ *     armor0 5>2 -> 0 rem3 -> 0x1C struct0 (crit site2, dice 1,5) pool3>1
+ *     -> 0 rem2 struct0=0 -> 0x12 armor1 (5>1) -> rem1 armor1=0 ->
+ *     0x1D struct1 pool1<=2 -> struct1=1 rem0 (crit site1, dice 4,6).
+ *     crit_calls 2 (site1=1, site2=1), rng end {53,0,35}, alive.
+ * (b) Head kill flag: hitloc 0x14 (row2 sum12 -> armor idx3), armor[3]=1,
+ *     structure[3]=1 -> Route-B 0x14 -> 0x1F: struct3=0, crit site2
+ *     (dice 2,1), kill_flag -> killed/alive=0, rng end {64,192,50}.
+ * (c) All-structure-zero kill via main path: hitloc 0x11, armor[0]=0,
+ *     structure[0]=5 (all other structure zero), pool5<=cur -> struct0=0,
+ *     crit site1 (dice 1,5) -> all structure zero -> killed, rng end
+ *     {172,128,4}. HARNESS. */
+static int battle_selftest_v7_transfer(void)
+{
+    BattleState b;
+    u8 rng[3];
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleShot s;
+    /* (a) armor -> structure -> adjacent armor -> adjacent structure. */
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].action = 0;
+    b.units[12].terrain = 0xFF; /* TN 4 */
+    b.units[0].armor[0] = 2;
+    b.units[0].armor[1] = 1;
+    b.units[0].structure[0] = 1;
+    b.units[0].structure[1] = 2;
+    rng[0] = 16;
+    rng[1] = 2;
+    rng[2] = 0;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    if (!s.hit || s.hitloc != 0x11 || s.damage != 5)
+        return bbad("v7a hit");
+    if (s.crit_calls != 2 || s.crit_site1 != 1 || s.crit_site2 != 1)
+        return bbad("v7a crit accounting");
+    if (s.crit_dice[0][0] != 1 || s.crit_dice[0][1] != 5 ||
+        s.crit_dice[1][0] != 4 || s.crit_dice[1][1] != 6)
+        return bbad("v7a crit dice");
+    if (b.units[0].armor[0] != 0 || b.units[0].armor[1] != 0)
+        return bbad("v7a armor chain");
+    if (b.units[0].armor[2] != 20 || b.units[0].armor[10] != 20)
+        return bbad("v7a armor stray");
+    if (b.units[0].structure[0] != 0 || b.units[0].structure[1] != 1)
+        return bbad("v7a structure chain");
+    if (b.units[0].structure[2] != 10 || b.units[0].alive != 1)
+        return bbad("v7a survives");
+    if (rng[0] != 53 || rng[1] != 0 || rng[2] != 35)
+        return bbad("v7a rng end");
+    /* (b) Head 0x1F Route-B kill flag. */
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].action = 0;
+    b.units[12].terrain = 0xFF; /* TN 4 */
+    b.units[0].armor[3] = 1;
+    b.units[0].structure[3] = 1;
+    rng[0] = 38;
+    rng[1] = 3;
+    rng[2] = 0;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    if (!s.hit || s.hitloc != 0x14)
+        return bbad("v7b hitloc 0x14");
+    if (s.crit_calls != 1 || s.crit_site2 != 1 || s.crit_site1 != 0)
+        return bbad("v7b crit site2");
+    if (s.crit_dice[0][0] != 2 || s.crit_dice[0][1] != 1)
+        return bbad("v7b crit dice");
+    if (!s.killed || b.units[0].alive || b.kills != 1)
+        return bbad("v7b kill flag");
+    if (b.units[0].armor[3] != 0 || b.units[0].structure[3] != 0 ||
+        b.units[0].structure[0] != 10)
+        return bbad("v7b writes");
+    if (rng[0] != 64 || rng[1] != 192 || rng[2] != 50)
+        return bbad("v7b rng end");
+    /* (c) Main-path exact structure depletion -> all-structure-zero kill. */
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].action = 0;
+    b.units[12].terrain = 0xFF; /* TN 4 */
+    memset(b.units[0].structure, 0, BATTLE_STRUCT);
+    b.units[0].structure[0] = 5;
+    b.units[0].armor[0] = 0;
+    rng[0] = 16;
+    rng[1] = 2;
+    rng[2] = 0;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    if (!s.hit || s.crit_calls != 1 || s.crit_site1 != 1 ||
+        s.crit_site2 != 0)
+        return bbad("v7c crit site1");
+    if (s.crit_dice[0][0] != 1 || s.crit_dice[0][1] != 5)
+        return bbad("v7c crit dice");
+    if (b.units[0].structure[0] != 0 || !s.killed || b.units[0].alive)
+        return bbad("v7c structure-zero kill");
+    if (rng[0] != 172 || rng[1] != 128 || rng[2] != 4)
+        return bbad("v7c rng end");
+    return 0;
+}
+
+/* (V8) Kick damage pool = attacker tonnage / 5 (memory-map §27.1:
+ * 1000:4F10-4F55 reads the acting mech's +0x10 tonnage, idiv 5, writes
+ * the kick record damage byte). Attacker 12 tonnage 55, target 0 tonnage
+ * 99 (must not be used), weapon 0x20, seed {8,1,2}: hitloc (2,1)=3 ->
+ * 0x16, raw 136 -> override 0x18 (armor idx7), to-hit (5,4)=9 >= TN 9
+ * hit, pool = 55/5 = 11 -> armor[7] 20->9, no crit draw, rng end
+ * {106,129,16}. Twin: tonnage 20 -> pool 4 -> armor[7] 20->16, same rng
+ * end. HARNESS. */
+static int battle_selftest_v8_kick_damage(void)
+{
+    BattleState b;
+    u8 rng[3] = { 8, 1, 2 };
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleShot s;
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].terrain = 0xFF;
+    b.units[12].tonnage = 55;
+    b.units[0].tonnage = 99;
+    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons, NULL);
+    if (!s.path_b || !s.hit || s.hitloc != 0x18 || s.damage != 11)
+        return bbad("v8 kick pool/dmg");
+    if (s.tn != 9 || s.kick_raw != 136 || s.kick_quot != 3)
+        return bbad("v8 kick fields");
+    if (s.crit_calls != 0)
+        return bbad("v8 kick no crit");
+    if (b.units[0].armor[7] != 9 || b.units[0].armor[6] != 20)
+        return bbad("v8 kick armor");
+    if (b.units[0].structure[7] != 10 || !b.units[0].alive)
+        return bbad("v8 kick structure");
+    if (rng[0] != 106 || rng[1] != 129 || rng[2] != 16)
+        return bbad("v8 kick rng end");
+    /* Perturbation twin: tonnage 20 -> pool 4, same draw count. */
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].terrain = 0xFF;
+    b.units[12].tonnage = 20;
+    rng[0] = 8;
+    rng[1] = 1;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons, NULL);
+    if (!s.hit || s.damage != 4 || b.units[0].armor[7] != 16)
+        return bbad("v8 kick perturb pool");
+    if (rng[0] != 106 || rng[1] != 129 || rng[2] != 16)
+        return bbad("v8 kick perturb rng");
+    return 0;
+}
+
+/* (V9) Path A extras: slot >=16 record index = slot-8 (target 23 ->
+ * record 15), fixed pool 0x7F kill; the "ensure >=1" clamp with synthetic
+ * flag-0x81 record dmg 0 (count 0, low nibble 0 -> pool 1, 1 pass), and
+ * the zero-pass twin flag 0x80 (pool computed/clamped but loop runs 0
+ * times, record untouched). HARNESS. */
+static int battle_selftest_v9_path_a_edges(void)
+{
+    BattleState b;
+    u8 rng[3] = { 4, 3, 2 };
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    CombatWeapon swapped[33];
+    BattleShot s;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 23, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[15][0x0E] = 10;
+    b.infantry_records[15][0x0F] = 20;
+    b.infantry_records[8][0x0E] = 77;
+    b.infantry_records[8][0x0F] = 88;
+    s = battle_fire_shot(&b, 0, 23, 0x10, rng, combat_weapons, NULL);
+    if (!s.hit || s.path_b || !s.killed)
+        return bbad("v9 slot23 path A");
+    if (b.infantry_records[15][0x0F] != 0 || b.units[23].alive)
+        return bbad("v9 record15 killed");
+    if (b.infantry_records[8][0x0E] != 77 ||
+        b.infantry_records[8][0x0F] != 88)
+        return bbad("v9 record8 stray");
+    /* Synthetic zero damage + flag 0x81 -> pool clamped to 1; one pass. */
+    memcpy(swapped, combat_weapons, sizeof swapped);
+    swapped[0x10].dmg = 0;
+    swapped[0x10].flags = 0x81;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 0;
+    b.infantry_records[8][0x0F] = 10;
+    rng[0] = 4;
+    rng[1] = 3;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped, NULL);
+    if (!s.hit || s.damage != 1 || s.inf_dice != 0)
+        return bbad("v9 clamp pool 1");
+    if (b.infantry_records[8][0x0F] != 9)
+        return bbad("v9 clamp hp 10->9");
+    /* Zero-pass twin: flags 0x80 -> flags&0x7F == 0, loop applies nothing. */
+    swapped[0x10].flags = 0x80;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 5;
+    b.infantry_records[8][0x0F] = 10;
+    rng[0] = 4;
+    rng[1] = 3;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped, NULL);
+    if (!s.hit || s.damage != 1 || b.infantry_records[8][0x0E] != 5 ||
+        b.infantry_records[8][0x0F] != 10 || !b.units[16].alive)
+        return bbad("v9 zero-pass no-op");
+    return 0;
+}
+
+/* (V10) Path A damage-loop repeat count = weapon flags & 0x7F; passes
+ * reuse/mutate the same pool.
+ * (a) Real SRMissile6 record 0x1E (flags 0x03 -> 3 passes; bit-7 clear
+ *     so pool 0x7F, no dice), seed {4,3,2} confirm (5,6)=11 >= TN8 hit,
+ *     record armor=100 health=200:
+ *     pass1: 100>=63 -> pool=63, arm=37, hp=137;
+ *     pass2: 37>=31 -> pool=31, arm=6, hp=106;
+ *     pass3: 6<15 -> pool=25, arm=0, hp=81. Alive.
+ * (b) Synthetic flags 0x03 same pool 0x7F, weak armor rec arm=10 hp=250:
+ *     pass1 10<63 -> pool=117 arm=0 hp=133; pass2 hp=16; pass3 hp=0 ->
+ *     killed (same mutated pool reused, not reset).
+ * (c) Synthetic flags 0x84 (bit-7 set, count=4 passes, dmg=3 low nibble 3,
+ *     high nibble 0 -> no pool dice): seed {4,3,2} hit, armor=0 hp=200
+ *     -> 4 passes x pool 3 -> hp=188. HARNESS. */
+static int battle_selftest_v10_path_a_passes(void)
+{
+    BattleState b;
+    u8 rng[3] = { 4, 3, 2 };
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    CombatWeapon swapped[33];
+    BattleShot s;
+    /* (a) 3 passes, strong armor, pool halves in place. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 100;
+    b.infantry_records[8][0x0F] = 200;
+    s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons, NULL);
+    if (!s.hit || s.damage != 0x7F || s.inf_dice != 0 || s.killed)
+        return bbad("v10a hit/pool");
+    if (b.infantry_records[8][0x0E] != 0 ||
+        b.infantry_records[8][0x0F] != 81)
+        return bbad("v10a 3-pass mutation");
+    if (!b.units[16].alive)
+        return bbad("v10a survives");
+    if (rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
+        return bbad("v10a rng end");
+    /* (b) 3 passes, weak armor shatters then reuses reduced pool. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 10;
+    b.infantry_records[8][0x0F] = 250;
+    rng[0] = 4;
+    rng[1] = 3;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons, NULL);
+    if (!s.hit || !s.killed || b.units[16].alive)
+        return bbad("v10b weak-armor 3-pass kill");
+    if (b.infantry_records[8][0x0E] != 0 ||
+        b.infantry_records[8][0x0F] != 0)
+        return bbad("v10b record zero");
+    /* (c) flags 0x84 -> 4 passes, pool low nibble 3 (no high-nibble dice). */
+    memcpy(swapped, combat_weapons, sizeof swapped);
+    swapped[0x10].dmg = 3;
+    swapped[0x10].flags = 0x84;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].terrain = 0xFF;
+    b.infantry_records[8][0x0E] = 0;
+    b.infantry_records[8][0x0F] = 200;
+    rng[0] = 4;
+    rng[1] = 3;
+    rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped, NULL);
+    if (!s.hit || s.damage != 3 || s.inf_dice != 0)
+        return bbad("v10c flags84 pool");
+    if (b.infantry_records[8][0x0F] != 188 || !b.units[16].alive)
+        return bbad("v10c 4-pass hp 200->188");
+    if (rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
+        return bbad("v10c rng end");
     return 0;
 }
 
@@ -1025,26 +1705,26 @@ static int battle_selftest_perturb(void)
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0,
                     0);
-    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
                     5, 0);
     memset(orders, 0, sizeof orders);
     for (i = 0; i < BATTLE_UNITS; i++)
         orders[i].kind = ORDER_HOLD;
     orders[0].kind = ORDER_FIRE;
     orders[0].weapon_stats_idx = 0x10;
-    orders[0].target = 16;
+    orders[0].target = 12;
     orders[0].range = 10;
     rng[0] = 24;
     rng[1] = 3;
     rng[2] = 2;
     battle_run_round(&b, orders, rng, swapped);
-    if (b.units[16].armor[10] == 15)
+    if (b.units[12].armor[10] == 15)
         return bbad("perturb weapon dmg byte");
     /* Altered scripted order: HOLD fires nothing, armor stays pristine. */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0,
                     0);
-    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
                     5, 0);
     memset(orders, 0, sizeof orders);
     for (i = 0; i < BATTLE_UNITS; i++)
@@ -1054,7 +1734,7 @@ static int battle_selftest_perturb(void)
     rng[2] = 2;
     if (battle_run_round(&b, orders, rng, combat_weapons) != 0)
         return bbad("perturb order shots");
-    if (memcmp(b.units[16].armor, ARM20, BATTLE_LOCS) != 0)
+    if (memcmp(b.units[12].armor, ARM20, BATTLE_LOCS) != 0)
         return bbad("perturb order holds fire");
     return 0;
 }
@@ -1073,7 +1753,17 @@ int selftest_battle(void)
         return 1;
     if (battle_selftest_v4_tail())
         return 1;
-    if (battle_selftest_v5_middle())
+    if (battle_selftest_v5_path_a())
+        return 1;
+    if (battle_selftest_v6_dispatch())
+        return 1;
+    if (battle_selftest_v7_transfer())
+        return 1;
+    if (battle_selftest_v8_kick_damage())
+        return 1;
+    if (battle_selftest_v9_path_a_edges())
+        return 1;
+    if (battle_selftest_v10_path_a_passes())
         return 1;
     if (battle_selftest_elude())
         return 1;

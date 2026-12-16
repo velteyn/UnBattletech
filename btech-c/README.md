@@ -26,12 +26,26 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       all 28 opcode bodies; no loop wiring); pinned by `--selftest`
       (26-script replay, HALT/hook/jump-table/structure verification).
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
-      `battle_fire_shot` implements the verified per-shot order (hitloc →
-      [kick raw] → [cluster iff masked col>1] → to-hit; 0x80-record silent
-      exit; miss-only tail gate; middle confirm path by attacker slot) with
-      the dr1 5-shot round replaying EXACT (seed `08c61c` → `6a41a0`, 17
-      draws, armor idx0 20→18 / idx4 20→15). Open: AI targeting (C2), halve
-      (A4), wrap-up detail (A6/A7), scratch/`tn_scratch`/`mid_hitloc` sources.
+      `battle_fire_shot` implements the verified v3 per-shot model:
+      dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
+      infantry 4-11/16-23 → Path A). Path B order: hitloc 2D6 → [kick raw]
+      → [cluster iff masked col>1] → to-hit → decoded damage-transfer loop
+      (armor→structure via `0x0E31:0x1122`, crit-flag 2D6 roll hooks at
+      site-1/site-2, Head/CT kill flag, structure-zero kill). Kick damage
+      pool = attacker tonnage ÷ 5 (attacker `+0x10`), defender link/5 kept
+      only as presentation `kick_quot`. Path A: pre-roll pool BEFORE the
+      confirm 2D6 — flag-0x80 records consume high-nibble pool dice on every
+      shot (hit or miss), others use 0x7F with no dice — then confirm 2D6;
+      on hit §23.2b armor→health runs `flags & 0x7F` passes on the 16×0x11
+      infantry-record array (`+0x0E`/`+0x0F`; slots 4-11→0-7, 16-23→8-15),
+      reusing/mutating the same pool across passes; hp==0 marks dead.
+      Story setup maps story slots 4-7 → combat units 12-15
+      (verified map) and loads `CurrentStructure[8]` (+0x1C) + tonnage
+      (+0x10). The dr1 5-shot round still replays EXACT (seed `08c61c` →
+      `6a41a0`, 17 draws, armor idx0 20→18 / idx4 20→15). OPEN: AI
+      targeting (C2), crit-flag equipment `0x80` marking (only the 2D6 roll
+      is modeled), halve (A4), wrap-up detail (A6/A7), tail-gate scratch /
+      `tn_scratch` sources, MaxStructure loading, per-round sequencing.
 - [ ] Ring 6 — sound (trivial beeps last, per project policy).
 
 ## Build & run

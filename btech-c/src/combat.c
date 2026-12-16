@@ -243,6 +243,26 @@ u8 combat_apply_damage(u8 armor[11], u8 hitloc, u8 dmg)
     return armor[idx];
 }
 
+u8 combat_damage_transfer_code(u8 code)
+{
+    if (code >= 0x11 && code <= 0x18)
+        return (u8)(code + 0x0B);           /* armor -> matching structure */
+    switch (code) {
+    case 0x19: return 0x1D;                 /* rear armor -> structure */
+    case 0x1A: return 0x20;
+    case 0x1B: return 0x22;
+    case 0x1C: return 0x12;                 /* LA structure -> LT armor */
+    case 0x1D: return 0x15;                 /* LT structure -> CT armor */
+    case 0x1E: return 0x12;                 /* LL structure -> LT armor */
+    case 0x21: return 0x17;                 /* RA structure -> RT armor */
+    case 0x22: return 0x15;                 /* RT structure -> CT armor */
+    case 0x23: return 0x17;                 /* RL structure -> RT armor */
+    case 0x1F:                              /* Head -> kill flag */
+    case 0x20:                              /* CT   -> kill flag */
+    default:   return 0;
+    }
+}
+
 /* Skill-table addend (slice 02F6): BX=(s16)(s8)index byte, used as an
  * unsigned 16-bit offset from [0x5656:0x2D1A]. The baked window starts
  * 0x80 bytes below the read point, so idx=BX+0x80 covers every skill byte
@@ -888,6 +908,22 @@ static int combat_selftest_damage_tn(void)
     armor[0] = 10;
     if (combat_apply_damage(armor, 0x10, 5) != 0xFF || armor[0] != 10)
         return cbad("damage guard");
+    /* 0x0E31:0x1122 damage-transfer map (armor->structure +0x0B, rear and
+     * structure->adjacent transfers; Head/CT -> 0 kill flag). */
+    if (combat_damage_transfer_code(0x11) != 0x1C ||
+        combat_damage_transfer_code(0x18) != 0x23 ||
+        combat_damage_transfer_code(0x19) != 0x1D ||
+        combat_damage_transfer_code(0x1A) != 0x20 ||
+        combat_damage_transfer_code(0x1B) != 0x22 ||
+        combat_damage_transfer_code(0x1C) != 0x12 ||
+        combat_damage_transfer_code(0x1D) != 0x15 ||
+        combat_damage_transfer_code(0x1E) != 0x12 ||
+        combat_damage_transfer_code(0x1F) != 0 ||
+        combat_damage_transfer_code(0x20) != 0 ||
+        combat_damage_transfer_code(0x21) != 0x17 ||
+        combat_damage_transfer_code(0x22) != 0x15 ||
+        combat_damage_transfer_code(0x23) != 0x17)
+        return cbad("damage transfer map");
     /* TN: base 2*2+4=8 + skill[5]=2 + (3+1) + ladder(16)=2 + story 2 = 18. */
     if (combat_target_number(2, 0, 5, 3, 16, 1) != 18)
         return cbad("tn spot");

@@ -3,6 +3,10 @@
  * a drivable battle: 24 unit slots, twin fog grids, phase tracking,
  * story-slot setup, per-unit scripted orders, single-shot resolution
  * (TN + hitloc + cluster + damage), kill marking, heat stub, wrap-up.
+ * v3 combat model: target-class dispatch (mech slots 0-3/12-15 -> Path B,
+ * infantry slots 4-11/16-23 -> Path A), Path B armor->structure transfer
+ * loop + 0x0E31:0x1122 chain + crit-flagger roll hooks, kick tonnage/5
+ * pool, Path A infantry-record damage (16x0x11 C614-mirror array).
  * No main-loop wiring (Ring 0-3 precedent: library only).
  *
  * Original: fn0728_xxxx (encounter/wrap-up region) + 1000:458C combat loop
@@ -22,12 +26,16 @@
  * CombatTypes.cs, CombatState.cs — read-only reference). */
 #define BATTLE_UNITS 24
 #define BATTLE_LOCS 11
+#define BATTLE_STRUCT 8
+#define BATTLE_INFANTRY_RECORDS 16
+#define BATTLE_INFANTRY_STRIDE 0x11
 #define BATTLE_FOG_H 12
 #define BATTLE_FOG_W 24
 #define BATTLE_STORY_STRIDE 0x7D /* 125 B story slots (Eq_107947) */
 #define BATTLE_NO_TARGET 0xFF    /* FIRE order: pick nearest enemy */
-#define BATTLE_MID_HITLOC_DEFAULT 0x11 /* staged middle-path hitloc default
-                                        * (original source OPEN) */
+#define BATTLE_CRIT_LOG 16       /* HARNESS: max crit-flagger 2D6 rolls kept */
+#define BATTLE_DEFAULT_STRUCTURE 10 /* staged default structure per location */
+#define BATTLE_DEFAULT_TONNAGE 20   /* staged default tonnage (kick pool = /5) */
 
 /* Mirrors CombatPhase (Godot CombatTypes.cs): Init/UnitLoop/Movement /
  * Targeting/ToHit/Fire/PostFire/HeatDissipation/Complete. */
@@ -56,7 +64,7 @@ typedef enum {
 typedef enum {
     ORDER_HOLD = 0, /* do nothing */
     ORDER_MOVE = 1, /* step toward nearest enemy */
-    ORDER_FIRE = 2, /* fire weapons[weapon_stats_idx] at target */
+    ORDER_FIRE = 2, /* fire weapon_stats_idx at target */
     ORDER_FLEE = 3  /* mark fled (elude path) */
 } BattleOrderKind;
 
@@ -65,8 +73,10 @@ typedef enum {
     OUTCOME_ELUDE = 1    /* skip wrap-up entirely (proven live E4) */
 } BattleOutcome;
 
-/* One combat unit. armor/maxarmor index 0..10 = story +0x11..+0x1B
- * (current) / +0x56..+0x60 (max template); see WIP 2026-11-07. */
+/* One combat unit. armor index 0..10 = story +0x11..+0x1B (current);
+ * maxarmor = story +0x56..+0x60 (max template); structure[0..7] =
+ * story +0x1C..+0x23 (CurrentStructure[8]); tonnage = story +0x10 (the
+ * kick divisor source, 1000:4F10-4F55). See memory-map §33.1 / §Mech Data. */
 typedef struct {
     int slot;              /* 0..23 */
     u8 side;               /* BattleSide */
@@ -74,6 +84,8 @@ typedef struct {
     char name[12];         /* staged display name (story name offset open) */
     u8 armor[BATTLE_LOCS];
     u8 maxarmor[BATTLE_LOCS];
+    u8 structure[BATTLE_STRUCT]; /* CurrentStructure[8], story +0x1C..+0x23 */
+    u8 tonnage;            /* story +0x10; kick damage pool = tonnage / 5 */
     int x, y;              /* map tile (staged by caller) */
     int alive;             /* 1 in battle, 0 dead/empty */
     int fled;              /* 1 fled this battle */
@@ -88,10 +100,6 @@ typedef struct {
     u16 tn_scratch;        /* caller-staged 092E >>3 scratch addend (OPEN:
                             * source byte unmodeled; default 0). Added to
                             * the TN draw-free. */
-    u8 mid_hitloc;         /* caller-staged middle-path damage location
-                            * (0x11..0x1B story offset; original source
-                            * OPEN — document only; default
-                            * BATTLE_MID_HITLOC_DEFAULT). Never rolled. */
 } BattleUnit;
 
 /* One scripted order, indexed by unit slot in battle_run_round. */
@@ -103,10 +111,12 @@ typedef struct {
 } BattleOrder;
 
 /* Single-shot dice audit trail. Draw order is the verified per-shot order
- * (live 2026-12-14, supersedes everything older): 091D path = hitloc 2D6
- * -> [kick raw + override] -> [cluster 2D6 iff (flag&0x7F)>1] -> to-hit
- * 2D6 -> [tail 2D6 on gated miss]; middle path = confirm 2D6 only
- * (+ [tail 2D6 on gated miss]). TN itself is draw-free. */
+ * (live 2026-12-14, supersedes everything older): Path B (mech target
+ * slots 0-3/12-15) = hitloc 2D6 -> [kick raw + override] -> [cluster 2D6
+ * iff (flag&0x7F)>1] -> to-hit 2D6 -> [damage-loop crit-flag rolls 2D6
+ * per structure-band pass]; Path A (infantry target slots 4-11/16-23) =
+ * [pool dice per high-nibble count when flag&0x80 on EVERY shot] ->
+ * confirm 2D6 -> [tail 2D6 on gated miss]. TN itself is draw-free. */
 typedef struct {
     int hit;
     u16 tn;
@@ -114,20 +124,30 @@ typedef struct {
     u8 d_hit[2];
     u8 d_clu[2];
     u8 d_tail[2];   /* tail 2D6 dice (valid iff tail_fired) */
-    u8 hitloc;
-    u16 damage;
+    u8 hitloc;      /* Path B: rolled/overridden 0x11..0x1B; Path A: 0 */
+    u16 damage;     /* damage pool before application (Path B transfer pool
+                     * / Path A infantry pool; kick = tonnage/5) */
     int killed;
-    int exited;     /* 0x80 silent-shot exit (091D bit-7 path): no to-hit,
-                     * no message, no damage. Consumed exactly hitloc 2D6
-                     * (+ raw if kick). */
-    int path091d;   /* 1 = 091D path (attacker slot 0-3/12-15), 0 = middle */
+    int exited;     /* 0x80 silent-shot exit (Path B bit-7 record): no
+                     * to-hit, no message, no damage. Consumed exactly
+                     * hitloc 2D6 (+ raw if kick). */
+    int path_b;     /* 1 = Path B (mech target slot 0-3/12-15),
+                     * 0 = Path A (infantry target slot 4-11/16-23) */
     int tail_fired; /* tail 2D6 consumed (miss + gate all-set) */
-    u8 kick_raw;    /* kick raw 0BC0 draw (valid iff widx==0x20, 091D only) */
+    u8 kick_raw;    /* kick raw 0BC0 draw (valid iff widx==0x20, Path B) */
     u8 kick_quot;   /* kick idiv-5 quotient (link/5; OPEN: exact dividend
                      * source is presentation-side — tables_bench K-slice
                      * pins quotient=linkbyte/5; modeled here as the
                      * defender effective link / 5). Draw-free, feeds
-                     * presentation only. */
+                     * presentation only. NOTE: the actual kick damage pool
+                     * is attacker tonnage/5 in BattleUnit.tonnage. */
+    int crit_calls; /* Path B damage-loop crit-flag site calls (site-1 main
+                     * path + site-2 Route-B transfer path), each rolls 2D6 */
+    int crit_site1; /* site-1 calls (1465:0BDE, main path) */
+    int crit_site2; /* site-2 calls (1465:0C8D, Route-B transfer path) */
+    u8 crit_dice[BATTLE_CRIT_LOG][2]; /* 2D6 dice per call, in order */
+    int inf_dice;   /* Path A pool dice count (flag&0x80 high-nibble count) */
+    u8 d_inf[BATTLE_CRIT_LOG]; /* Path A pool dice in draw order */
 } BattleShot;
 
 /* Tail-gate scratch inputs (all unmodeled bytes are OPEN). The tail
@@ -148,6 +168,11 @@ typedef struct {
 typedef struct {
     BattleUnit units[BATTLE_UNITS];
     u8 fog[2][BATTLE_FOG_H][BATTLE_FOG_W];
+    /* Path A infantry/pilot records: 16 records x 0x11, mirroring the
+     * runtime array at ES:0xC614 (armor +0x0E, health +0x0F). Index map:
+     * combat slots 4-11 -> records 0-7; slots >=16 -> records 8-15
+     * (B28-8; memory-map gap 11). Staged by caller/tests. */
+    u8 infantry_records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
     BattlePhase phase;
     int current_unit;
     u8 kills;
@@ -159,20 +184,32 @@ typedef struct {
 /* Zero all slots (alive=0), zero fog, phase INIT. HARNESS-neutral init. */
 void battle_init(BattleState *b);
 
-/* Stage one unit explicitly. Returns slot, or -1 on bad slot. */
+/* Stage one unit explicitly. Returns slot, or -1 on bad slot. Structure
+ * defaults to BATTLE_DEFAULT_STRUCTURE per location and tonnage to
+ * BATTLE_DEFAULT_TONNAGE (override via the setters or direct field). */
 int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
                     const char *name, const u8 armor[BATTLE_LOCS],
                     const u8 maxarmor[BATTLE_LOCS], int x, int y);
 
-/* Story setup: story slots 0-3 -> units 0-3 (party), 4-7 -> units 16-19
- * (enemy). ASSUMPTION (informed, not fully pinned): slot->unit lane choice
- * mirrors the live spawner layout (party lance low, enemy mechs high);
- * full slot->unit mapping beyond 0-7 is OPEN, humans fill remaining slots
- * in order (unstaged here). Occupied = story[0] not 0x00/0xFF (status-byte
- * offset assumed 0 — open). armor = story+0x11 (current), max = story+0x56
- * (template); kind defaults MECH, x/y zeroed (caller stages positions),
- * TN fields zeroed, link 0x11/base 0x11/fallback 0x15 (corpus defaults).
- * Original: encounter staging around 0728:0F10+ (C1 open). */
+/* Staging helpers for the v3 fields (HARNESS-friendly; return 0 ok, -1 on
+ * bad slot/NULL). */
+int battle_set_unit_structure(BattleState *b, int slot,
+                              const u8 structure[BATTLE_STRUCT]);
+int battle_set_unit_tonnage(BattleState *b, int slot, u8 tonnage);
+
+/* Infantry record index for a Path A target slot: 4-11 -> 0-7,
+ * 16-23 -> 8-15; -1 for mech slots / out of range. */
+int battle_infantry_record_index(int slot);
+
+/* Story setup: story slots 0-3 -> units 0-3 (party mechs), 4-7 -> units
+ * 12-15 (enemy mechs) per the verified combat->story map (memory-map §3 /
+ * combat-system §22: combat 12->story 4, 13->5). Occupied = story[0] not
+ * 0x00/0xFF (status-byte offset assumed 0 — open). armor = story+0x11
+ * (current), max = story+0x56 (template), structure = story+0x1C..
+ * +0x23, tonnage = story+0x10; kind defaults MECH, x/y zeroed (caller
+ * stages positions), TN fields zeroed, link 0x11/base 0x11/fallback 0x15
+ * (corpus defaults). Original: encounter staging around 0728:0F10+ (C1
+ * open). */
 void battle_setup_story(BattleState *b, const u8 *story, size_t stride);
 
 /* Nearest alive enemy unit slot, or -1. Manhattan distance. */
@@ -182,55 +219,62 @@ int battle_nearest_enemy(const BattleState *b, int slot);
  * collision, no fog writes — original approach/collision open, C2). */
 void battle_move_toward(BattleState *b, int slot, int tx, int ty);
 
-/* 091D-path predicate (attacker slot dispatch).
- * Original: 1465:0743-0758 (thresholds 4/0x0C/0x10): slot<4 -> 091D;
- * 12<=slot<=15 -> 091D (jmp 091D); else (4-11, 16+) -> middle path. */
-int battle_is_091d_slot(int slot);
+/* Path B / mech-class predicate (TARGET slot dispatch).
+ * Original: 1465:0743-0758 (thresholds 4/0x0C/0x10): target<4 -> Path B
+ * (0971 hitloc route); 12<=target<=15 -> Path B; else (4-11, 16+) ->
+ * Path A (anti-infantry early-roll route). */
+int battle_is_mech_slot(int slot);
 
 /* Resolve one shot attacker->target with weapon record weapons[widx].
- * Exact verified per-shot model (live 2026-12-14, byte-proven from shipped
- * UNBTECH.exe + live execution traps; supersedes everything older).
- * 091D path (attacker slot 0-3/12-15), in order: (1) hitloc 2D6
- * (die+die via combat_rng_2d6 -> row via combat_link_row -> combat_hitloc;
- * no TN involved yet); (2) kick iff widx==0x20: one raw combat_rng_next,
- * override via combat_kick_override + idiv-5 quotient into kick_quot
- * (OPEN dividend note in BattleShot; presentation only, draws nothing);
- * (3) si = 0x11*widx, test record flag bit 7: SET -> EXIT immediately
- * (original 0A03/0A05 jmp 0CD3 wrap-up; exited=1): consumed exactly the
- * hitloc 2D6 (+ raw if kick); NO to-hit roll, NO message, NO damage
- * (silent-shot path; live Rifle/Crossbow/Pistol/human-MG records flag
- * 0x81); (4) else col = flag&0x7F (CRITICAL: mask first — a 0x81 Rifle
- * must NOT cluster): col<=1 -> single-shot (record dmg, NO cluster draw);
- * else cluster 2D6 -> combat_cluster_total(table, dmg, col, d1, d2) with
- * the MASKED col; (5) to-hit 2D6 AFTER hitloc/cluster dice (CRITICAL
- * order fix — TN first was wrong); TN = combat_target_number_ex(...,
- * attacker slot) + attacker tn_scratch (092E >>3 term; scratch source
- * OPEN, default 0; TN value draw-free); hit iff roll >= TN; (6) hit ->
- * combat_apply_damage (FULL record dmg, saturate; live rule) + kill
- * marking; miss -> tail check, no damage.
- * Middle path (slots 4-11/16+), in order: (1) NO hitloc dice (the
- * 0781-07D6 19F3-loop for flag&0x80 runs zero RNG draws — statically
- * proven; modeled as no-op); (2) confirm 2D6 (TN-roll position):
- * miss -> tail check; hit -> FULL record damage (no cluster) to the
- * caller-staged target mid_hitloc (original source OPEN — document only;
- * default per scenario; never roll dice for it) + kill marking.
+ * Exact verified per-shot model v3 (live spec memory-map §33.1/§33.2,
+ * docs/combat-system.md §22/§23.2b/§27.1).
+ * Dispatch is by TARGET slot class.
+ * Path B (mech targets 0-3/12-15), in order: (1) hitloc 2D6 (die+die via
+ * combat_rng_2d6 -> row via combat_link_row -> combat_hitloc; no TN yet);
+ * (2) kick iff widx==0x20: one raw combat_rng_next, override via
+ * combat_kick_override + idiv-5 quotient into kick_quot (draws only raw);
+ * (3) test record flag bit 7: SET -> EXIT immediately (exited=1): consumed
+ * hitloc 2D6 (+ raw if kick); NO to-hit, NO damage; (4) else col =
+ * flag&0x7F: col<=1 -> single record dmg (no cluster draw), else cluster
+ * 2D6 -> combat_cluster_total; for widx==0x20 the damage pool is attacker
+ * tonnage/5 instead of the record byte; (5) to-hit 2D6 AFTER
+ * hitloc/cluster dice; TN = combat_target_number_ex(..., attacker slot) +
+ * attacker tn_scratch; hit iff roll >= TN; (6m) miss -> tail check;
+ * (6h) hit -> decoded damage-transfer loop with pool u16 and code =
+ * hitloc: armor band 0x11..0x1B consumes armor (pool<=cur: subtract, no
+ * crit; else zero + combat_damage_transfer_code, 0x11..0x18 -> structure
+ * +0x0B, rear 0x19/0x1A/0x1B -> structure); structure band 0x1C..0x23
+ * consumes structure with crit-flagger call site-1 (main path pool<=cur)
+ * or site-2 (Route-B pool>cur, before transfer); 0x1F/0x20 Route-B sets
+ * kill_flag; structure->adjacent armor transfers per 0x1122 map; each
+ * crit call rolls one 2D6 via combat_rng_die x2 (equipment 0x80 marking
+ * OPEN); kill marking on kill_flag or all-structure-zero.
+ * Path A (infantry targets 4-11/16-23), in order: (1) NO hitloc/cluster
+ * dice; (2) pre-roll pool BEFORE the E-site 2D6 (0x13601-0x1364A): if
+ * flag&0x80, pool = (dmg&0x0F) + sum of combat_rng_die over (dmg>>4)
+ * dice (consumed on EVERY Path A shot, hit or miss); else pool = 0x7F
+ * (no dice); ensure >=1; (3) confirm 2D6 at TN-roll position (0x13659);
+ * miss -> tail check (pool ignored); hit -> run §23.2b on
+ * infantry_records[idx] (armor +0x0E then health +0x0F, <half armor
+ * absorbs+shatters, else halve dmg and sub from armor) exactly
+ * (flags & 0x7F) passes, reusing/mutating the SAME pool across passes
+ * (0x13771 loop); after loop hp==0 -> target not alive (0x1377E).
  * Tail (BOTH paths, miss ONLY): fires iff tail && tail->scratch_nz &&
  * widx in {0x0B,0x10,0x11,0x12} && tail->range in [0x10,0x3F]: consumes
- * exactly one extra 2D6 (tail_fired=1, dice in d_tail; the [5,9]-skip vs
- * 27C9-call branch + position call are presentation/position, OPEN —
- * unmodeled beyond the dice). NULL or zeroed tail -> no tail.
- * Hit rule: hit iff (d1+d2) >= tn — read exactly off replay_corpus
- * check_shot. Drives phases TARGETING/TOHIT/FIRE/POSTFIRE.
+ * exactly one extra 2D6. NULL or zeroed tail -> no tail.
+ * Hit rule: hit iff (d1+d2) >= tn.
  * HARNESS guards: bad slots or widx>=33 return a zeroed shot. */
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
                             const CombatWeapon *weapons,
                             const BattleTailGate *tail);
 
-/* All-zero armor -> alive=0 + kill-chain bump. SIMPLIFIED kill rule: the
- * real cleanup (0EC0 roster scan + fog writes + destroyed markers, A6) is
- * OPEN; structure/crit kills are OPEN (A5). */
-void battle_mark_kill_if_stripped(BattleState *b, int slot);
+/* Kill marking v3: alive=0 + kill-chain bump when kill_flag (Head/CT
+ * structure 0x1F/0x20 Route-B kill) OR all 8 structure bytes are zero.
+ * Armor is NOT part of the predicate (a mech with all armor stripped but
+ * live structure survives). The real cleanup (0EC0 roster scan + fog
+ * writes + destroyed markers, A6) remains OPEN. */
+void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
 
 /* Heat dissipation: NO-OP. Heat pools/model are OPEN (C2); the hook exists
  * so the round driver mirrors the original phase shape. */
@@ -252,17 +296,22 @@ int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
 
 /* In-code vectors from live observations (ground truth; corpus
  * transcription stays with the primary — vectors here are in-code only):
- * (V1) dr1 5-shot direct sequence (seed {8,198,28}, attacker 12, weapons
- * [0x17,0x07,0x05,0x17,0x10], TN 8): exact armor (idx0 18, idx4 15) + exact
- * rng end {106,65,160} (17 draws) + perturbation; (V2) 0x80-exit (Rifle
- * 0x07: exactly one 2D6, armor untouched) + perturbation; (V3) kick
- * (0x20: hitloc + 1 raw + override + to-hit, exact rng) + perturbation;
- * (V4) tail gate (off: no extra dice; on: exactly one extra 2D6; weapon-
- * set + scratch gating) ; (V5) middle path (slot 5: exactly one confirm
- * 2D6; hit -> staged mid_hitloc full dmg; miss -> nothing) +
- * perturbation; (a/b) legacy nat_r1/srm round spots (srm re-pinned to the
- * corrected hitloc-first order); (c) elude wrap-up no-restore. Plus
- * setup/move/kill spots and anti-tautology perturbations. HARNESS.
+ * (V1) dr1 5-shot direct sequence (seed {8,198,28}, attacker 12, target 0,
+ * weapons [0x17,0x07,0x05,0x17,0x10], TN 8): exact armor (idx0 18, idx4
+ * 15) + exact rng end {106,65,160} (17 draws) + perturbation; (V2)
+ * 0x80-exit (Rifle 0x07: exactly one 2D6, armor untouched) + perturbation;
+ * (V3) kick (0x20: hitloc + 1 raw + override + to-hit, exact rng) +
+ * perturbation; (V4) tail gate; (V5) Path A infantry path (slot 16 ->
+ * record 8: pool 0x7F, §23.2b armor/hp, kill, record mapping; bit-7
+ * pool dice BEFORE confirm on hit AND miss) + perturbations; (V6)
+ * dispatch-by-target (attacker 5 -> target 0 = Path B; attacker 0 ->
+ * target 16 = Path A); (V7) transfer chain armor->structure->adjacent +
+ * 0x1122 map + crit site accounting + kill flag 0x1F/0x20 +
+ * all-structure-zero kill; (V8) kick pool tonnage/5; (V9) Path A record
+ * mapping + pool clamp / zero-pass edge; (V10) Path A repeat loop
+ * (flags&0x7F passes, shared mutated pool); (a/b) nat_r1/srm round spots
+ * (targets moved to enemy mech slot 12); (c) elude wrap-up no-restore;
+ * plus setup/move/kill spots and anti-tautology perturbations. HARNESS.
  * Returns 0 green. */
 int selftest_battle(void);
 

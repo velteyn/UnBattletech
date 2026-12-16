@@ -253,20 +253,20 @@ static int selftest(void)
 /* --- Ring 5 loop latch (V6): HARNESS (not ported behavior) ---
  * Stage story+orders, set g.encounter_pending, call phase_combat, assert
  * the latch clears and the run is deterministic. Story slot 0 -> unit 0
- * (party), slot 4 -> unit 16 (enemy); both FIRE rec 0x10 at each other
- * from the staged origin tiles (positions zeroed by setup, range 10
- * covers). Attacker 0 takes the 091D path, attacker 16 the middle path;
- * TN fields zeroed -> TN 5 both sides. No FLEE orders -> VICTORY wrap-up
- * restores armor from max (pins the victory path behind the latch).
- * Perturbation twin: all-HOLD orders consume no draws and leave armor
- * pristine (pins that the phase ran the staged battle, not a script). */
+ * (party), slot 4 -> unit 12 (enemy mech; v3 verified mapping, story
+ * 4-7 -> combat 12-15); both FIRE rec 0x10 at each other. Target slots
+ * 0/12 are both mech-class -> Path B both sides; TN fields zeroed ->
+ * TN 5 both sides. No FLEE orders -> VICTORY wrap-up restores armor from
+ * max (pins the victory path behind the latch). Perturbation twin:
+ * all-HOLD orders consume no draws and leave armor pristine (pins that
+ * the phase ran the staged battle, not a script). */
 static int selftest_loop_latch(void)
 {
     static u8 story[8 * BATTLE_STORY_STRIDE];
     BattleOrder orders[BATTLE_UNITS];
     const BattleState *last;
     u8 rng_end[3];
-    u8 arm0_end[BATTLE_LOCS], arm16_end[BATTLE_LOCS];
+    u8 arm0_end[BATTLE_LOCS], arm12_end[BATTLE_LOCS];
     int i, rounds_end;
     /* Latch clear: phase_combat is a no-op (rounds 0, no draws). */
     g.encounter_pending = false;
@@ -275,16 +275,23 @@ static int selftest_loop_latch(void)
     if (check(loop_combat_rounds() == 0, "v6: clear latch no-op")) return 1;
     if (check(g.rng_s0 == 8 && g.rng_s1 == 198 && g.rng_s2 == 28,
               "v6: clear latch no draws")) return 1;
-    /* Stage story: slots 0 (party) + 4 (enemy) occupied, armor/max 20. */
+    /* Stage story: slots 0 (party) + 4 (enemy mech -> unit 12) occupied,
+     * armor/max 20, structure 100 (v3 structure-strip kill rule; deep
+     * enough to survive the 64-round latch cap), tonnage 20. */
     memset(story, 0, sizeof story);
     story[0] = 'W';
     story[4 * BATTLE_STORY_STRIDE] = 'L';
     memset(story + 0x11, 20, BATTLE_LOCS);
     memset(story + 0x56, 20, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
     memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 20,
            BATTLE_LOCS);
     memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 20,
            BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 100,
+           BATTLE_STRUCT);
+    story[4 * BATTLE_STORY_STRIDE + 0x10] = 20;
     loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
     /* Stage orders: cross-fire, everything else HOLD. */
     memset(orders, 0, sizeof orders);
@@ -292,12 +299,12 @@ static int selftest_loop_latch(void)
         orders[i].kind = ORDER_HOLD;
     orders[0].kind = ORDER_FIRE;
     orders[0].weapon_stats_idx = 0x10;
-    orders[0].target = 16;
+    orders[0].target = 12;
     orders[0].range = 10;
-    orders[16].kind = ORDER_FIRE;
-    orders[16].weapon_stats_idx = 0x10;
-    orders[16].target = 0;
-    orders[16].range = 10;
+    orders[12].kind = ORDER_FIRE;
+    orders[12].weapon_stats_idx = 0x10;
+    orders[12].target = 0;
+    orders[12].range = 10;
     loop_stage_combat_orders(orders);
     g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
     g.encounter_pending = true;
@@ -308,17 +315,17 @@ static int selftest_loop_latch(void)
               "v6: draws consumed")) return 1;
     last = loop_combat_last();
     if (check(!last->fled, "v6: victory path")) return 1;
-    if (check(last->units[0].alive && last->units[16].alive,
+    if (check(last->units[0].alive && last->units[12].alive,
               "v6: no kills")) return 1;
     /* Victory wrap-up restores armor from max (live-verified E4 twin). */
     if (check(memcmp(last->units[0].armor, last->units[0].maxarmor,
                      BATTLE_LOCS) == 0 &&
-              memcmp(last->units[16].armor, last->units[16].maxarmor,
+              memcmp(last->units[12].armor, last->units[12].maxarmor,
                      BATTLE_LOCS) == 0, "v6: victory restore")) return 1;
     rounds_end = loop_combat_rounds();
     rng_end[0] = g.rng_s0; rng_end[1] = g.rng_s1; rng_end[2] = g.rng_s2;
     memcpy(arm0_end, last->units[0].armor, BATTLE_LOCS);
-    memcpy(arm16_end, last->units[16].armor, BATTLE_LOCS);
+    memcpy(arm12_end, last->units[12].armor, BATTLE_LOCS);
     /* Determinism twin: identical staging -> identical end state. */
     loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
     loop_stage_combat_orders(orders);
@@ -332,7 +339,7 @@ static int selftest_loop_latch(void)
               g.rng_s2 == rng_end[2], "v6: same draws")) return 1;
     last = loop_combat_last();
     if (check(memcmp(last->units[0].armor, arm0_end, BATTLE_LOCS) == 0 &&
-              memcmp(last->units[16].armor, arm16_end, BATTLE_LOCS) == 0,
+              memcmp(last->units[12].armor, arm12_end, BATTLE_LOCS) == 0,
               "v6: same armor")) return 1;
     /* Perturbation twin: all-HOLD orders consume no draws. */
     memset(orders, 0, sizeof orders);
