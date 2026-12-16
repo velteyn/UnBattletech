@@ -188,7 +188,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
-| `0xC614` | 6 | `aC614[?]` | Unit data array |
+| `0xC614` | 8×17 | `aC614[8]` | Unit/pilot records, stride `0x11` (see §12; infantry format under §`Infantry Character Format`) |
 | `0xC618` | 6 | `aC618[3]` | **Shop item slots** (3 item type numbers currently displayed) |
 | `0xC61F` | 1 | `bC61F` | Selection index |
 | `0xC620` | ? | `tC620` | Unit/story interaction data |
@@ -687,6 +687,11 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 8. **`tB764` mode 0x03** — VGA mode X used in combat/stat screens? Stride 0x0A00
 9. **Most function parameter structs in Eq_5 union** — The Reko `Eq_5` union has 70+ member types, most unnamed
 10. **Complete BLD filename mapping** — Which maps reference which BLD files via translation table
+11. **Enemy infantry records location** — E-run Path A anti-infantry fire (0x13659, verified live 2026-12-16, dr8) must write damage somewhere unmapped: our-side infantry damage lands in C614 pilot records (verified: Rex −3/−3), but combat slots 17/19 have no known array. Capture ES:actor-base per E-trip next run.
+12. **`0x0FAE:11e2` 19DD caller** — post-shot text/announce-module 2D6 rolls observed via R-trail retaddr (~15 in dr8); purpose unmapped (prologue/result formatting? morale text selection?).
+13. **c00 single cluster-gate trip** — one `0x1506A` trip on a flag-1 MGm shot with no following cluster-R (gate-eval artifact vs trap flake, n=1, no impact).
+14. **Q-breakpoint trap flake mechanism** — ~1–2% of 0971 executions don't trip `CPU_EXECUTION_ADDRESS` at live `0x14FC1` (proven by R-trail: hitloc 19DD call fires, compare follows, no Q-trip; dr6 ×2, dr7 ×2, dr8 ×1, dr5 clean). No static path exists (exhaustive axt + single caller). Emulator-side cause unknown; R-trail pairing is the required verification.
+15. **Dismount vs template (Rex)** — C614 slot 1 `+0x0C`: `1→8` exactly when Rex's Rifle E-volley starts; paired siQ=125 ML fire stops after q06 while his mech keeps absorbing hits; prologue template keys on weapon class. Decisive test: story slot 1's ML-arm actuator/crit bytes around first E-run.
 
 
 ---
@@ -853,6 +858,8 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `unknown_19EF_18EF_1B7DF` | `19EF:18EF` | `0x1B7DF` | Damage application |
 | `unknown_19EF_1DF8_1BCE8` | `19EF:1DF8` | `0x1BCE8` | Post-fire cleanup |
 | `split_1000_A8C6_1A8C6` | `1000:A8C6` | `0x1A8C6` | Binary search refinement for movement direction |
+| `fcn.00012e8c` | `12E8:07D9…` (link `0x12E8C`–`0x14147`, 4795 B; runtime CS `0x1465`) | live `0x14E29`–`0x15917` | Per-shot fire routine: TN buildup → Path A/B dispatch → E-site early roll+compare → 0971 hitloc roll → kick override → `0x81` silent exit → cluster gate → 0A47 tohit compare → damage loop → exit. Full site/breakpoint map: §33 |
+| `19DD` (2D6 roller) | `017D:19DD` (file `0x4DDD`) | live `0x31AD` | `die+die` via `19F3`; attested funnel for every observed in-battle 2D6 roll (`Q/R/C/E` sites all `lcall` here). Trap entry + read `SS:SP` retaddr to attribute the caller (see §33 R-trail method) |
 
 ---
 
@@ -874,6 +881,21 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `[BP+0xA]` | stack param | Movement: Dest X, Targeting: target_x |
 | `[BP+0xC]` | stack param | Movement: Dest Y, Targeting: target_y |
 
+> The rows above describe the generic combat handler (`ghidra_guess_1000_458C`). The
+> per-shot fire routine (`fcn.00012e8c`, §33) reuses several slots with narrower,
+> live-verified meanings — do NOT merge the two tables:
+>
+> | Address/Symbol | Type | Purpose in `fcn.00012e8c` (verified live 2026-12-15/16, dr5–dr8) |
+> |----------------|------|------------------------------------------------------------------|
+> | `[BP-0x30]` | uint16 | TN accumulator; compared as `cmp ax,[bp-0x30]` at link `0x138C7` (live `0x15097`, the A-trip) |
+> | `[BP-0x28]` | uint16 | TARGET combat slot (verified: damage lands on story slot mapped from this value on 40+ paired shots; observed values `0/1/12/13` = our mechs/enemy mechs, `17/19` = enemy infantry, `5` = dismounted-Rex hypothesis (see §12 note + gap 15) |
+> | `[BP-0x48]` | uint16 | Weapon index (verified: `SI = 0x11 × [BP-0x48]` set at link `0x13607`/`0x13871`; the `0x81` test reads `es:[si+0x2EE4]`, the cluster gate reads `+0x2EE4` col) |
+> | `[BP-0x54]` | uint16 | Hitloc table row (from `ES:[...+0x2D11]`, multiplied by `0x0B` into the `0x2E40` lookup) |
+> | `[BP-0x60]` | uint16 | Hitloc story code `0x11`–`0x1B` = damaged armor idx + `0x11` (verified every shot incl. struct-only/depleted hits; transcript names: `0x11`=LA, `0x12`=LT, `0x15`=CT; remainder of the row→name map unmapped) |
+> | `[BP-0x7C]` | uint16 | Per-shot damage/cluster counter (decremented in the ammo loop and the `0x139C3` damage loop) |
+> | `SI` at `0x14FC1` | uint16 | Firer combat slot × `0x7D` (verified: 0=Jason, 125=Rex, 1500/1625=enemy mechs; infantry firers unmapped — SI=136/68 were observed only at the E-site, where SI already holds weapon×0x11) |
+> | `SI` at `0x15097`/`0x14E29` | uint16 | Weapon index × `0x11` (verified: SL255/ML272/LL289/MGm391/SRM6-527/SRM2-493/Kick544; set at link `0x13607`/`0x13871`) |
+
 ---
 
 ## 3. UNIT POSITION / STATUS ARRAYS
@@ -890,6 +912,17 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `ES:[BX + 0x6E]` | byte | — | — | Player heat penalty accumulator |
 | `ES:[BX + 0x66]` | byte | — | — | Enemy heat penalty register |
 | `ES:[SI + 0xD576]` | byte | — | — | Extra heat penalty counter |
+
+> **Combat→story slot map (verified live 2026-12-15/16, dr5–dr8: `[BP-0x28]` target slot vs
+> damaged story slot on 100+ paired shots + prologue cross-checks).** Combat slots `0/1`
+> are our mechs (story slots `0/1` — Jason/Rex); combat slots `12/13` are the enemy mechs
+> (story slots `4/5`); combat slots `17/19`
+> observed as anti-infantry targets (story slots unmapped — enemy infantry records have
+> no known address; our-side infantry damage lands in C614 pilot records, see §12 note).
+> Combat slot `5` was observed as the target of enemy fire on foot-Rex (prologue
+> `An enemy human uses a ShortBow on Rex`, B28=5, C614 damage follows) — this reads as
+> Rex's dismounted slot, but the mount question is open (see §12 note). Full roster
+> naming rules: [`../combat-system.md`](../combat-system.md) §22 (roster subsection).
 
 ---
 
@@ -1190,6 +1223,23 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `+0x0E` | `b000E` | byte | Supplementary attribute |
 | `+0x0F` | `b000F` | byte | Supplementary attribute |
 
+> **Live behaviour (verified 2026-12-16, dr8 — full-computer battle, 5-breakpoint trap).**
+> C614 pilot records DO take damage: Rex's record (slot 1) went armour `0x28→0x25`,
+> health `0x78→0x75` (`+0x0E`/`+0x0F` −3/−3) when hit by an enemy Shortbow E-run;
+> post-battle wrap-up restored health (`→0x78`) but not armour (stayed `0x25`).
+> Byte `+0x0C` transitioned `0x01→0x08` exactly when Rex's Rifle E-volley started and
+> stayed `0x08` through post-battle (Jason slot 0 and slot 2 never moved off their
+> boot values `0x01`/`0x08` respectively) — consistent with a mounted/on-foot flag
+> (or story-link per the row above), but the meaning is UNRESOLVED.
+> **Doc conflict flagged, not resolved:** this table's `+0x0C` ("linked story slot")
+> and `+0x0D..+0x0F` ("supplementary") vs §`Infantry Character Format` above, which
+> calls `+0x0C` "Unknown / unused" and `+0x0D/+0x0E/+0x0F` armour-type/value/health.
+> The live damage lands exactly on `+0x0E/+0x0F`, supporting the Infantry-Format
+> reading for those two bytes; the `+0x0C` transition fits either reading. Do not
+> reconcile without a read of the writer — candidate decisive test: story slot 1's
+> ML-arm actuator/crit bytes around first E-run, plus any future slot whose
+> `+0x0C` starts at neither `0x01` nor `0x08`.
+
 ---
 
 ## 13. SHOP / INVENTORY DATA STRUCTURES (segment 0x569E, Eq_80552)
@@ -1382,4 +1432,95 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `w014A` at offset `0x014A` | Screen refresh flag |
 | `fn0800_0000` at `0800:0000` | Main game loop (runs while `w0152==0`) |
 | `fn0800_50C8` | Outer loop initialization |
+
+---
+
+## 33. PER-SHOT FIRE ROUTINE (`fcn.00012e8c`)
+
+> Full per-shot transcript tables live in [`../combat-system.md`](../combat-system.md) §22
+> (dr2/dr5/dr6/dr7/dr8 dossiers); this section keeps the verified addresses, stack frame,
+> and trap recipe. All machine facts below were established live 2026-12-15/16 via paired
+> `CPU_EXECUTION_ADDRESS` + register/stack/armor snapshots (dr5: 51 trips, dr6: 79, dr7: 72,
+> dr8: 299 incl. a shipped-19DD-entry trap with caller retaddr attribution).
+
+### 33.1 Routine shape and callers
+
+Single function, single caller: `fcn.00014D34` calls `fcn.00012e8c` via one `lcall`
+(link `0x12E8C`, 4795 bytes; runtime CS `0x1465`). No indirect branches into the
+per-shot path exist (exhaustive `axt` over the region). Per-shot phase order:
+
+1. TN buildup (`[BP-0x30]` sub/add).
+2. **Path A/B dispatch on `[BP-0x28]` (target combat slot):** targets `0–3` (our mechs)
+   and `0xC–0xF` (enemy mechs) jump straight to the hitloc phase (Path B); targets
+   `4–0xB` and `≥0x10` (incl. observed infantry slots `17/19`) take the early-roll
+   block (Path A). **Routing is by TARGET class, verified:** anti-infantry fire of any
+   weapon (mech ML/LL included — prologue-verified `Jason's Mech uses a Med Laser on
+   an enemy human. Hit! Killed him!`) goes through Path A and is silent on mech arrays;
+   anti-mech fire goes through Path B with full Q/A instrumentation.
+3. **E-site** (Path A early roll + TN compare; Missed!/Hit! strings `0x3ECD`/`0x3ED6`
+   exist but no result line was ever observed on screen for E-runs — 12/12 silent).
+4. **0971 hitloc site**: `lcall 0:0x19DD` (2D6) + row table at `0x2E40`
+   (`[BP-0x54]` row from `ES:[...+0x2D11]`; `BX = 0x0B × row + roll`).
+   Skipped entirely by Path A (which is why E-runs never trip Q).
+5. Kick override (`[BP-0x48]==0x20` → `RNG&8` table `0x2E43`).
+6. **`0x81` silent exit**: `test es:[si+0x2EE4],0x80` → `jmp 0x13B53`. Personal weapons
+   (Shortbow `0x81`, Crossbow `0x88`, Pistol `0x65`, Rifle `0xF0` — live-verified flag
+   bytes) fired at MECHS roll hitloc at 0971 then exit here: no cluster, no tohit,
+   no result, no damage. (Verified cases: 14 in dr7, 4 in dr8, plus dr2 t01 retro-explained.)
+7. **Cluster gate**: `cmp [weapon+0x2EE4],1; jbe` skips the cluster roll for flag ≤ 1
+   (single-shot). Cluster site = C-trip (one observed event, c00, on a flag-1 MGm shot
+   with no following cluster-R — gate-eval artifact vs trap flake, open micro-item).
+8. **0A47 tohit site**: 19DD 2D6 → `cmp ax,[BP-0x30]` → `Missed!` (`DS:0x3EDE`) / `Hit!`
+   (`DS:0x3EE7`) + hitloc display call. **Universal rule, zero exceptions in 130+ shots:
+   hit ⟺ roll ≥ TN.**
+9. Damage loop (`0x139C3`): decrement at `ES:0x38DC`-based per-unit records
+   (`BX` = slot stride `0x7D` + hitloc offset); kill cleanup
+   `lcall 0xD43:0xA35`; crit checks. Post-shot exit via `0x13B53`
+   (`call fcn.00014147`, `0x3986`/`0x2E3A` checks).
+10. **Depleted-absorption rule (transcript-verified ×3: `Hit Left Arm` / `Hit Left Torso` /
+    `Hit Center Torso` all with zero array change):** damage lands iff the location has
+    anything left; all-zero armor+struct absorbs silently; depleted armor + live struct
+    takes struct-only damage; no overkill is ever recorded.
+
+### 33.2 Instrumented addresses (ground truth for live traps)
+
+| Site | Link linear | Live linear (runtime) | Runtime seg:off | Retaddr seen on R-trap | Role |
+|------|-------------|----------------------|-----------------|------------------------|------|
+| E | `0x13659` | `0x14E29` | `1465:07D9` | `1465:07DE` | Path-A early roll+compare (12 E-trips, all silent) |
+| Q (0971) | `0x137F1` | `0x14FC1` | `1465:0971` | `1465:0976` | Hitloc 2D6 + `0x2E40` table → `[BP-0x60]` |
+| C (cluster gate) | `0x1389A` | `0x1506A` | `1465:0A1A` | (`1465:0x??` predicted, never observed) | `flag>1` gate + cluster 2D6/table `0x2E5E`. Single c00 trip on a flag-1 MGm shot with no following R: gate-eval artifact vs trap flake, open micro-item, n=1, no impact |
+| A (0A47) | `0x138C2` lcall / `0x138C7` cmp | `0x15092` / **`0x15097`** | `1465:0A42/0A47` | `1465:0A47` | Tohit 2D6 → `cmp ax,[BP-0x30]` → branches |
+| 19DD entry | file `0x4DDD` (bytes verified on disk 2026-12-16: `33 C0 9A …`; live match per in-session byte-match) | **`0x31AD`** | `017D:19DD` | caller-dependent (`1465:0976/0A47/07DE`, `0x0FAE:11e2`, `0x0728:*`) | Attested funnel for every observed in-battle 2D6 roll (`die+die` via `19F3` per static disasm) |
+| 19F3 entry (die) | file `0x4DF3` (verified: clean `55 8B EC` prologue on disk; live address by `file−0x1C30` arithmetic only — confirm by byte-match before trapping) | `0x31C3` | `017D:19F3` | — | `&7 reject>5, +1` single die per static disasm (not routinely trapped) |
+
+> Address math (pinned 2026-12-15/16): `live = file − 0x1C30 = link_phys + 0x17D0`;
+> runtime CS `0x1465` = link seg `0x12E8` + `0x17D`. Verify any address by byte
+> signature before trusting arithmetic.
+
+### 33.3 R-trail pairing method (required verification, not optional)
+
+Arrival order alone (`q → a`) can be fooled by a missed trip. The R-trail makes every
+shot fully attributable: trap `0x31AD`, read `SS:SP` (4 bytes) for the caller return
+address, and require the chain `Q → R(0976) → R(0A47) → A` with weapon constancy
+(`[BP-0x48]` equal at Q and A). Deviations and their proven meanings:
+orphan = Q + single `R(0976)` (0x81 silent exit); E-run = E + `R(07DE)` only;
+**q-less = `R(0976)` + `R(0a47)` + A with NO Q** — proven (5 encounters: dr6 ×2, dr7 ×2, dr8 ×1; dr5 clean) to be a
+`CPU_EXECUTION_ADDRESS` trap flake (~1–2% of 0971 executions), NOT a game path
+(static impossibility re-verified: single caller, no bypass, constant CS).
+Filter map-idle noise by retaddr seg (`0x0728` loop fires ~70 R-trips/battle window —
+fast-path resume without snap); `0x0FAE:11e2` R-trips are the text/announce module
+(unmapped purpose).
+Harness: [`/mnt/data/opencode/dr8_drain.py`](/mnt/data/opencode/dr8_drain.py) v2
+(`NOISE_SEGS` fast path + retaddr capture).
+
+### 33.4 Prologue template rule (transcript-verified, dr6/dr8 Verbose captures)
+
+Mech-class weapons render `<Name>'s Mech uses a <W> on …` (even vs infantry targets);
+personal weapons render `<Name> uses a <W> on …` / `An enemy human uses a <W> on …`
+(regardless of mount state — Rex fires paired ML as `Rex's Mech` and E-run Rifles
+bare-named *in the same battle*, with his mech never destroyed). Never use the
+prologue template to infer mount state or allegiance; use SI/B28 + damage instead.
+Known hitloc-name mappings (transcript): `0x11`=Left Arm (armor idx 0), `0x12`=Left
+Torso (idx 1), `0x15`=Center Torso (idx 4). Invariant: hitloc code = damaged armor
+idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
 
