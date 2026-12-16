@@ -691,7 +691,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 12. **`0x0FAE:11e2` 19DD caller** — post-shot text/announce-module 2D6 rolls observed via R-trail retaddr (~15 in dr8); purpose unmapped (prologue/result formatting? morale text selection?).
 13. **c00 single cluster-gate trip** — one `0x1506A` trip on a flag-1 MGm shot with no following cluster-R (gate-eval artifact vs trap flake, n=1, no impact).
 14. **Q-breakpoint trap flake mechanism** — ~1–2% of 0971 executions don't trip `CPU_EXECUTION_ADDRESS` at live `0x14FC1` (proven by R-trail: hitloc 19DD call fires, compare follows, no Q-trip; dr6 ×2, dr7 ×2, dr8 ×1, dr5 clean). No static path exists (exhaustive axt + single caller). Emulator-side cause unknown; R-trail pairing is the required verification.
-15. **Dismount vs template (Rex)** — C614 slot 1 `+0x0C`: `1→8` exactly when Rex's Rifle E-volley starts; paired siQ=125 ML fire stops after q06 while his mech keeps absorbing hits; prologue template keys on weapon class. Decisive test: story slot 1's ML-arm actuator/crit bytes around first E-run.
+15. **Dismount vs template (Rex) — evidence now favors dismount, not proven.** C614 slot 1 `+0x0C`: `1→8` exactly when Rex's Rifle E-volley starts; paired siQ=125 ML fire stops after q06 (arrival 99) while E-runs start at arrival 185; his mech is never destroyed (post-battle armor intact in 7 locations) yet keeps absorbing paired hits; actuator byte 0 `0xF5→0x05` and crit-zone `+0x33` `0x11→0x91` flip across the q06→e00 window. Bare-name prologues track the Rifle, `'s Mech` tracks paired ML — consistent with mounted-then-dismounted. Remaining alternative: pure template-by-weapon with an unexplained ML ceasefire. Next decisive probe if ever needed: pilot-location memory for Rex during an E-run, or a battle where the dismounted pilot is killed.
 
 
 ---
@@ -1235,10 +1235,18 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 > and `+0x0D..+0x0F` ("supplementary") vs §`Infantry Character Format` above, which
 > calls `+0x0C` "Unknown / unused" and `+0x0D/+0x0E/+0x0F` armour-type/value/health.
 > The live damage lands exactly on `+0x0E/+0x0F`, supporting the Infantry-Format
-> reading for those two bytes; the `+0x0C` transition fits either reading. Do not
-> reconcile without a read of the writer — candidate decisive test: story slot 1's
-> ML-arm actuator/crit bytes around first E-run, plus any future slot whose
-> `+0x0C` starts at neither `0x01` nor `0x08`.
+> reading for those two bytes; the `+0x0C` transition fits either reading. Decisive
+> test RUN 2026-12-16 (dr8 snaps, full 125-byte story slots): Rex's mech (story slot 1)
+> was NOT destroyed — it keeps absorbing paired-shot damage through post-battle —
+> but its actuator byte 0 goes `0xF5→0x05` and crit-zone byte `+0x33` goes `0x11→0x91`
+> exactly across the q06→e00 window where siQ=125 paired ML fire stops (last at
+> arrival 99) and E-run Rifle fire starts (arrival 185). Combined with the `+0x0C`
+> `0x01→0x08` flip at the same boundary, the coherent reading is pilot dismount
+> (mech keeps getting shot as an empty target; template switches to bare-name).
+> Remaining alternative: template keyed purely on weapon class with no dismount
+> (needs a reason paired ML fire stops while the mech and its ML arm — actuator
+> bytes above — stay intact). Next decisive probe, if ever needed: pilot-location
+> memory for Rex during an E-run, or a battle where the dismounted pilot is killed.
 
 ---
 
@@ -1517,8 +1525,8 @@ Harness: [`/mnt/data/opencode/dr8_drain.py`](/mnt/data/opencode/dr8_drain.py) v2
 
 Mech-class weapons render `<Name>'s Mech uses a <W> on …` (even vs infantry targets);
 personal weapons render `<Name> uses a <W> on …` / `An enemy human uses a <W> on …`
-(regardless of mount state — Rex fires paired ML as `Rex's Mech` and E-run Rifles
-bare-named *in the same battle*, with his mech never destroyed). Never use the
+(regardless of mount state — Rex fires paired ML as `Rex's Mech` early, then Rifle
+E-runs bare-named after his likely dismount; his mech is never destroyed). Never use the
 prologue template to infer mount state or allegiance; use SI/B28 + damage instead.
 Known hitloc-name mappings (transcript): `0x11`=Left Arm (armor idx 0), `0x12`=Left
 Torso (idx 1), `0x15`=Center Torso (idx 4). Invariant: hitloc code = damaged armor
