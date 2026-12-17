@@ -56,9 +56,9 @@ interpreter library.
 
 **Open items** are tracked in [`btech-c/README.md`](btech-c/README.md) (ring status + gates) and
 [`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Headline blockers: the Ring 4 BLD
-library is not yet wired into the interactive loop, the Ring 5c detail items (AI C2, sequencing
-micro-items, `round_count` semantics, crit presentation, unverified struct offsets), end-to-end
-validation, and Ring 6 sound.
+library is not yet wired into the interactive loop, the Ring 5c detail items (AI plan producer
+ported as Ring 5d-a; autonomous executor wiring, sequencing micro-items, `round_count` semantics,
+crit presentation, unverified struct offsets), end-to-end validation, and Ring 6 sound.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
 
@@ -89,11 +89,11 @@ behaviour as the spec.
 ## 4. Known unknowns / remaining work
 
 1. **Finish the C loop.** Wire the verified BLD interpreter into the full loop, then close the
-   Ring 5c open items listed above (AI C2, sequencing micro-items, crit presentation side effects,
-   pass-counter semantics).
+   Ring 5c open items listed above (AI executor wiring, sequencing micro-items, crit presentation
+   side effects, pass-counter semantics).
 2. **End-to-end differential validation.** Scripted scenarios across loop + BLD + combat +
    economy/shops + saves are the remaining keystone before claiming a faithful port.
-3. **Viewport model.** The composition/push-pop model is still incomplete (`docs/engine/viewport.md`).
+3. **Viewport model.** Core verified 2026-12-17 (no viewport struct/push-pop; 4-plane pages A000/A400/A800/AC00; 245C/24D7 commit; 18EF composition; text direct A000; left panel 104 px / map 216 px; window/menu UI and stats View A/B closed). Remaining: object-layer paint micros, live-only combat message placements, exact `2B87` colour combine — see [`docs/engine/viewport.md`](docs/engine/viewport.md).
 4. **Save format round-trip.** Load→save→byte-compare against real `GAME*` saves is still open.
 5. **Sound/music format.** Undecoded; Ring 6 is last in priority.
 6. **Stock market UI** and remaining shop/finance details (`docs/economy.md`).
