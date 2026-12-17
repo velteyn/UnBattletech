@@ -273,7 +273,7 @@ Two *different* tables are easy to conflate:
 
 ---
 
-## 7b. Water movement and the deep-water block (2026-12-17, static + partial live)
+## 7b. Water movement and the deep-water block (2026-12-17, verified live)
 
 **Regular water is passable but slow.** Water tile `0x00` has property `8` (live read of the
 `0x2B13:0x7AD` table; passable under every observed `t0150` — 0x21 / 0x55 / 0x8B). Walking across
@@ -281,29 +281,61 @@ Two *different* tables are easy to conflate:
 *"your 'Mech moves slower through forest and water, and it really slows down in heavy forest"*,
 `STORY_TEXT.txt` line 73). In combat water has no cooling effect (§combat-system §26).
 
-**There is a deep-water block with its own message.** `The water is too deep that way.` is an
-EXE string at file `0x3a5c0` (DS offset `0x410`; the only occurrence in the game text).
-Its only reference is in the arrow-key world-map movement routine
-`ghidra_guess_1000_1C12_11C12` (file `0x5012`; live linear `0x10d49`):
+**Deep water is blocked at 8×8-tile block boundaries.** `The water is too deep that way.` is an
+EXE string at file `0x3a5c0` (DS offset `0x410`; the only occurrence in the game text). Its only
+reference is in the arrow-key world-map movement routine static `0x1C12` (file `0x5012`; live
+DOSBox runtime `0x0824:0x1C12`, linear `0x9E52`; `0x10D49` is a different,
+prologue-sharing routine, not the active handler).
 
-- On a direction move, it builds a direction mask `local_18` from the cursor raw low nibble
-  (`A44B & 0xF == 0/F` for right/left, `A44D & 0xF == 0/F` for down/up), maps the mask through the
-  direction table at `DS:0x4A0` (`00 05 03 00 07 08 06 00 01 02 …` → slot 1…8),
-  and reads `ES:[slot + 0x7A4]` (`ES = word[DS:0x53C8] = 0x2490` live).
-- If that byte is **`0x0F`**: sets `bD55C = 1` (blocked), prints string `0x410`, and returns
-  without moving (`bVar1` path → `ghidra_guess_1000_2186`).
-- **Candidate deep-water tile ids** (property `0x0F` in the live `0x2B13:0x7AD` table — exactly
-  three): `0x0F`, `0x48`, `0xA2`. Live map occurrences: `0x48` at `(12,34)`;
-  `0x0F` at `(32,2) (44,2) (5,3) (47,29)`; `0xA2` at `(27,12) (39,24) (48,24)`.
+The check runs only on a **block-boundary crossing**. Cursor coordinate words at
+`0xA44B`/`0xA44D` hold the half-tile coordinate in bits 0–6 (`tile = (raw & 0x7F) >> 1`); the
+remaining high-nibble bits are page/scroll fields. It builds a direction mask from the low nibble
+of the coordinate word:
 
-**Live status (partial):** walked from GAME5 start `(10,26)` south through water tile `0x00`
-(y≈35–60 at x=10): allowed, slowed, no message; map wraps at the south edge (y=63→1), no
-boundary stop. An attempt to walk onto the candidate deep cell `(12,34)` (3 East moves accepted)
-did **not** print the message in this run; the dynamic table behind `ES:[0x7A4+slot]` (observed to
-change between visits) and the exact boundary-crossing condition are not yet pinned live.
-**Do not assume all tile-`0x00` water is unrestricted** — the block path and text exist;
-triggering tile/condition is an open micro-item (documented gap 16 in
-[`formats/memory-map.md`](formats/memory-map.md)).
+- Up (`dy < 0`): `Y & 0xF == 0` → bit `8`
+- Down (`dy > 0`): `Y & 0xF == 0xF` → bit `4`
+- Left (`dx < 0`): `X & 0xF == 0` → bit `2`
+- Right (`dx > 0`): `X & 0xF == 0xF` → bit `1`
+
+The mask is looked up in the direction table at `DS:0x4A0` (`00 05 03 00 07 08 06 00 01 02 …`,
+slots 1–8) and selects a byte from the 9-byte table at `ES:0x7A4` (`ES = word[DS:0x53C8] = 0x2490`
+live). If that byte is **`0x0F`**: sets `bD55C = 1` (`ES = word[DS:0x5386] = 0x30B6`), prints
+DS:0x410 (`The water is too deep that way.` via `0x14D3:0x17EA`), and returns non-zero; the arrow
+handler (`0x0824:0x218F`) then skips the cursor-move calls (`0x187F:0x158C/0x163B/0x17C5/0x16E3`)
+while still redrawing the cursor.
+
+**What `ES:0x7A4..0x7AC` actually is** — a 3×3 neighbourhood of **8×8-tile block codes**, *not*
+per-tile properties:
+
+- Layout: `+0..+2` = NW, N, NE; `+3..+5` = W, C, E; `+6..+8` = SW, S, SE. So the direction
+  slots are Right = `+5` (E), Left = `+3` (W), Down = `+7` (S), Up = `+1` (N), with diagonals
+  using `+2/+6/+8`.
+- It is filled after each move by `lcall 0x187F:0x1314` (static `0x19B04`, file `0x1CF04`; live
+  runtime `0x20A3:0x1314`, linear `0x21D44`) with the cursor raw words. That routine calls
+  `0x19BC9` for the nine block coordinates `raw >> 4` (0–7), returning
+  `grid1[by*8+bx] | grid2[by*8+bx]` from the two 64-byte 8×8 block grids at `ES:0x424` and
+  `ES:0x664` (both in the `0x2490` map segment). Live at the trigger: the table was
+  `1f 19 07 19 06 0f 06 0f 0f`, exactly the OR of grid rows 3–5 × cols 3–5 around block `(4,4)`.
+- The block grids are re-derived/reloaded as the cursor's page/scroll fields change (the map is
+  larger than one 64×64 screen); the starting area's grids have no `0x0F` blocks (values
+  `0x90–0x9F`, `0x3e`, `0x3c`, `0x3f` …), while the coastal/sea region has a large run of
+  `0x0F` (g1 `0x0F`, g2 `0x00` → OR `0x0F`).
+
+**Live verification (2026-12-17, DOSBox-X rig):**
+
+- Breakpoint at `0x0824:0x1C99` (the `cmp byte es:[bx+0x7A4],0xF`) fired with `AX=BX=5`,
+  `ES=0x2490` while the cursor was at X word `0x034F`, Y word `0xC044` (tile `(39,34)`, block
+  `(4,4)`); `ES:[0x7A9]` (east neighbour block `(5,4)`) was `0x0F`; the branch was taken to
+  `0x0824:0x1CA1`, the dialog **"The water is too deep that way."** appeared, and the cursor
+  stayed at `0x034F` (move blocked).
+- Patching `ES:[0x7A9]=0x0F` at a boundary also produced `bD55C=1` and the same dialog (mechanism
+  confirmation).
+- The earlier test walking onto tile `(12,34)` did **not** trigger the message because that test
+  used the **per-tile property** `0x0F` (`tile id 0x48`) from §7a's passability table. The deep
+  check never reads that table; on the starting grids the block `(1,4)` code is `0x3e`, not
+  `0x0F`. The `0x0F/0x48/0xA2` per-tile property IDs are therefore not the deep-water trigger.
+- Ordinary water walk still holds: from GAME5 start `(10,26)` south over tile `0x00` (y≈35–60 at
+  x=10) was allowed and slowed; the map wraps at the edges with no boundary stop.
 
 ---
 
