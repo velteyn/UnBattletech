@@ -113,6 +113,8 @@ more reliable than reverse-engineering each game's quirks in isolation.
   `207F:0971`, `1314`, `1DF8`). Input layer split: `0B8A` negates extended keys, `0259`
   buffers/ticks, `0800:218F` dispatches.
 
-> Core A–H engine map is now substantially settled (see pass 4 above); remaining open work is
-> the object/marker layer, stats/combat layout detail, and full shared-function/Westwood core
-> spec. Further content work can rely on the verified model in `viewport.md`/`main-loop.md`.
+> Core A–H engine map is now substantially settled (pass 4); object/marker layer
+> (`183B:27C9`, `0800:2A93`, `1F3D:070A` descriptors) and stats/status View A/B layout
+> (U1) are verified (passes 5–6). Remaining open: per-scene descriptor-table contents,
+> exact combat panel layout, and the full shared-function/Westwood core spec. Further
+> content work can rely on the verified model in `viewport.md`/`main-loop.md`.
