@@ -1,5 +1,12 @@
 # True Roadmap — from current state to a faithful Godot recreation
 
+> **STATUS 2026-12-17 — this is the frozen Godot 4/C# track's plan (baseline 2026-09-28).** The
+> active reconstruction is the **C99 track in `btech-c/`**: canonical plan
+> [`btech-c/PLAN.md`](../../btech-c/PLAN.md), status [`btech-c/README.md`](../../btech-c/README.md),
+> session ledger [`docs/WIP.md`](../WIP.md). Most blockers below (B2, B3, B4, B6, B10) have since
+> closed and the verified combat model v3 landed (Ring 5c, 2026-12-16); treat §1–§2 as a
+> September-2026 historical snapshot, not current status.
+
 > **Honesty rule for this document.** A step is only marked done when there is a *verification
 > artifact*: an emulator trace, a byte-diff, or a side-by-side render. "Code written" ≠ "done".
 > Anything inferred is marked **inferred**; anything unknown is marked **open**.

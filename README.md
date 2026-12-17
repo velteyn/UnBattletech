@@ -139,6 +139,12 @@ and the source→verified workflow) is in [`docs/SOURCES.md`](docs/SOURCES.md).
 
 ## 6. True roadmap (from here to a faithful Godot recreation)
 
+> **2026-12-17 status:** this roadmap is the frozen Godot track. The active reconstruction is the
+> **C99 track** in [`btech-c/`](btech-c/README.md) — plan [`btech-c/PLAN.md`](btech-c/PLAN.md),
+> status [`btech-c/README.md`](btech-c/README.md), ledger [`docs/WIP.md`](docs/WIP.md). It is
+> gated by `--selftest` + the 209-record corpus (all green); Rings 0–5c are done and Godot stays
+> frozen until the C loop is green. The checklist below is kept as the historical Track 0–6 plan.
+
 The order is deliberate: **prove the data path and the behaviour before building more screens.**
 Each gate is a *verification*, not a feature.
 

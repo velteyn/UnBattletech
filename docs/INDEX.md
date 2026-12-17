@@ -38,8 +38,8 @@ should summarise and link here rather than restate.
 | Economy & stock market (ComStar, live-verified) | [`economy.md`](economy.md) |
 | Story arc (narrative summary) | [`story/story-arc.md`](story/story-arc.md) |
 | Full extracted narrative text | [`story/STORY_TEXT.txt`](story/STORY_TEXT.txt) |
-| Rebuild roadmap (phases, estimates, checklist) | [`rebuild/roadmap.md`](rebuild/roadmap.md) |
-| Rebuild progress / status | [`rebuild/progress.md`](rebuild/progress.md) |
+| Rebuild roadmap (Godot track, frozen; active C track: `btech-c/PLAN.md`) | [`rebuild/roadmap.md`](rebuild/roadmap.md) |
+| Rebuild progress / status (Godot track, 2026-09-28 baseline; active: `btech-c/README.md` + `docs/WIP.md`) | [`rebuild/progress.md`](rebuild/progress.md) |
 | C recreation (C99+SDL2, main-loop-first spiral) | [`../btech-c/README.md`](../btech-c/README.md) |
 | C replication plan (rings → slices → visual compares → full loop) | [`../btech-c/PLAN.md`](../btech-c/PLAN.md) |
 | Spice86 MCP runtime tools (23 `bt_*`) | [`tools/spice86-mcp.md`](tools/spice86-mcp.md) |

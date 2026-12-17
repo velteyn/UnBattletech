@@ -1,5 +1,12 @@
 # Rebuild Progress — Godot 4 + C#
 
+> **STATUS 2026-12-17 — frozen Godot track; 2026-09-28 baseline below.** The active reconstruction
+> is the **C99 track** in `btech-c/` — canonical plan [`btech-c/PLAN.md`](../../btech-c/PLAN.md),
+> status [`btech-c/README.md`](../../btech-c/README.md), session ledger
+> [`docs/WIP.md`](../WIP.md). That track is gated by `--selftest` + the 209-record corpus
+> (`combat_diff`/`replay_corpus` 209/209); Rings 0–5c are done (main loop, economy, tile/border,
+> BLD core library, verified combat model v3 2026-12-16). The Godot matrix below is historical.
+
 > Canonical rebuild progress/status. For the plan and gates see `docs/rebuild/roadmap.md`.
 
 > ⚠️ **HONESTY BANNER (2026-09-28).** The status below describes **code present in the tree**, not
