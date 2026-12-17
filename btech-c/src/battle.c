@@ -46,8 +46,11 @@ void battle_init(BattleState *b)
 {
     int i;
     memset(b, 0, sizeof *b);
-    for (i = 0; i < BATTLE_UNITS; i++)
+    for (i = 0; i < BATTLE_UNITS; i++) {
         b->units[i].slot = i;
+        b->units[i].story_79 = 0xFF;
+        b->units[i].story_7a = 0xFF;
+    }
     memset(b->target_table, 0xFF, sizeof b->target_table);
     b->phase = BATTLE_INIT;
 }
