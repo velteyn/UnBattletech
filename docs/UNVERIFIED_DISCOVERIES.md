@@ -112,29 +112,35 @@ Beholder, Kyrandia, Lands of Lore) use an explicit viewport/page system (set-vie
 clipped blit, page flip). It is **unclear whether BattleTech (1988) uses the same primitive
 and whether we have fully mapped its workflow**.
 
-**What we have** (see `story/story-system.md` §"Viewport Clipping System", `context.md`):
-- 3-pass render pipeline: Pass 1 right panel tiles (`fn207F_18EF`, 13×12 grid); Pass 2 left
-  panel border (`fn1F3D_06C3` → `fn207F_1CB8` full / `fn207F_1D3A` narrow / `fn207F_245C`
-  text); Pass 3 text overlay (`fn1E56_03F5`).
-- Mode flags: `w4FBA` (4 modes, startup only), `w4FBC` (narrow-panel binary flag — the real
-  dynamic mechanism), `tB764` (pixel-format/blitter selector at seg `246C`).
-- Clipping: `fn207F_24D7`, 4 cases by `tB764` (CGA 80px / VGA-text 40-col / EGA 160px / full 320px).
-- Left panel width hardcoded `0x50` (80px).
-- Corrected earlier error: `fn207F_1B80` ("configure viewport dimensions") does **not** exist.
+**What is now verified (2026-12-17; canonical details in [`engine/viewport.md`](engine/viewport.md)):**
+- EGA/VGA VRAM = 4 bit-planes sharing every aperture offset (selected via VGA GC
+  read-map-select / sequencer map mask). Four 8KB-per-plane pages: `A000` visible,
+  `A400` 256×16×16 tile atlas, `A800` staged image page (`0260`→`0086`), `AC00` map
+  composition page (`18EF`→`06C3`/`245C` commit). Live plane-select dump reproduces
+  the 320×200 screenshot 64000/64000.
+- Screen geometry: 320×200, 40 B/row; map region cols 13..39 (27 B = 216 px),
+  left panel cols 0..12 = 104 px (not 80 px; `0x50` is the CGA `0163` decode width).
+- `w4FBA` = boot adapter index at `0x3858:0x4FBA` (written only in the `0D27` boot
+  chain); `tB764` = render-mode word in render seg `0x1DE9` (Reko `246C`), set only by
+  `2CE1`; `w4FBC` is read only in `1F3D:049D`'s CGA decode tail (not a global panel
+  switch). `fn207F_1B80` does **not** exist.
+- No canonical viewport struct (`x,y,w,h,buffer,page`) or push/pop primitive: `246C`
+  is scattered renderer globals; only a per-call blitter rect context `B78A..B79C`
+  passed by `245C`/`28EB`/`275C`.
+- Commit blit `24D7` mode 2 uses GC `0x0105` = **write mode 1** (4-plane latch copy),
+  not write mode 2; `18EF` composition sets GC `0x0205` write mode 2 + bit mask 0.
+- Pipeline: `18EF` → AC00 (4 planes from atlas A400); `06C3`→`245C` commits cols
+  13..39 to A000; text `1E56:03F5`→`1F3D:00D5`→`2251` writes direct to A000
+  (bypasses AC00). Asset images: `049D` decode → `1DE9:244B` → `0260` → A800 →
+  `0086`→`245C`→ A000.
 
-**Unverified / gaps**:
-- Is there a canonical **viewport struct** (`x, y, w, h, buffer, page`) plus a set/clip
-  function, or is the viewport implicit in the fixed panel widths?
-- The **rendering-config struct at segment `0x246C`** (holding `tB764` + border/source
-  pointers) is only partially mapped — is this the Westwood viewport/config table?
-- How viewports are **pushed/popped** per screen (modal screens, combat, stat screen): we know
-  `w4FBC`/`w014A`, but not a general save/restore of viewport state.
-- Relationship to the later Westwood engine (Beholder/Kyrandia) viewport model.
-- Whether a viewport primitive lives in the **not-decompiled segments** (the docs note the
-  combat/movement code at segments `19EF`/`1000` is absent from the Reko output).
-
-**Investigation needed**: trace `fn207F_24D7` callers and the seg-`0x246C` config struct;
-check whether a viewport struct is passed to the blit routines.
+**Still open**:
+- Exact gameplay effect of `w4FBC` (only CGA decode tail read verified).
+- Per-tile call multiplicity in `18EF`; `0377`/`28EB` object-layer semantics and
+  `2A93` table population (combat/E4 suspected).
+- `tB764==3` linear path details; full `275C` sub-mode semantics; `w3988`/`w37FE`;
+  exact stats/combat screen layouts; whether `A400`/`A800` get repopulated per scene.
+- Relationship to later Westwood viewport models (shared core fingerprint).
 
 ## 8. New-game start state & reaching combat (open, 2026-09-28)
 

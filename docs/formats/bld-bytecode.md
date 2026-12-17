@@ -256,7 +256,7 @@ The argument `wArg04` selects the interaction type.
 | `0x2A` | SAVE_POSITIONS | Save X to `0x4024`/`wD390`, Y to `0x4056`/`wD392`. 8 unit slots. |
 | `0x2B` | RESTORE_POSITIONS | Restore X/Y from saved arrays. 8 unit slots. |
 | `0x2C` | DRAW_INTERIOR5 | Call `fn11B8_1762` (alternate render path). |
-| `0x2D` | COMBAT_ENCOUNTER | Init/resolve combat. Sets `w4FBC=1` (narrow left panel 80px→4px), loads combat templates, draws borders. |
+| `0x2D` | COMBAT_ENCOUNTER | Init/resolve combat. Sets `w4FBC=1` (transition flag; read only in `1F3D:049D`'s CGA decode tail), loads combat templates, draws borders. |
 | `0x2E` | RESET_ROOM | Restore NPCs from backup, clean up, call `fn1467_0002(0x00)`. |
 | `0x2F` | DECREMENT_COUNTER | If `bC623 > 0x05`, subtract 0x04. Timer/counter decrement. |
 
@@ -341,8 +341,8 @@ post-decrypt garbles text. Concretely: `0x6B` is literal `'k'`
 | `DS:0xE482` | `wE482` | word | Shop item count |
 | `DS:0xE484` | `wE484` | word | Story progression flag |
 | `DS:0xE48E` | `wE48E` | word | New game init flag |
-| `DS:0x4FBA` | `w4FBA` | word | **Global UI/render mode** (0–3), set at startup — *not* a combat flag; see [`../engine/viewport.md`](../engine/viewport.md) |
-| `DS:0x4FBC` | `w4FBC` | word | **Left-panel narrow flag** (80px→4px) used for combat/building/menus — see [`../engine/viewport.md`](../engine/viewport.md) |
+| `0x3858:0x4FBA` | `w4FBA` | word | **Boot adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA), set only at startup — *not* a combat flag; see [`../engine/viewport.md`](../engine/viewport.md) |
+| `0x3858:0x4FBC` | `w4FBC` | word | Transition flag 0/1; read only in `1F3D:049D` (`w4FBA==0` CGA decode width `0x50` vs `0x04`); meaning open — see [`../engine/viewport.md`](../engine/viewport.md) |
 
 ## Narrative Opcodes
 

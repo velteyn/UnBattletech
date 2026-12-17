@@ -137,7 +137,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x2A` | SAVE_POSITIONS | Position save + scratch seed, fires **only in THEATER.BLD**: 8× loop saves cursor words, `bD398=0x77`, `bD399=i`, single `cursorY++` after loop. **Not** ComStar stock init — see [`economy.md`](../economy.md) |
 | `0x2B` | RESTORE_POSITIONS | Entry-0 refresh from source tables (`[4572]/[45A4]/[4564]/[4596]`), fires **only in TRAINING.BLD**: `bD398=0x70`, `bD399=0xFF`. **Not** ComStar stock refresh — see [`economy.md`](../economy.md) |
 | `0x2C` | DISPATCH_11B8_1762 | Position/state management via `fn11B8_1762` |
-| `0x2D` | COMBAT_ENCOUNTER | **Combat transition**: set `w4FBC = 1` (narrow left panel 80px→4px), setup viewport, template load, border draw |
+| `0x2D` | COMBAT_ENCOUNTER | **Combat transition**: set `w4FBC = 1` (transition flag; read only in `1F3D:049D`'s CGA decode tail — not a global panel-width switch), setup layout, template load, border draw |
 | `0x2E` | RESTORE_SLOTS | Restore 4 story slots from temporary backup, update `bD55E`, call `fn1467_0002` |
 | `0x2F` | DECREMENT_STATE | If `bC623 > 5`, decrement by 4 |
 

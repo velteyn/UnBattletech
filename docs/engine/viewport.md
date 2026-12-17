@@ -5,7 +5,104 @@
 > [`../story/story-system.md`](../story/story-system.md). The renderer primitives are
 > **shared with Mines of Titan** (see [`fingerprint-mines-of-titan.md`](fingerprint-mines-of-titan.md)).
 
-## Model
+## Verified rendering model (2026-12-17; live + static)
+
+**Runtime segments/selectors.** The game runs with:
+- `0x3858` = UI/viewport globals (`w4FBA` at `0x4FBA`, `w4FBC` at `0x4FBC`, mask/shift tables).
+- `0x1DE9` (Reko `246C`) = renderer data/config segment: font `A661`, staging
+  `244B..A3CB` (0x7D00 = 32000 B), render-mode word `tB764`, blitter context
+  `B78A..B79E`, cursor/tile buffers.
+- `0x2A0F` = game state.
+- The selector table at `DS:0x53A0` holds current segment words (live:
+  `53A0=3858`, `53A2=1DE9`, `53A4=2A0F`, `53A6=2A0F`, `53A8=3858`; boot uses
+  `5408=3858`, `540A/540C=2A0F`, `53E8=3858`). `w4FBA` is **`0x3858:0x4FBA`**
+  (NOT `0x569E:0x00FD`; live `0x569E:0x00FD` is 0 because `[0x569E]` is a
+  selector word holding `0x2A0F`).
+
+**Code address check.** File ↔ runtime: `runtime_phys = file - 0x1C30`
+(`fn1F3D_06C3` file `0x1AE93` = runtime `0x19263`; verified bytes
+`33 c0 9a dc 2f 7f 18 ...`). Always confirm a routine with its bytes; Reko
+segment labels are not a uniform linear map.
+
+**VRAM window.** The graphics aperture is physical `0xA0000-0xAFFFF` (64 KB,
+segment `A000`), organised as **4 bit-planes sharing every byte offset**.
+The CPU sees one selected plane at a time: VGA Graphics Controller index 4
+(Read Map Select) chooses the plane returned by reads (`GC[4]=0..3`); the
+sequencer map mask selects planes on writes. Live proof (paused Spice86, EGA
+mode 0Dh): setting `GC[4]=0..3`, reading 64 KB per plane and recombining
+`index = Σ((plane[p]>>bit)&1)<<p` reproduces the MCP 320×200 screenshot
+**64000/64000 pixels exactly**. Reads without selecting a plane return only
+the selected plane — earlier notes saw one plane and wrongly assumed the
+others were zero.
+
+Each logical page is 8 KB (`0x2000`) per plane = 40 B/row × 200 rows, placed at
+a different aperture offset:
+
+| Segment | Aperture offset | Role (verified 2026-12-17) |
+|---------|-----------------|-----------------------------|
+| `A000` | `0x0000` | **Visible framebuffer** (4 planes, 320×200 4-bit, row stride 40 B, rows 0..199; live exact match). |
+| `A400` | `0x4000` | **Tile atlas**: 256 tiles × 16×16 px × 4 bpp, 32 B/tile/plane (`A400 + tile*32 + row*2 + byte`; decoded sheet `/mnt/data/opencode/viewport-live/tiles_A400_16x16.png`). Written by tile expanders, read by painters `1B71/1BDF/1C83` via `DS=0xA400`. |
+| `A800` | `0x8000` | **Staged 4-plane page**: `0260` expands 0x1F40 nibble-packed bytes from render staging `1DE9:244B` into it; `1F3D:0086` (adapter-2 path) blits it full-screen to `A000` via `245C`. Also read by `0313` (8×8 planar cell extractor). |
+| `AC00` | `0xC000` | **Map composition page** (4 planes): `207F:18EF` composes the 13×12 16×16-tile viewport into `ES=AC00`; `1F3D:06C3` → `245C` commits it to `A000`. Live plane dump shows the full-colour world map (`/mnt/data/opencode/viewport-live/page3_AC00.png`). |
+| `B800` | — | CGA/Text-mode path only (invisible in EGA mode 0Dh; live `B800` zero). |
+
+**No per-plane `+0x2000` layout**: plane p is not stored at `offset + p*0x2000`
+in the CPU address space; all four planes sit at the same aperture offset and
+are selected through VGA registers. The "odd/even 0x2000 bank" arithmetic in
+the low-level routines is a *row-addressing* step within a plane, not a
+separate plane pointer.
+
+**Screen geometry.** 320×200, 40 bytes/row (8 px/byte). The map composition
+uses columns **13..39** = 27 bytes = 216 px (`x=104..319`; `18EF` starts
+`DI=0x0D`, draws 13 tiles × 2 bytes; commit `06C3` passes `srcX=0x0D`,
+`width=0x1B=27`). Columns 0..12 = 13 bytes = **104 px** are the left panel
+(`x=0..103`), not 80 px. `0x50` (80) is the `0163` decode width used only in
+the `w4FBA==0` CGA path, not the panel pixel width.
+
+**Render mode (`tB764`, render seg `0x1DE9`).** Set only by `207F:2CE1`
+(`mov [B764],ax`); `0DAB:0C8F` sets it from `w4FBA`, and `0D27` temporarily
+sets 1/0 around the CGA title path. Live EGA session: `w4FBA=2`, `tB764=2`.
+`24D7` dispatch:
+- `0`: CGA 2-bpp path (B800, 0x50 limit, row/plane parity split at 0x2000);
+- `1`: Tandy/4-plane path (0xA0 limit);
+- **`2` (current EGA/VGA 320×200×16)**: 0x28×0xC8 limit, 4-plane latch copy
+  (`GC=0x0105` = **write mode 1** — data `0x01`; the earlier doc label
+  "write mode 2" was wrong);
+- other (`3`): 320-byte-row linear copy (0x140 width, `rep movsw`), consistent
+  with 320×200 8-bit; "mode X" is not established.
+
+**Blitter (`207F:24D7`, via `245C`).** `245C(srcOff,srcSeg,dstOff,dstSeg,x,y,w,h)`
+stores the 8 args into `B78A..B79C` (scaling x/y/w/h by mode: mode2 ×1, mode0
+×2, mode1 ×4, mode3 ×8) and calls `24D7`. Mode 2 clamps w≤40, h≤200, sets
+`GC[5]=0x01` (write mode 1), then `rep movsb`: reads of the source VRAM load
+all four latches, writes store them to dest → a 4-plane rectangle copy.
+`1F3D:06C3` calls `245C(0,AC00,0,A000,0x0D,0,0x1B,200)` every frame:
+AC00 cols 13..39 → A000 cols 13..39. `1F3D:0086` calls
+`245C(0,A800,0,A000,x,y,w,h)` for loaded images.
+
+**Map composer (`207F:18EF`).** Sets `GC[5]=0x02` (write mode 2) and
+`GC[8]=0x00`; cursor-derived tile-index math (`[09ED]`); 13 columns × 12 rows
+of 16×16 tiles composed into `ES=AC00` (`DI=0x0D`, `A452=2` B/tile column,
+`A454=0x265`, `A456=0x125`; top/body/side painters `1ACE`/`1AF4`/`1AA8` →
+`1BDF`/`1B71`/`1C83`, reading `DS=A400` and copying via `movsb`). The source
+reads load latches; the mask-0 write-mode-2 writes complete a 4-plane copy
+into AC00. Edge flags `A44F/A450/A451` select half tiles. There is **no**
+standalone viewport struct or push/pop primitive: `0x246C` is scattered
+renderer globals in one private data segment; the only rect context is
+`B78A..B79C` set per call. (`fn207F_1B80` does not exist.)
+
+**Image/asset page pipeline.** Asset → `063B` load to `3092` → `049D` decode
+via `22F8`/`2368` into `1DE9:244B` (32000 B nibble-packed) → (adapter 2)
+`0260` expands 0x1F40 bytes to `A800` 4 planes → `1F3D:0086` blits `A800` →
+`A000` via `245C`. Text overlay `1E56:03F5` → `1F3D:00D5` → `2251` writes
+directly to `A000` and bypasses AC00. `207F:0313` extracts 8×8 planar cells
+from `A800` (read map select 0..3, four `stosb` per row).
+
+**Text.** Font = 256×8 B at render-seg `A661` (`1DE9:A661`; runtime-built),
+glyph rows MSB-first; dispatcher `1F3D:00D5` picks `21A8/2209/2251/22A5` by
+adapter; `2251` (w4FBA=2) writes directly to A000 using write mode 2.
+
+## Model (legacy summary)
 
 The engine draws through a **mode-selected viewport**. The global word `w4FBA` (0–3)
 is the **boot-time graphics-adapter index**, answered at the adapter prompt
@@ -15,17 +112,17 @@ write-grep over all segments): raw ASCII stored with a `0x31`–`0x34` range che
 (`0D27:0067`), normalized in place via `-= 0x31` (`0D27:0152`), then set `1` and back
 to `0` around the title display (`0D27:0355/038B` with `207F:2CE1` mode-set calls).
 **It never changes during gameplay** — observed constant `2` across a full live
-session (EGA answer). All dynamic viewport changes (combat, building entry, menus)
-use `w4FBC`/`tB764`/`w014A` plus direct painter calls instead.
+session (EGA answer). Dynamic screen updates use painter calls/commit instead.
 
 | `w4FBA` (adapter) | Per-frame `06C3` branch | Paint target |
 |-------------------|------------------------|--------------|
 | 0 (CGA/64K EGA) | `1CB8` planar branch (`tB764==0` CGA sub-branch) | `B800` text/GRA VRAM (visible on CGA) |
 | 1 (Tandy) | `1CB8` | `B800` |
-| 2 (EGA/VGA) | `245C` text strip | render-seg `0xAC00` area (composition buffer) |
-| 3 (MCGA) | `1D3A` narrow border | left strip |
+| 2 (EGA/VGA) | `245C` right-region commit | `AC00` composition → `A000` visible |
+| 3 (MCGA) | `1D3A` narrow border | `A000` |
 
-`w4FBC` is the dynamic left-panel *narrow* flag.
+`w4FBC` is a flag read only in `1F3D:049D`'s `w4FBA==0` decode tail (see below);
+it is not a general viewport-struct flag.
 
 ## Period advertisement reference
 
@@ -34,8 +131,8 @@ public advertising at the time — kept as a layout reference with no
 reproducibility concerns given its age and purpose) shows all five screen regions in one composite,
 matching the layout decoded above:
 
-- Left column: portrait/dialogue panel over cockpit view = the 80 px
-  left-panel region (ANM/portrait area + special screens, modes 0/1).
+- Left column: portrait/dialogue panel over cockpit view = the
+  left-panel region (13 columns × 8 px = 104 px; see verified geometry above).
 - Center: large tactical map (green field, buildings, units) = the
   world/local-tiles viewport (modes 0/1, 240×192 + borders).
 - Right column: bank interior (ComStar-style, columns + NPCs) over a
@@ -47,14 +144,16 @@ via `w4FBC`) rather than a free-floating window system.
 
 ## Per-mode parameter tables
 
-`fn1F3D_03EB` adapts span fills to each mode's pixel packing via three lookup tables
-indexed by `w4FBA`:
+`fn1F3D_03EB` (horizontal span, args `(y, x1, x2, color)`) adapts fills to each
+mode's pixel packing via three lookup tables indexed by `w4FBA`:
 
-- `a4FC4[w4FBA]` — Y clip mask (`wArg06 & a4FC4[mode]`)
-- `a4FCC[w4FBA]` — X clip mask (`a4FCC[mode] & wArg08`)
-- `a4FD4[w4FBA]` — shift amount (`ax >> a4FD4[mode]`, skipped when mode==3)
+- `a4FC4[w4FBA]` — X alignment mask (`test x, a4FC4[mode]`; live `[3,1,7,0]`)
+- `a4FCC[w4FBA]` — end-X mask (`x2 & a4FCC[mode]`; live `[0x1FC,0x1FE,0x1F8,0x1FF]`)
+- `a4FD4[w4FBA]` — shift amount (`span >> a4FD4[mode]`, skipped when mode==3;
+  live `[2,1,3]`, 3 words only)
 
-(The Reko `ds` offsets are `0x4FC4`/`0x4FCC`/`0x4FD4`, adjacent to `w4FBA` at `0x4FBA`.)
+(The Reko `ds` offsets are `0x4FC4`/`0x4FCC`/`0x4FD4`, adjacent to `w4FBA` at
+`0x3858:0x4FBA`; live table bytes verified 2026-12-17.)
 
 ## Drawing primitives
 
@@ -72,11 +171,15 @@ indexed by `w4FBA`:
 `fn1F3D_06C3` (called from 16+ sites) switches on `w4FBA`:
 
 - **0 / 1** → `fn207F_1CB8` — full decorative border (two sub-variants by `tB764`)
-- **2** → `fn207F_245C(0, 0xAC00, 0, 0xA000, 0x0D, 0, 0x1B, 200)` — text strip
-- **3** → `fn207F_1D3A` — narrow left border (27-col text, `SEQ(al,al)&0x0FF0` expansion)
+- **2** → `fn207F_245C(0, 0xAC00, 0, 0xA000, 0x0D, 0, 0x1B, 200)` — commit of
+  AC00 cols 13..39 (27 bytes = 216 px) into the visible framebuffer A000
+- **3** → `fn207F_1D3A` — narrow left border (`SEQ(al,al)&0x0FF0` expansion)
 
-`w4FBC` (DS:0x4FBC) narrows the left panel `80px → 4px` for combat / building / menus
-(see `story/story-system.md` §w4FBC for the set/clear sites).
+`w4FBC` (`0x3858:0x4FBC`) is **read only** in `1F3D:049D` (two sites): when
+`w4FBA==0` it selects the `0163` decode width `0x50` (80) vs `0x04` (4) and
+optionally runs `01D7`. It is written at combat/building/menu transitions, but
+it is not a global viewport-layout flag; in the live EGA session `w4FBC=1`
+while the visible left panel remained 104 px. Exact gameplay effect open.
 
 ## Rendering pipeline (3 passes)
 
@@ -106,8 +209,8 @@ Values read at `0x3858`:
 |--------|--------|-------|
 | `w4FBA` | `0x4FBA` | `3` (MCGA adapter — that session answered `4` at the adapter prompt) |
 | `w4FBC` | `0x4FBC` | `1` |
-| `a4FC4` (Y mask) | `0x4FC4` | `[0x0003, 0x0001, 0x0007, 0x0000]` (modes 0–3) |
-| `a4FCC` (X mask) | `0x4FCC` | `[0x01FC, 0x01FE, 0x01F8, 0x01FF]` |
+| `a4FC4` (X alignment mask) | `0x4FC4` | `[0x0003, 0x0001, 0x0007, 0x0000]` (modes 0–3) |
+| `a4FCC` (end-X mask) | `0x4FCC` | `[0x01FC, 0x01FE, 0x01F8, 0x01FF]` |
 | `a4FD4` (shift) | `0x4FD4` | `[0x0002, 0x0001, 0x0003]` (3 words only; mode 3 skips the shift) — live 2026-12-17 + static EXE bytes (`02 00 01 00 03 00` before `Alloc too big!`) agree; old `[2,0,1,0]` value was wrong |
 
 So the per-mode pixel-packing parameters are now known; the viewport system is fully
@@ -128,23 +231,17 @@ located at runtime.
 
 ### Screen Layout
 
-The game renders at **320×200 EGA** (VGA compatible mode 0x0E, 16 colors). The screen is divided vertically into two panels:
+The game renders at **320×200 EGA** (VGA-compatible BIOS mode 0x0D, 16 colors;
+live `bt_read_video_mode` = Mode 13 decimal / 0x0D). Verified geometry and
+memory layout are in **"Verified rendering model"** above; the old "80 px left
+panel / odd-even plane bank at +0x2000" notes here were wrong:
+- left panel occupies columns 0..12 = **104 px** (`13 × 8 px`);
+- right/map region is columns 13..39 = **27 bytes = 216 px** (`x=104..319`);
+- row stride is 40 bytes; 4 bit-planes share every offset, selected via VGA
+  GC read map select / sequencer map mask (not stored at plane*0x2000 in CPU
+  address space).
 
-| Panel | Width | Description |
-|-------|-------|-------------|
-| Left panel | **80px** (`0x50`) | Location graphic + action menu |
-| Right area | **240px** (320-80) | Main viewport (world map, local tiles, or text) |
-
-The 80px left panel width is a hardcoded constant (`0x50`) used across 7+ source files for viewport clipping (`fn207F_24D7`), text layout (`fn1E56_0388`), sprite rendering (`fn1F3D_0086`), and screen buffer addressing (`fn207F_245C`/`fn207F_24D7`).
-
-The EGA framebuffer uses a planar layout:
-- **4 bit-planes** (Blue=0, Green=1, Red=2, Intensity=3)
-- **40 bytes per plane per scanline** (320px / 8)
-- **Odd/even row interleaving**: even scanlines in bank 0, odd scanlines in bank 1, offset by `0x2000` (8192 bytes)
-- **Row-pair stride**: 80 bytes (0x50) per plane for two interleaved rows
-- **Total framebuffer**: ~32768 bytes (0x8000) for 4 planes, used via VGA ports `0x3C4`/`0x3CE` for plane selection
-
-### `w4FBA` (at segment `0x569E` offset `0x00FD`, via selector at `0x53A0`)
+### `w4FBA` (at `0x3858:0x4FBA`; selector table `DS:0x53A0` holds `0x3858`)
 
 **Boot-time graphics-adapter index, not a screen mode.** Checked by 60+ code paths
 across 8 code segments, always as a *read* — adapters 4-6 **do not exist**, only 0-3.
@@ -166,27 +263,36 @@ w4FBA after boot.** All dynamic viewport changes (combat mode, building entry,
 action menus) are handled by `w4FBC` and `tB764` plus direct painter calls instead.
 Live-verified constant `2` across a full session (EGA answer `3`).
 
-**Adapter-specific rendering parameters** (from `fn1F3D_03EB` lookup tables at `a4FC4[][w4FBA]`, `a4FCC[][w4FBA]`, `a4FD4[][w4FBA]`):
-- Adapter 0: left panel width = 80px, row stride = 0x0140 (320 bytes), line advance by 320
-- Adapter 1: left panel width = 80px, double pixel width
-- Adapter 2: composition buffer at 0xAC00, row stride = 40 text columns
-- Adapter 3: overlay with 0x0A00 stride (2560 = character row * 320 * 8), 8× pixel font
+**Adapter-specific rendering parameters** (`2CE1` sets `tB764`, usually equal
+to `w4FBA`; `24D7` dispatch and `03EB` masks/shift — see verified section):
+- Adapter 0: `tB764=0`, CGA 2-bpp path (B800), `a4FC4=3`, `a4FCC=0x1FC`, shift 2
+- Adapter 1: `tB764=1`, Tandy/4-plane path, `a4FC4=1`, `a4FCC=0x1FE`, shift 1
+- Adapter 2: `tB764=2`, EGA/VGA 320×200 4-plane path (A000/A400/A800/AC00),
+  `a4FC4=7`, `a4FCC=0x1F8`, shift 3
+- Adapter 3: `tB764=3`, 320-byte linear path (`a4FC4=0`, `a4FCC=0x1FF`, shift skipped)
 
-**Font glyph table (live-verified 2026-12-13):** 256 entries × 8 B, MSB-first, `(char & 0x7F) * 8`, at render-segment offset **`0xA661`** (read by all four `207F:21A8/2209/2251/22A5` blitters via `fn1F3D_00D5` dispatch). This boot render seg = `0x1DE9` (phys `0x1DE90+0xA661 = 0x284F1`; same seg the capture harness dumps staging/AC00 from — stable across two boots; Reko's `seg246C` is link-time). EXE file has zeros there (file `0x32121`) → **runtime-populated** (771/2048 nonzero live; classic IBM 8x8 shapes verified for A/B/0/space/M/e/J/R/C/:/H/S/p/7/$//-). Dump: `/mnt/data/opencode/font_table_live.bin` (vendored in `btech-c/testdata/`). Note: AC00 1bpp plane visualised live holds tile stripes, NOT text pixels — EGA text goes direct-to-VRAM via the 2251-style read-modify-write path (reko `UNBTECH_207F.c` `fn207F_2251` + `fn1F3D_00D5` dispatch; see `btech-c/src/font.h`).
+**Font glyph table (live-verified 2026-12-13):** 256 entries × 8 B, MSB-first, `(char & 0x7F) * 8`, at render-segment offset **`0xA661`** (read by all four `207F:21A8/2209/2251/22A5` blitters via `fn1F3D_00D5` dispatch). This boot render seg = `0x1DE9` (phys `0x1DE90+0xA661 = 0x284F1`; same seg the capture harness dumps staging/AC00 from — stable across two boots; Reko's `seg246C` is link-time). EXE file has zeros there (file `0x32121`) → **runtime-populated** (771/2048 nonzero live; classic IBM 8x8 shapes verified for A/B/0/space/M/e/J/R/C/:/H/S/p/7/$//-). Dump: `/mnt/data/opencode/font_table_live.bin` (vendored in `btech-c/testdata/`). Note: AC00 is the 4-plane map composition page (not 1-bpp; see verified model above), and text bypasses it — EGA text goes direct-to-VRAM via the 2251 write-mode-2 path (reko `UNBTECH_207F.c` `fn207F_2251` + `fn1F3D_00D5` dispatch; see `btech-c/src/font.h`).
 
 **Text path closed end-to-end (live CPU trap 2026-12-14, `00D5` entry linear `0x18C75`, found by live RAM search + disassembly-confirmed):** string far pointer arrives as 00D5 stack args `[BP+6]`=offset, `[BP+8]`=segment (`les BX,[BP-4]; inc; mov AL,ES:[BX]` advances per char; instance: `0x3858:0x5F34` = "Return to game"; also `3858:007E` "East", `3858:32DA` "C-Bills:" via the 03F5 probe). Position words `[BP+10]/[BP+0E]/[BP+0C]/[BP+0A]` (`[BP-10] = 0x140*[BP+0C]` row math, adapter-3 `0xA00` variant). w4FBA=2 live → 2251 blitter. Screenshot-measured colors: panel/menu text fg 15 white on bg 0; highlighted menu row fg 11 bright-yellow on bg 7 gray. Text BYPASSES the A000 chunky shadow (exhaustive per-(fg,bg) full-glyph search: zero matches) — direct-to-VRAM confirmed.
 
-### `w4FBC` — Secondary Viewport Flag (Combat/Building Panel Narrowing)
+### `w4FBC` — transition flag read only by `049D`'s CGA decode tail
 
-**Location**: Selector `0x53E8` (adjacent to `0x53A0` which holds w4FBA), offset `0x4FBC`. Stored as `uint16` but used as boolean (only values 0x00 and 0x01).
+**Location**: `0x3858:0x4FBC` (the selector word at `DS:0x53E8` also holds
+`0x3858`). Stored as `uint16`, values 0/1. Live EGA session value `1`.
 
-**Purpose**: Controls left-panel width narrowing. When `w4FBC != 0`, the left panel narrows from 80px (`0x50`) to 4px (`0x04`) in rendering functions like `fn1F3D_049D` (line 568). This is the MECHANISM used for combat mode, building interiors, and interactive menus — NOT a w4FBA change.
+**Verified code facts (2026-12-17):** exhaustive grep finds **only two reads**
+of `4FBC`, both in `fn1F3D_049D`:
+- `1F3D:04E0-04EC`: if `w4FBA==0`, choose decode width `0x50` (80) when
+  `w4FBC==0`, else `0x04` (4), passed to `0163`;
+- `1F3D:0513-0519`: if `w4FBC!=0`, call `01D7` (4-px strip decoder).
 
-**Set to 1 (`w4FBC = 0x01`)**: combat encounter start (`fn183B_000A`), combat flow (`fn0800`), combat dispatch (`fn1CD3`), building entry (`fn135D`), action menu (`fn1CD3`).
-
-**Cleared to 0 (`w4FBC = 0x00`)**: combat cleanup/end (`fn0800`), action menu exit (`fn0DAB`), building exit (`fn135D`), game mode transitions (`fn0800`, `fn1CD3`).
-
-**Key insight**: The original TECHNICAL_ANALYSIS.md incorrectly attributed combat/text transitions to w4FBA changes. Those were actually w4FBC toggles. When combat starts, w4FBC=1 narrows the left panel to 4px (hiding the animation graphic), and the combat HUD text is drawn there alongside the expanded right-panel viewport.
+Writers: combat start/flow/dispatch, building entry/exit, menus, mode
+transitions (083B/0DAB/135D/1467/1CD3/0800). It **does not** remap the left
+panel width in general: the live EGA screen had `w4FBC=1` with a 104-px left
+panel. The old claim "w4FBC narrows the left panel 80px→4px across 7+
+rendering functions" conflated the CGA `0163` decode width with screen
+geometry. The gameplay meaning of the flag (CGA border/asset strip width) is
+open.
 
 ### Border Drawing System
 
@@ -196,7 +302,7 @@ Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations a
    - `tB764 == 0`: standard frame, 0x1A offset, 54-byte tiles, 100-row loop
    - `tB764 != 0`: wide frame, 0x34 offset, 108-byte tiles, 50-row loop, 4 side-panel sections
 2. **Narrow border** (`fn207F_1D3A`, adapter 3 — MCGA): left side border only, 200 rows × 27 words via `SEQ(al, al) & 0x0FF0` nibble expansion (~27 character columns).
-3. **Text overlay border** (`fn207F_245C`, adapter 2 — EGA/VGA): args `(0x00, 0xAC00, 0x00, 0xA000, 0x0D, 0x00, 0x1B, 200)` — 13-column text strip in the left panel (building-name display).
+3. **Right-region commit** (`fn207F_245C`, adapter 2 — EGA/VGA): args `(0x00, 0xAC00, 0x00, 0xA000, 0x0D, 0x00, 0x1B, 200)` — copies AC00 cols 13..39 (27 bytes = 216 px) into A000 (the map viewport region; not a left-panel text strip).
 
 > **r2 triple-verified 2026-12-11** (Reko ASM + r2 `agf`/`pdc` + Ghidra `pdg` all agree byte-for-byte).
 > File offsets: dispatch entry `0x1AE93` (r2 `0x17a93`, `fcn.00017a93`, 71 bytes);
@@ -320,12 +426,16 @@ consumer is the C-code port, not further RE.
 they take the VGA painters (`1C83`/`1BDF`/`1B71`). Live trap at `1AA8` entry
 (`0x1BA68`): `DH=0xAC`, `BX=0x867`, `DI=0x167`.
 
-**The composition buffer is segment `0xAC00`: a 1-bpp plane, 40 B/row × 200 rows**
-(`ac00-composition-plane0.png` — top band, buildings, roads, separator all legible
-as 1-bit pixels; planes 1–3 at `+0x2000` read all-zero). Dumping `0xAC00` 8 KB
+**CORRECTED 2026-12-17 — `AC00` is a 4-plane composition page, not a 1-bpp
+plane.** Live plane-select dumps (`GC[4]=0..3`) show all four planes populated
+at the same offset; recombining them yields the full-colour map
+(`/mnt/data/opencode/viewport-live/page3_AC00.png`). The old "planes 1–3 at
+`+0x2000` read all-zero" came from reading only the selected VGA plane. The
+commit `24D7` is a 4-plane latch copy using write mode 1 (`GC=0x0105`), not a
+1-bpp->linear expansion. See "Verified rendering model" above. Dumping `0xAC00` 8 KB
 before/after an arrow-scroll shows ~3.8 KB change; the change map
 (`ac00-scroll-diff.png`) covers exactly the scrolled region — i.e. **arrows
-recompose the tile grid into `AC00` plane 0 via the `18EF→1AA8→1C83` path**
+recompose the tile grid into `AC00` (4 planes; the earlier diff read only the selected read-map plane) via the `18EF→1AA8→1C83` path**
 (`SI=(DH×32)` into the `0xA400` device-resident tile table, 16 stride-2 rows,
 `DI+=0x28`/row). VGA painter `1C83` flags: `+0x10`/`+1` by `[0A451]/[0A450]`;
 table seg `0xA400` (MCP writes rejected as read-only/device memory — plausibly EMS).
@@ -387,10 +497,14 @@ but unproven and not pursued — no action unless it recurs. Normal path stands 
 Next: `1C83` call multiplicity per tile — runs per main-loop spin (zero-input
 trip confirms; ES=0xAC00 consistent across trips, DX=tile prop varies), but
 per-tile call count unknown (no trip counter available; manual re-trip is
-1/insn-stream). Lead: `1C83` programs `out 0x3CE,0x0105` itself (r2 pdc) —
-decode that GC programming to see which plane(s) each call writes; planes 1–3
-still homeless (`AC00+0x2000` zero, render seg noise, `B800` invisible in EGA).
-`0xA400` runtime mapping; composer table population (combat/E4 staging).
+1/insn-stream). **Resolved 2026-12-17:** `1C83/1BDF/1B71` read the tile atlas
+from `DS=0xA400` and write `ES=AC00`; all four AC00 planes are populated (live
+plane-select dump), and `18EF` programs GC write mode 2 + bit mask 0
+(`GC[5]=0x02`, `GC[8]=0x00`) so the `movsb` source reads load latches and the
+mask-0 writes copy all four planes. The earlier "planes 1–3 homeless" claim
+was an artifact of reading only the selected VGA plane. Open: exact per-tile
+call count and `A400` load/expansion writer chain; composer table population
+(combat/E4 staging).
 
 ### The commit blit — CLOSED 2026-12-11: `fn207F_24D7` row loop, caught live
 
@@ -412,11 +526,13 @@ unconditionally, so on EGA every frame recomposes nothing but re-commits the
 repaint. **Byte-proof:** simultaneous paused dumps show `AC00[0:8K]` cols 13–39
 == `A000[0:8K]` cols 13–39 at **5400/5400 identical** (cols 0–12 differ: the
 left-panel strip is separate/static) — the commit is a literal 1:1 copy of the
-composed strip into visible VRAM. Still open: where planes 1–3 / color come from
-(`AC00+0x2000` and render seg read noise-only; `B800` writes proven but invisible
-in EGA; GC set/reset programming present in the loop setup — likely multi-pass
-plane writes or set/reset expansion; the rebuild draws true color so EGA plane
-exactness is not rebuild-blocking).
+composed strip into visible VRAM. **Closed 2026-12-17:** planes 1–3 are present at the same AC00 offset and
+selected through the VGA plane registers; all four planes are copied by the
+mode-2 write-mode-1 latch blit (`GC=0x0105`) and the live plane-select dump
+reconstructs the screenshot exactly (64000/64000). The earlier 5400/5400 byte
+comparison compared only the selected read plane; the commit is nevertheless
+confirmed as a 4-plane copy by the register/latch mechanism and full-plane
+recombination. `B800` remains the CGA-only path (invisible in EGA).
 
 ### Main Game Loop — canonical: [`main-loop.md`](main-loop.md)
 
@@ -430,28 +546,46 @@ via `18EF`, SPACE opens the action menu (`0800:2C50`).
 
 ### Screen Composition Pipeline (3 passes)
 
-1. **Pass 1 — Right panel content** (`fn207F_18EF`): world-map tiles (64 centered on cursor), local tiles, or text. Reads tile property from seg `246C +0x7AD[tile_index]`; renders a 13×12 grid (`fn207F_1AA8`/`1ACE`/`1AF4`); world-map fog at `0xCB0C`/`0xCAFC`/`0xCB1C`.
-2. **Pass 2 — Left panel border + graphic** (`fn1F3D_06C3`): full border `fn207F_1CB8` (0x32 rows × 0x6C bytes; `tB764==0` 100×54, else 50×108 with 4 side-panel sections), narrow border `fn207F_1D3A`, or text overlay `fn207F_245C`; location graphic via segment 135D.
-3. **Pass 3 — Text/menu overlay** (`fn1E56_03F5`): action menu + dialogue on top; VGA write mode 2 (`out 0x03CE/0x03C4`); adapter-dependent char widths (1×/2×/8×); positioned on the left panel's 10-column grid.
+1. **Pass 1 — Map composition** (`fn207F_18EF`): 13×12 grid of 16×16 tiles
+   composed into the 4-plane `AC00` page using atlas `A400`
+   (`fn207F_1AA8/1ACE/1AF4` → `1C83/1BDF/1B71`); tile property byte at
+   render-seg `0x7AD[tile_index]`. Object/entity layer `0800:2A93` may paint
+   through `0377`/`28EB` (all-zero on the peaceful start map).
+2. **Pass 2 — Commit / border** (`fn1F3D_06C3`): adapter 2 calls
+   `245C(0,AC00,0,A000,0x0D,0,0x1B,200)` to copy the 27-byte right region to
+   the visible framebuffer; adapters 0/1 call `1CB8` (CGA border to B800),
+   adapter 3 calls `1D3A`. Loaded images (`A800` page) are committed through
+   `1F3D:0086` → `245C`.
+3. **Pass 3 — Text/menu overlay** (`fn1E56_03F5` → `1F3D:00D5` →
+   `2251` for adapter 2): writes glyphs directly into `A000` with GC write
+   mode 2, bypassing `AC00`; colors/positions in `1E56` window tables and
+   `B772/B773/B775/B776`.
 
 ### Viewport Clipping (`fn207F_24D7`)
 
-Core EGA framebuffer blitter, 4 cases by `tB764` (seg 246C rendering-config struct). No standalone viewport-dimension-config function exists (`fn207F_1B80` does **not** exist — earlier references were wrong).
+Core framebuffer blitter with 4 cases by `tB764` (render-seg 0x1DE9 config).
+No standalone viewport-dimension-config function exists (`fn207F_1B80` does
+**not** exist — earlier references were wrong). Verified 2026-12-17:
 
-| `tB764` | Mode | Width | Framebuffer | Stride | Details |
-|---------|------|-------|-------------|--------|---------|
-| `0x00` | CGA/Herc | 0x50 (80) | `0xB800` | 0x28 (40) | 2-bit pixels, odd/even 0x2000 plane shift, parity interleave |
-| `0x02` | VGA text | 0x28 (40) | `0xAC00`→`0xA000` | 0x28 (40) | Linear, `out 0x03CE, 0x0105` write mode 2, no planar |
-| `0x01` | EGA planar | 0xA0 (160) | `0xA000` | 0x28 (40) | 4-bit planar interleave (`bx = row & 0x03`) |
-| default | Full frame | 0x140 (320) | `0xA000` | 0x0140 | Linear full-width copy |
+| `tB764` | Mode | Limit | Target | Stride | Details |
+|---------|------|-------|--------|--------|---------|
+| `0x00` | CGA 2-bpp | 0x50 (80) | `0xB800` | 0x28 | row/parity split at 0x2000; CGA path |
+| `0x01` | Tandy/4-plane | 0xA0 (160) | `0xA000`/plane path | 0x2000 plane step | `rep movsw`; 4-row mod engine |
+| `0x02` | **EGA/VGA 320×200×16** | 0x28 (40) × 0xC8 (200) | `AC00`→`A000` | 0x28 | `GC[5]=0x01` = write mode 1 (latch copy), `rep movsb`; live-verified |
+| else (`0x03`) | 320-byte linear | 0x140 (320) × 0xC8 | `0xA000` | 0x140 | `rep movsw`; 320×200 8-bit path; not proven "mode X" |
 
-**VGA Pixel Writer (`fn207F_275C`)** — 4 sub-modes by `tB764`: `0x00` CGA `0xB800` 2-byte stride; `0x02` VGA planar `0xA000` (plane sequencing via `0x03C4`); `0x03` VGA mode X `0xA000` stride `0x0A00` (nibble-replicated); default `0xB800` text (2-pass, 4 attribute bytes/cell).
+**`fn207F_275C` (pixel/line writer)** has mode-specific branches (`tB764=2`
+uses GC write mode 2 `0x0205`; other modes use B800/A000 paths; one branch
+computes `y*0xA00`). Full semantics of each sub-mode remain open.
 
-**`fn207F_245C` (text-overlay wrapper)** sets blitter context (`tB78A-B79C`) with format-dependent scaling (`tB764`: 0x02 ×1 / 0x00 ×2 / 0x01 ×4 / 0x03 ×8) then calls `fn207F_24D7(0x246C)`.
+**`fn207F_245C` (blitter-context wrapper)** stores the 8 args into
+`B78A..B79C` (srcOff, srcSeg, dstOff, dstSeg, srcX, srcY, width, height) with
+mode-dependent scaling (`tB764`: mode2 ×1, mode0 ×2, mode1 ×4, mode3 ×8) and
+calls `24D7`.
 
 ### Animation System (segment 135D)
 
-4-function dispatch for left-panel location graphics: `DISP` (`fn135D_0004+0x0000`), `LOAD` (`+0x0010`), `INIT` (`+0x0020`), `CLEAR` (`+0x0030`). Called from BLD building entry (`fn0FDC_0008`) to render the location portrait in the 80px clip region at the top of the left panel.
+4-function dispatch for left-panel location graphics: `DISP` (`fn135D_0004+0x0000`), `LOAD` (`+0x0010`), `INIT` (`+0x0020`), `CLEAR` (`+0x0030`). Called from BLD building entry (`fn0FDC_0008`) to render the location portrait in the left-panel clip region at the top of the left panel (13-column / 104 px layout; see verified model).
 
 ### Building-interior render
 
@@ -469,17 +603,24 @@ Core EGA framebuffer blitter, 4 cases by `tB764` (seg 246C rendering-config stru
 
 ### Image Rendering Pipeline
 
-**1. Nibble-packed (internal working buffer)**: each byte = 2 pixels (4-bit EGA index 0–15); 320×200 = 32000 bytes.
-**2. EGA planar (VGA framebuffer)**: even scanline at `A000:0000 + (Y/2)*40 + plane*0x2000`, odd at `A000:2000 + …`; 4 planes × 40 bytes/scanline; plane stride `0x2000`.
+**1. Nibble-packed staging (`1DE9:244B`, 32000 B)**: each byte = 2 pixels (4-bit
+index 0–15).
+**2. EGA planar pages (VRAM)**: 4 planes share each aperture offset; each page
+is 40 B/row × 200 rows = `0x2000` per plane (8 KB). Pages: `A000` visible,
+`A400` 16×16 tile atlas, `A800` staged image, `AC00` map composition. Read
+plane via GC[4] (Read Map Select), write via sequencer map mask / write modes.
+**3. Conversion**: `207F:0260` expands nibble-packed `0x1F40` bytes into a
+4-plane page (`A800`) using GC write mode 2 + bit-mask/set-reset; `207F:0A9F`
+writes a planar tile/row into `A400`; `245C`/`24D7` copy 4-plane rects
+between VRAM pages (write mode 1 latch copy for adapter 2).
 
-**Conversion**: nibble-packed (32KB) → VGA write mode 2 → EGA planar
-(`fn207F_24D7` case 0x00 → 80px left panel; case 0x02 → 40-column text, linear).
-
-**Asset pipeline**: `CMP/ICN` (2-byte LE size + 1-byte format) → RLE decompress (Format01 row-major / Format02 column-major) → nibble-packed → `fn207F_28A8` (128-byte tile memcpy) → `fn207F_24D7` viewport blit → `fn207F_275C` pixel writer.
+**Asset pipeline**: `CMP/ICN` (2-byte LE size + 1-byte format) → RLE decompress
+(`22F8` row-major / `2368` column-major) → nibble-packed staging `244B` →
+`0260` → `A800` → `0086` → `245C` → `24D7` → visible `A000`.
 
 ### Known gaps (rendering)
 
-- `tB764 == 0x03` (VGA mode X, stride 0x0A00) — used in combat/stat screens? Only referenced in `fn207F_275C`.
+- `tB764 == 0x03` — linear 320-byte-row/blitter branches; the old "VGA mode X" label is unverified. `0xA00` appears in some `275C`/font-scaled paths; full decode open.
 - `w3988` animation guard (what sets it / when animation pauses).
 - `w37FE` text-mode flag semantics.
 - Exact stats/combat screen layout (adapter-indexed 0+2+3 painter paths observed, no adapters 4+).
@@ -674,4 +815,4 @@ Small items that were condensed during the move; kept here so nothing is lost:
 - **Arrow handler disabled check**: nested `fn0800_1C12` inside `fn0800_218F`.
 - **Startup keycode alias**: the raw key `1`–`4` is temporarily stored at `t4FBA` before the `-= 0x31`
   normalisation to `w4FBA`.
-- **Adapter-2 (EGA) text render**: 8-wide character grid to `0xAC00` via `fn207F_0377`.
+- **Adapter-2 (EGA) text render**: `1E56:03F5` → `1F3D:00D5` → `2251` writes 8×8 font glyphs directly into `A000`; `0377` is an optional object/tile blitter, not the text renderer.

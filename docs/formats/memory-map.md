@@ -22,7 +22,7 @@ story `0xC724` / unit `0xC614` slots, flags `0xD450`), `0x3858` = UI/viewport st
 This is why "DS:0x..." entries below may actually live in the game-state segment. See
 `docs/UNVERIFIED_DISCOVERIES.md` §6.
 
-**EXE Entry Point**: `0x187F:0x2D82` (linear `0x1B572`), but the earlier CONTEXT.md analysis states `19EF:2D82` — the difference of `0x170` is the runtime load segment base.
+**EXE Entry Point**: `0x187F:0x2D82` (file entry; earlier CONTEXT.md wrote Reko pseudo-label `19EF:2D82`). Runtime load base is `0x017D` (link segment + `0x17D`); `runtime_phys = file - 0x1C30` (`file = runtime_phys + 0x1C30`). The old "difference `0x170` is the load base" note was wrong.
 
 ## Spice86 Runtime Segment Mapping
 
@@ -242,8 +242,8 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
 | `0x4FBA` | 2 | `w4FBA` | **Boot adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — write-only at boot, never a screen mode |
-| `0x4FBC` | 2 | `t4FBC` | Related to w4FBA |
-| `0x4FBE` | 2 | `t4FBE` | Related to w4FBA |
+| `0x4FBC` | 2 | `w4FBC` | Transition flag 0/1; **read only** in `1F3D:049D` (CGA `w4FBA==0`: `0163` width `0x50` vs `0x04`, optional `01D7`). Written at combat/building/menu transitions; live EGA `w4FBC=1` still shows 104-px left panel (not a global panel-width switch) — see [`../engine/viewport.md`](../engine/viewport.md) |
+| `0x4FBE` | 2 | `t4FBE` | Unknown adjacent word |
 | `0x4FB8` | 2 | `t4FB8` | UI word |
 | `0x52D6` | ! | `t52D6` | Weapon/data pointer |
 | `0x52E5` | ! | `t52E5` | Weapon/data pointer |
@@ -288,7 +288,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x5636` | 2 | `t5636` | Data segment pointer |
 | `0x5638` | 2 | `t5638` | Data segment pointer |
 | `0x5642` | 2 | `t5642` | Data segment pointer |
-| `0x569E` | 2 | `t569E` | **Primary data segment** (contains w4FBA at offset 0x00FD) |
+| `0x569E` | 2 | `t569E` | Selector word holding the **game-state segment** (`0x2A0F` live). Not a data segment itself; `w4FBA` is at `0x3858:0x4FBA` |
 | `0x56A2` | 2 | `ptr56A2` | Data pointer |
 | `0x56A4` | 2 | `t56A4` | Data pointer |
 | `0x56A6` | 2 | `t56A6` | Data pointer |
@@ -362,7 +362,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
-| `0xB764` | 2 | `tB764` | **Pixel format flag** (0x00=CGA 0xB800, 0x02=VGA text 0xAC00, 0x03=VGA mode X 0xA000 stride 0x0A00, default=EGA planar 0xA000) |
+| `0xB764` | 2 | `tB764` | **Render-mode word** set only by `207F:2CE1` (`0DAB:0C8F` copies `w4FBA` into it; live EGA `tB764=2`). `0`=CGA 2-bpp B800 path; `1`=Tandy/4-plane path; **`2`=EGA/VGA 320×200 4-plane** (A000 visible, AC00 composition, A400 tile atlas, A800 staged image); `3`=320-byte-row linear copy path. See [`../engine/viewport.md`](../engine/viewport.md) |
 
 ### 10. WORLD MAP VISIBILITY
 
@@ -539,20 +539,22 @@ These represent code sections within the main code segment, as labeled by Reko:
 
 | Address | Size | Description |
 |---------|------|-------------|
-| `A000:0000` | 64000 | EGA/VGA framebuffer (Mode 13h / Mode X planar) |
-| `A000:(Y/2)*40 + plane*0x2000` | 40 bytes | Scanline Y even, plane P (Blue=0, Green=1, Red=2, Intensity=3) |
-| `A000:2000+(Y/2)*40 + plane*0x2000` | 40 bytes | Scanline Y odd, plane P |
-| `B800:0000` | 32768 | CGA/compatible text framebuffer |
-| `AC00:0000` | — | VGA text framebuffer (VGA text mode) |
+| `A000:0000` (phys `0xA0000`, aperture `0x0000`) | 0x2000/plane | **Visible framebuffer** (320×200 4-bit, 4 bit-planes sharing every offset, row stride 40 B; live plane-select dump matches screenshot 64000/64000) |
+| `A400:0000` (aperture `0x4000`) | 0x2000/plane | **Tile atlas**: 256 × 16×16 px × 4 bpp (32 B/tile/plane); read by `1B71/1BDF/1C83` via `DS=A400` |
+| `A800:0000` (aperture `0x8000`) | 0x2000/plane | **Staged 4-plane image page**: `0260` expands nibble staging `1DE9:244B` into it; `1F3D:0086` blits it to `A000` via `245C` |
+| `AC00:0000` (aperture `0xC000`) | 0x2000/plane | **Map composition page** (4 planes): `207F:18EF` composes the 13×12 tile viewport; `1F3D:06C3` → `245C` commits cols 13..39 to `A000` |
+| `B800:0000` | 32768 | CGA/text-mode path (not visible in EGA mode 0Dh) |
 
-**NERVE.CENTER memory**: Located at `0x569E` segment (stored in `t569E` pointer). Contains `w4FBA` at offset `0x00FD` within this segment.
+The 4 planes are selected via VGA Graphics Controller index 4 (Read Map Select) / sequencer map mask; they are **not** at `+0x2000` offsets in the CPU address space. Old "AC00 1-bpp plane / planes 1–3 zero" and odd/even `plane*0x2000` notes came from reading only the selected plane (corrected live 2026-12-17).
+
+**`0x569E` selector**: the word at `DS:0x569E` holds the game-state segment (`0x2A0F` live), not a struct containing `w4FBA`. `w4FBA` lives at `0x3858:0x4FBA`.
 
 ## Tile Buffer Layout (Segment 0x3092)
 
 | Field | Description |
 |-------|-------------|
 | `4100 tiles × 128 bytes` | Tile animation buffer (3 pages, page select by `w5800` counter 0-1-2-0) |
-| Source offset formula | `(w5800 << 7) + 0xD58A` (or `54658` depending on context) |
+| Source offset formula | `(w5800 << 7) + 0xD582` (54658 decimal; `0800.asm` uses `0D582h`; old `D58A` was a typo) |
 | Copy function | `fn207F_28A8` — 128-byte memcpy |
 | Animation guard | `w3988` flag — when set, animation page swaps are paused |
 
@@ -626,13 +628,17 @@ plays them on demand via a **single generic player**. Full detail: [`../combat-s
 | `1000:AC12` | `1000:C312` | per-frame decoder (one call = one `0xF20` byte frame; big-endian extended run; `xor es:[di],al`) |
 | `19EF:23EC` | | decoder wrapper (sets `DS=0x1DDC`, `DI`, `ES`; jumps into the loop) |
 | `0170:1AFD` | | decode **one** frame + blit (reads the ANM source far pointer from `[0x53C2]:0x64`/`0x66`) |
-| `19EF:24D7` | (`207F:24D7`) | panel blit (case 0 → 80 px left panel) |
+| `19EF:24D7` | (`207F:24D7`) | framebuffer blitter, 4 `tB764` cases (mode 2 = 4-plane latch copy AC00→A000) |
 
 | Location | Description |
 |----------|-------------|
-| `DS:0xB78A` | decoder source base (return-value reference) |
-| `DS:0xB78C` | decoder source **segment** (set to `0x1DDC`) |
-| `DS:0xB78E`,`0x790`,`0x792`,`0x794` | player params (dest offset/seg, size, mode) |
+| `DS:0xB78A` | blitter source offset (`245C` arg 1) |
+| `DS:0xB78C` | blitter source **segment** |
+| `DS:0xB78E` | blitter destination offset |
+| `DS:0xB790` | blitter destination segment |
+| `DS:0xB792` / `0xB794` | source X / source Y (scaled per mode by `245C`) |
+| `DS:0xB79A` / `0xB79C` | clip width / height (`24D7` clamps to mode max, e.g. 0x28×0xC8 in mode 2) |
+| `DS:0xB79E` | source row stride (used by `28EB`) |
 | `DS:0x53FE` | segment of the **filename buffer** (`0xA800`); `ES:[0x12]` = `'O'` |
 | `DS:0x53C2` | segment of the **ANM decode workspace**; `+0x64`/`+0x66` = ANM source far pointer |
 | `DS:0x53C4` | segment; `+0xE48A` = frame-loop stop flag |
@@ -816,7 +822,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `207F:17C5` | fn207F_17C5 — Move cursor RIGHT |
 | `207F:1314` | fn207F_1314 — Set cursor position |
 | `207F:1DF8` | fn207F_1DF8 — Calculate tile index from cursor |
-| `207F:1B80` | fn207F_1B80 — Configure viewport dimensions |
+| — | `fn207F_1B80` does **not** exist (older misattribution; no standalone viewport-config function) |
 | `207F:1A97` | fn207F_1A97 — Apply clipping to coordinates |
 | `207F:28A8` | fn207F_28A8 — 128-byte memcpy for tile animation |
 | `207F:28EB` | fn207F_28EB — Tile blit to framebuffer |
@@ -1052,8 +1058,8 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `DS:0x5460` | `ptr5460` | `→0x2A0F` | selector for the building slot→index table at `+0x4602` (16 bytes) |
 | `DS:0x55D4` | `ptr55D4` | `→bC620` | Special encounter flag |
 | `DS:0x5582`-`0x559C` | various | — | LS segment pointers for LoS checks |
-| `DS:0x569E` | `ptr569E` | struct Eq_80552 | Main game state struct (w4FBA, shop data, etc.) |
-| `DS:0x53A0` | `ptr53A0` | `→w4FBA` | Selector for w4FBA |
+| `DS:0x569E` | `ptr569E` | selector word | Holds game-state segment `0x2A0F` |
+| `DS:0x53A0` | `ptr53A0` | selector word | Holds UI/viewport segment `0x3858` (where `w4FBA` lives at `+0x4FBA`); `53A2→1DE9`, `53A4/53A6→2A0F`, `5408→3858` |
 
 ---
 
@@ -1104,7 +1110,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `w0152` | `0x0152` | uint16 | Game loop exit flag (0=running) |
 | `w014A` | `0x014A` | uint16 | Screen refresh needed flag |
 | `w01A8` | `0x01A8` | uint16 | BLD force processing flag |
-| `w4FBA` | `0x569E:0x00FD` | uint16 | Boot adapter index (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — write-only at boot |
+| `w4FBA` | `0x3858:0x4FBA` | uint16 | Boot adapter index (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — written only at boot; live EGA=2 |
 | `wE484` | — | uint16 | Story action complete flag (set by property 0x20 when cap reached) |
 | `wD55C` | — | uint16 | Text processing break flag |
 | `w3988` | — | uint16 | Animation page swap guard flag |
@@ -1357,7 +1363,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `3EDB:32F0` | string | "They're trying to actually kill you!" text |
 | `0xCC30` at segment 3000 | string[] | BLD filename list |
 | `0x33FC` | BLD index | Encounter narration BLD script index |
-| `0x569E` segment | struct Eq_80552 | Main game state struct |
+| `0x569E` selector word | — | Holds game-state segment `0x2A0F` |
 | `0x394C` | segment | BLD index translation handler segment |
 
 ---
@@ -1399,9 +1405,9 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 
 | Eq Name | UNBTECH.h Line | Description |
 |---------|----------------|-------------|
-| `Eq_57354` | — | Main game state struct (contains w4FBA, story state) |
+| `Eq_57354` | — | Main game state struct (story state; `w4FBA` lives in UI segment `0x3858`, not here) |
 | `Eq_107947` | — | Per-story-slot struct (stride 0x7D = 125 bytes, aC744[]) |
-| `Eq_80552` | — | Segment 0x569E struct (shop, credits, UI state) |
+| `Eq_80552` | — | Game-state segment `0x2A0F` struct (shop, credits, UI state) |
 | `Eq_49571` | UNBTECH.h:54256 | Story slot segment reference |
 | `Eq_107547` | UNBTECH.h:685747 | Story slot segment reference |
 | `Eq_107577` | UNBTECH.h:685781 | Unit slot struct reference (stride 0x11) |

@@ -62,7 +62,7 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
   │
   ├─► BLD script encounter: action menu at 0D27, "fight" choice sets w4FBC = 1
   │
-  ├─► Narrow left panel via w4FBC = 1 (from 80px→4px), w4FBA unchanged
+  ├─► Sets w4FBC = 1 (transition flag; read only in 1F3D:049D's CGA decode tail), w4FBA unchanged
   │
   ├─► COMBAT HANDLER (ghidra_guess_1000_458C_1458C @ 0x1458C)
   │     │
@@ -133,7 +133,7 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
      │     │     │
      │     │     └─► POST-FIRE: call unknown_19EF_1DF8_1BCE8 (cleanup)
   │     │
-    │     └─► EXIT: loop termination → w4FBC = 0 (restore 80px panel), story state update
+    │     └─► EXIT: loop termination → w4FBC = 0, story state update
     │         bD330 set to 0x7F to reduce re-encounter probability
    │
    └─► Return to world map
@@ -1310,10 +1310,11 @@ Handles state cleanup after a unit completes its fire phase:
 > **Corrected (2026-09-28, refined 2026-12-11).** Earlier this section presented `w4FBA` as the "combat state machine".
 > That is wrong: **`w4FBA` is the boot-time graphics-adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA),
 > written only in the `0D27` boot chain and never during gameplay. The
-> actual dynamic screen change for combat is **`w4FBC`** (left panel narrows `80px → 4px`), and the
+> transition flag set during combat is **`w4FBC`** (read only in `1F3D:049D`'s CGA
+> decode tail; it does not globally narrow the left panel in EGA mode), and the
 > actual combat **phase** machine is §1 / `CombatManager`.
 
-- **Screen change on entering combat**: `w4FBC` narrow panel → [`engine/viewport.md`](engine/viewport.md).
+- **Screen change on entering combat**: `w4FBC` transition flag (meaning open; see [`engine/viewport.md`](engine/viewport.md)).
 - **Combat phases / state**: §1 Overall Combat Flow, §7 damage pipeline, §13 data structures.
 - **Story-driven encounters** (props `0x1F` citadel attack, `0x20` multi-step): canonical in
   [`story/story-system.md`](story/story-system.md) §17.5–§17.6.

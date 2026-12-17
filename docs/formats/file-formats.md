@@ -56,7 +56,7 @@ Files: BTTITLE, INFOCOM, ENDMECH, BTSTATS, MECHSHAP, BTBORDER.
   display, save, demo).
 - **Pinned 2026-11-04 (E3/E4):** the ICN loader is `fn1F3D_063B` (dst `246C:244B` +
   `1F3D:049D` blit of `3092:4614`): **DESTRUCT.ICN** (DS `0x5AE`) ← `fn0800_2DA8`
-  (overview/SPACE path, narrow-panel `w4FBC=1`; exact menu trigger OPEN);
+  (overview/SPACE path; `w4FBC` transition flag; exact menu trigger OPEN);
   **ANIMATE.ICN** (DS `0x5BB`) ← `fn0800_320B` → falls into **`fn0800_4621`, which
   loads BTTLTECH.ICN** (DS `0x0A9A`) — the `0800:50C8` boot chain, i.e. the animated
   title screen (ANIMATE frames + BTTLTECH tiles). **MAP15.MTP** (DS `0x235D`, star

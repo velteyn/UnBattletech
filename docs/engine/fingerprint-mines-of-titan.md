@@ -42,31 +42,37 @@ engine **code** (all in the rendering segment **207F**):
 
 | Routine | Evidence | Role |
 |---------|----------|------|
-| VGA write-mode-2 blitter — `UNBTECH 0x1BF0C` ↔ `TITAN 0x37EA` (Reko `fn207F_0313` family) | `mov dx,0x3CE; mov ax,0x0205; out dx,ax` (GC mode 5 = **write mode 2**), `mov ax,8; out dx,ax` (bit-mask 0), stride `0x140`=320, `DS=0xA800` | Mode-13h sprite/tile blitter |
+| Planar → chunky 8×8 cell reader — `UNBTECH 0x1BF0C` ↔ `TITAN 0x37EA` (Reko `fn207F_0313` family) | `mov dx,0x3CE; mov ax,0x0205; out dx,ax` (GC[5]=4-byte pair: mode data 0x02), `mov ax,8; out dx,ax` (GC[8]=0); then loops GC[4]=0..3 (read map select), `mov al,[si]; stosb` ×4 per row, 8 rows, source `DS=0xA800`, row source step 0x28, index stride 0x140=320 | 4-plane VGA/EGA → chunky cell extractor (live BattleTech runs EGA mode 0Dh planar, 320×200×16; live plane-select dump matches screenshot exactly) |
 | 2-bit mask expansion — `UNBTECH 0x1C633` ↔ `TITAN 0x36C8` (Reko `207F:0A49`) | `mov dx,0xF00F`, masks `0xC0/0x30/0x0C/0x03`, `not al; stosb` | Write-mode-2 pixel plot |
 | Framebuffer scroll — `UNBTECH 0x1BDD0` ↔ `TITAN 0x3778` | `add si,0x3E40; add di,0x7C80; rep movsw; sub si,0x80; sub di,0xC0` | Video page scroll |
 
-**Conclusion**: the shared Westwood renderer is **VGA mode-13h (320×200) with write-mode-2
-pixel plotting**, implemented in segment `207F`. This is the first confirmed shared engine
-subsystem (subsystem C, "Rendering/viewport") and a concrete anchor for the function map.
+**Conclusion**: the shared Westwood graphics core in segment `207F` performs **VGA/EGA
+planar 4-plane operations** (read-map-select plane extraction, write-mode-2/set-reset
+programming, 2-bit mask expansion, 320-byte-row/page scroll) plus text/tokenizer
+routines. It is not evidence that BattleTech itself runs VGA mode 13h: the live EGA
+session is BIOS mode 0Dh (320×200, 16-colour, 4 planes). The exact adapter uses in
+TITAN are separate; the shared code is the planar/bitmap primitive layer.
 
 ## Function map (first pass)
 
-File↔runtime mapping for BattleTech (verified against Reko `fn207F_0313`):
+File↔runtime mapping for BattleTech (verified 2026-12-17; bytes-first, Reko pseudo
+labels are not a uniform linear map):
 
 ```
-runtime_linear = 0x8000 + (file_offset - 0x3400)      # program loads at segment 0x800
+runtime_phys = file_offset - 0x1C30      # file = runtime_phys + 0x1C30
+# e.g. fn1F3D_06C3 file 0x1AE93 -> runtime linear 0x19263
+# Reko label 1F3D:06C3 linear 0x1FA93 -> runtime 0x19263 (= reko_linear - 0x6830)
 ```
 
 | BattleTech runtime | Content | Shared with TITAN |
 |--------------------|---------|-------------------|
-| `207F:0313` (`fn207F_0313`) | VGA write-mode-2 blitter | ✓ |
+| `207F:0313` (`fn207F_0313`) | planar 4-plane → chunky cell reader (GC read map select 0..3) | ✓ |
 | `207F:0A47` | 2-bit mask expansion (`0xF00F`) | ✓ |
 | ~`207F` | framebuffer scroll (`rep movsw`) | ✓ |
 | ~`2385` region (~4 KB) | **text tokenizer** (`cmp al,20h/09h/0Dh/22h/5Ch`) + EGA expansion tables + string tables | ✓ |
 | ~`3ED9–0x444D` | further shared code/data | ✓ |
 
-So the shared engine module bundles the **VGA mode-13h renderer** and the
+So the shared engine module bundles the **planar EGA/VGA bitmap primitives** and the
 **text/tokenizer + colour-table** code, all in/around segment `207F`. The largest single
 shared block is data (tables), the code matches are the renderer and text routines.
 

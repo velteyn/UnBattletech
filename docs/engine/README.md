@@ -33,9 +33,9 @@ more reliable than reverse-engineering each game's quirks in isolation.
 
 | # | Subsystem | Key questions | Existing clues |
 |---|-----------|---------------|----------------|
-| A | **Memory model / startup** | PSP/segment layout; **which segment holds game state (DS `0x1DE9` vs ES `0x2A0F`)**; protection screen; mode selection | `context.md` §1/§3; UNVERIFIED §6 |
+| A | **Memory model / startup** | PSP/segment layout; segment roles (resolved: UI/viewport `0x3858`, render/config `0x1DE9`, game state `0x2A0F`; selector table `DS:0x53A0`); protection screen; mode selection | `context.md` §1/§3; UNVERIFIED §6; `viewport.md` verified model |
 | B | **Resource system** | `.CMP/.ICN/.MTP/.ANM/.BLD` formats + loader; the Westwood RLE; where files are opened/read | `formats/*` |
-| C | **Rendering / viewport** | viewport struct + set/clip + page; 3-pass pipeline; palette/DAC; `tB764` modes; seg `0x246C` config | `story/story-system.md` §Viewport; UNVERIFIED §7 |
+| C | **Rendering / viewport** | no viewport struct/push-pop (scattered `1DE9` globals + per-call rect `B78A..B79C`); 4-plane VRAM pages `A000/A400/A800/AC00`; commit `245C/24D7`; `tB764` modes; asset staging `0260`/`0086`; text direct `03F5→00D5→2251` | [`viewport.md`](viewport.md); UNVERIFIED §7 |
 | D | **Input** | keyboard/mouse, menu/cursor loop, action dispatch | `tools/spice86-mcp.md` |
 | E | **Text** | font, renderer, word-wrap, markers | `formats/bld-bytecode.md` |
 | F | **Sound / music** | driver + format | WONT_DO (modern replacement) |
@@ -71,6 +71,26 @@ more reliable than reverse-engineering each game's quirks in isolation.
   (gitignored). Fingerprint + shared-function map in
   [`fingerprint-mines-of-titan.md`](fingerprint-mines-of-titan.md): **25 shared engine functions**,
   concentrated in the graphics/text core (segments `207F`, `1E56`, `1F3D`).
+
+**Progress (2026-12-17 — viewport / inner-engine uncover pass 1):**
+- Runtime segment map pinned live (`0x3858` UI/viewport, `0x1DE9` render/config,
+  `0x2A0F` game state; selector table `DS:0x53A0` = `3858/1DE9/2A0F/2A0F/3858`,
+  boot `5408=3858`, `540A/540C=2A0F`). `w4FBA` is `0x3858:0x4FBA`, not
+  `0x569E:0x00FD`; `w4FBC` is read only in `1F3D:049D`'s CGA decode tail.
+- VRAM model proven by live plane-select dump (4 planes at every aperture
+  offset; recombination matches 320×200 screenshot 64000/64000): pages `A000`
+  visible, `A400` 256×16×16 4-bpp tile atlas, `A800` staged image, `AC00`
+  4-plane map composition; `B800` CGA-only. Left panel = 13 bytes (104 px),
+  map region cols 13..39 (27 bytes, 216 px); `0x50` is only the CGA decode width.
+- Renderer state = scattered `1DE9` (Reko `246C`) globals: `B764` mode (live 2),
+  `B78A..B79C` blitter rect context, staging `244B`, font `A661`; **no**
+  canonical viewport struct / push-pop / `fn207F_1B80`. `24D7` mode 2 uses
+  GC `0x0105` = write mode 1 (4-plane latch copy); `18EF` sets GC `0x0205`
+  write mode 2 + bit mask 0; text `1E56:03F5→1F3D:00D5→2251` writes direct to
+  `A000`. Full detail: [`viewport.md`](viewport.md).
+- FASA is only a trademark string; shared Westwood core = planar graphics/text
+  primitives in `207F`/`1E56`/`1F3D` (fingerprint doc updated: not mode-13h-only,
+  runtime mapping `file - 0x1C30`).
 - **Mars Saga (1988) DOS is not available**: the archive.org `msdos_Mars_Saga_1988` item is
   mislabeled (contains Mines of Titan), and the `MarsSaga_449` ISO is a DOSBox bundle that also
   only ships Mines of Titan. Genuine Mars Saga is **C64 / Apple II** (6502) — not byte-fingerprintable

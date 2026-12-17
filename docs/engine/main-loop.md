@@ -48,21 +48,24 @@ fn0800_0000(wArg04):
 ## What each phase is verified to do (live, 2026-12)
 
 - **Input/dispatch:** arrows reach `fn0800_218F` (cursor move + scroll repaint via `18EF` tile path; cursor label appends to the left panel per press). Space opens the action menu (`0800:2C50`); Enter closes it and repaints. Scancodes: Up `0x48`, Down `0x50`, Left `0x4B`, Right `0x4D`, Space `0x20`, Enter `0x0D`.
-- **Render (Phase 5):** on EGA/VGA (`w4FBA==2`, the constant boot adapter index — NOT a
-  screen mode, see `viewport.md` §w4FBA) the per-frame `06C3` call takes the `245C`
-  text-strip branch every frame (trapped live, zero input; return address proves the
-  path). Tile grid work (`18EF→1AA8/1ACE/1AF4`) composes into the `AC00` 1-bpp plane
-  on cursor/scroll (scroll-correlated 3.8 KB change map); `1CB8` border writes go to
-  `B800` and are invisible in EGA mode. Per-frame status of `18EF` itself (vs
-  event-driven on cursor/scroll) is open; `28EB`/`1E37`/`1DA8`/`0377` stay silent on
-  arrows in adapter-2 mode.
+- **Render (Phase 5):** on EGA/VGA (`w4FBA==2`, constant boot adapter index — NOT a
+  screen mode) the per-frame `06C3` call takes the `245C` commit branch every frame
+  (`245C(0,AC00,0,A000,0x0D,0,0x1B,200)` → `24D7` copies the 27-byte right strip,
+  cols 13..39, from the 4-plane `AC00` composition page to visible `A000`). Tile grid
+  work (`18EF→1AA8/1ACE/1AF4` → `1C83/1BDF/1B71`) composes 16×16 tiles from atlas
+  `A400` into all four planes of `AC00` on cursor/scroll; `1CB8` border writes go to
+  `B800` and are invisible in EGA mode. Live plane-select dump (2026-12-17)
+  reconstructs the 320×200 screenshot exactly (64000/64000). Per-frame status of
+  `18EF` itself (vs event-driven on cursor/scroll) is open; `28EB`/`1E37`/`1DA8`/`0377`
+  stay silent on arrows in adapter-2 mode.
 - **Suspend levels:** `w014A=1` suspends normal refresh (stat/inventory, title,
   quiz render directly); `w014A=2` suspends everything incl. timers and key
   dispatch (building transitions; game observed stuck at tile (27,6) with `w014A=2`
   after consuming building-entry dialog).
 - **w4FBA is constant** (boot adapter index 0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA; only
-  3 writers, all in `0D27` boot). All dynamic layout = `w4FBC` (80px→4px narrow),
-  `tB764`, direct painter calls.
+  boot-chain writes). Dynamic screen changes use `w4FBC` (read only in `1F3D:049D`'s
+  CGA decode tail; meaning open), `tB764` render mode, and direct painter/commit calls;
+  there is no general viewport struct or push/pop.
 
 ## Subsystem map (who hangs where)
 
@@ -78,7 +81,7 @@ fn0800_0000(wArg04):
 ## Open (loop-level)
 
 - `18EF` runs without input (exec-bp trip, zero input, <8 s — per-spin or timer-driven, not key-gated).
-- `1AA8`-family painters and `1C83` run per spin too (zero-input trips; `ES=0xAC00` consistent); per-tile `1C83` call count unknown (no trip counter) — decode its `out 0x3CE,0x0105` GC programming for the plane answer.
+- `1AA8`-family painters and `1C83` run per spin too (zero-input trips; `ES=0xAC00` consistent); per-tile `1C83` call count unknown (no trip counter). **Resolved 2026-12-17:** `18EF` programs `GC[5]=0x02` + `GC[8]=0x00`, painters read the 4-plane tile atlas `A400` and copy via latches into all four AC00 planes (live plane-select dump confirms all planes populated).
 - Composer `2A93` table population (combat suspected — E4 staging).
 - Color planes beyond the committed strip; stacked cursor labels (original or missing-clear bug?).
-- Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, byte-identical strip copy `AC00→A000` cols 13–39 (5400/5400).
+- Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, 4-plane latch copy `AC00→A000` cols 13–39 (earlier 5400/5400 compared only the selected read plane; full-plane dump 2026-12-17 confirms 4 planes).
