@@ -688,7 +688,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 2. ~~**ANM animation file mapping**~~ **MOSTLY DECODED (2026-09-29)** — a single player `0000:48B7 play_anm(index)` builds `"O<index>.ANM"`; combat calls it with `O16`/`O5`/`O2`/`O0`, rooms with `O0`, and a scene→ANM table at `DS:0x141A` + a cutscene byte-script drive the rest. See the "ANM Animation Playback" table above and [`../combat-system.md`](../combat-system.md) §28.1a. *(Open: the full scene table + cutscene script.)*
 3. **Exact tile dimensions and animation frame mapping** in segment 0x3092 tile buffer
 4. ~~**Complete BLD index translation table** at `0x4602`~~ **DECODED (2026-09-28)** — building slot→index, see [`../formats/map-bld-triggers.md`](../formats/map-bld-triggers.md)
-5. **`w3988` animation guard** — What sets it, when is animation paused
+5. **`w3988` tile/location graphics load state** — resolved 2026-12-17: 0 = animation page swap allowed; nonzero suppresses `0800:240B`; 1/2/3 set during map/building tile-page loads (see §Game state/Graphics memory notes).
 6. **Item-to-unit ammo bridge** — RESOLVED (independent systems, `combat-system.md` §19). **Still open:** the ammo struct offset itself (`+0x27` at code sites vs old `+0x29/+0x6F`) — audit pending (§19)
 7. **`fn1CD3_0004` case 0x05 C618 anomaly** — Post-buy increment suggests packed type/count encoding
 8. **`tB764` mode 0x03** — VGA mode X used in combat/stat screens? Stride 0x0A00

@@ -665,10 +665,47 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
 
 ### Known gaps (rendering)
 
-- `tB764 == 0x03` — linear 320-byte-row/blitter branches; the old "VGA mode X" label is unverified. `0xA00` appears in some `275C`/font-scaled paths; full decode open.
-- `w3988` animation guard (what sets it / when animation pauses).
-- `w37FE` text-mode flag semantics.
+- `tB764 == 0x03`/MCGA mode-13h path **verified**: non-VGA `18EF` staging in render-seg `244B` (160 B/row 4-bpp) → `06C3`→`1D3A` expands to A000 at x=104..319 (see verified model above). `0xA00` appears in `275C`/font-scaled paths; full `275C` sub-mode decode still open.
+- `w3988` **resolved**: tile/location graphics load state (0x2A0F:3988 live 0; nonzero suppresses `0800:240B` animation page swap; 1/2/3 load phases).
+- `w37FE` **resolved**: primary text colour word (0x2A0F:37FE live 0x0F; companion `0x377E`; passed to `00D5`→`2127` as B772/B775) — not a text-mode flag.
+- **64-entry object/marker layer** partially resolved (see "Additional verified state" below): table `0x2A0F:D457/D497/D4D7/D517`, `183B:27C9` writer, `2A93→0377/28EB` painter; open: complete call-site/arg semantics and tile table `[539E]+39FA` contents by scene.
 - Exact stats/combat screen layout (adapter-indexed 0+2+3 painter paths observed, no adapters 4+).
+
+### Additional verified state (2026-12-17 live/static pass 2)
+
+- **`w37FE` = text colour word, not a text-mode flag.** Live `0x2A0F:37FE = 0x000F`
+  (game state; companion `0x2A0F:377E = 0x0000`). `1E56:03F5` passes the window's
+  `[37FE]` and `[377E]` words as the last two colour args to `1F3D:00D5`, which
+  passes them to `207F:2127` (sets `B772`/`B775`, text plane masks `B773`/`B776`);
+  `0800:00C1`/`0800:2867` set `37FE=0x0F` before printing normal text; values
+  `0x0E` (highlight), `0x0A`, `0x08`, `0x02`, `0x01` appear at call sites. The two
+  old memory-map labels ("text mode flag", "encounter active count") were wrong.
+- **`w3988` = tile/location graphics load state (animation-swap guard).** Live
+  `0x2A0F:3988 = 0` on the world map. `0800:240B` returns immediately when
+  `w3988 != 0`; when 0 it cycles `w5800` 0→1→2, reads page
+  `3092:D582 + (w5800<<7)` and updates 10 entries from table `DS:0x4B0`
+  (adapter 2: `0A9F` writes tile data into `A400`; other adapters: `28A8` copies
+  into `3092` staging). Writes: `135D:013D` sets 2 after `0260` expands the
+  location graphic/tile page into `A400`; `135D:06DE` sets 3 while loading BLD
+  room data; `0800:2E9D` sets 1 during tile-page setup; `051B` tests 1/2 for
+  transition repaint paths; `0800:4621`/init clear 0/0xFFFF.
+- **`A400`/`A800` repopulation writers.** `A400` is filled by `0260` from decoded
+  `3092:4614`: `0800:2E89` (tile page) and `135D:0129`/`135D:06A6` (building
+  location graphics); animated tile slots are refreshed via `0800:240B`→`0A9F`.
+  `A800` is filled by `0260` from decoded images in title (`0D27`), stats/detail
+  (`0DAB`, `1467`) and room setup (`1CD3`), then shown via `0086`→`245C`→`24D7`.
+- **64-entry map object/marker layer (`0800:2A93`).** Table in game state
+  `0x2A0F`: `D457[64]` tile/entry id, `D497[64]` packed flag/high byte,
+  `D4D7[64]` and `D517[64]` low-7-bit coordinate/arg bytes; index counter
+  `D557`. `183B:27C9(tile, wordA, wordB)` appends entries (combat setup calls
+  with `tile=0x7E` for unit positions; also called from story/`1631`). New-game
+  init clears all 64 (`0800:4F8F`); room/encounter transitions clear entries with
+  tile `&0x7E==0x7C` (`1CD3:01FC/10EF`). `2A93` runs per spin, culls relative to
+  cursor, toggles bit 0 for ids `0x7C–0x7F`, looks up paint words at
+  `[0x539E]+0x39FA` (`4 B`/entry), and paints: adapter 2 →
+  `0377(dst 0,AC00, srcOff/srcSeg, x<<3, y<<3)`; other adapters →
+  `28EB(..., dst 246C:244B)`. Live on the peaceful world map all 64 entries are
+  zero — this is the combat/story marker overlay, not the base map.
 
 ### Stats / status screen — two views, not one (`fn0800_3D40` + `fn0DAB_1467`/`1AFE`)
 
