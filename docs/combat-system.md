@@ -297,27 +297,47 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
 - ⚠️ OPEN micro-item: the exact approach-vs-adjust semantics of the `469F`/`5344` fork
   (which stages physically close distance vs reposition-restore) needs live cursor values.
 
-##### §3.3 Auto-pilot — `1631:03AB` fills the order tables (`UNBTECH_1631.asm:430`, Ghidra `FUN_1e31_03ab`)
+##### §3.3 Auto-pilot / AI plan — `1631:03AB` fills the order queue + `0x3800` target plan (verified 2026-12-17)
 
 - Entry `183B:14C3`: if `[0x55F2]:0x90 ≠ 0` ("computer fights for you") → `1763` loop (menu
-  skipped once `[bp-6]≠0`) → `151F` unit panel + `1631:03AB(1,unit)` (the same call the enemy
-  path uses after the `3A42` "computer is currently moving" line).
-- `03AB(unit)` does everything, in order: save cursor → nearest-enemy search (skip self/`e48e`/
-  `d333` cases) → **best weapon = owned prop minimising `(def[0x2EE6]&0xE0)`** (shortest short
-  band; infantry: skill-class weapon `>>5`) → LoS via `1BFE` → facing/closure adjust
-  (`±6` with `0x80`-wrap/`0xF7F`/`0xF07F` masks) → step-toward-target loop → write the
-  **order row** `unit*0x30+0x32C6` (flag + nibble-packed target coords) → melee-adjacency facing
-  (`0x3920`, `0x396C`/`0x32C6 = 0xFF` marks) → fill the **target table**
-  `[0x564E]:unit*0xC+stage+0x3800` (ten `0AB2` calls; `0x380B` = stage-11 cell; heat-capped units
-  get `0xFF` + `0x80`-OR'd rows instead) → render tail (`203b_193b`, `203b_1774`,
-  `1000:17BB` cursor restore). Manual player units get equivalent rows from `1543:0004`
-  (Use-Weapons handler — confirmed: entry ORs `0x80` ×12, writes `0xFF`/target cells, kill-scan
-  clears; see the `0x3800` writer/reader enumeration in §3.3's note).
-- Note: the `0x3800` table is written via selectors `[0x564E]/[0x55DA]/[0x554A]/[0x3092]/[0x2A02]`
-  (one aliased physical table — corrected 2026-10-13: reads do NOT go via `[0x5650]`, which is the
-  *heat* alias for `[bx+0x6E/0x66]`); the `0x32C6` order rows use stride `0x30`. Init
-  (`183B:00D6`) clears rows 0–8 plus a `0x3890` mirror; heat-cap ORs `0x80` ×12; `0x380A`
-  (stage 10) is never filled by `03AB` (left `0xFF`); rows 12–23 addressability unconfirmed.
+  skipped once `[bp-6]≠0`) → `151F` unit panel + `1631:03AB(unit, redraw)` (the same call the
+  enemy path uses after the `3A42` "computer is currently moving" line).
+- **Order queue (`0x2A0F:32C6`, 24 slots × 48 B, stride 0x30):** 12 ×4-byte entries
+  `{mode, high, xlow, ylow}` initialized all `0xFF` by `183B:000A` (`3506` = row 12 base;
+  `32DE`/`351E` = byte +0x18 of those rows). `03AB` first clears the slot row to FF, computes
+  the movement mode (`0x1A`): for mech slots `1` = **Run** when the mech heat byte is 0, else
+  `0` = **Walk**; infantry gets `0` Walk. Entry0 is written with the packed destination coords
+  `high = ((Y>>8)&0xF)<<4 | ((X>>8)&0xF)`, `xlow = X&0x7F`, `ylow = Y&0x7F`; player manual
+  orders use the same 4-byte entry layout in `183B:1C1F(slot, sel)` with `sel` 0=Walk,
+  1=Run, 2=Jump (Jump requires `C756 != 0`). `183B:193B` scans entries to build movement
+  path-step rows; `1AE8:0F08` matches destination coords and shifts the row left
+  (`+32CA→+32C6`, 44 bytes) as orders are consumed.
+- **Target selection (slot-class paired):** `03AB` scans only the opposing class:
+  party mechs (0-3) → slots 12-15; party infantry (4-11) → 16-23; enemy mechs (12-15) →
+  0-3; enemy infantry (16-23) → 4-11. It skips slots whose `[0x406A]` word is 0 and picks
+  the nearest by `1631:0BB5` octile distance `max(|dx|,|dy|) + min(|dx|,|dy|)/2` (strict `<`,
+  first wins ties). It does **not** scan story properties `0x33..0x55` for target choice;
+  that 35-byte crit-band loop is the equipped-weapon entry scan (`0x10..0x20` = weapon
+  index+1) used to choose the shortest-band weapon score (`05FC`) and by `10A2`. Exclusions
+  `E48E` (candidate 0x0D) and enemy-side `D333/D331+4` remain micro-open; the no-target
+  wrap edge has a suspicious word compare (`bp-2 == 0x00FF` after init `0xFFFF`).
+- **Weapon-stage picker (`1631:10A2(slot, stage)`):** scans the `0x33..0x55` crit/equipment
+  bytes; for each raw byte with `raw & 0x7F` in `0x10..0x20`, increments match count; on
+  `match == stage`, returns `raw - 1` (bit7 preserved) iff `story[slot + 0x27 + stage] != 0`,
+  else `0xFF`. **Target plan fill:** for mechs `03AB` clears target row `0x3800+slot*0xC`
+  to FF, then stages `0..9` get the selected target where `10A2 != 0xFF`, stage `0xA` stays
+  FF and stage `0xB` always gets the target. Infantry (`090B`) writes only stage 0 =
+  target. **Heat cap (`0B46`):** if a mech's heat byte ≥ `0x1E`, it overwrites order-entry
+  byte0 with `0xFF` and ORs `0x80` into all 12 target cells (row is FF after the clear).
+  The old "best weapon = owned prop minimising `(0x2EE6)&0xE0` + step-toward-target loop"
+  summary was a partial reading; movement-destination/LoS/melee branches below remain to be
+  ported into the C executor.
+- **Still open for `03AB`:** `1BFE` LoS + `±6`/range destination adjustment (the movement
+  path written into entry0), melee-adjacency branch `097C` (order byte0=FF, facing/`3920`),
+  D333/D331 exclusion, no-target edge, and wiring the producer into a C round executor
+  (existing `battle_run_round_staged` still consumes scripted `BattleOrder plan`).
+- Manual player units get equivalent rows from `1543:0004` (Use-Weapons handler — target
+  table ORs `0x80` ×12, writes `0xFF`/target cells, kill-scan clears).
 
 ##### §3.4 Flee, rout, and post-combat resolution (`UNBTECH_183B.asm`, byte-verified 2026-10-13)
 
