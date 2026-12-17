@@ -215,6 +215,9 @@ typedef struct {
     u16 flag_4586;
     u16 flag_3986;
     u16 death_anim_type;
+    /* 0x014A combat-active guard: outer passes skip when 0 and the final
+     * epilogue (heat dissipation) is skipped as well (1465:000C). */
+    u8 combat_active;
 } BattleState;
 
 /* Zero all slots (alive=0), zero fog, phase INIT. HARNESS-neutral init. */
@@ -359,11 +362,29 @@ void battle_dissipate_heat(BattleState *b);
  * the scrap branch is not taken. */
 void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3]);
 
-/* One scripted round: phase UNIT_LOOP, iterate alive non-fled units in
- * slot order; MOVE steps toward nearest enemy; FIRE defaults target to
- * nearest enemy and steps (no shot) when Manhattan > order.range;
- * FLEE latches fled; HOLD skips. Ends with HEAT (no-op) + COMPLETE.
- * Returns shots fired. */
+/* Sequenced round matching 1465:000C: 12 outer passes (pass count 0..0xB;
+ * each pass guarded by b->combat_active == 0x14A != 0), 24 unit slots,
+ * 12 stages per unit (stage 0..0xB; cell = target_table[unit][stage]
+ * mirroring 0x3800 = 24x12). Each pass a unit scans stages 0..0xB for the
+ * first usable cell (0x80-bit skips consumed/invalid cells), performs at
+ * most one action, sets the cell high bit (0x80) on action or 0xFF when
+ * the target is dead/skip, and ends its stage scan for that pass.
+ * Stage 0xB for mech slots is kick/skip: both actuator bytes (+0x24/+0x25)
+ * bit 3 set -> weapon 0x20 (plan weapon overridden), else cell=0xFF/no
+ * action. Targets come from b->target_table (filled from plan targets at
+ * call start; BATTLE_NO_TARGET resolves to nearest enemy at fill time).
+ * Legacy BattleOrder semantics inside a stage: MOVE steps toward nearest
+ * enemy; FIRE steps (no shot) when Manhattan > order.range; FLEE latches
+ * fled; HOLD skipped. Heat dissipation runs once after all 12 passes iff
+ * combat_active != 0; phase ends COMPLETE; returns shots fired.
+ * Round-level 0x3800 producer/limits remain open (per-round sequencing). */
+int battle_run_round_staged(BattleState *b,
+                            const BattleOrder plan[BATTLE_UNITS][BATTLE_TARGET_STAGES],
+                            u8 rng[3], const CombatWeapon *weapons);
+
+/* Legacy one-order-per-unit round: builds a 12-stage plan with the order
+ * at stage 0 (all other stages HOLD) and runs battle_run_round_staged().
+ * Preserves existing single-shot/single-step scripted vectors. */
 int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
                      u8 rng[3], const CombatWeapon *weapons);
 

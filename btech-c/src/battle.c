@@ -52,6 +52,7 @@ void battle_init(BattleState *b)
         b->units[i].story_7a = 0xFF;
     }
     memset(b->target_table, 0xFF, sizeof b->target_table);
+    b->combat_active = 1;
     b->phase = BATTLE_INIT;
 }
 
@@ -1064,59 +1065,146 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3])
     }
 }
 
+int battle_run_round_staged(BattleState *b,
+                            const BattleOrder plan[BATTLE_UNITS][BATTLE_TARGET_STAGES],
+                            u8 rng[3], const CombatWeapon *weapons)
+{
+    int pass, i, st, shots = 0;
+    if (!b || !plan)
+        return 0;
+    b->phase = BATTLE_UNIT_LOOP;
+
+    /* Fill the 0x3800 table (24 units x 12 stages) from the scripted plan
+     * at call start; consumed cells are marked 0x80 during the passes and
+     * stay high-bit tagged until the next call/round plan rebuild. */
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            const BattleOrder *o = &plan[i][st];
+            u8 tgt = 0xFF;
+            if (o->kind == ORDER_FLEE) {
+                tgt = (u8)i; /* cell validity only; FLEE ignores target */
+            } else if (o->kind == ORDER_MOVE) {
+                int nt = battle_nearest_enemy(b, i);
+                if (nt >= 0)
+                    tgt = (u8)nt;
+            } else if (o->kind == ORDER_FIRE) {
+                int t = (o->target == BATTLE_NO_TARGET)
+                            ? battle_nearest_enemy(b, i) : (int)o->target;
+                if (t >= 0 && t < BATTLE_UNITS)
+                    tgt = (u8)t;
+            }
+            b->target_table[i][st] = tgt;
+        }
+    }
+
+    /* Outer 0..0xB (12 passes). Guard [0x14A] (combat_active) is checked
+     * per pass; when zero the pass does no work but still advances. */
+    for (pass = 0; pass < 12; pass++) {
+        if (!b->combat_active)
+            continue;
+        for (i = 0; i < BATTLE_UNITS; i++) {
+            BattleUnit *u = &b->units[i];
+            if (!u->alive || u->fled)
+                continue;
+            b->current_unit = i;
+            /* Stage scan 0..0xB; a unit performs at most one action per
+             * pass (or skips a dead target cell and continues scanning). */
+            for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+                const BattleOrder *o = &plan[i][st];
+                u8 cell = b->target_table[i][st];
+                int tgt, dist;
+                u8 widx;
+                if (cell & 0x80)
+                    continue; /* consumed / 0xFF invalid cell */
+                if (o->kind == ORDER_HOLD)
+                    continue;
+                if (o->kind == ORDER_FLEE) {
+                    u->fled = 1;
+                    b->fled = 1;
+                    b->target_table[i][st] = (u8)(cell | 0x80);
+                    break;
+                }
+                if (o->kind == ORDER_MOVE) {
+                    tgt = battle_nearest_enemy(b, i);
+                    if (tgt < 0) {
+                        b->target_table[i][st] = 0xFF;
+                        continue;
+                    }
+                    b->phase = BATTLE_MOVEMENT;
+                    battle_move_toward(b, i, b->units[tgt].x,
+                                       b->units[tgt].y);
+                    b->target_table[i][st] = (u8)(cell | 0x80);
+                    break;
+                }
+                if (o->kind != ORDER_FIRE) {
+                    b->target_table[i][st] = 0xFF;
+                    continue; /* unknown order: hold/purge */
+                }
+                tgt = (int)cell;
+                if (tgt < 0 || tgt >= BATTLE_UNITS) {
+                    b->target_table[i][st] = 0xFF;
+                    continue;
+                }
+                if (!b->units[tgt].alive ||
+                    b->units[tgt].side == u->side) {
+                    /* Original 0DAF: dead/invalid target cell -> 0xFF and
+                     * continue scanning stages in the same pass. */
+                    b->target_table[i][st] = 0xFF;
+                    continue;
+                }
+                widx = o->weapon_stats_idx;
+                if (st == 0x0B && battle_is_mech_slot(i)) {
+                    /* Stage 0xB kick/skip: both actuators +0x24/+0x25 bit3
+                     * set -> weapon 0x20, else cell=0xFF and no action. */
+                    if (!((u->actuators[0] & 0x08) &&
+                          (u->actuators[1] & 0x08))) {
+                        b->target_table[i][st] = 0xFF;
+                        continue;
+                    }
+                    widx = 0x20;
+                }
+                dist = abs(b->units[tgt].x - u->x) +
+                       abs(b->units[tgt].y - u->y);
+                if (dist > o->range) {
+                    b->phase = BATTLE_MOVEMENT;
+                    battle_move_toward(b, i, b->units[tgt].x,
+                                       b->units[tgt].y);
+                    b->target_table[i][st] = (u8)(cell | 0x80);
+                    break;
+                }
+                battle_fire_shot(b, i, tgt, widx, rng, weapons);
+                shots++;
+                b->target_table[i][st] = (u8)(cell | 0x80);
+                break;
+            }
+        }
+    }
+
+    if (b->combat_active) {
+        b->phase = BATTLE_HEAT;
+        battle_dissipate_heat(b);
+    }
+    b->phase = BATTLE_COMPLETE;
+    return shots;
+}
+
 int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
                      u8 rng[3], const CombatWeapon *weapons)
 {
-    int i, shots = 0;
-    b->phase = BATTLE_UNIT_LOOP;
+    BattleOrder plan[BATTLE_UNITS][BATTLE_TARGET_STAGES];
+    int i, st;
+    if (!b || !orders)
+        return 0;
     for (i = 0; i < BATTLE_UNITS; i++) {
-        BattleUnit *u = &b->units[i];
-        const BattleOrder *o;
-        int tgt, dist;
-        if (!u->alive || u->fled)
-            continue;
-        b->current_unit = i;
-        o = &orders[i];
-        if (o->kind == ORDER_HOLD)
-            continue;
-        if (o->kind == ORDER_FLEE) {
-            u->fled = 1;
-            b->fled = 1;
-            continue;
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            plan[i][st].kind = ORDER_HOLD;
+            plan[i][st].weapon_stats_idx = 0;
+            plan[i][st].target = BATTLE_NO_TARGET;
+            plan[i][st].range = 0;
         }
-        if (o->kind == ORDER_MOVE) {
-            tgt = battle_nearest_enemy(b, i);
-            if (tgt < 0)
-                continue;
-            b->phase = BATTLE_MOVEMENT;
-            battle_move_toward(b, i, b->units[tgt].x, b->units[tgt].y);
-            continue;
-        }
-        if (o->kind != ORDER_FIRE)
-            continue; /* unknown order: hold (HARNESS guard) */
-        tgt = (o->target == BATTLE_NO_TARGET) ? battle_nearest_enemy(b, i)
-                                              : o->target;
-        if (tgt < 0 || tgt >= BATTLE_UNITS)
-            continue;
-        if (!b->units[tgt].alive ||
-            b->units[tgt].side == u->side)
-            continue;
-        dist = abs(b->units[tgt].x - u->x) + abs(b->units[tgt].y - u->y);
-        if (dist > o->range) {
-            /* Out of scripted range: step, no shot this tick
-             * (simplified; original range/approach open, C2). */
-            b->phase = BATTLE_MOVEMENT;
-            battle_move_toward(b, i, b->units[tgt].x, b->units[tgt].y);
-            continue;
-        }
-        battle_fire_shot(b, i, tgt, o->weapon_stats_idx, rng, weapons); /* scripted rounds run tail-disabled (OPEN:
-                                 * scratch unmodeled; wire when driven) */
-        shots++;
+        plan[i][0] = orders[i];
     }
-    b->phase = BATTLE_HEAT;
-    battle_dissipate_heat(b);
-    b->phase = BATTLE_COMPLETE;
-    return shots;
+    return battle_run_round_staged(b, plan, rng, weapons);
 }
 
 /* --- HARNESS below: in-code self-test vectors (not ported behavior) --- */
@@ -2799,6 +2887,167 @@ static int battle_selftest_v14_kill_cleanup(void)
     return 0;
 }
 
+/* Per-round sequencing (1465:000C): 12 outer passes x 24 units x 12
+ * stages; stage table 0x3800 scan/consume (high bit 0x80), dead-target cell
+ * 0xFF continuation, stage 0xB mech kick/skip, combat_active 0x14A guard,
+ * heat once after passes. HARNESS. */
+static int battle_selftest_v15_sequence(void)
+{
+    BattleState b;
+    BattleOrder plan[BATTLE_UNITS][BATTLE_TARGET_STAGES];
+    u8 rng[3];
+    u8 arm20[BATTLE_LOCS];
+    int i, st, shots;
+
+    memset(arm20, 20, sizeof arm20);
+
+    /* (a) Two stages on one unit fire across pass 0 and pass 1 in order;
+     * used cells get high bit 0x80; heat dissipation runs once. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 2, 0);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            plan[i][st].kind = ORDER_HOLD;
+            plan[i][st].weapon_stats_idx = 0;
+            plan[i][st].target = BATTLE_NO_TARGET;
+            plan[i][st].range = 0;
+        }
+    plan[0][0].kind = ORDER_FIRE;
+    plan[0][0].weapon_stats_idx = 0x10;
+    plan[0][0].target = 12;
+    plan[0][0].range = 10;
+    plan[0][1].kind = ORDER_FIRE;
+    plan[0][1].weapon_stats_idx = 0x10;
+    plan[0][1].target = 13;
+    plan[0][1].range = 10;
+    b.units[0].heat_pool = 5;
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
+    if (shots != 2)
+        return bbad("v15 two-stage shots");
+    if (b.target_table[0][0] != (u8)(0x80 | 12))
+        return bbad("v15 stage0 cell 0x80");
+    if (b.target_table[0][1] != (u8)(0x80 | 13))
+        return bbad("v15 stage1 cell 0x80");
+    if (b.units[0].heat_pool != 0)
+        return bbad("v15 heat once after passes");
+    if (b.phase != BATTLE_COMPLETE)
+        return bbad("v15 phase complete");
+
+    /* (b) Dead target cell becomes 0xFF and stage scan continues to the
+     * next stage within the same pass (one action max). */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 2, 0);
+    b.units[12].alive = 0; /* dead target in stage 0 */
+    for (i = 0; i < BATTLE_UNITS; i++)
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+            plan[i][st].kind = ORDER_HOLD;
+    plan[0][0].kind = ORDER_FIRE;
+    plan[0][0].target = 12;
+    plan[0][0].weapon_stats_idx = 0x10;
+    plan[0][0].range = 10;
+    plan[0][1].kind = ORDER_FIRE;
+    plan[0][1].target = 13;
+    plan[0][1].weapon_stats_idx = 0x10;
+    plan[0][1].range = 10;
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
+    if (shots != 1)
+        return bbad("v15 dead-target continue shots");
+    if (b.target_table[0][0] != 0xFF)
+        return bbad("v15 dead-target cell 0xFF");
+    if (b.target_table[0][1] != (u8)(0x80 | 13))
+        return bbad("v15 dead-target next stage used");
+
+    /* (c) Stage 0xB mech kick/skip: both actuator bytes bit3 set -> kick
+     * weapon 0x20; one clear -> cell=0xFF and no action. */
+    for (i = 0; i < BATTLE_UNITS; i++)
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+            plan[i][st].kind = ORDER_HOLD;
+    plan[0][11].kind = ORDER_FIRE;
+    plan[0][11].target = 12;
+    plan[0][11].weapon_stats_idx = 0x00; /* overridden by kick 0x20 */
+    plan[0][11].range = 10;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
+    b.units[0].actuators[0] = 0x08;
+    b.units[0].actuators[1] = 0x08;
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
+    if (shots != 1)
+        return bbad("v15 stage11 kick shot");
+    if (b.target_table[0][11] != (u8)(0x80 | 12))
+        return bbad("v15 stage11 kick cell");
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
+    b.units[0].actuators[0] = 0x08;
+    b.units[0].actuators[1] = 0x00; /* one bit clear -> skip */
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
+    if (shots != 0)
+        return bbad("v15 stage11 skip no shot");
+    if (b.target_table[0][11] != 0xFF)
+        return bbad("v15 stage11 skip cell FF");
+
+    /* (d) 0x014A combat_active guard 0: no actions, no rng, no heat. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+            plan[i][st].kind = ORDER_HOLD;
+    plan[0][0].kind = ORDER_FIRE;
+    plan[0][0].target = 12;
+    plan[0][0].weapon_stats_idx = 0x10;
+    plan[0][0].range = 10;
+    b.units[0].heat_pool = 7;
+    b.combat_active = 0;
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
+    if (shots != 0)
+        return bbad("v15 guard no shots");
+    if (rng[0] != 24 || rng[1] != 3 || rng[2] != 2)
+        return bbad("v15 guard no rng");
+    if (b.units[0].heat_pool != 7)
+        return bbad("v15 guard skips heat");
+    if (memcmp(b.units[12].armor, arm20, BATTLE_LOCS) != 0)
+        return bbad("v15 guard armor untouched");
+
+    /* (e) All 12 stages fire over exactly 12 outer passes (stage 0..10
+     * normal, stage 11 kick with actuators bit3); all cells consumed. */
+    battle_init(&b);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+            plan[i][st].kind = ORDER_HOLD;
+    for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+        plan[0][st].kind = ORDER_FIRE;
+        plan[0][st].target = 12;
+        plan[0][st].weapon_stats_idx = 0x10;
+        plan[0][st].range = 10;
+    }
+    memset(arm20, 200, sizeof arm20);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
+    memset(b.units[12].structure, 100, BATTLE_STRUCT);
+    b.units[0].actuators[0] = 0x08;
+    b.units[0].actuators[1] = 0x08;
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
+    if (shots != 12)
+        return bbad("v15 12-stage shots");
+    for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+        if (b.target_table[0][st] != (u8)(0x80 | 12))
+            return bbad("v15 12-stage cells consumed");
+    }
+    return 0;
+}
+
 static int battle_selftest_perturb(void)
 {
     /* Anti-tautology: each perturbation must move the outcome, proving
@@ -2886,6 +3135,8 @@ int selftest_battle(void)
     if (battle_selftest_v13_wrap_up())
         return 1;
     if (battle_selftest_v14_kill_cleanup())
+        return 1;
+    if (battle_selftest_v15_sequence())
         return 1;
     if (battle_selftest_perturb())
         return 1;
