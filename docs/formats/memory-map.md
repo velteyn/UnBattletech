@@ -1271,7 +1271,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | Combat Unit | Story Slot | Ammo Address (base + id × stride + stage) | Stride | Type |
 |-------------|------------|-------------------------------------------|--------|------|
 | 0-3 | 0-3 | `0x2A02:C74B + id × 0x7D + stage` | 0x7D = 125 | byte |
-| 4-11 | (separate) | `0x2A02:C5D4 + id × 0x11 + weapon_type` | 0x11 = 17 | byte (burst, capped 4) |
+| 4-11 | (separate) | `0x2A02:C5D4 + id × 0x11 + weapon_type` | 0x11 = 17 | byte (player-infantry burst counter, capped 4) |
 | 12-15 | 4-7 | `0x2A02:C363 + id × 0x7D + stage` | 0x7D = 125 | byte |
 
 ### Base Addresses
@@ -1280,7 +1280,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `0xC724` | `0xC79B - 0x77` | Base of story slot array Eq_107947[0] |
 | `0xC74B` | `0xC724 + 0x27` | Base for player ammo (offset +0x27 in story slot) |
 | `0xC363` | `0xC724 + (0-8) × 125 + 0x27` = `0xC724 - 0x3C1` | Remapped base for enemy mech ammo (slots 4-7) |
-| `0xC5D4` | — | Enemy infantry burst counter base |
+| `0xC5D4` | — | Player-infantry burst counter base (combat slots 4-11) |
 
 ---
 
@@ -1295,9 +1295,8 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | Offset | Content | Size (bytes) | Type |
 |--------|---------|-------------|------|
 | `0x01`-`0x88` | Infantry characters 01-08 | 8 × 17 = 136 | 8 infantry characters |
-| `0x89`-`0x110` | Enemy infantry 01-04 | 4 × 17 = 68 | 4 enemy infantry characters |
-| `0x111`-`0x288` | Lance mechs 01-04 | 4 × 125 = 500 | 4 lance mech structs (story slots 0-3) |
-| `0x289`-`0x304` | — | 124 | (gap?) |
+| `0x89`-`0x110` | Enemy infantry 01-08 | 8 × 17 = 136 | 8 enemy infantry characters |
+| `0x111`-`0x304` | Lance mechs 01-04 | 4 × 125 = 500 | 4 lance mech structs (story slots 0-3) |
 | `0x305`-`0x4F8` | Enemy mechs 01-04 | 4 × 125 = 500 | 4 enemy mech structs (story slots 4-7) |
 | `0x4F9` | Map visibility | 2048 | Bit-packed 128×128 world map visibility |
 | `0xCF9` | Flags | — | CitadelMissionFlag, etc. |

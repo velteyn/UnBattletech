@@ -134,8 +134,8 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x27` | TRIGGER_ACTION | Call `fn1467_0002(0x01)` — mode trigger |
 | `0x28` | DISPATCH_11B8_152F | Call `fn11B8_152F`, optionally set `bD334=1` |
 | `0x29` | COMBAT_HEAL | Apply RNG damage/healing to party: `heal = (RNG&1 + 6) * unit_max`, capped at current damage |
-| `0x2A` | SAVE_POSITIONS | Stock init (first COMSTAR visit): loop 8×, seed StockEntry from cursor coords, bD398=0x77, bD399=i |
-| `0x2B` | RESTORE_POSITIONS | Stock refresh (subsequent): load StockEntry[0] from source tables via DS:0x53CA→seg, bD398=0x70, bD399=0xFF |
+| `0x2A` | SAVE_POSITIONS | Position save + scratch seed, fires **only in THEATER.BLD**: 8× loop saves cursor words, `bD398=0x77`, `bD399=i`, single `cursorY++` after loop. **Not** ComStar stock init — see [`economy.md`](../economy.md) |
+| `0x2B` | RESTORE_POSITIONS | Entry-0 refresh from source tables (`[4572]/[45A4]/[4564]/[4596]`), fires **only in TRAINING.BLD**: `bD398=0x70`, `bD399=0xFF`. **Not** ComStar stock refresh — see [`economy.md`](../economy.md) |
 | `0x2C` | DISPATCH_11B8_1762 | Position/state management via `fn11B8_1762` |
 | `0x2D` | COMBAT_ENCOUNTER | **Combat transition**: set `w4FBC = 1` (narrow left panel 80px→4px), setup viewport, template load, border draw |
 | `0x2E` | RESTORE_SLOTS | Restore 4 story slots from temporary backup, update `bD55E`, call `fn1467_0002` |
@@ -501,7 +501,7 @@ The actual mech state (armor, structure, ammo, components) is stored as **125-by
 | Combat unit | Address formula | Story slot | Ammo at | Contents |
 |-------------|-----------------|------------|---------|----------|
 | 0-3 | `C74B + id × 125` | slots 0-3 | `C724 + id×125 + 0x27` | Player lance mechs |
-| 4-11 | `C5D4 + id × 17` | (separate) | `C5D4 + id×17 + stage` | Enemy infantry (burst counter, 17B stride) |
+| 4-11 | `C5D4 + id × 17` | (separate) | `C5D4 + id×17 + skill` | Player infantry (burst counter, 17B stride) |
 | 12-15 | `C363 + id × 125` | slots 4-7 | `C724 + (id-8)×125 + 0x27` | Enemy mech templates |
 
 The **same story slot array** (`aC724[0..7]`) holds both player and enemy mech data. Combat units 0-3 access story slots 0-3 directly via `C74B`. Combat units 12-15 access story slots 4-7 via `C363`, using a shifted base to compensate for the index remapping (`C363 = C724 - 8×125 + 0x27`). There are no separate "pools" — it's one contiguous array with two access patterns.
@@ -512,17 +512,19 @@ The mech data format (per `InceptionTools/Data/SaveGame.cs`): Name(15), Tonnage,
 
 The combat system uses a **different 24-slot array** that is populated from the story/unit system:
 
-| Combat Slot | Source | Description |
-|-------------|--------|-------------|
-| 0-3 | Story primary units (aC724[0..3].b0079 → aC614[N]) | Player lance mechs |
-| 4-11 | Generated enemies | Enemy mechs + infantry (8 slots) |
-| 12-15 | Extended pool (garage/secondary) | Backup/garage mechs in combat |
-| 16-23 | Unused/pool | Extended pool |
+| Combat Slot | Class | Source / record |
+|-------------|-------|-----------------|
+| 0-3 | Player mechs | story slots 0-3 (`aC724[0..3]`), ammo at `C74B` |
+| 4-11 | Player infantry | player infantry records 0-7 |
+| 12-15 | Enemy mechs | story slots 4-7 (`aC724[4..7]`), ammo at `C363` |
+| 16-23 | Enemy infantry | enemy infantry records 8-15 |
 
-The ammo decrement logic reflects the remapping:
-- Player units (combat slots 0-3, story slots 0-3): `DEC [0x2A02:C74B + unit_id × 125 + stage_counter]`
-- Enemy mechs (combat slots 12-15, story slots 4-7): `DEC [0x2A02:C363 + unit_id × 125 + stage_counter]`
-- Enemy infantry (combat slots 4-11): burst counter `INC [0x2A02:C5D4 + unit_id × 17]` capped at 4
+Reconciled from the actor fork boundaries (`1000:4744/47E5/5028/5416/5422`) and the live slot-5
+trace — canonical in [`combat-system.md`](../combat-system.md) §23.4. Ammo decrement:
+- Player mechs (slots 0-3, story 0-3): `DEC [0x2A02:C74B + unit_id × 125 + stage_counter]`
+- Enemy mechs (slots 12-15, story 4-7): `DEC [0x2A02:C363 + unit_id × 125 + stage_counter]`
+- Player infantry (slots 4-11): burst counter `INC [0x2A02:C5D4 + unit_id × 17 + skill]` capped at 4
+  (enemy infantry 16-23 do not run the burst block).
 
 #### Unit Creation and Assignment (`fn11B8_0D58`)
 
@@ -570,9 +572,9 @@ The `wArg04` parameter acts as both a filter and a swap source:
 
 #### Save File Layout
 
-From `InceptionTools/Data/SaveGame.cs`, the save file stores:
+Canonical byte layout is [`formats/memory-map.md`](../formats/memory-map.md) §16. Save file stores:
 - **8 infantry characters** (17 bytes each, offsets 0x01-0x88): party members 01-08
-- **4 enemy infantry characters** (17 bytes each, offsets 0x89-0x110)
+- **8 enemy infantry characters** (17 bytes each, offsets 0x89-0x110)
 - **4 lance mechs** (125 bytes each, offsets 0x111-0x304): Lance01-Lance04
 - **4 enemy mechs** (125 bytes each, offsets 0x305-0x4F8): EnemyMech01-EnemyMech04
 - **Map visibility** (2048 bytes, offset 0x4F9)
@@ -580,7 +582,7 @@ From `InceptionTools/Data/SaveGame.cs`, the save file stores:
 - **Flags** (offset 0xCF9): CitadelMissionFlag, etc.
 - **Position** (offset 0xF45): PartyMapPositionX/Y
 
-The 4 lance mechs (save offsets 0x111-0x288) load into story slots 0-3 (player characters). The 4 enemy mechs (save offsets 0x305-0x4F8) load into story slots 4-7 (enemy templates). Both are in the same `aC724[]` array at segment `0x3092`, stride 125. During combat, player mechs use story slots 0-3 via `C74B`, and enemy mechs use story slots 4-7 via `C363`. The save format does not persist secondary/garage mechs (unit slots 4-7 in `aC614[]`), suggesting those are transient and need to be re-acquired.
+The 4 lance mechs (save offsets 0x111-0x304) load into story slots 0-3 (player characters). The 4 enemy mechs (save offsets 0x305-0x4F8) load into story slots 4-7 (enemy templates). Both are in the same `aC724[]` array at segment `0x3092`, stride 125. During combat, player mechs use story slots 0-3 via `C74B`, and enemy mechs use story slots 4-7 via `C363`. The save format does not persist secondary/garage mechs (unit slots 4-7 in `aC614[]`), suggesting those are transient and need to be re-acquired.
 
 #### Key Design Insights
 
@@ -1007,7 +1009,7 @@ HUT.BLD is almost code-free (one `F8`, two `ED`s, two `SET`s) — the quiz is tw
 
 #### Stock Market (COMSTAR)
 
-The stock market simulation handles 3 tickers (DefHes, NasDiv, BakPhar) via a struct array at `DS:0xD390` (stride 0x1A = 26 bytes per stock), accessed via selector at `DS:0x538A`:
+The stock market simulation handles 3 tickers (DefHes, NasDiv, BakPhar) via a struct array at `DS:0xD390` (stride 0x1A = 26 bytes per stock), accessed via selector at `DS:0x538A` (live-verified holdings/prices: [`economy.md`](../economy.md)):
 
 ```
 StockEntry (26 bytes, stride 0x1A):
@@ -1015,34 +1017,22 @@ StockEntry (26 bytes, stride 0x1A):
 +0x02: wD392  (uint16) — Price component / secondary value (from 0x45A4)
 +0x04: wD394  (uint16) — First data field (from 0x4564)
 +0x06: wD396  (uint16) — Second data field (from 0x4596)
-+0x08: bD398  (byte)   — Trend/type byte: 0x77 on first visit, 0x70 on subsequent visits
-+0x09: bD399  (byte)   — Active flag: loop index (0-7) on first visit, 0xFF on subsequent visits
++0x08: bD398  (byte)   — Trend/type byte: 0x2A writes 0x77, 0x2B writes 0x70; live stock rows show RNG-seeded trends (economy.md)
++0x09: bD399  (byte)   — Flag/loop index: 0x2A writes loop index 0-7, 0x2B writes 0xFF
 +0x0A-0x19: (20 bytes) — Unknown/unused padding
 ```
 
-**Economy timer bD323** at `DS:0xD323`: Decremented each game tick (approximately 3 in-game days per wrap). When wrapping from 0 to 0xFF, triggers the economy display update in the main loop. This update does NOT modify stock values — it only formats and displays the current values using generic math utilities. Stock values only change on COMSTAR entry/refresh (see cases below).
+**Economy timer bD323** at `DS:0xD323`: Decremented each game tick. When wrapping 0 → 0xFF, triggers the economy display update in the main loop. This update does NOT modify stock values — it only formats and displays them using generic math utilities. Stock/scratch row seeders are described in [`economy.md`](../economy.md).
 
-**Case 0x2A (42) — Stock init (first COMSTAR visit)**: Called from COMSTAR BLD. Verified via Reko pseudocode (line 24435). Iterates 8 entries:
-1. For each stock `i` (0..7):
-   - Copies **raw cursor X** (full uint16 at `A44B`, NOT masked/tile-converted) to `wD390[i]` (StockEntry stride 0x1A) and `0x4024[i*2]` (separate WORD array)
-   - Copies **raw cursor Y** (full uint16 at `A44D`) to `wD392[i]` and `0x4056[i*2]`
-   - Sets `bD398[i] = 0x77` (constant trend byte — NOT from table_3768)
-   - Sets `bD399[i] = i` (active flag = loop index, NOT 0x01)
-   - Increments `A44D` by 1 (cursor Y + 1, positions for next entry)
-2. After loop exits, cursor is at (start_X, start_Y + 8)
-
-**Case 0x2B (43) — Stock refresh (subsequent COMSTAR visits)**: Verified via Reko pseudocode (line 24457). Sets only **StockEntry[0]** (not a loop):
-1. Reads segment selector from `DS:0x53CA` (at runtime → seg 0x0D00)
-2. Copies `w4572` (from that segment) → `wD390[0]` and `0x4024[0]`
-3. Copies `w45A4` (from that segment) → `wD392[0]` and `0x4056[0]`
-4. Copies `w4564` (from that segment) → `wD394[0]`
-5. Copies `w4596` (from that segment) → `wD396[0]`
-6. Sets `bD398[0] = 0x70` (constant, not 0x77)
-7. Sets `bD399[0] = 0xFF` (~0x00, all flags set)
-
-Source tables at `0x4564`, `0x4572`, `0x4596`, `0x45A4` are NOT in the COMSTAR BLD file (BLD is only ~2267 bytes, too small for these offsets). They are accessed via indirection through `DS:0x53CA → segment 0x0D00`, which is populated at runtime by code in segment 0x0D00. The EXE binary at physical address 0x11564 (seg 0x0D00:0x4564) contains x86 code bytes, not pre-populated data — confirming runtime population.
-
-**The market "fluctuation" has two modes**: (1) First visit seeds all 8 stock entries from cursor coordinates as pseudo-random values; (2) Subsequent visits load only entry[0] from source tables populated by code in segment 0x0D00. The bD323 timer only controls when stock VALUES ARE DISPLAYED on screen, not when they change. There is no continuous price simulation tick.
+**Cases 0x2A/0x2B — corrected 2026-12-14 (live-verified, canonical in [`economy.md`](../economy.md))**:
+these are **not** ComStar stock init/refresh. F5 `0x2A` fires only in **THEATER.BLD** (8-entry
+position save + scratch seed: cursor words to `0x4024`/`0x4056`, `D390`/`D392` seeded from cursor,
+`bD398=0x77`, `bD399=i`, one `cursorY++` after the loop). F5 `0x2B` fires only in **TRAINING.BLD**
+(entry-0 refresh from source tables `[4572]/[45A4]/[4564]/[4596]`, `bD398=0x70`, `bD399=0xFF`).
+COMSTAR.BLD emits shop cases `0x06/0x07/0x08/0x0C` using a stock strategy; its price/trend rows
+live in a shared scratch region seeded by spawn/loader flows (`0800:30E6`, the `2DA8` tail,
+`0FDC:0D49`). The earlier "called from COMSTAR BLD" attribution and the `0x77`/`0x70`
+visit-marker claims were wrong; see `economy.md` for the live-verified holdings/table model.
 
 **Correction**: `fn207F_3D1C`/`3D44`/`3D6C` are **not** stock-specific update functions — they are generic 32-bit math wrappers (`fn207F_3E2E`=multiply, `fn207F_3E62`=divide, `fn207F_3EC4`=shift-right) used during the economy display phase to format numeric values for on-screen rendering.
 
