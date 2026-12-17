@@ -93,7 +93,7 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     u->fled = 0;
     u->action = 0;
     u->skill = 0;
-    u->terrain = 0;
+    u->move_mode = 0xFF; /* order queue init 183B:000A: no move -> stationary TN/heat base 0 */
     u->heat = 0;
     u->heat_pool = 0;
     u->heat_surge = 0;
@@ -167,7 +167,7 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->fled = 0;
         u->action = 0;
         u->skill = 0;
-        u->terrain = 0;
+        u->move_mode = 0xFF; /* order queue init 183B:000A: no move -> stationary TN/heat base 0 */
         u->heat = 0;
         u->heat_pool = 0;
         u->heat_surge = 0;
@@ -697,7 +697,7 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
      * (1465:0924/0771): target [0x32AE] signed >>3 for mech targets
      * 0-3/12-15, >>1 for non-mech targets. */
     s.tn = combat_target_number_ex(a->action, widx == 0x20,
-                                   a->skill, a->terrain, a->heat,
+                                   a->skill, a->move_mode, a->heat,
                                    a->story_byte, (u8)attacker, 0, 0);
     s.tn = (u16)(s.tn + battle_asr_s8((s8)d->heat_vis,
                                       battle_is_mech_slot(target) ? 3 : 1));
@@ -844,7 +844,7 @@ void battle_dissipate_heat(BattleState *b)
     battle_clear_target_marks(b);
     /* End-of-round dissipation (0FAE:0C63; file 0x128? pseudocode fn1631_0C63):
      * per story slot (party 0-3 -> units 0-3; enemy 4-7 -> units 12-15)
-     * wLoc06 = (s8)terrain + 1 [raw terrain byte; 0x32C6/0x3506 stride
+     * wLoc06 = (s8)move_mode + 1 [raw move_mode byte; 0x32C6/0x3506 stride
      *   0x30], replaced by round_count if wLoc06==3 and round_count>3;
      * then + 5*crit_aux[0] (+0x75) - actuators[2] (+0x26) - count(crit_slots
      * == 0x22, raw, +0x33..+0x55); add sign-extended pool (+0x92/0x8A);
@@ -859,7 +859,7 @@ void battle_dissipate_heat(BattleState *b)
             int i;
             if (!u->alive)
                 continue;
-            w = (u16)((s16)(s8)u->terrain + 1);
+            w = (u16)((s16)(s8)u->move_mode + 1);
             if (w == 3 && u->round_count > 3)
                 w = (u16)(s8)u->round_count;
             w = (u16)(w + (u16)(5u * u->crit_aux[0]));
@@ -1482,7 +1482,7 @@ static int battle_selftest_setup_move_kill(void)
 /* (V1, the killer gate) dr1 5-shot direct sequence, verified live
  * 2026-12-14 (supersedes everything older). Seed {8,198,28}, attacker
  * slot 12 (091D path), target slot 0 (armor all 20), weapons in order
- * [0x17,0x07,0x05,0x17,0x10], TN 8 each (action 2, skill 0, terrain
+ * [0x17,0x07,0x05,0x17,0x10], TN 8 each (action 2, skill 0, move_mode
  * 0xFF, heat/story/scratch 0; exits ignore TN).
  * The seed's eight 2D6 sums are [4,4,7,7,10,9,2,9] (17 raw draws, one
  * rejection in the third 2D6): shot 1 (0x17 MG-mech, flag 0x01) hitloc
@@ -1523,11 +1523,11 @@ static int battle_selftest_v1_dr1(void)
                     5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    /* TN 8 staging: action 2 -> base 8; skill 0 -> +0; terrain 0xFF ->
+    /* TN 8 staging: action 2 -> base 8; skill 0 -> +0; move_mode 0xFF ->
      * (s8)-1+1 = +0; heat/story/scratch 0 (slot 12 in scope, adds 0). */
     b.units[12].action = 2;
     b.units[12].skill = 0;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[12].heat = 0;
     b.units[12].story_byte = 0;
     /* Hitloc row R1 staging: link 0x12, base 0x11 -> row 1 via
@@ -1558,7 +1558,7 @@ static int battle_selftest_v1_dr1(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 2;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[0].link = 0x12;
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
@@ -1598,7 +1598,7 @@ static int battle_selftest_v2_exit(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 2;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     s = battle_fire_shot(&b, 12, 0, 0x07, rng, combat_weapons);
     if (!s.exited || s.hit || s.damage || s.tail_fired)
         return bbad("v2 silent exit");
@@ -1621,7 +1621,7 @@ static int battle_selftest_v2_exit(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 2;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
@@ -1640,7 +1640,7 @@ static int battle_selftest_v2_exit(void)
  * 0x12 / 5 = 3; OPEN dividend note in battle.h) + to-hit 2D6 (dice
  * 1,1 = 2 < TN 9 -> MISS): exact rng end {208,96,72} (5 raw draws),
  * armor untouched (kick record dmg is 0, and a miss besides).
- * TN kick shape: 3 + pop(0)+pop(0) = 9 + skill 0 + terrain 0 = 9.
+ * TN kick shape: 3 + pop(0)+pop(0) = 9 + skill 0 + move_mode 0 = 9.
  * Perturbation twin: weapon 0x10 (non-kick) -> no raw
  * (rng {160,48,36}), no override (hitloc stays table 0x11),
  * kick_quot 0. HARNESS. */
@@ -1658,7 +1658,7 @@ static int battle_selftest_v3_kick(void)
                     0, 0);
     b.units[12].action = 2; /* ignored for kick; TN = 3+3+3+0+0 = 9 */
     b.units[12].skill = 0;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[0].link = 0x12;
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
@@ -1688,7 +1688,7 @@ static int battle_selftest_v3_kick(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 2;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[0].link = 0x12;
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
@@ -1727,7 +1727,7 @@ static int battle_selftest_v4_tail(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 2;
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[0].link = 0x12;
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
@@ -1792,7 +1792,7 @@ static int battle_selftest_v4_tail(void)
 
 /* (V5) Path A (anti-infantry) v3: target slot 16 (16-23 -> Path A, record
  * index 16-8 = 8), weapon 0x10 (flag 0x01 -> fixed pool 0x7F), seed
- * {4,3,2}, TN 8 (attacker 0 action 2, terrain 0xFF). Exactly one confirm
+ * {4,3,2}, TN 8 (attacker 0 action 2, move_mode 0xFF). Exactly one confirm
  * 2D6 consumed (dice 5,6 = 11 -> rng {129,12,9}; NO hitloc dice — d_hit
  * stays zero; 0781-07D6 19F3-loop runs zero draws) -> hit. §23.2b with
  * record8 armor=10 health=20: weak armor (10 < 127/2) absorbs/shatters
@@ -1824,7 +1824,7 @@ static int battle_selftest_v5_path_a(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 10;
     b.infantry_records[8][0x0F] = 20;
     s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
@@ -1854,7 +1854,7 @@ static int battle_selftest_v5_path_a(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.units[16].heat_vis = 20; /* TN term 20>>1=10 -> TN 18: 11<18 miss */
     b.infantry_records[8][0x0E] = 10;
     b.infantry_records[8][0x0F] = 20;
@@ -1876,7 +1876,7 @@ static int battle_selftest_v5_path_a(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 100;
     b.infantry_records[8][0x0F] = 100;
     rng[0] = 4;
@@ -1897,7 +1897,7 @@ static int battle_selftest_v5_path_a(void)
     battle_add_unit(&b, 5, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[1][0x0E] = 10;
     b.infantry_records[1][0x0F] = 20;
     b.infantry_records[8][0x0E] = 77;
@@ -1921,7 +1921,7 @@ static int battle_selftest_v5_path_a(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 0;
     b.infantry_records[8][0x0F] = 10;
     rng[0] = 8;
@@ -1946,7 +1946,7 @@ static int battle_selftest_v5_path_a(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 0;
     b.infantry_records[8][0x0F] = 10;
     rng[0] = 4;
@@ -1988,7 +1988,7 @@ static int battle_selftest_v6_dispatch(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[5].action = 0;
-    b.units[5].terrain = 0xFF; /* TN 4 */
+    b.units[5].move_mode = 0xFF; /* TN 4 */
     s = battle_fire_shot(&b, 5, 0, 0x10, rng, combat_weapons);
     if (!s.path_b || !s.hit || s.hitloc != 0x11)
         return bbad("v6 attacker5->target0 path B");
@@ -2009,7 +2009,7 @@ static int battle_selftest_v6_dispatch(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF; /* TN 8 */
+    b.units[0].move_mode = 0xFF; /* TN 8 */
     b.infantry_records[8][0x0E] = 10;
     b.infantry_records[8][0x0F] = 20;
     rng[0] = 4;
@@ -2057,7 +2057,7 @@ static int battle_selftest_v7_transfer(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 0;
-    b.units[12].terrain = 0xFF; /* TN 4 */
+    b.units[12].move_mode = 0xFF; /* TN 4 */
     b.units[0].armor[0] = 2;
     b.units[0].armor[1] = 1;
     b.units[0].structure[0] = 1;
@@ -2090,7 +2090,7 @@ static int battle_selftest_v7_transfer(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 0;
-    b.units[12].terrain = 0xFF; /* TN 4 */
+    b.units[12].move_mode = 0xFF; /* TN 4 */
     b.units[0].armor[3] = 1;
     b.units[0].structure[3] = 1;
     rng[0] = 38;
@@ -2117,7 +2117,7 @@ static int battle_selftest_v7_transfer(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
     b.units[12].action = 0;
-    b.units[12].terrain = 0xFF; /* TN 4 */
+    b.units[12].move_mode = 0xFF; /* TN 4 */
     memset(b.units[0].structure, 0, BATTLE_STRUCT);
     b.units[0].structure[0] = 5;
     b.units[0].armor[0] = 0;
@@ -2157,7 +2157,7 @@ static int battle_selftest_v8_kick_damage(void)
                     5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[12].tonnage = 55;
     b.units[0].tonnage = 99;
     s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons);
@@ -2179,7 +2179,7 @@ static int battle_selftest_v8_kick_damage(void)
                     5, 0);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
                     0, 0);
-    b.units[12].terrain = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[12].tonnage = 20;
     rng[0] = 8;
     rng[1] = 1;
@@ -2211,7 +2211,7 @@ static int battle_selftest_v9_path_a_edges(void)
     battle_add_unit(&b, 23, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[15][0x0E] = 10;
     b.infantry_records[15][0x0F] = 20;
     b.infantry_records[8][0x0E] = 77;
@@ -2234,7 +2234,7 @@ static int battle_selftest_v9_path_a_edges(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 0;
     b.infantry_records[8][0x0F] = 10;
     rng[0] = 4;
@@ -2253,7 +2253,7 @@ static int battle_selftest_v9_path_a_edges(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 5;
     b.infantry_records[8][0x0F] = 10;
     rng[0] = 4;
@@ -2295,7 +2295,7 @@ static int battle_selftest_v10_path_a_passes(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 100;
     b.infantry_records[8][0x0F] = 200;
     s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons);
@@ -2315,7 +2315,7 @@ static int battle_selftest_v10_path_a_passes(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 10;
     b.infantry_records[8][0x0F] = 250;
     rng[0] = 4;
@@ -2337,7 +2337,7 @@ static int battle_selftest_v10_path_a_passes(void)
     battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
                     5, 0);
     b.units[0].action = 2;
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.infantry_records[8][0x0E] = 0;
     b.infantry_records[8][0x0F] = 200;
     rng[0] = 4;
@@ -2451,7 +2451,7 @@ static int battle_selftest_v11_crit(void)
 
 /* (V12) Heat generation + end-of-round dissipation (0FAE:0C63):
  *   weapon heat adds to party 0-3 / enemy 12-15 pools only;
- *   dissipation computes wLoc06 (terrain/round_count/record fields),
+ *   dissipation computes wLoc06 (move_mode/round_count/record fields),
  *   adds pool, surge +6/decrement, -4 relief iff vis != 0 && range <
  *   0x10, lower clamp 0, original upper clamp quirk indexes only party
  *   slot g (enemy stays >0x1E), pool cleared. HARNESS. */
@@ -2469,9 +2469,9 @@ static int battle_selftest_v12_heat(void)
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
     battle_add_unit(&b, 4, SIDE_PARTY, KIND_HUMAN, "HUMAN", ARM20, ARM20, 0, 0);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
-    b.units[0].terrain = 0xFF;
-    b.units[12].terrain = 0xFF;
-    b.units[4].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
+    b.units[12].move_mode = 0xFF;
+    b.units[4].move_mode = 0xFF;
     rng[0] = 8; rng[1] = 198; rng[2] = 28;
     s = battle_fire_shot(&b, 0, 12, 0x10, rng, combat_weapons);
     (void)s;
@@ -2487,12 +2487,12 @@ static int battle_selftest_v12_heat(void)
     (void)s;
     if (b.units[4].heat_pool != 0)
         return bbad("v12 infantry no heat gen");
-    /* dissipation mechanics (terrain 0xFF -> wLoc06 0) */
+    /* dissipation mechanics (move_mode 0xFF -> wLoc06 0) */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
-    b.units[0].terrain = 0xFF;
-    b.units[12].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[0].heat = 5;
     b.units[0].heat_pool = 3;
     b.units[12].heat = 2;
@@ -2507,11 +2507,11 @@ static int battle_selftest_v12_heat(void)
     if (b.units[12].heat != 8 || b.units[12].heat_pool != 0 ||
         b.units[12].heat_surge != 0)
         return bbad("v12 enemy surge/relief");
-    /* wLoc06 formula: terrain raw 0 -> w=1; +5*crit_aux[0]=10;
+    /* wLoc06 formula: move_mode raw 0 -> w=1; +5*crit_aux[0]=10;
      * -actuators[2]=1; -count(crit==0x22)=1; +pool 2 -> 11. */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    b.units[0].terrain = 0;
+    b.units[0].move_mode = 0;
     b.units[0].crit_aux[0] = 2;
     b.units[0].actuators[2] = 1;
     b.units[0].crit_slots[0] = 0x22;
@@ -2522,39 +2522,39 @@ static int battle_selftest_v12_heat(void)
     /* 0xA2 is NOT counted (raw == 0x22 only) */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    b.units[0].terrain = 0;
+    b.units[0].move_mode = 0;
     b.units[0].crit_slots[0] = 0xA2;
     battle_dissipate_heat(&b);
     if (b.units[0].heat != 1)
         return bbad("v12 0xA2 not counted");
-    /* terrain+1 == 3 replaced by round_count when >3 */
+    /* move_mode+1 == 3 replaced by round_count when >3 */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    b.units[0].terrain = 2;
+    b.units[0].move_mode = 2;
     b.units[0].round_count = 4;
     battle_dissipate_heat(&b);
     if (b.units[0].heat != 4)
-        return bbad("v12 terrain->round_count replace");
+        return bbad("v12 move_mode->round_count replace");
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    b.units[0].terrain = 2;
+    b.units[0].move_mode = 2;
     b.units[0].round_count = 3;
     battle_dissipate_heat(&b);
     if (b.units[0].heat != 3)
-        return bbad("v12 terrain/round_count <=3");
+        return bbad("v12 move_mode/round_count <=3");
     /* pool byte is sign-extended: heat 5 + pool 0xFE (-2) + w(1) = 4 */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
     b.units[0].heat = 5;
     b.units[0].heat_pool = 0xFE;
-    b.units[0].terrain = 0;
+    b.units[0].move_mode = 0;
     battle_dissipate_heat(&b);
     if (b.units[0].heat != 4)
         return bbad("v12 signed pool");
     /* negative clamp: 2 - 4 -> 0 (w=0) */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    b.units[0].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
     b.units[0].heat = 2;
     b.units[0].heat_vis = 1;
     b.units[0].heat_range = 0;
@@ -2566,8 +2566,8 @@ static int battle_selftest_v12_heat(void)
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
-    b.units[0].terrain = 0xFF;
-    b.units[12].terrain = 0xFF;
+    b.units[0].move_mode = 0xFF;
+    b.units[12].move_mode = 0xFF;
     b.units[0].heat = 0x1F;
     b.units[12].heat = 0x1F;
     battle_dissipate_heat(&b);

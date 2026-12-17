@@ -98,7 +98,7 @@ u8 combat_damage_transfer_code(u8 code);
 
 /* To-hit number (TN slice 1465:0297-0428): base action*2+4 (weapon 0x20
  * kick -> 3, action ignored); + kick popcounts (two 0FAE:1B44 calls on the
- * kick bytes, 3 minus set-bit count of each byte's low 3 bits); + terrain
+ * kick bytes, 3 minus set-bit count of each byte's low 3 bits); + attacker movement
  * ([0x5654:BX+0x32C6] BX=0x30*slot, cbw sign-extended, +1 — negative bytes
  * subtract); + skill ([0x5656:BX+0x2D1A], NO clamp); + story (+2 on
  * nonzero test byte [0xC79B] party / [0xC3B3] enemy) and heat (four
@@ -107,7 +107,7 @@ u8 combat_damage_transfer_code(u8 code);
  * NOTE: the separate >>3 term lives LATER at 1465:0924 ([BX+0x32AE]>>3,
  * 091D-path only) and is NOT part of this slice.
  * Original: 1465:0297-0428 (unicorn tn_bench). */
-u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
+u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 move_mode,
                          u8 heat, u8 story_byte);
 /* Slot-aware TN builder (same slice): story/heat addends apply only to
  * party slots 0-3 and enemy slots 12-15; slots 4..11 get neither.
@@ -116,7 +116,7 @@ u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
  * with zeroed kick bytes (battle.c callers pass no slot; slot-aware
  * callers use this). HARNESS: --shot op=tn takes optional slot=/kb1=/kb2=
  * keys (default 0) for the differential driver. */
-u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 terrain,
+u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 move_mode,
                             u8 heat, u8 story_byte, u8 slot, u8 kb1,
                             u8 kb2);
 /* One 0FAE:1B44 popcount: count of CLEAR bits among kb's low 3 bits. */

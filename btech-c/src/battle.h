@@ -100,7 +100,7 @@ typedef struct {
     int fled;              /* 1 fled this battle */
     u8 action;             /* TN action code (CombatManager ActionCode) */
     u8 skill;              /* TN skill index ([0x5656] via combat.h) */
-    u8 terrain;            /* TN terrain addend ([0x5654]+1) */
+    u8 move_mode;         /* order-queue entry0 byte0 ([0x5654]:32C6): 0xFF stationary/no move, 0 Walk, 1 Run, 2 Jump; attacker TN uses sign_extend(byte)+1 = 0/1/2/3; heat wLoc06 uses byte+1 */
     u8 heat;               /* heat penalty byte: [0x6E] party/[0x66] enemy
                             * (TN thresholds 8/13/17/24; dissipation target) */
     u8 heat_pool;          /* per-round heat accumulator ([0x92]/[0x8A]) */
@@ -338,11 +338,11 @@ void battle_kill_cleanup(BattleState *b, int slot);
 void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
 
 /* Heat dissipation: end-of-round per story slot (0-3 party / 4-7 enemy):
- * computes wLoc06 (terrain/round_count/record fields), adds pool, surge
+ * computes wLoc06 (order-mode move_mode/round_count/record fields), adds pool, surge
  * +6/decrement, -4 relief iff heat_vis != 0 && heat_range < 0x10, clamps
  * 0..0x1E (upper clamp quirk: original indexes outer party slot g only),
- * clears pool. ptrArg04 pass-count semantics and terrain/record identities
- * remain OPEN (round_count staged; terrain is raw [0x32C6] byte). */
+ * clears pool. ptrArg04 pass-count semantics and record identities
+ * remain OPEN (round_count staged; move_mode is raw [0x32C6] entry0 byte0 — order queue, not terrain, corrected 2026-12-17). */
 void battle_dissipate_heat(BattleState *b);
 
 /* A7 wrap-up (0728:0002 / 0DAB:0002, verified 2026-12-17). Elude: NO-OP

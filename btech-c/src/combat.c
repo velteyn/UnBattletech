@@ -292,10 +292,10 @@ u8 combat_kick_popcount(u8 kb)
     return n;
 }
 
-u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
+u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 move_mode,
                          u8 heat, u8 story_byte)
 {
-    return combat_target_number_ex(action, is_kick, skill, terrain, heat,
+    return combat_target_number_ex(action, is_kick, skill, move_mode, heat,
                                    story_byte, 0, 0, 0);
 }
 
@@ -307,7 +307,7 @@ u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
  * [SI+0xC3B3] enemy. Heat penalty: [BX+0x6E] seg 0x5650 party /
  * [BX+0x66] enemy (the single `heat` arg is the penalty byte for `slot`).
  * Original: 1465:0330-0428 (unicorn tn_bench slot sweeps). */
-u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 terrain,
+u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 move_mode,
                             u8 heat, u8 story_byte, u8 slot, u8 kb1, u8 kb2)
 {
     int in_scope = (slot < 4) || (slot >= 12 && slot < 16);
@@ -324,11 +324,11 @@ u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 terrain,
      * AL=[BX+0x2D1A]; cbw; TN+=AX. Runs on BOTH paths (no branch around
      * 02F6 for kick). No clamp in the binary. Original: 1465:02F6-0309. */
     tn += combat_skill_addend(skill);
-    /* Terrain (slice 02E0): BX=0x30*slot; AL=[BX+0x32C6] seg 0x5654; cbw;
-     * TN+=AX with +1. The cbw sign-extends: a negative terrain byte
+    /* Attacker movement mode (slice 02E0; corrected 2026-12-17: NOT terrain): BX=0x30*slot; AL=[BX+0x32C6] seg 0x5654; cbw;
+     * TN+=AX with +1. The cbw sign-extends: 0xFF (no move/stationary) -> -1+1 = +0, 0x00 Walk -> +1, 0x01 Run -> +2, 0x02 Jump -> +3
      * SUBTRACTS (e.g. 0xFF -> -1+1 = +0, 0x80 -> -128+1 = -127, which
      * wraps the u16 TN). Original: 1465:02E0-02F3. */
-    tn = (u16)((int)tn + (int)(s8)terrain + 1);
+    tn = (u16)((int)tn + (int)(s8)move_mode + 1);
     if (!in_scope)
         return tn;
     if (story_byte)
@@ -617,7 +617,7 @@ int combat_shot_cli(const char *flatargs)
     }
 
     if (!strcmp(op, "tn")) {
-        u8 action = 0, skill = 0, terrain = 0, heat = 0, story = 0, slot = 0;
+        u8 action = 0, skill = 0, move_mode = 0, heat = 0, story = 0, slot = 0;
         u8 kb1 = 0, kb2 = 0;
         int is_kick = 0;
         s = shot_get(keys, vals, n, "kick");
@@ -637,7 +637,7 @@ int combat_shot_cli(const char *flatargs)
         s = shot_get(keys, vals, n, "terrain");
         if (!s || !shot_num(s, &lv))
             return shot_err("need terrain=");
-        terrain = (u8)lv;
+        move_mode = (u8)lv;
         s = shot_get(keys, vals, n, "heat");
         if (!s || !shot_num(s, &lv))
             return shot_err("need heat=");
@@ -665,7 +665,7 @@ int combat_shot_cli(const char *flatargs)
             kb2 = (u8)lv;
         }
         printf("tn=%u\n",
-               combat_target_number_ex(action, is_kick, skill, terrain, heat,
+               combat_target_number_ex(action, is_kick, skill, move_mode, heat,
                                        story, slot, kb1, kb2));
         return 0;
     }
@@ -945,9 +945,9 @@ static int combat_selftest_damage_tn(void)
     /* Enemy slot 12 keeps both: 8+2+1 + story 2 + ladder(24)=4 = 17. */
     if (combat_target_number_ex(2, 0, 5, 0, 24, 1, 12, 0, 0) != 17)
         return cbad("tn slot12");
-    /* Signed terrain: 0xFF -> -1+1 = +0: 8+2+0 = 10. */
+    /* Signed move_mode: 0xFF -> -1+1 = +0: 8+2+0 = 10. */
     if (combat_target_number_ex(2, 0, 5, 0xFF, 0, 0, 0, 0, 0) != 10)
-        return cbad("tn terrain sign");
+        return cbad("tn move_mode sign");
     /* Weapon records + skew map. */
     if (combat_weapons[0x10].dmg != 5 || combat_weapons[0x17].dmg != 2)
         return cbad("weapon dmg");
