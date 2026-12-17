@@ -181,8 +181,8 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x409A` | ? | `t409A` | Unit data |
 | `0x40A8` | 1 | `b40A8` | Combat byte |
 | `0x40A9` | 1 | `t40A9` | Combat byte |
-| `0x40B4` | 288 | `GridA[12×24]` | **Combat Fog Grid A** (init 0x02=fogged, 0x00=clear) |
-| `0x41D4` | 288 | `GridB[12×24]` | **Combat Fog Grid B** (init 0x02=fogged, 0x00=clear) |
+| `0x40B4` | 576 | `PathSteps[24×24]` | **Per-unit movement path-step array** (24 slot rows × 24 bytes, row stride 0x18; each row = twelve signed `(dx,dy)` pairs; `0x02`=empty sentinel; init 0x02 in `183B:000A`, NOT fog) |
+| `0x41D4` | (part of above) | `PathSteps+0x120` | Slots 12–23 of the same 0x40B4 array (not a second grid) |
 
 ### 4. UNIT / STORY DATA (Offset 0xC600-0xC7FF)
 
@@ -283,7 +283,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x5590` | 2 | `t5590` | Segment pointer for Y positions |
 | `0x5592` | 2 | `t5592` | Segment pointer for X positions |
 | `0x55C0` | 2 | `t55C0` | → **sprite table** read by the MECHSHAP blit `1000:1983(id,x,y)` (`+0x39FA` + id*4) |
-| `0x55D8` | 2 | `t55D8` | Segment pointer for fog grids |
+| `0x55D8` | 2 | `t55D8` | Segment pointer for per-unit path-step rows (24 slots ×24 B at 0x40B4; NOT fog) |
 | `0x55DC` | 2 | `t55DC` | Segment pointer for terrain TN modifiers |
 | `0x5636` | 2 | `t5636` | Data segment pointer |
 | `0x5638` | 2 | `t5638` | Data segment pointer |
@@ -800,8 +800,11 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `0800:28A2` | fn0800_28A2 — Display helper (sets render mode to 0x0A/0x01) |
 | `0800:29F5` | fn0800_29F5 — Credit display update |
 | `183B:000A` | fn183B_000A — Encounter initiator |
-| `183B:28DB` | fn183B_28DB — Encounter positioning |
-| `183B:193B` | fn183B_193B — Movement-based fog clearing |
+| `183B:28DB` | fn183B_28DB — Scan active extended slots 12–23, run 30-step path trace via `1631:0006`, restore cursor via `2AA3` (returns nonzero if active extended unit) |
+| `183B:193B` | fn183B_193B — Compute/store unit movement path advances into slot's `40B4` row (clears row to 2, walks `32C6` 0x30-byte record, calls LoS `0971` + `1631:0006`, decrements `[3770]` budget) |
+| `183B:1774` | fn183B_1774 — Unit panel/route drawer: slot width class (3 for 0–3/12–15, 1 otherwise), `2B87` block, `22BC`/`2474` movement budget, `193B` path, replays `40B4` pairs from (26,12) as glyphs via table `3B06` |
+| `183B:2B87` | fn183B_2B87 — Block-fill/invert primitive (x,y cell coords, width cells, colour; 8 scanlines; EGA write-mode-2 GC3=18h, mode-3 B782 nibble duplicate) |
+| `1467:0D7E` | fn1467_0D7E — Clear all 24×24 bytes at `[55D8]:40B4` to 0 (called from `1AE8:0C3C`; path array clear, NOT fog) |
 | `0D27:0044` | fn0D27_0044 — Action menu handler (segment 0D27) |
 | `0DAB:0D3D` | fn0DAB_0D3D — Encounter population |
 | `1467:0002` | fn1467_0002 — Trigger action / rebuild mode |
@@ -917,8 +920,8 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `ES:[ID*2 + 0x4004]` | uint16 | 2 | 24+ | Unit X coordinate (segment from DS:0x5590/0x5592) |
 | `ES:[ID*2 + 0x4036]` | uint16 | 2 | 24+ | Unit Y coordinate |
 | `ES:[ID*2 + 0x406A]` | uint16 | 2 | 24+ | Unit status (0=dead/inactive) |
-| `ES:[0x40B4]` | uint16 | per-unit | — | Unit property byte (type/flags) |
-| `ES:[0x40B5]` | uint16 | per-unit | — | Unit secondary property |
+| `ES:[0x40B4 + slot*0x18]` | byte×24 | per-unit | 24 | Movement path row: 12 signed `(dx,dy)` pairs; `0x02`=empty; not fog |
+| `ES:[0x40B5 + slot*0x18]` | byte×24 | per-unit | 24 | Second byte of first `(dx,dy)` pair in the same row |
 | `ES:[BX + 0x92]` | byte | — | — | Player unit heat pool |
 | `ES:[BX + 0x8A]` | byte | — | — | Enemy unit heat pool |
 | `ES:[BX + 0x6E]` | byte | — | — | Player heat penalty accumulator |
@@ -1052,7 +1055,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `DS:0x5652` | `ptr5652` | `→0x2ED8` | Weapon **definition** table (data segment; `0x2EE4` = record `+0x0C`) |
 | `DS:0x5658` | `ptr5658` | `→[BX+0x92]/[BX+0x8A]` | Heat accumulator segment |
 | `DS:0x5654` | `ptr5654` | `→0x32C6` | Terrain TN modifier table |
-| `DS:0x55D8` | `ptr55D8` | `→0x40B4/0x41D4` | Combat fog grids (12×24 each) |
+| `DS:0x55D8` | `ptr55D8` | `→0x40B4` | Per-unit path-step rows (24 slots × 24 bytes; 0x41D4 = slots 12–23; NOT fog) |
 | `DS:0x55DC` | `ptr55DC` | `→0x32C6` | Tile property table (terrain TN) |
 | `DS:0x566C` | `ptr566C` | `→0x2E5E` | Cluster hits table |
 | `DS:0x5630` | `ptr5630` | `→[0x14A]` | Guard for dissipation call |
@@ -1085,7 +1088,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `bD321` | `0xD321` | byte | Generic timer |
 | `bD322` | `0xD322` | byte | Generic timer |
 | `bD323` | `0xD323` | byte | Economy/production timer (3-day cycle) |
-| `bD33D` | `0xD33D` | byte | Fog update guard flag |
+| `bD33D` | `0xD33D` | byte | Visibility/update guard flag (old "fog update" label) |
 | `bD30E` | `0xD30E` | byte | Building entry variant flag |
 | `bD334` | `0xD334` | byte | Post-dispatch flag (case 0x28) |
 | `b37FE` / `w37FE` | — | uint16 | Primary text colour word (default 0x0F; live `0x2A0F:37FE=0x000F`); companion `0x377E` secondary colour. Not a mode flag or encounter count |
@@ -1140,12 +1143,12 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `0x4564`/`0x4572` | — | — | Stock value source tables |
 | `0x4596`/`0x45A4` | — | — | Stock value source tables |
 
-### Combat Fog Grids
+### Combat Per-Unit Path-Step Rows (NOT fog)
 
 | Address | Type | Size | Purpose |
 |---------|------|------|---------|
-| `DS:[0x55D8]→0x40B4` | byte | 12×24=288 | Combat Fog Grid A (init 0x02=fogged) |
-| `DS:[0x55D8]→0x41D4` | byte | 12×24=288 | Combat Fog Grid B (init 0x02=fogged) |
+| `DS:[0x55D8]→0x40B4` | byte | 576 (24×24) | Slots 0–23, row stride 0x18; 12 signed `(dx,dy)` path-step pairs per slot; `0x02`=empty sentinel; init 0x02 in `183B:000A`; written by `183B:193B`; read by `183B:1774`/`1AE8:1037`; zeroed by `1467:0D7E` |
+| `DS:[0x55D8]→0x41D4` | byte | — | Slots 12–23 of the same array (offset +0x120), not a second grid; no combat fog grid exists |
 | `0xCB0C` | bit-packed | — | World map visibility bits (128×128 bit grid) |
 | `0xCAFC`/`0xCB1C` | — | — | Additional fog/visibility grids |
 
@@ -1344,8 +1347,8 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `3000:32C6` | — | Tile properties (cover class, blocking; NOT movement cost — C9) |
 | `3000:CC30` | — | .BLD filename list |
 | `DS:0x4602` | `0x5460`→0x4602 | BLD index translation table (22 entries in CTX, 16-byte in doc) |
-| `DS:[0x55D8]→0x40B4` | — | Combat Fog Grid A |
-| `DS:[0x55D8]→0x41D4` | — | Combat Fog Grid B |
+| `DS:[0x55D8]→0x40B4` | — | Per-unit path-step rows (24 slots × 24 B; NOT fog) |
+| `DS:[0x55D8]→0x41D4` | — | Same array, slots 12–23 (offset +0x120) |
 | `DS:[0x3092]→0x04F9` | — | World Map Visibility (2048 bytes, bit-packed 128×128) |
 
 ---

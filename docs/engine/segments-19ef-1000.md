@@ -330,7 +330,7 @@ recovered files for its label (`label_1000_<OFF>_<LIN>` / `label_19EF_...`).
 **✅ Fresh regeneration done (2026-09-28)** with the current Spice86 — output in
 [`../../reko/gencode-current/`](../../reko/gencode-current/) (`CfgGeneratedOverrides.cs`, 2.79 MB +
 `Program.cs`/`.csproj` + a fresh `listing.asm`). It **covers the combat/movement code** (contains the
-combat constants `0x2EE4` weapon table, `0x32C6` terrain, `0x4004` unit-X, `0x40B4` fog, `0x458C`).
+combat constants `0x2EE4` weapon table, `0x32C6` order/terrain row, `0x4004` unit-X, `0x40B4` per-unit path-step rows (NOT fog), `0x458C`).
 
 > **Segment naming differs between generators.** The *old* codegen aliased the game's internal
 > segments (`cs7=0x1000` combat, `cs12=0x19EF` render/movement) — the names the docs cite. The

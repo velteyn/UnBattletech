@@ -241,7 +241,9 @@ mode's pixel packing via three lookup tables indexed by `w4FBA`:
 `w4FBA==0` it selects the `0163` decode width `0x50` (80) vs `0x04` (4) and
 optionally runs `01D7`. It is written at combat/building/menu transitions, but
 it is not a global viewport-layout flag; in the live EGA session `w4FBC=1`
-while the visible left panel remained 104 px. Exact gameplay effect open.
+while the visible left panel remained 104 px. **Closed 2026-12-17:** its only effect is
+selecting the CGA `0163` decode width (and optional `01D7` 4-px strip) on `w4FBA==0`;
+it is inert on EGA/VGA/Tandy.
 
 ## Rendering pipeline (3 passes)
 
@@ -286,7 +288,8 @@ located at runtime.
 - The adapter index (`w4FBA`) is set at startup from the adapter prompt (keys 1–4);
   the `0↔1` write pair around the title display is the *boot* sequence (`0D27`), not
   the render pass; the `3` captured is that session's adapter answer.
-- `w4FBC = 1` at capture (left panel narrowed), consistent with during-combat/building.
+- LIVE `w4FBC = 1` at capture was **not** a left-panel switch: live EGA still shows the 104-px
+  panel; its only effect is the CGA `0163` decode width when `w4FBA==0`.
 - Runtime-segment mapping for future work: **`runtime_linear = reko_linear − 0x6830`**
   (Reko base `0x800`, runtime base `0x17D`).
 
@@ -356,8 +359,9 @@ transitions (083B/0DAB/135D/1467/1CD3/0800). It **does not** remap the left
 panel width in general: the live EGA screen had `w4FBC=1` with a 104-px left
 panel. The old claim "w4FBC narrows the left panel 80px→4px across 7+
 rendering functions" conflated the CGA `0163` decode width with screen
-geometry. The gameplay meaning of the flag (CGA border/asset strip width) is
-open.
+geometry. **Closed 2026-12-17:** the flag's only effect is the CGA-only `0163`
+decode width / `01D7` strip (`1F3D:049D` tail); it has no EGA gameplay layout
+effect.
 
 ### Border Drawing System
 
@@ -384,8 +388,11 @@ Dispatched by `fn1F3D_06C3()` (segment `1F3D:06C3`), called from 16+ locations a
 > `DI/+8084/+16276/+24468`, `SI+=0x34`, `DI+=0x1F94`, row `DI−=0x5FCC`) → common
 > `retf`. Live session: `tB764=0x0002` took the planar branch; `1CB8` entry live
 > `0x1BC78`, tile bytes live at render-seg `0x1DE9:0x244B`.
-> Engine consequence: narrow panel is **4 px** (`fn1F3D_049D`: `0x50`=80 vs `0x04`=4),
-> so the rebuild's 16 px narrow strip is wrong — fixed to 4/316 in `ViewportManager`.
+> **Corrected 2026-12-17:** `fn1F3D_049D`'s `0x50`=80 vs `0x04`=4 are the **CGA
+> `0163` decode widths**, not a panel-width switch. Live EGA (`w4FBC=1`) keeps the
+> fixed 104-px left panel (cols 0..12) and 216-px map region (cols 13..39). The old
+> "narrow panel is 4 px / fix ViewportManager to 4/316" conclusion was a misread
+> (`ViewportManager` is frozen in the Godot rebuild; the C model keeps 104/216).
 
 ### Border tile strip — reference pixels (2026-12-11; attribution corrected 2026-12-11)
 
@@ -734,11 +741,11 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
   alloc `cols*rows*4+4`, header `[ptr+1]=rows-1`, `[ptr+2]=cols`; stores far pointer at
   `[56FC]+39FA+id*4`; copies from staging `246C:244B` via `0931` (adapter-scaled x/y).
   So descriptor contents are boot-static per ID (no per-scene repopulation).
-- `tB764 == 0x03`/MCGA mode-13h path **verified**: non-VGA `18EF` staging in render-seg `244B` (160 B/row 4-bpp) → `06C3`→`1D3A` expands to A000 at x=104..319 (see verified model above). `0xA00` appears in `275C`/font-scaled paths; full `275C` sub-mode decode still open.
+- `tB764 == 0x03`/MCGA mode-13h path **verified**: non-VGA `18EF` staging in render-seg `244B` (160 B/row 4-bpp) → `06C3`→`1D3A` expands to A000 at x=104..319 (see verified model above). `275C` is fully decoded (2026-12-17): adapter-specific 8×8 cell/pattern stamper for all four modes (`0xA00` y-stride on mode 3), see "fn207F_275C" above.
 - `w3988` **resolved**: tile/location graphics load state (0x2A0F:3988 live 0; nonzero suppresses `0800:240B` animation page swap; 1/2/3 load phases).
 - `w37FE` **resolved**: primary text colour word (0x2A0F:37FE live 0x0F; companion `0x377E`; passed to `00D5`→`2127` as B772/B775) — not a text-mode flag.
 - **64-entry object/marker layer** partially resolved (see "Additional verified state" below): table `0x2A0F:D457/D497/D4D7/D517`, `183B:27C9` writer, `2A93→0377/28EB` painter; open: complete call-site/arg semantics and tile table `[539E]+39FA` contents by scene.
-- Exact stats/combat screen layout (adapter-indexed 0+2+3 painter paths observed; `275C` is the 8×8 cell stamper for panel frames/stats, decoded above).
+- Combat screen layout: stats/status U1 closed 2026-12-17 (View A/B above); combat left-panel/menu/feedback layout partially closed (see `docs/combat-system.md` §20/§22; `183B:14C3`, `1774`, `2B87`, `193B`, `2591`, `1465/0FAE` message gates). Remaining: a few live-only message placements and the `32C6` dual-use open item.
 
 ### Additional verified state (2026-12-17 live/static pass 2)
 
@@ -875,6 +882,67 @@ Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 
 7→8, window top 0x0D→0x0C and height 7→8 and prints Allocate chunk `0x0543` too, yielding
 **8 rows with both Allocate and Load** (suspend/live proof in
 `docs/engine/input-navigation.md` §SPACE menu).
+
+### Combat UI / message pipeline (verified 2026-12-17)
+
+- **Menu/panel windows:** `183B:14C3` uses window **4** for the unit portrait/header
+  (`0DAB:18E8`) and window **3** for the command menu; `183B:24F0` (messages setting
+  `DS:3D3A`) and `183B:2556` (combat graphics yes/no `DS:3D5E`) also use window 3 and
+  store results at `[55F4]:2E38` / `[55F6]:2E3A` (`2E38` gates message output through
+  `0FAE:1DAB`; `2E38==2` is a special case not yet separately decoded). `183B:2591`
+  selects window 3, submenu `DS:3D73` (`Scan.../Friends/Enemies/Cancel`), and on selection 1
+  calls `0DAB:1467(slot, sel*0x0C, flag)` (the same View-B detail browser; guards:
+  `C79B==2` sensors-destroyed string `3DCD`, no live extended slots `0x10..0x18` string
+  `3E19`, human-only note `3D94`). `183B:000A` makes **no** palette call; `1F3D:0525`
+  palette loading is inherited from earlier screens.
+- **Window descriptors live values:** `[56DE]=0x29D8` live; window records 16 bytes
+  (`x,y,w,h,fg,bg,cursorX,cursorY`), menu records at `[56DE]:0x90+id*16`
+  (`Yoff,width,rows,sel,colour`). The exact bytes are in the window-engine section above
+  (live table artifact `live_descriptors.bin`); the portal corpus lacks the boot-initialized
+  table, so use the live dump.
+- **`183B:1774(slot, mode)`** — unit/turn panel + route update:
+  - `mode != 0` prefix recomposes the camera: `0800:17BB(x,y)` → `207F:1314(cursorX,cursorY)`
+    → `207F:18EF` → `0800:0E4B`, then `1F3D:06C3`.
+  - Width class: wide slots **0–3 and 12–15** use `width=3`, `bp-2=-1`, `bp-4=-2` →
+    three calls `2B87(x=0x19=25, y=0x0A..0x0C+i, w=3, colour=0x0F)`; all other slots use
+    `width=1`, `bp-2=bp-4=0` → one call `2B87(26, 12, 1, 0x0F)`. Each call also sets
+    `[560E]:0B782=1` (read only by `2B87`'s MCGA mode-3 branch; a no-op on EGA/VGA). `2B87` is the cell-coordinate block-fill/invert primitive: EGA path sets
+    GC5=2 (write mode 2), GC8=0xFF, GC3=0x18 and writes `width` bytes × 8 scanlines at
+    `y*0x140 + x` (40-byte row advance); mode 3 duplicates the nibble when `B782` is set.
+  - After the blocks, slots `>= 0x0C` **return early**. Slots `< 0x0C` then call
+    `183B:22BC(slot, terrainByte)` (movement budget from story `C755`/`C756`, actuator bits
+    `C748/C749`, heat `[55EA]:slot+0x6E/5`; `mode==1` adds 50% + odd-bit bonus; `mode==2`
+    alternative base) or `183B:2474(slot)` (non-mech jump/step budget: base 6, `(3*C616)>>2`
+    min 3, halve if `C621>1`, cap 8), then `183B:193B(slot)`.
+  - Path text loop: starts x=`0x1A` (26), y=`0x0C` (12); reads `(dx,dy)` pairs from
+    `[55D8]:slot*0x18+0x40B4`; adds to x/y; glyph from table `3B06[(dy+1)*4+(dx+1)]`;
+    draws one char via `1F3D:00D5` (fg 0x0F, bg 0); stops when next dx byte is `0x02`
+    (empty sentinel) or 24 bytes consumed; stores final x/y at `[5610]:3778/[5612]:377A`.
+- **`183B:193B(slot)`** — compute path advances: clears the slot's 24-byte row at
+  `[55D8]:slot*0x18+0x40B4` to `0x02`; saves cursor `A44B/A44D` to `[5614]:E486/[5616]:E488`;
+  walks the slot's `0x30`-byte record at `[55DC]:slot*0x30+0x32C6` as 4-byte cells
+  (`{mode/type, packed x/y}`; `0xFF` skips); calls `207F:0971` for LoS/visibility and
+  `1631:0006` for each step; writes advances `[561C]:458E/[561E]:4590` as pairs into the row;
+  decrements `[561A]:3770` per cell; stores the remaining cursor index in `[55E4]:3920`.
+- **`183B:28DB`** — setup scan/path trace described in `combat-system.md` §20.2 (not an
+  encounter-position generator); returns nonzero iff an active extended slot `12–23` exists.
+- **Messages/presentation:** `0FAE:1DAB(ptr)` checks `DS:[2E38]!=0` then `1E56:03F5(ptr)`
+  (the windowed control-text formatter). `0FAE:03AB` clears the `0x30`-byte order row at
+  `32C6`, computes budget (`22BC`/`2474`), scans nearest target (`0BB5` octile distance
+  `max+min/2`, `0F24` threat class 0–3), writes direction/packed cursor coords to
+  `32C6..C9`, calls `193B`, optionally `1774(slot,1)`; `0FAE:16AB` target selector scans
+  slots 4..0x0C; `0FAE:1057` prints message in window 4 + waits key `0259`; `0FAE:1FDF`
+  prints window 3 message; `0FAE:1EA2` facing lookup; `0FAE:1F09` centers camera;
+  `0FAE:1F73` sprite blit (`28EB` for non-adapter-2, `0377` for adapter 2).
+- **Post-fire presentation (`1AE8:12C7`/`1E46`):** `12C7` draws unit→target line via
+  `1EA2`/`1F09`/`1F73`/`06C3`, animates projectile via `1F73`, prints kill/prompt messages
+  through `1DAB`; `1E46` nudges cursor toward unit when 2D6 roll not 5..9 and queues marker
+  `27C9(x,y,0x7C)`.
+- **Equipment/item picker (`1543:0004`/`07CB`):** `0004` lists 12 inventory props from
+  story `[C724+slot*0x7D+0x33+i]` using windows 4/5/3 and weapon-name table `3092:2EC7`
+  (stride 0x11); `07CB(slot, 0x20, 0x0B)` shows damaged-actuator/window-4 menu, with
+  `1F3D:01FB` boxes at `(8,0x48,0x57,0x57,0)` and (idx>0x0F) `(8,0x50,0x57,0x57,0)`,
+  text `00D5(x=1,y=0x0A,fg=0F)`, menu `0B5E(3)`.
 
 ### Stats / status screen — two views, not one (`fn0800_3D40` + `fn0DAB_1467`/`1AFE`)
 

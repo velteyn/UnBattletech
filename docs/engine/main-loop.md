@@ -27,7 +27,7 @@ fn0800_0000(wArg04):
             if (wD55C != 0) break
         fn0800_231D(key)
         if (key == 0x20): fn0800_2C50()          // Space → action menu
-        // visibility/fog update (bD33D/bD346 guarded)
+        // visibility/order update (bD33D/bD346 guarded; 40B4 is path steps, not fog)
         // PHASE 3: TIMER
         Decrement bD335, bD343/44/45, bD329, bD320/21/22, bD323 (economy, 3-day cycle)
         // PHASE 4: ECONOMY  (when bD323 wraps 0→0xFF)

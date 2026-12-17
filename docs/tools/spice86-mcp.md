@@ -28,7 +28,7 @@ All tools use **DS-relative addressing** `(DS << 4) + offset` at runtime rather 
 | **Game State** | `bt_read_state_array`, `bt_write_state_array`, `bt_get_state` | Read/write the 256-byte generic state array at DS:0xD30C. `bt_get_state` returns a comprehensive snapshot (state array + cursor + credits + flags + active units) |
 | **Story/Unit Slots** | `bt_read_story_slot`, `bt_read_unit_slot` | Read per-unit data: story slots (8 × 125 bytes, stride 0x7D at DS:0xC724), unit slots (8 × 17 bytes, stride 0x11 at DS:0xC614) |
 | **Position & Economy** | `bt_read_cursor`, `bt_read_credits`, `bt_read_flags` | World map cursor X/Y (DS:0xA44B/A44D), C-Bills (DS:0xD370, uint32), TrainingComplete (DS:0xD450) and Milestone (DS:0xD451) flags |
-| **Combat State** | `bt_read_combat_grids`, `bt_read_combat_units` | Twin 12×24 fog grids (DS:0x40B4/0x41D4), 24 combat unit X/Y positions + status arrays (DS:0x4004/0x4036/0x406A) |
+| **Combat State** | `bt_read_combat_grids`, `bt_read_combat_units` | Per-unit path-step rows (legacy name `bt_read_combat_grids`; 24 slots ×24 bytes at DS:0x40B4, 0x41D4 is slots 12–23; **not** fog), 24 combat unit X/Y positions + status arrays (DS:0x4004/0x4036/0x406A) |
 | **Memory Access** | `bt_read_memory`, `bt_write_memory`, `bt_read_ds`, `bt_read_string` | Generic physical memory access, DS-relative read, null-terminated string reader. **`bt_read_memory` may error** — use HTTP API `GET /api/memory/{addr}/range/{len}` instead for reliable cursor reads. |
 | **Emulator Control** | `pause_emulator`, `resume_emulator`, `step` | **Pause/resume** the emulation thread. Required before/after BIOS buffer writes (see "Keyboard Injection"). Also available via HTTP API: `POST /api/status/pause`, `POST /api/status/unpause`. |
 | **CPU State** | `bt_read_registers` | Dump all CPU segment registers, general registers, IP, and flags |
@@ -180,8 +180,8 @@ upstream generic.
 | Credits | DS:0xD370 | uint32 | `bt_read_credits` |
 | TrainingComplete | DS:0xD450 | byte | `bt_read_flags` |
 | Milestone | DS:0xD451 | byte | `bt_read_flags` |
-| Fog Grid A | DS:0x40B4 | 12×24 bytes | `bt_read_combat_grids` |
-| Fog Grid B | DS:0x41D4 | 12×24 bytes | `bt_read_combat_grids` |
+| Path-step rows A (slots 0–11) | DS:0x40B4 | 288 bytes (12 slots ×24 B) | `bt_read_combat_grids` (legacy name) |
+| Path-step rows B (slots 12–23) | DS:0x41D4 | 288 bytes (same array +0x120) | `bt_read_combat_grids` (legacy name) |
 | Combat Unit X | DS:0x4004 | 24×uint16 | `bt_read_combat_units` |
 | Combat Unit Y | DS:0x4036 | 24×uint16 | `bt_read_combat_units` |
 | Combat Status | DS:0x406A | 24×uint16 | `bt_read_combat_units` |

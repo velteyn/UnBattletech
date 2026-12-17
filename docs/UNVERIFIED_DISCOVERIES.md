@@ -2,7 +2,7 @@
 
 ## 1. World Map Data Location
 - **Hypothesis**: Map data (125x125 tiles) should be in Segment `2A02`.
-- **Status (UPDATED)**: The `2A02:C724` address was originally hypothesized as "Fog of War data" but has been **corrected** — `C724` is a per-story-slot data array (stride `0x7D`) located `0x20` bytes before the `aC744[]` story state array at `0xC744`. The combat fog of war is at `DS:[0x55D8]→0x40B4`/`0x41D4` (twin 12×24 grids). World map visibility (2048 bytes, bit-packed 128×128) is persisted in save files at segment `0x3092`.
+- **Status (UPDATED 2026-12-17)**: The `2A02:C724` address was originally hypothesized as "Fog of War data" but has been **corrected** — `C724` is a per-story-slot data array (stride `0x7D`) located `0x20` bytes before the `aC744[]` story state array at `0xC744`. `DS:[0x55D8]→0x40B4..0x42F3` is **not** a combat fog grid either: it is one 24-slot × 24-byte per-unit **path-step array** (row stride 0x18, twelve signed dx,dy pairs, `0x02` empty sentinel; `0x41D4` is slots 12–23). No combat fog-of-war grid exists. World map visibility (2048 bytes, bit-packed 128×128) is persisted in save files at segment `0x3092`.
 - **Investigation Needed**: 
   - Trace `19EF:0BC0` deeper to see if other bits of `384B:4FC0` relate to map tiles.
   - Locate where `TRAINING.BLD` or `MAP.DAT` is loaded into memory.
@@ -87,8 +87,9 @@ matched at `0x1DE9:0xA44B`.
 story/units/flags and `MapDataSegment = 0x1DE9` for the cursor. Verified live (`bt_read_credits`
 → 20, `bt_read_unit_slot` → populated). Constants assume the standard Spice86 load base `0x17D`.
 
-Combat grids/units (`0x40B4/0x4004/…`) are **inferred** to also live in `0x2A0F`: the documented
-fog pointer `DS:[0x55D8]→0x40B4` resolves to `[0x3858:0x55D8] = 0x2A0F`. The tools were updated
+Combat arrays/units (`0x40B4/0x4004/…`) are **verified** to live in `0x2A0F`: the documented
+pointer `DS:[0x55D8]→0x40B4` resolves to `[0x3858:0x55D8] = 0x2A0F` (live 2026-12-17; `0x40B4` is
+the per-unit path-step array, not fog). The tools were updated
 accordingly, but a **live in-combat capture is still pending** — the current game state (degraded
 "continue", state array all zero) does not spawn random encounters, so reach combat first (proper
 NEW_GAME training mission, or the arena).
@@ -98,8 +99,9 @@ NEW_GAME training mission, or the arena).
 game (SPACE menu → **Load Game** → Five) puts you on the **map with your party** (Jason/Rex/Russ, red
 mech sprites) — **not** in combat. Combat is a **random encounter triggered by walking**: move a few
 tiles and the prompt `Attacking force: <N>. / Engage in combat? Yes No` appears; confirming it makes
-`0x2A0F` hold the unit arrays `0x4004/0x4036/0x406A` and the fog grids `0x40B4/0x41D4`
-**288/288 fogged (0x02)**, which the `bt_*` tools return. Combat segment **confirmed at `0x2A0F`**.
+`0x2A0F` hold the unit arrays `0x4004/0x4036/0x406A` and the per-unit path-step array
+`0x40B4/0x41D4` (24 slots ×24 bytes, init `0x02` empty sentinel), which the `bt_*` tools return.
+Combat segment **confirmed at `0x2A0F`**.
 
 > **Correction:** an earlier note said loading slot 5 lands you *directly in a combat encounter*.
 > That is **wrong** (verified 2026-09-28) — you land on the map; the encounter is triggered by walking.
@@ -134,14 +136,17 @@ and whether we have fully mapped its workflow**.
   (bypasses AC00). Asset images: `049D` decode → `1DE9:244B` → `0260` → A800 →
   `0086`→`245C`→ A000.
 
-**Still open (updated 2026-12-17 after passes 1–7)**:
-- Exact combat panel layout (stats/status U1 layout closed; descriptor table and `w4FBC`
-  closed 2026-12-17: `w4FBC` effective only on `w4FBA==0` CGA decode tail; `[539E]+39FA`
-  boot-populated `0x00–0x177` from MECHSHAP.CMP, not per-scene).
+**Still open (updated 2026-12-17 after passes 1–9)**:
+- Combat UI mostly mapped (stats/status U1 closed; window/menu UI engine closed; combat
+  panel/route/message gates verified 2026-12-17; `w4FBC` CGA-only decode tail; descriptor
+  table boot-populated `0x00–0x177` from MECHSHAP.CMP). Remaining: live-only message
+  placements, exact `2B87` colour-combine semantics, and 32C6 dual-use (order/marker record
+  vs terrain TN byte; `0FAE:03AB` writes it; selectors 55DC/5654 both live `0x2A0F`).
 - Tandy adapter (key 2) requests BIOS mode 0x09; Spice86 aborts (not runnable here).
   Keys 1/3/4 verified `w4FBA=tB764=0/2/3` with modes 0x04/0x0D/0x13.
 - Remaining data-table bytes (`0A38/0A46/0A54/0A62`, `DS:0x170` descriptors, `131C/1332`,
-  `1306`, fog bitmask block/tile semantics, `664/424` staging buffers).
+  `1306`, visibility mask block/tile semantics (`0x7AD`), `664/424` staging buffers, and `32C6`
+  dual-use order/marker record vs terrain TN byte).
 - Relationship to later Westwood viewport models (shared core fingerprint; note 25
   TITAN-shared functions mix MS C runtime and Westwood planar/text code).
 

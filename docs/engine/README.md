@@ -118,7 +118,11 @@ more reliable than reverse-engineering each game's quirks in isolation.
   buffers/ticks, `0800:218F` dispatches.
 
 > Core A–H engine map is now substantially settled (pass 4); object/marker layer
-> (`183B:27C9`, `0800:2A93`, `1F3D:070A` descriptors) and stats/status View A/B layout
-> (U1) are verified (passes 5–6). Remaining open: per-scene descriptor-table contents,
-> exact combat panel layout, and the full shared-function/Westwood core spec. Further
-> content work can rely on the verified model in `viewport.md`/`main-loop.md`.
+> (`183B:27C9`, `0800:2A93`, `1F3D:070A` descriptors), stats/status View A/B layout
+> (U1), window/menu UI engine (`1E56` pass 8), and combat UI/message pipeline
+> (`183B:1774/193B/28DB/2B87`, `1465/0FAE` gates, pass 9) are verified. The old
+> "12×24 combat fog grids" were a misread of the per-unit path-step array `40B4`.
+> Remaining opens: per-scene descriptor-table contents (now known boot-static), live-only
+> message placements, `32C6` dual-use (order row vs terrain TN byte), and the full
+> shared-function/Westwood core spec. Further content work can rely on the verified model
+> in `viewport.md`/`main-loop.md`.

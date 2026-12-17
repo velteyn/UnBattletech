@@ -290,7 +290,7 @@ public sealed class BattleTechMcpTools
     }
 
     [McpServerTool(Name = "bt_read_combat_grids", UseStructuredContent = true)]
-    [Description("Read both combat fog grids (12×24, game-state seg 0x2A0F:0x40B4 and 0x41D4). Returns 2D arrays.")]
+    [Description("Read the per-unit movement path-step rows (legacy "combat fog grids" name; 24 slots ×24 bytes at 0x2A0F:0x40B4; 0x41D4 is slots 12-23). Returns 2D arrays.")]
     public CallToolResult ReadCombatGrids()
     {
         return ExecuteTool(() =>

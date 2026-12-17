@@ -40,7 +40,7 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
 **Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, per-round sequencing micro-items:
-`0x3800` producer/first-pass fog loop/tile loop/`BP-120` `round_count` semantics/epilogue,
+`0x3800` producer/first-pass unit loop/tile loop/`BP-120` `round_count` semantics/epilogue,
 crit presentation, unverified ammo/heat-sink/walk offsets; A6 room/dummy `E48E`/`0EC0:0C72`
 micro-open) — see [`WIP.md`](WIP.md). A7 wrap-up, A6 kill cleanup and the 12-pass sequencing
 engine are ported; differential gates: `btech-c` `combat_diff.py` 209/209.
@@ -58,11 +58,11 @@ engine are ported; differential gates: `btech-c` `combat_diff.py` 209/209.
 COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script action menu)
   │
   ├─► Walking encounter: main loop checks RNG & bD330 == 0 every frame (see §16)
-  │   → fn183B_000A initializes combat, populates enemies, sets w4FBC = 1 (narrow panel)
+  │   → fn183B_000A initializes combat, populates enemies (no w4FBC write; panel geometry unchanged)
   │
-  ├─► BLD script encounter: action menu at 0D27, "fight" choice sets w4FBC = 1
+  ├─► BLD script encounter: action menu at 0D27, "fight" choice (no panel-width change)
   │
-  ├─► Sets w4FBC = 1 (transition flag; read only in 1F3D:049D's CGA decode tail), w4FBA unchanged
+  ├─► w4FBA unchanged; w4FBC is read only in 1F3D:049D's CGA decode tail (inert on EGA); no 183B:000A write exists
   │
   ├─► COMBAT HANDLER (ghidra_guess_1000_458C_1458C @ 0x1458C)
   │     │
@@ -1307,14 +1307,15 @@ Handles state cleanup after a unit completes its fire phase:
 
 ### 12. COMBAT STATE & MODE FLAGS
 
-> **Corrected (2026-09-28, refined 2026-12-11).** Earlier this section presented `w4FBA` as the "combat state machine".
+> **Corrected (2026-09-28, refined 2026-12-17).** Earlier this section presented `w4FBA` as the "combat state machine".
 > That is wrong: **`w4FBA` is the boot-time graphics-adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA),
-> written only in the `0D27` boot chain and never during gameplay. The
-> transition flag set during combat is **`w4FBC`** (read only in `1F3D:049D`'s CGA
-> decode tail; it does not globally narrow the left panel in EGA mode), and the
-> actual combat **phase** machine is §1 / `CombatManager`.
+> written only in the `0D27` boot chain and never during gameplay. `w4FBC` is written in
+> building/menu/asset-loader paths (`0800`, `0DAB`, `135D`, `1467`, `1CD3`), **not** in
+> `183B:000A`, and is read only in `1F3D:049D`'s `w4FBA==0` CGA `0163` decode tail (inert on
+> EGA/VGA; live EGA `w4FBC=1` still has the 104-px left panel). The actual combat **phase**
+> machine is §1 / `CombatManager`.
 
-- **Screen change on entering combat**: `w4FBC` transition flag (meaning open; see [`engine/viewport.md`](engine/viewport.md)).
+- **Screen layout on entering combat**: unchanged fixed geometry (left panel 104 px + map region 216 px; no `w4FBC` screen switch; see [`engine/viewport.md`](engine/viewport.md)).
 - **Combat phases / state**: §1 Overall Combat Flow, §7 damage pipeline, §13 data structures.
 - **Story-driven encounters** (props `0x1F` citadel attack, `0x20` multi-step): canonical in
   [`story/story-system.md`](story/story-system.md) §17.5–§17.6.
@@ -1330,7 +1331,7 @@ Handles state cleanup after a unit completes its fire phase:
 | `ES:[ID*2 + 0x4004]` | uint16 | 24+ | Unit X coordinate |
 | `ES:[ID*2 + 0x4036]` | uint16 | 24+ | Unit Y coordinate |
 | `ES:[ID*2 + 0x406A]` | uint16 | 24+ | Unit status (0=dead/inactive) |
-| `ES:[0x40B4]` | uint16 | per-unit | Unit property byte (type/flags) |
+| `ES:[0x40B4 + slot*0x18]` | byte×24 | per-unit row | 24 | Unit movement path row (12 signed dx,dy pairs; 0x02=empty; not fog) |
 | `ES:[0x40B5]` | uint16 | per-unit | Unit secondary property |
 
 #### Cursor/Target Position
@@ -1411,7 +1412,7 @@ The game implements a simplified version of the tabletop BattleTech rules:
 
 #### 7.14 Mech Destruction / Kill Chain
 
-The game uses a multi-layered destruction system spanning critical hit propagation, ammo explosion, overkill marking, fog clear, and unit removal. Three key functions implement this pipeline:
+The game uses a multi-layered destruction system spanning critical hit propagation, ammo explosion, overkill marking, path-array clear, and unit removal. Three key functions implement this pipeline:
 
 ---
 
@@ -1499,7 +1500,7 @@ if [BP-0x60] == 0x1F OR [BP-0x60] == 0x20:   ; story state props
         ES = [0x564C]
         ES:[0x4586] = 0                         ; clear ammo explosion flag
         if [BP-0x28] == 0 AND [BP+0x6] != 0:   ; target is slot 0 AND frame OK
-            ghidra_guess_0000_EAEE_0EAEE()      ;  ← CLEAR WHOLE FOG GRID
+            ghidra_guess_0000_EAEE_0EAEE()      ;  ← clear whole path-step array (1467:0D7E; NOT fog)
 
 ; --- Second pass: zero the byte and check again ---
 [BP-0x7C] -= [BP-0x52]                          ; subtract damage accumulator
@@ -1528,7 +1529,7 @@ if ES:[0xE484] != 0:                            ; story property 0x20 completed?
 2. If location is 0x1F or 0x20 (story state properties), the byte being zeroed triggers special handling:
    - `ghidra_guess_0000_F565_0F565` is called with the target combat slot
    - `ES:[0x4586]` is cleared (reset ammo explosion flag)
-   - **Fog grid is fully cleared** when target is slot 0 (player's primary target) and frame condition is met
+   - **Path-step array is fully cleared** (all 576 bytes at `40B4`, `1467:0D7E`) when target is slot 0 and frame condition is met — not a fog grid
 3. The byte is explicitly zeroed in the story data segment
 4. If CT (0x1C or 0x21): global CT destroyed flag at `ES:[0x3986]` is set
 5. Second `0BBB` call marks all overkill targets
@@ -1537,7 +1538,7 @@ if ES:[0xE484] != 0:                            ; story property 0x20 completed?
 
 ---
 
-##### 7.14.3 Fog Grid Clear on Kill — `ghidra_guess_0000_EAEE_0EAEE`
+##### 7.14.3 Path-array clear on kill — `1467:0D7E` (`ghidra_guess_0000_EAEE_0EAEE`)
 
 **File:** `GeneratedCode9.cs:3444-3534`
 **Segment:Offset:** 0000:EAEE (linear 0xEAEE)
@@ -1548,17 +1549,17 @@ Parameters: none (self-contained)
 ; Stack frame setup
 unknown_19EF_2FDC_1CECC(4)     ; stack check
 
-; Double loop: clear all 24×24 = 576 fog cells
+; Double loop: clear all 24×24 = 576 bytes of the per-unit path-step array
 for row in 0..0x17 (0 to 23):
     for col in 0..0x17 (0 to 23):
-        ES = [0x5542]                     ; combat fog segment selector
-        ES:[row * 0x18 + col + 0x40B4] = 0   ; set cell to "clear"
+        ES = [0x5542]                     ; combat state segment selector
+        ES:[row * 0x18 + col + 0x40B4] = 0   ; zero path-step bytes (24 slot rows × 24 B)
 ```
 
 **Key details:**
-- This clears **both** fog grids at once (Grid A and Grid B both reside within the same 24×24 region, or the function covers the entire fog segment region)
-- Called **only** when the destruction logic detects a kill on combat slot 0 in specific conditions (frame count check)
-- After this call, all previously fogged units become visible on the battlefield
+- This clears the entire `[55D8]:0x40B4..0x42F3` array (24 slots × 24 bytes; row stride 0x18 to 0). It is **not** a fog grid: each 24-byte slot row holds up to twelve signed `(dx,dy)` path-step pairs written by `183B:193B` and consumed by `183B:1774` (path glyphs) and `1AE8:1037` (movement animation); `0x02` is the empty sentinel (initialized by `183B:000A`).
+- Called from `1AE8:0C3C` when the destruction logic detects a kill on combat slot 0 in specific conditions (frame count check).
+- No combat fog-of-war grid exists in the code; the old "twin 12×24 fog grids" label is retired.
 
 ---
 
@@ -1649,8 +1650,8 @@ Phase 1: Critical Handler
 Phase 2: Post-damage processing
   ├─ If story state (0x1F/0x20) zeroed: call F565 handler
   ├─ Clear ES:[0x4586] (ammo explosion flag)
-  ├─ If slot 0 killed: ghidra_guess_0000_EAEE_0EAEE()
-  │     └─ Clear 24×24 fog grid to 0
+  ├─ If slot 0 killed: ghidra_guess_0000_EAEE_0EAEE() (1467:0D7E)
+  │     └─ Clear all 24×24 path-step bytes at 40B4 to 0
   ├─ Zero the structure byte at story data segment
   ├─ If CT (0x1C/0x21): set ES:[0x3986] = 1
   └─ Second call to 0BBB for overkill marking
@@ -1672,9 +1673,11 @@ Phase 4: Unit kill handler (conditionally)
 
 Full body in `reko/gencode-combat/spice86dumpListing.asm` (`0EC0:0A35`–`0C71`); arg
 `[BP+6]` = dead combat slot. Ported to `btech-c` `battle_kill_cleanup` (`v14_kill_cleanup`).
-Note: this routine does **not** clear fog — the fog clear is the separate
-`0000:EAEE` (`0DE4:0D7E` runtime alias) path called from the damage loop; earlier
-"`0EC0:0A35` fog→0" notes conflated them.
+Note: this routine does **not** touch the `40B4` array — the separate
+`0000:EAEE` / `1467:0D7E` clear path (called from `1AE8:0C3C`) clears the
+per-unit path-step array to 0; there is **no combat fog grid**. Earlier
+"`0EC0:0A35` fog→0" and "twin 12×24 fog grids" notes conflated the path array
+with fog.
 
 - **State writes (in order):**
   1. `[0x406A + slot*2] = 0` (unit status / alive word); `btech-c`: `alive = 0`.
@@ -1709,7 +1712,7 @@ Note: this routine does **not** clear fog — the fog clear is the separate
      `[0x37FE] = 0x000F` (death animation type). `btech-c`: `death_anim_type = 0x0F`.
 - **Callers:** `1465:0BF5-0C12` when structure loc `0x1F`/`0x20` just reached 0
   (also sets `[BP-0x58]=1` kill flag, clears `0x4586`, then the separate
-  `0DE4:0D7E` fog-clear path under its slot conditions); and `1465:0CA3-0CB2`
+  `1467:0D7E` path-array clear under its slot conditions); and `1465:0CA3-0CB2`
   after the `1122` location transfer when `E484 != 0`. `0EC0:0A35` is distinct
   from the `1000:5847` kill bundle (`0x406A=0`, `0x393C=1`, `C614[story]=0xFF`,
   display `0x7E`, `D55E=0`).
@@ -1843,7 +1846,7 @@ gated on `!= 0x90`, accepted cells call `fn0800_2DA8` (combat unit placement).
 4. ~~**Facing / firing arcs:** Whether torso twist restricts which weapons can fire~~ **RESOLVED**: **Not implemented.** The 9 body-part loop `unknown_19EF_1886_1B776` is a critical hit grid-adjacency propagator (cellular automaton on 6×6 grid with stride 8), NOT a weapon fire loop. No facing-direction variable exists for combat units. The targeting function `ghidra_guess_1000_0934_10934` checks only range, LoS, and ammo — no arc check. AI target selection is purely data-driven from story state preference table. Movement direction is only used for pathfinding tile-stepping. See §7.15.
 5. ~~**Complete damage pipeline:** How to-hit, cluster hits, armor subtraction, damage overflow, and VGA effects chain together~~ **RESOLVED**: Full pipeline documented in §7. The to-hit check (2D6 vs TN at 0x4FC2), cluster table lookup (0x4F9F-0x4FC2), armor read (0x50F5-0x510E), damage subtraction (0x5133-0x5147), overkill/overflow (0x51C4-0x5250), slot advance via jump table (0x0B32), and VGA impact effect (0x18EF) are all mapped. Key discovery: damage overflow loops back to apply excess to the next body part via `ghidra_guess_1000_0B32_10B32`.
 5. **Prone/knockdown:** Whether mechs can fall and how they recover
-6. **Fog of war (RESOLVED):** Combat fog is at `DS:[0x55D8]→0x40B4`/`0x41D4` (twin 12×24 grids, init 0x02=fogged, cleared by LoS to 0x00). Blocks target acquisition and tile rendering. World map visibility is a separate bit-packed 128×128 grid (2048 bytes in save files). The `2A02:C724` reference is NOT fog — it's a per-story-slot data array (stride 0x7D) before `aC744[]`.
+6. **No combat fog-of-war grid (corrected 2026-12-17).** `DS:[0x55D8]→0x40B4..0x42F3` is one **24-slot × 24-byte per-unit path-step array** (row stride 0x18, twelve signed `(dx,dy)` pairs per slot, `0x02` = empty sentinel; `41D4` is simply slots 12–23). `183B:000A` initializes all 576 bytes to `0x02`; `183B:193B` clears the slot's row and stores advances `[561C]:458E/[561E]:4590` from `1631:0006`; `183B:1774` replays the pairs from cell (26,12) drawing path glyphs via table `3B06[(dy+1)*4+(dx+1)]`; `1AE8:1037` consumes the pair indexed by `[562E]:slot+0x78` for movement animation; `1467:0D7E` zeroes all 576. It does **not** gate tile rendering or target acquisition. World map visibility is a separate bit-packed 128×128 grid (2048 bytes in save files). The `2A02:C724` reference is NOT fog — it's a per-story-slot data array (stride 0x7D) before `aC744[]`.
 7. ~~**AI stage counter (`[BP-0x42]`):** How this increments through combat sub-phases~~ **RESOLVED**: Counter (0-11) selects n-th valid target from preference table at story state offsets 0x33-0x55. Stage 0xB = special end-of-round processing. 0xC = exit marker.
 
 ---
@@ -2050,37 +2053,46 @@ cluster as `Mech.`/`human.`). Spawner unisolated — OPEN (arena crowd? decoy?).
 
 **Key insight**: The encounter system generates up to 4 random mechs from a **fixed pool of 3 light mech templates** (likely Locust, Wasp, Stinger — the 20t lights), plus up to 8 random infantry. Heavier units like the Jenner (35t), UrbanMech (30t), and Chameleon (50t) are **story-controlled only** and never appear in random walking encounters. The game has zero assault or heavy mechs — the 50t Chameleon is the maximum weight. The player's perception of "not encountering heavy mechs when piloting lights" is a consequence of the fixed light-mech template pool, not any dynamic balancing algorithm.
 
-### 20.2 Positioning (`fn183B_28DB`, segment 183B:28DB)
+### 20.2 `fn183B_28DB` — setup scan/path trace (corrected 2026-12-17)
 
-After population, `fn183B_28DB` positions the encounter on the world map:
+`183B:28DB` is called from `183B:000A` (L0328) only when the active-unit scan found a unit; it is
+not an encounter-position generator and does not use terrain. Verified body:
 
-1. Reads cursor position (`A44B`/`A44D`) and location offsets (`t400C`/`t403E`)
-2. Checks special encounter flag at `DS:55D4→bC620` — if `!= 0x08`, overrides position with unit 0's coordinates from `0x4004`/`0x4036`
-3. Moves cursor to calculated position via `fn0800_17BB`
-4. Scans extended pool (slots 12-23) for active units, records first found
-5. Sets `t3770 = 0x1E` (30-step search range)
-6. Iteratively adds `t458E`/`t4590` offsets toward target position, decrementing step counter until position match or 30 steps exhausted
-7. Returns 1 (success) if a valid position was found, 0 otherwise
-8. On success, `fn183B_000A` loads and displays the encounter BLD narrative text (index 13314)
+1. Saves cursor (`[55CC]:A44B`, `[55CE]:A44D`) into locals `[bp-12]`/`[bp-14]`.
+2. Reads slot-4 X/Y (`0x2A0F:400C`/`403E`); if `[55D4]:C620 != 0x08`, instead reads X/Y of slot
+   `C620` via `[55D2]:4004+slot*2` / `[55D6]:4036+slot*2`.
+3. Centers the view: `0800:17BB(x,y)` → `207F:1314(cursorX,cursorY)` → `207F:1DF8`; stores the
+   resulting cursor at `[5614]:E486`/`[5616]:E488`.
+4. Scans slots `0x0C..0x17` for the first active unit (`[55E0]:406A != 0`) and records its X/Y
+   in `[bp-0C]`/`[bp-0E]`; initialises step origin `(26,12)` and budget `[561A]:3770 = 0x1E`.
+5. Loops up to 30 times calling `1631:0006(0x80, unitX, unitY, x, y, 0)`; adds returned
+   advances `[561C]:458E`/`[561E]:4590` to `(bp-8,bp-0A)`, decrements the budget, and stops when
+   the saved cursor matches the target coords (or the budget hits 0).
+6. Restores the saved cursor via `2AA3(savedX, savedY)` (`17BB` → `1314`) and returns `[bp-2]`
+   (1 iff an active extended unit was found; 0 otherwise).
 
-**Key insight**: Enemies are placed relative to center (26, 12) regardless of terrain. The encounter system has no terrain-type modifiers for probability or composition. Story-progression gating happens through the bD330 probability mask changes (0x7F post-combat) and bD310/bD346 guards.
+`183B:000A` then prints the encounter header/count strings directly (`1E56:03F5` at `ds:3402`,
+`3414`, `341B`, `3421`, `3428`), asks messages/graphics options (`24F0`/`2556`), and enters the
+combat loop. There is no BLD `0x33FC` script call in `000A`, and `w37FE=0x0F` there is the text
+colour (not a count).
 
 ### 20.3 Initiation (`fn183B_000A`, segment `183B:000A`)
 
 **File:** `UNBTECH.reko/UNBTECH_183B.c:7-303`
 
-Called with `wArg04 = 0` when encounter triggers. Steps:
+Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 below (updated
+2026-12-17: path-step array, not fog; no w4FBC write).
 
 1. **Lines 104-117**: Saves current unit state into encounter save buffers
 2. **Lines 118-153**: Initializes combat arrays:
    - Clears position data (`0x4004`/`0x4036` = -1 for all 24 slots)
    - Sets all unit slots to inactive/dead (`w406A = 0`)
-   - Initializes visibility maps (24 rows × 24 columns for fog of war)
+   - Initializes the 24-slot × 24-byte path-step array at `40B4..42F3` to `0x02` (empty sentinel), **not** a fog grid
 3. **Lines 154-166**: Initializes unit flags and counters (8 iterations for various flag arrays)
 4. **Lines 167-224**: Positions units based on current `A44B`/`A44D` coordinates, applying offset via `fn0800_191B`/`fn0800_186F`
-5. **Lines 230-251**: Calls `fn0DAB_0D3D` for unit population, sets `w37FE = 0x0F`, counts active units
-6. **Lines 252-253**: Calls `fn183B_28DB` for encounter-specific enemy/environment setup
-7. **Lines 254-303**: Loads and executes BLD script `0x33FC` for encounter narration, displays enemy count UI, and transitions into combat
+5. **Lines 230-251**: Calls `fn0DAB_0D3D` for unit population, sets `w37FE = 0x0F` (**text colour**, not a count), counts active units in a separate local
+6. **Lines 252-253**: Calls `fn183B_28DB` (scan active extended slots 12–23, run the 30-step path trace with `1631:0006`, restore cursor via `2AA3`; returns nonzero when an active extended unit exists)
+7. **Lines 254-303**: Prints encounter strings directly via `1E56:03F5` (`ds:0x3402`, `0x3414`, `0x341B`, `0x3421`, `0x3428`…), displays enemy count UI, asks messages/graphics options (`24F0`/`2556`) and transitions into combat. No BLD script `0x33FC` reference exists in `183B:000A` (stale claim)
 8. **Line 804**: Sets `bD330 = 0x7F` to reduce re-encounter probability during/after combat
 
 ### 20.4 Encounter flow summary (combat branch)
@@ -2093,7 +2105,7 @@ ENCOUNTER CHECK (0800:192-201 every frame)  ← world-map trigger, see world-map
       ├─ Populate enemies via fn0DAB_0D3D + fn183B_28DB
       ├─ Execute BLD script 0x33FC for encounter narration
       ├─ Set bD330 = 0x7F (reduce re-encounter probability)
-      └─ Transition to combat mode (w4FBC narrow panel; see engine/viewport.md)
+      └─ Transition to combat mode (same 104-px left panel / 216-px map layout; w4FBC not written here — see engine/viewport.md)
 ```
 
 
@@ -2313,8 +2325,13 @@ units 2→10: party slots 0–1 + enemies 12,13 (mechs) + 16,17,19,21,22,23 (inf
 ### Tactical combat
 - **Left panel**: unit title `<Pilot>'s <MECH>` (e.g. `Jason's CHAMELEON`) over a command menu:
   `Walk / Run / Jump / Use Weapons / Kick / Computer / Scan Unit / Next Unit / Flee / Begin Fight`.
-- **Right panel**: 12×24 tactical grid (grass/roads/buildings) with mech sprites; the active unit
-  sits on a magenta tile highlight.
+- **Map region (right 216 px, cols 13..39)**: fixed 13×12-tile composer (`18EF`/`06C3`); cursor/unit
+  markers are placed relative to the centre cell (26,12) via `0800:0E4B`. There is **no** visible
+  12×24 tactical grid; the old "12×24" was the per-slot path array size (`40B4`: 24 bytes/slot).
+  `183B:1774` fills/inverts a 3×3-cell block for mech slots 0–3/12–15 (width 3 at x=25,
+  y=10..12) and a 1-cell block for other slots (x=26, y=12) via `207F:2B87` (colour 0x0F;
+  `2B87` is the cell-coordinate write-mode-2 block-fill/invert primitive with GC3=18h); the
+  active cursor block uses colour 0x0E.
 - **Begin Fight** executes the round: combat messages appear in the left panel, e.g.
   - `An enemy Mech uses a Med Laser on Jason's Mech. Missed!`
   - `An enemy Mech uses a MachineGun on Jason's Mech. Hit Center Torso.` (hit/damage lines are magenta)
@@ -2367,7 +2384,8 @@ This file records the **observation**; the address spec is canonical in
 [`../combat-system.md`](../combat-system.md) §13 and [`../formats/memory-map.md`](../formats/memory-map.md) §3.
 
 Observed live in segment `0x2A0F`: unit arrays `0x4004` (X) / `0x4036` (Y) / `0x406A` (status), 24 slots;
-fog grids `0x40B4` / `0x41D4` (12×24), fully fogged (`0x02`) at start.
+per-unit path-step rows at `0x40B4` (24 slots × 24 bytes, row stride 0x18, init `0x02` =
+empty sentinel; `0x41D4` is simply slots 12–23; **not** a fog grid).
 `bt_read_combat_units` / `bt_read_combat_grids` return this.
 
 ### Driving it (playtest notes)
@@ -2907,7 +2925,7 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > part 1 target-table cleanup (`cell &= 0x7F`, dead target → `0xFF`, before dissipation) is in
 > `battle_dissipate_heat`; `battle_run_round` is a legacy wrapper placing each per-unit order at
 > stage 0 so single-shot scripted vectors are unchanged. **Open:** `0x3800` producer/AI targeting
-> C2, first movement/fog unit loop (`100E-11D3`, `BP-120`/movement table), tile-update loop
+> C2, first movement unit loop (`100E-11D3`, `BP-120`/movement table), tile-update loop
 > (`0F03-0FF3` order rows `0x32C6`), epilogue `17BB`/detail calls, full `0FAE:10A2` weapon picker.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
@@ -2920,7 +2938,7 @@ Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0
 | 0 | stack frame | `19EF:2FDC` | alloca/`__chkstk` stack probe (alias of `207F:2FDC`; reserves locals) |
 | 1 | **Act check** | `1000:0934` | action code; `AX ≥ 3` → unit skips its turn |
 | 2 | **AI target** | `1000:0AB2` | `target = pref_table[0x7D·unit + 0x33 + stage]`, mask `0x7F`, keep `0x10..0x20` (§3) ✅ |
-| 3 | **Movement** | `19EF:0971` (dir), `1000:17BB` (steps) | direction toward target; 1 tile/step; collision/bounds; fog cleared |
+| 3 | **Movement** | `19EF:0971` (dir/LoS), `1631:0006` (step) | direction toward target; 1 tile/step; collision/bounds; step advances stored in slot's `40B4` path row (not fog) |
 | 4 | **Targeting / LoS** | `1000:160E` (+`0000:2EBB`) | 8-dir ray-cast; blocked if `tile_prop >= t0150` (§5, §7a) ✅ |
 | 5 | **To-hit build** | `1000:1554` ×2, tables | `TN = ret·2 + 4` (Kick→3) `+ skill(0x24,0x25)` `+ (0x32C6[0x30·slot]+1)` `+ 0x2D1A[..]` `+ 2 if 0xC79B≠0` `+ 1 per heat thresh 8/13/17/24` (§6.2) ✅ |
 | 6 | **Hit roll** | `0000:30DD` / `30F3` | 2D6 ≥ TN → hit (§6.1, §6.7) ✅ |
@@ -2935,7 +2953,7 @@ Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0
 - **Heat dissipation** (`0FAE:0C63`) runs **once after all 12 outer passes**, for party mechs
   (0-3) and enemy mechs (12-15): `pool → penalty` via `wLoc06`, pool cleared, surge `+6`, relief
   `-4`, clamps 0..`0x1E` (§24.2) ✅.
-- Weapon/unit status, fog, encounter-flag updates; the handler then returns to its caller.
+- Weapon/unit status, path-array/order updates, encounter-flag updates; the handler then returns to its caller.
 
 ### 25.4 Open
 - ✅ **C1 resolved (static):** `[BP-0x42]` = **per-unit attack sub-phase** (0..0xB, `1000:535A` INC /
