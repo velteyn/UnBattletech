@@ -39,9 +39,10 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **Damage slot-advance** | `[0x11..0x18] → +0xB`; else internal jump table | `CMP arg,0x11 / 0x18 → ADD AX,0xB` (`1000:0B3D`) ✓ |
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
-**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, wrap-up A7, per-round
+**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, A6 kill cleanup, per-round
 12-pass sequencing, `round_count` semantics, crit presentation, unverified ammo/heat-sink/walk
-offsets) — see [`WIP.md`](WIP.md). Differential gates: `btech-c` `combat_diff.py` 209/209.
+offsets) — see [`WIP.md`](WIP.md). A7 wrap-up (`battle_wrap_up`) is ported; differential gates:
+`btech-c` `combat_diff.py` 209/209.
 
 ---
 
@@ -3548,23 +3549,43 @@ need a live recruit-and-dump to verify.
 
 #### 25.6.13 Post-combat wrap-up armor/structure restoration (`0728:0002`, A7 spec)
 
-Verified static decode of `0728:0002` (the per-unit wrap-up called from `11B8:141A+`); the C
-`battle_wrap_up` in `btech-c` is still a scaffold that diverges from this.
+Verified static decode of `0728:0002` (same routine as Reko `0DAB:0002`, full body in
+`reko/segments/UNBTECH_0DAB.asm`). Ported to `btech-c` `battle_wrap_up` (2026-12-17, `v13_wrap_up`
+selftest). Caller `11B8:114A-117A` scans records 0–7 and calls it on the **first** record with
+`C614[0] != 0xFF` and record byte `+0x09 != 0`, then breaks; `11B8:141A+` afterwards restores
+positions, clears markers, sets `D335=0`. `0728` contains **no** heat reset and **no** `D330`
+write (old doc attributions corrected).
 
-- **Prologue** (`0728:001D-004E`): scan unit records 0–7 (stride `0x11` at `0xC614`, skip status
-  `0xFF`) for max Tech byte `+0x09` (`C61D`), storing max in `[BP-6]` and its record index `[BP-4]`.
-- **Armor repair** (`0728:00C7-018D`): pool = sum of current armor `+0x11..+0x1B` over enemy slots
-  12–15 (story slots 4–7) whose marker `[0x393C] != 0`. Then party slots 0–3 (status != `0xFF`),
-  descending locations `0x1B..0x11`: `need = max[0x45+loc] - current[loc]` (max record
-  `+0x56..+0x60`), skip if 0, cap at pool, `pool -= need`, `record[loc] += need`.
-- **Structure repair** (`0728:0196-0257`): only if max Tech (`[BP-6]`) >= 4; mirror over locations
-  `0x23..0x1C` using max `+0x61..+0x68`, resetting pool to 0 first.
-- **Crit/Tech gates**: max Tech >= 2 (`0728:0259`) and >= 3 (`0728:031F`) drive crit-band
-  `0x22`/`0xA2` passes (`272D` stubs/queue writes — open detail).
-- **Scrap path** (`0728:042A-04F8`): when wrecks exist and `[BP-4]` set: draws RNG `[BP-8]` times,
-  multiplies by `[BP-4]`, prints `DS:0xF40`; accumulation/credit write gap open.
-- **Caller** (`11B8:141A+`): restores positions, clears markers, sets `D335=0`. `0728` contains
-  **no** heat reset and **no** `D330` write (old doc attributions corrected).
+- **Prologue** (`001D-004E`): scan `C614` records 0–7 (stride `0x11`), skip status `0xFF`; signed
+  max Tech at record `+0x09` (`C61D`), strict `>` (`jge` skips) — stores max in `[BP-6]` and record
+  index in `[BP-4]` (initialized 0, so record 0 keeps holder 0).
+- **Armor pool + distribution** (`00C7-018D`): pool = sum of current armor `+0x11..+0x1B` over
+  **enemy slots 12–15** whose combat-state marker `[0x393C + slot*2] != 0` (story slots 4–7 via
+  `0x7D·slot + 0xC33C`); `[BP-8]` counts marked wrecks. Then for locations descending
+  `0x1B..0x11` and party slots `0..3` (occupied = story slot byte0 at `C724+slot*0x7D != 0xFF`),
+  `need = max[0x45+loc] - current[loc]` (max record `+0x56..+0x60`), skip if 0, clamp signed
+  against pool, `pool -= need`, `current[loc] += need`.
+- **Structure** (`0196-0257`): only if max Tech >= 4 (signed). Fresh pool = sum of marked enemies'
+  current structure `+0x1C..+0x23`; mirror distribution over locations `0x23..0x1C` using max
+  record `+0x61..+0x68`.
+- **Tech >= 2** (`0259-031F`): tally `0x22` bytes in crit bands `0x33..0x55` of marked enemy
+  story slots 4–7 (`[0x3954 + i*2]` is the same marker array: `0x3954 = 0x393C + 12*2`). Then for
+  party slots 0–3 (occupied), every `0xA2` byte at crit offsets `0x33..0x55` is rewritten to
+  `0x22` iff probe `183B:273D(slot, crit_offset)` returns nonzero; probe maps crit offset to
+  structure loc via thresholds `0x3A/0x41/0x48/0x4F/0x51/0x53/0x55` → `0x1C..0x23` and returns 1
+  when story byte `+0x7B == 0xC8`, else the current structure byte at that loc (nonzero = pass).
+  **Quirk:** the enemy `0x22` tally is decremented on each repair but never checked as a gate.
+- **Tech >= 3** (`031F-042A`): clear a 16-byte count table at `SS:[BP-0x24]` (original indexes
+  `0x10..0x20`, 17 values — index `0x20` is outside the cleared 16 bytes; C port zero-initializes
+  all). Count clean enemy crit bytes `0x10..0x20` in marked wrecks' bands `0x33..0x55` (story
+  slots 4–7). Then for party slots 0–3 (occupied), crit bytes with bit `0x80` set and
+  `val = byte & 0x7F` in `0x10..0x20`, if `counts[val] != 0` and probe `183B:273D` passes: clear
+  bit `0x80` (`byte &= 0x7F`) and `counts[val]--`.
+- **Scrap** (`042A-04F3`): runs only if wrecks (`[BP-8]`) != 0 **and** max-Tech holder index
+  `[BP-4]` != 0 (a record-0 holder skips — original quirk). For each wreck draw `RNG()` (raw
+  `19FC:0BC0`), `sum += (draw & 0x7F) + 0x5A` (90), 16-bit wrap; `total = (u16)(holder * sum)`;
+  sign-extend `total` (`cwd`) and add to credits `D370:D372` (`add/adc`). `DS:0xF40`/`0xF65`/
+  `0xF9E`/`0xFA0` text formatting calls are presentation-side (omitted in C).
 
 ## 26. TERRAIN EFFECTS IN COMBAT (summary)
 
