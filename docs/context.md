@@ -9,9 +9,9 @@ This is an extensive reverse engineering effort targeting **BattleTech: The Cres
 
 **Current status:** see [`../README.md`](../README.md) §2 for the authoritative (honest) status matrix
 and [`rebuild/roadmap.md`](rebuild/roadmap.md) for the plan. In short: the **RE record** is broad
-(formats, story text, memory map) but combat internals, the viewport model and some story semantics
-remain inferred/open; the **Godot rebuild** (`BattleTechCHI/`) reads original data files but
-re-implements engine logic and has **not** been validated end-to-end.
+(formats, story text, memory map, combat core, economy) is broad; the **active C99 recreation**
+(`btech-c/`) is differential-gated (`--selftest`, `combat_diff.py` 209/209) with Ring 5c detail
+items still open; the older **Godot prototype** (`BattleTechCHI/`) is frozen and unverified end-to-end.
 
 ---
 
@@ -75,10 +75,12 @@ See [`engine/viewport.md`](engine/viewport.md) (viewport model, `w4FBA`/`w4FBC`/
 
 ---
 
-## 9. GODOT 4 + C# ENGINE REBUILD
+## 9. RECREATION TRACKS
 
-See [`docs/rebuild/progress.md`](rebuild/progress.md) (status) and
-[`docs/rebuild/roadmap.md`](rebuild/roadmap.md) (phases).
+**Active:** C99 recreation — [`btech-c/README.md`](../btech-c/README.md) (rings, gates, open items)
+and [`btech-c/PLAN.md`](../btech-c/PLAN.md).
+**Frozen historical:** Godot 4 / C# prototype — [`docs/rebuild/progress.md`](rebuild/progress.md) and
+[`docs/rebuild/roadmap.md`](rebuild/roadmap.md).
 
 ## 10. .NET ASSET EXTRACTION TOOLKIT (InceptionTools)
 
@@ -99,11 +101,13 @@ See [`docs/story/story-arc.md`](story/story-arc.md) (narrative) and
 
 **Solid / verified:** executable structure & compiler (MS C 5.0, entry `19EF:2D82`); BLD format +
 cipher + story text (round-trip byte-identical); segment/memory map; `.MTP`/save/mech/weapon formats;
-world-map & local-map structure; combat fog of war; viewport/rendering model (`engine/viewport.md`).
+world-map & local-map structure (incl. deep-water block rule); combat core (to-hit/heat `wLoc06`/
+equipment crit handler `0FAE:11AB`/damage/Path A), 209-record `combat_diff` in C99; live-verified
+ComStar/economy model; viewport/rendering model (`engine/viewport.md`) — Godot pages historical.
 
-**Partial / inferred:** combat internals (some formulas inferred, never diffed against the original);
-story-state semantics (`b0057` et al.); map→BLD trigger table `[0x5460]:0x4602`; viewport struct
-push/pop; save round-trip.
+**Partial / inferred:** Ring 5c detail items (AI C2, wrap-up A7, per-round 12-pass sequencing,
+`round_count` semantics, crit presentation, ammo/heat-sink/walk struct offsets); story-state
+semantics (`b0057` et al.); viewport struct push/pop; save round-trip.
 
 **Open:** sound/music format (*out of scope for the recreation* — replace with modern audio); ~1400
 unlabelled Reko functions; EGA animation edge cases.

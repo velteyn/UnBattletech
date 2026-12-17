@@ -134,7 +134,7 @@ Scenarios, in order:
 *Gate T3: each scenario produces an empty (or explicitly explained) diff.*
 
 ### Track 4 — Feature completion (per-area, only after its T3 scenario passes)
-- Stock-market Godot UI (dispatcher 0x2A/0x2B already present).
+- Stock-market Godot UI (stock market uses shop cases `0x06/0x07/0x08/0x0C`, not `0x2A/0x2B`; Godot track frozen).
 - Tech / `BTSTATS` screen, full equipment management.
 - Endgame: `WINSCENE`, `ENDMECH`, `TINYLAND`.
 - Combat VFX, mech-panel animation, cursor animation — after T3.5 passes.

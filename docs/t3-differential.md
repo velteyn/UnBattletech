@@ -100,13 +100,14 @@ currently runs two independent streams. Route BLD through `CombatRng` in P2.
   **correction (live 2026-11-08):** `0x5654`/`0x5662`/`0x5416`/`0x563C`/`0x5666`/`0x5648`/`0x5412` = `0x2A0F` (story/live; terrain/heat/fog are map-state, zeros at field).
 - TN formula (all shapes verified vs rebuild `ComputeTargetNumber`): base action×2+4, kick→3,
   + skill (`[0x5656]` table: `00 00 00 01 01 02 02 03 03 03 04 04 04…`, or `1B44`×2 for kick),
-  + terrain (story `[0x5654]`+1), + heat (`[0x32AE]`>>3 hypothesis), + story (+2 on nonzero byte).
-- Wrap-up callers (both in `11B8:000A` scan): per-unit restore `0728:0002` (link≠FF + status≠0;
+  + terrain (story `[0x5654]`+1), + target heat scratch (`[0x32AE]` signed: `>>3` mech targets 0-3/12-15, `>>1` non-mech; `1465:0924/0771`), + story (+2 on nonzero byte).
+- Wrap-up callers (both in `11B8:000A` scan): per-unit restore `0728:0002` (verified spec in
+  `combat-system.md` §25.6.13: enemy-armor pool `[0x393C]`-gated, min-need descending, Tech gates;
   NO rout-gate — rout restores too, presumably; E4 optional); crit path `0728:04F9` UNRECOVERED.
 - E2: saves don't store RNG (no writer in dumps + load draws exactly 76; caveat: dumps = executed paths only).
 
 - `[0x5648]` NEVER rewritten in either dump → story seg throughout; 08xx (`0x11`×idx−14814) target is NOT story-armor for any integer idx (watchpoint queued → answered below: 0BC2 is the armor write; 08xx target still open, ammo suspect).
-- Post-victory wrap-up (0728 loop, live 2026-11-08): restores armor FROM `+0x56` template (direction proven — template bytes unchanged; mid-loop transient observed via watchpoint re-trips). Battle armor damage is TRANSIENT; scavenge text = the repair. Rout can pay (13cr observed). Enemy slots (4,5) zeroed.
+- Post-victory wrap-up (0728 loop, live 2026-11-08): observed max armor restore (template `+0x56..+0x60`); exact pool/min-need + Tech-gate spec is in `combat-system.md` §25.6.13 (static 2026-12-17). Battle armor damage is TRANSIENT; scavenge text = the repair. Rout can pay (13cr observed). Enemy slots (4,5) zeroed.
 - Nibble-masked `[BP-124]` entry (`& 0x0F` at 07A8) vs full-byte at 0A08: RESOLVED via text/stats skew — MG-enemy uses idx `0x17` (dmg byte0=2 ✓), ML-enemy uses idx `0x10` (dmg 5 ✓). damage=byte0 stands in all verified cases; `0x14` record (idx `0x16`) is simply not the fired record.
 - `0EC0:0A35` (live disasm 2026-11-08): kill cleanup — fog→0, destroyed=1, roster `0xFF` scan. Called with destroyed slot; explains roster removals.
 - `0728:04F9` (recovered): max-status selector + fog scan (crit path).

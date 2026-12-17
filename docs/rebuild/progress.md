@@ -67,7 +67,7 @@ Legend: **✅** verified · **⚠️** partial/approximate/silent gaps · **❓*
 
 ## Not implemented / not present
 
-- Stock-market Godot UI (dispatcher cases 0x2A/0x2B exist).
+- Stock-market Godot UI (stock market runs through shop cases `0x06/0x07/0x08/0x0C`; `0x2A/0x2B` are THEATER/TRAINING-only position save/restore — historical Godot track frozen).
 - Tech / `BTSTATS` screen; full equipment management UI.
 - Endgame `WINSCENE` / `ENDMECH` / `TINYLAND`.
 - Sound/music; combat VFX.

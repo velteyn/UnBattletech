@@ -35,12 +35,13 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **RNG (rotate-through-carry)** | §16 algorithm, state `384B:4FC0` | `DS=0x1DDC; ES=0x384B; SI=0x4FC0; AL=S0>>2; RCL S2; RCL S1; CMC; SBB AL,S0; SHR AL,1; RCR S0; AL=S0^S1` (`19EF:0BC0`) ✓ |
 | **Hit location A** | `RNG & 0x8` → `[0x566A]:0x2E43` → `[BP-0x60]` | `AND BX,0x8; ES=[0x566A]; AL=ES:[BX+0x2E43]` (`1000:4F60`) ✓ |
 | **Cluster weapons** | skip table if col ≤ 1; `2D6*7 + col` → `[0x566C]:0x2E5E` | `CMP ES:[SI+0x2EE4],1; JBE skip; CALL 30DD; IMUL 7; BX=col+2D6*7; ES=[0x566C]; AL=ES:[BX+0x2E5E]` (`1000:4F92`) ✓ |
-| **Heat dissipation** | pool(`0x92`, seg `0x55A6`)→penalty(`0x6E`, seg `0x5598`); `+6` if `0xD576`; conditional `-4`; clamp `0x1E` | `MOV AL,ES:[SI+0x92]; ES=[0x5598]; ADD ES:[SI+0x6E],AL; CMP ES:[SI+0xD576],0; ADD …,6; DEC; SUB …,4; CMP …,0x1E` (`1000:07D2`, inside fn `1000:0673`) ✓ |
+| **Heat dissipation** | pool→penalty via `wLoc06` (terrain+1, aux/actuator/0x22 terms, signed pool); surge `+6`/counter--; relief `-4` if `heat_vis!=0 && heat_range<0x10`; clamps 0..`0x1E` (group-index quirk) | `0FAE:0C63` (old label `1000:07D2`–`0883`), §24.2 ✓ |
 | **Damage slot-advance** | `[0x11..0x18] → +0xB`; else internal jump table | `CMP arg,0x11 / 0x18 → ADD AX,0xB` (`1000:0B3D`) ✓ |
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
-**Still open:** the damage **overflow** loop internals (`1000:0B32` jump-table tail) and — the real
-goal — a **differential** test running the same inputs in the emulator and the rebuild (roadmap Track 3).
+**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, wrap-up A7, per-round
+12-pass sequencing, `round_count` semantics, crit presentation, unverified ammo/heat-sink/walk
+offsets) — see [`WIP.md`](WIP.md). Differential gates: `btech-c` `combat_diff.py` 209/209.
 
 ---
 
@@ -1465,7 +1466,7 @@ already subtracted damage from the matching structure byte).
   `+0x55` 1 = 1F).
 - `0xC748`/`0xC749` are record `+0x24`/`+0x25` (`CurrentActuators[4]`). Nibble clears happen
   only on the overkill branch.
-- No ammo offsets (`+0x29..`) are accessed; presentation text/flag side effects are separate
+- No ammo fields are accessed (ammo struct offsets are an open audit, §19); presentation text/flag side effects are separate
   from the marking state.
 
 ---
@@ -2762,9 +2763,9 @@ remap proof OPEN).
 
 ## 24. HEAT MANAGEMENT (mechs) — consolidated
 
-> Heat is a **runtime combat resource**, not a build stat. All verified in the decompilation
-> (roadmap B2). Code: `1000:48E3` (gen), `1000:07D2`–`0883` (dissipation), `1000:48FD` (to-hit),
-> `1000:3EA9`/`3961` (effects).
+> Heat is a **runtime combat resource**, not a build stat. Code: `1000:48E3` (gen),
+> `0FAE:0C63` (dissipation; old labels `1000:0673`/`07D2`–`0883`), `1000:48FD` (to-hit),
+> `1000:3EA9`/`3961` (effects). Verified 2026-12-17.
 
 ### 24.1 Generation (on fire)
 Weapon heat = weapon **definition** record `+0x0D` (abs `0x2EE5`) `& 0x0F`, added to the firing unit's
@@ -3574,13 +3575,12 @@ BattleTech tabletop is terrain-heavy; this game implements only **part** of it. 
 | **Terrain → to-hit modifier** (cover/woods) | ✅ **yes** | `TN += 0x32C6[stride 0x30] + 1` (+ the `0x2D1A` table) — §6.2, `1000:4863` ✅ |
 | **Terrain → movement blocking** | ✅ **yes** | passability `prop < t0150` (per-scene gate); `fn1631_0006` — [§world-map §7a, B6] |
 | **Terrain → movement cost (MP per terrain)** | ✅ **none — label was wrong** (C9 closed 2026-11-04: all `0x32C6` readers enumerated — TN modifier `+1` at `1631:0D01`/`1AE8:02E0`, `0xFF` passability gates at `183B:0708/1E04`/`1AE8:0F08`, pathfinding tile/coordinate scan at `183B:19B6`; MP decrements are fixed step costs (`183B_1BDD`), heat (`183B_23F2`), armour-halving — never terrain-derived) |
-| **Terrain → heat** (water cooling, fire) | ❌ **no** | the heat-dissipation code (`1000:07D2`–`0883`) reads **no tile/terrain** — heat is weapon-heat + penalty only (§24) |
+| **Terrain → heat** | ✅ **terrain term in dissipation** | `wLoc06` starts at `(s8)terrain+1` (raw byte at `0x32C6`/`0x3506`, replaced by `round_count` when it equals 3 and `round_count>3`), added to the heat penalty in end-of-round `0FAE:0C63` (§24.2); no separate water-cooling mechanic |
 | **Elevation / partial cover / water depth** | ❌ no model found | |
 
-**Bottom line:** terrain matters for **to-hit** and for **whether you can enter a tile**; it does **not**
-cool mechs and has no per-terrain movement-point cost (as far as the code shows). The to-hit term is
-the classic tabletop "target in cover" modifier. Water cooling — a signature tabletop rule — is **not
-present** in this adaptation.
+**Bottom line:** terrain matters for **to-hit**, **whether you can enter a tile**, and the
+**end-of-round heat-penalty term** (`wLoc06`, §24.2); there is no per-terrain movement-point cost and
+no separate water-cooling mechanic. The to-hit term is the classic tabletop "target in cover" modifier.
 
 ---
 

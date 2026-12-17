@@ -55,7 +55,7 @@
 > decrypt-scan (all ≤ 47): ARMOR 9,10,12-14,31,32; HOSPITAL 10,12-14,21-26 (incl. heal
 > `0x17`+`0x18`); REPAIR 10,12-20,29,44 (incl. mod buys `0x0F`); ARENA
 > 12,14,17,27,29,33-35; COMSTAR 6,7,8,12; TRAINING 1,2,3,12,43; THEATER 42
-> (`0x2A` stock init — theater-only ✓); ENDMECH 45; WEAPON2 14,41; WEAPON 10-12;
+> (`0x2A` position save — theater-only ✓; TRAINING 43=`0x2B` restore — training-only); ENDMECH 45; WEAPON2 14,41; WEAPON 10-12;
 > CITADEL 4,5,12; JAIL 36-40; MAYOR 14,47; PARTY 30; LOUNGE 12; BARRACKS 12;
 > BARRACK2 14; CLOTHES 10; GARAGE 10,17,28,46. Game-domain `E9`
 > (recruit) sites: ARENA(9), CLOTHES(2), HOSPITAL(6), JAIL(4), REPAIR(5).

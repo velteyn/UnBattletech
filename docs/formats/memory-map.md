@@ -683,7 +683,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 3. **Exact tile dimensions and animation frame mapping** in segment 0x3092 tile buffer
 4. ~~**Complete BLD index translation table** at `0x4602`~~ **DECODED (2026-09-28)** — building slot→index, see [`../formats/map-bld-triggers.md`](../formats/map-bld-triggers.md)
 5. **`w3988` animation guard** — What sets it, when is animation paused
-6. **Item-to-unit ammo bridge** — How global inventory `aD374` connects to per-unit mech ammo bins at offset `+0x29`
+6. **Item-to-unit ammo bridge** — RESOLVED (independent systems, `combat-system.md` §19). **Still open:** the ammo struct offset itself (`+0x27` at code sites vs old `+0x29/+0x6F`) — audit pending (§19)
 7. **`fn1CD3_0004` case 0x05 C618 anomaly** — Post-buy increment suggests packed type/count encoding
 8. **`tB764` mode 0x03** — VGA mode X used in combat/stat screens? Stride 0x0A00
 9. **Most function parameter structs in Eq_5 union** — The Reko `Eq_5` union has 70+ member types, most unnamed
@@ -844,7 +844,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `ghidra_guess_1000_0AB2_10AB2` | `1000:0AB2` | `0x10AB2` | AI target selection (n-th valid target from preference table) |
 | `ghidra_guess_1000_160E_1160E` | `1000:160E` | `0x1160E` | LoS/fire validation (ray-cast) |
 | `ghidra_guess_1000_05C5_105C5` | `1000:05C5` | `0x105C5` | LoS/range check |
-| `ghidra_guess_1000_0673_10673` | `1000:0673` | `0x10673` | Heat dissipation (end-of-round) |
+| `0FAE:0C63` (old label `1000:0673`/`07D2`) | `1000:0673` | `0x10673` | Heat dissipation (end-of-round; verified 2026-12-17) |
 | `ghidra_guess_1000_1554_11554` | `1000:1554` | `0x11554` | Skill modifier (popcount of low 3 bits) |
 | `ghidra_guess_0000_30DD_030DD` | `0000:30DD` | `0x30DD` | 2D6 roll generator |
 | `ghidra_guess_0000_30F3_030F3` | `0000:30F3` | `0x30F3` | Single D6 roll |

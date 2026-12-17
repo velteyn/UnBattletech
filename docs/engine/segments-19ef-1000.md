@@ -37,7 +37,7 @@ recovered files for its label (`label_1000_<OFF>_<LIN>` / `label_19EF_...`).
 | `1000:0AB2` `ghidra_guess_1000_0AB2_10AB2` | **AI target selection** from story-state preference table (§3) |
 | `1000:160E` `ghidra_guess_1000_160E_1160E` | **LoS validation** (8-direction ray-cast) (§5) |
 | `1000:0B32` `ghidra_guess_1000_0B32_10B32` | **damage slot-advance** (overflow to next body part) (§7.11) |
-| `1000:0673` `ghidra_guess_1000_0673_10673` | end-of-round heat transfer/clear (§6.4) |
+| `0FAE:0C63` (old label `1000:0673`) | end-of-round heat dissipation (§24.2) |
 | `1000:05C5` `ghidra_guess_1000_05C5_105C5` | (§1) |
 | `1000:1554` `ghidra_guess_1000_1554_11554` | (§1) |
 | `1000:3224` `ghidra_guess_1000_3224_13224` | (§1) |
