@@ -715,6 +715,25 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
 
 ### Known gaps (rendering)
 
+- **`w4FBC` exact gameplay effect CLOSED (2026-12-17):** exhaustive grep finds only two
+  reads, both inside `fn1F3D_049D` *after* `cmp [4FBA],0 / jnz 0521`. Therefore `w4FBC`
+  can only affect the CGA/64K-EGA path: `w4FBA==0` selects `0163` decode width `0x04`
+  (vs `0x50`) and runs optional `01D7` 4-px strip decode. On `w4FBA=1/2/3` the entire
+  tail is skipped, so all gameplay writes to `w4FBC` are inert (explains live EGA
+  `w4FBC=1` with 104-px panel). It is not a viewport/layout switch.
+- **Descriptor table `[539E]+39FA` contents CLOSED (2026-12-17):** `1F3D:070A` is the only
+  writer (grep `39FAh/39FCh`: one writer function, reads in `0800:051B`, `0800:0E4B`,
+  `0800:2A93`, `1631:1F73`). Boot `0D27` loads `BTBORDER.CMP` (`ds:0CAE`→`0AE5` ptr
+  `[540E:4066]`), `TINYLAND.CMP` (`ds:0CBB`→`[5410:4588]`), then `MECHSHAP.CMP`
+  (`ds:0CC8`→`049D`→`246C:244B`) and calls `070A` 27 times to extract **IDs
+  0x00–0x177 (376 sprites)** from the decoded MECHSHAP staging image into heap descriptors:
+  ranges 0x00–0x0B (24-row×3-col), 0x0C–0x0F, 0x10–0x23 (8×1), 0x24–0x77, 0x78–0x7B,
+  0x7C–0x7F (14×2 / 8×1), 0x80–0x81 (16×2), 0x82–0x91 (8×1), 0x92–0x9D (24×3),
+  0x9E–0xA1, 0xA2–0xA5, 0xA6–0xB9 (8×1), 0xBA–0x10D, 0x10E–0x121, 0x122–0x175,
+  0x176–0x177 (11×2) — contiguous, no runtime rewrite. `070A(id, x, y, cols, rows)`:
+  alloc `cols*rows*4+4`, header `[ptr+1]=rows-1`, `[ptr+2]=cols`; stores far pointer at
+  `[56FC]+39FA+id*4`; copies from staging `246C:244B` via `0931` (adapter-scaled x/y).
+  So descriptor contents are boot-static per ID (no per-scene repopulation).
 - `tB764 == 0x03`/MCGA mode-13h path **verified**: non-VGA `18EF` staging in render-seg `244B` (160 B/row 4-bpp) → `06C3`→`1D3A` expands to A000 at x=104..319 (see verified model above). `0xA00` appears in `275C`/font-scaled paths; full `275C` sub-mode decode still open.
 - `w3988` **resolved**: tile/location graphics load state (0x2A0F:3988 live 0; nonzero suppresses `0800:240B` animation page swap; 1/2/3 load phases).
 - `w37FE` **resolved**: primary text colour word (0x2A0F:37FE live 0x0F; companion `0x377E`; passed to `00D5`→`2127` as B772/B775) — not a text-mode flag.

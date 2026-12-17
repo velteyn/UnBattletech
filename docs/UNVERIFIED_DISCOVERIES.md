@@ -134,13 +134,10 @@ and whether we have fully mapped its workflow**.
   (bypasses AC00). Asset images: `049D` decode → `1DE9:244B` → `0260` → A800 →
   `0086`→`245C`→ A000.
 
-**Still open (updated 2026-12-17 after passes 1–6)**:
-- Exact gameplay effect of `w4FBC` (only CGA decode tail read verified).
-- Per-scene contents of the dynamic marker descriptor table `[539E]+39FA` (structure,
-  writer `1F3D:070A` heap allocation, 27C9 field/call semantics and 2A93 culling/paint
-  now verified).
-- Exact combat panel layout (stats/status U1 layout closed 2026-12-17; see
-  `engine/viewport.md` §Stats).
+**Still open (updated 2026-12-17 after passes 1–7)**:
+- Exact combat panel layout (stats/status U1 layout closed; descriptor table and `w4FBC`
+  closed 2026-12-17: `w4FBC` effective only on `w4FBA==0` CGA decode tail; `[539E]+39FA`
+  boot-populated `0x00–0x177` from MECHSHAP.CMP, not per-scene).
 - Tandy adapter (key 2) requests BIOS mode 0x09; Spice86 aborts (not runnable here).
   Keys 1/3/4 verified `w4FBA=tB764=0/2/3` with modes 0x04/0x0D/0x13.
 - Remaining data-table bytes (`0A38/0A46/0A54/0A62`, `DS:0x170` descriptors, `131C/1332`,

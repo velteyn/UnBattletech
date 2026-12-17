@@ -34,6 +34,8 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 
 **Session 2026-12-17 pass 6 (stats/status screen layout audit + verification):** U1 stats layout closed. **View A `0800:3D40`→`3FAE`:** sets `[014C]=1`, saves cursor, loops 3FAE→`1E56:0D1D`→key (SPACE exits); exit 3×3 unit-cell refresh via `2DA8`, clears 3 slots, `1DA8`, `1314/18EF/051B/06C3/4CAC/0388`, `[014C]=0`; input deltas B8/B7/B9 Y−0x2000, B0/AF/B1 Y+0x2000, B5/B9/B1 X−0x200, B3/B7/AF X+0x200. `3FAE`: `1FBE` clear; colBase clamp ((A44B>>8&0xF)−2,0,0xB), rowBase clamp ((A44D>>12&0xF)−0x10,0,0xD0); D346 branch copies `53FA:101D`→`53C6:644B` 0x1080 + fill 0x3C0 + 1F04(0x150); 3 bands (0,0x10,0x20)×5 strips via 104E/1F04(0x14*band+8*strip)/17C5; 3×3 map-cell block descriptors DS:0x170 + 0A38/0A46/0A54/0A62 offsets; 24×40 8×8 fog-gated pass via 275C (tile `<0x90`→45C2/1F51→642B, `≥0x90`→53FC:4588/458A+tile*0x20; fog mask 0x80 sar, +0x0B row); black 01FB(0,0xC0,0x13F,0xC7,0); hint 00D5(0,0x18,0F,0) string 09F7 if D346==0&&D310!=0 else 0A16; blink 2×2 cursor with RNG&0F. **No BTSTATS.CMP load** in 3D40/3FAE. **View B `0DAB:1467`→`1AFE`:** load-once [5454:4594], 063B ds:1272→3092:A0, `[5456:4FBC]=0`, 00D1(0,3056), 049D→246C:244B, adapter2 0260→A800 + 245C full-screen else 0086; `1E56:0281(4)`/`0388`; header template ds:127E at (0,0) fg0F; fields: name (6,0) fg0E, tons (6,1) fg0E C734, pilot (6,2) fg2, rider (6,3) fg3/Unknown at (6,2) fg2 for slot≥4; skill bars 1858 at (0x25,0/1/2) counts 3/2/2 fill from C799/C79A/C79B; armament bar 1858(0x22,6,0x0A, fill=C74A+count prop22), rows at x0/x0B y6+, weapon name 3EDB:2EC7+val*0x11; actuators header (0,0x13), labels (0,0x14), conditions x0x0A y0x14..17; `1858` lights from fill onward 3×3-px cells 5/row; `174C(x,y,armor,aux)` draws bottom rect height aux colour4 iff aux≠0 then upper rect height armor colour2 iff armor≠0 (heights exact; old `vb−1`/order wrong); 11 bars at 131C/1332, armor +0x11..1B, aux +0x1C..23 via 1306; heat bar 174C(0x100,0xB7,0x1E−heat,heat) from [5458:slot+0x6E] clamp 0..0x1E; every 16 passes palette table 1348/1358 via 1F3D:0525 (not anim) and updates 134C/1360 from 1378/137C; waits any key 1F3D:0259. Docs viewport/memory-map fixed; wiki/memory synced.
 
+**Session 2026-12-17 pass 7 (w4FBC + descriptor table closure):** Exhaustive grep confirms `4FBCh` has only two reads (both `1F3D:049D` inside the `w4FBA==0` CGA tail: `0163` width `0x04` vs `0x50`, optional `01D7`); all other references are writes. Therefore `w4FBC`'s only gameplay effect is CGA-only decode width (inert on adapters 1/2/3; live EGA `w4FBC=1` still 104-px panel). Descriptor table closure: `1F3D:070A` is sole writer (`39FA/39FC`: writer only `1F3D:070A`; readers `0800:051B`, `0800:0E4B`, `0800:2A93`, `1631:1F73`). Boot `0D27` loads `BTBORDER.CMP` (DS:0CAE), `TINYLAND.CMP` (DS:0CBB), `MECHSHAP.CMP` (DS:0CC8; file offsets base 0x3A1B0), then 27 `070A` loops extract IDs `0x00–0x177` (376 sprites) from decoded MECHSHAP staging `246C:244B` into heap descriptors: ranges 0x00–0x0B 24×3, 0x0C–0x0F 24×3, 0x10–0x23 8×1, 0x24–0x77 8×1, 0x78–0x7B 24×3, 0x7C–0x7D 14×2, 0x7E–0x7F 8×1, 0x80–0x81 16×2, 0x82–0x91 8×1, 0x92–0x9D 24×3, 0x9E–0xA1 24×3, 0xA2–0xA5 24×3, 0xA6–0xB9 8×1, 0xBA–0x10D 8×1, 0x10E–0x121 8×1, 0x122–0x175 8×1, 0x176–0x177 11×2; no per-scene repopulation.
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
@@ -60,12 +62,13 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
-  (see [`engine/viewport.md`](engine/viewport.md)). Remaining: `w4FBC` exact gameplay meaning
-  and exact combat panel layout (stats layout U1 closed 2026-12-17; `w3988`/`w37FE` resolved).
+  (effective only on `w4FBA==0`; inert EGA/VGA; see [`engine/viewport.md`](engine/viewport.md)).
+  Remaining: exact combat panel layout (stats U1 closed; `w3988`/`w37FE` resolved).
 - B7 save round-trip verification; B9 sound/music format; B11 design-intent archaeology.
-- **Viewport/engine open**: per-scene contents of descriptor table `[539E]+39FA`; exact
-  combat panel layout (stats/status layout closed 2026-12-17); complete subsystem A–H engine
-  spec and remaining shared-function map (pass 4 mapped CRT/stdio/heap/input/sound/timing). (Resolved 2026-12-17:
+- **Viewport/engine open**: exact combat panel layout (stats/status closed; descriptor table
+  and w4FBC now closed 2026-12-17); complete subsystem A–H engine spec and remaining
+  shared-function map (pass 4 mapped CRT/stdio/heap/input/sound/timing; menu/window UI audit
+  pending subagent). (Resolved 2026-12-17:
   adapter matrix keys 1/3/4 → modes 0x04/0x0D/0x13; key2 Tandy = BIOS mode 0x09,
   unsupported by Spice86; `1C83` count = 13 side calls/18EF, 182 tile calls total;
   `275C` 8×8 cell stamper all 4 adapter modes; `A400`/`A800` writers; `w37FE` text colour;

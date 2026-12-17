@@ -242,7 +242,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
 | `0x4FBA` | 2 | `w4FBA` | **Boot adapter index** (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — write-only at boot, never a screen mode |
-| `0x4FBC` | 2 | `w4FBC` | Transition flag 0/1; **read only** in `1F3D:049D` (CGA `w4FBA==0`: `0163` width `0x50` vs `0x04`, optional `01D7`). Written at combat/building/menu transitions; live EGA `w4FBC=1` still shows 104-px left panel (not a global panel-width switch) — see [`../engine/viewport.md`](../engine/viewport.md) |
+| `0x4FBC` | 2 | `w4FBC` | Transition flag 0/1; **only two reads**, both in `1F3D:049D` after `cmp w4FBA,0/jnz`: effective **only on CGA/64K-EGA (`w4FBA==0`)**, where it selects `0163` decode width `0x04` vs `0x50` and optional `01D7`; inert on w4FBA 1/2/3 (live EGA w4FBC=1 still 104-px panel). Not a viewport/layout switch — see [`../engine/viewport.md`](../engine/viewport.md) |
 | `0x4FBE` | 2 | `t4FBE` | Unknown adjacent word |
 | `0x4FB8` | 2 | `t4FB8` | UI word |
 | `0x52D6` | ! | `t52D6` | Weapon/data pointer |
@@ -381,6 +381,8 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x2A0F:D4D7` | 64 | Marker X low 7 bits (not Y) |
 | `0x2A0F:D517` | 64 | Marker Y low 7 bits (not X) |
 | `0x2A0F:D557` | 2 | Marker slot counter (word increment; low byte compared/written; wraps at >=0x40 to 0) |
+
+> **Descriptor table `[539E]+0x39FA` (live `[539E]=0x2A0F`):** written only by `1F3D:070A` at boot from `MECHSHAP.CMP` (`0D27` ds:0CC8→staging `246C:244B`, 27 loops cover IDs `0x00–0x177` = 376 sprites; far pointer + header `[ptr+1]=rows−1`, `[ptr+2]=cols`); not repopulated per scene; readers `0800:051B`, `0800:0E4B`, `0800:2A93`, `1631:1F73`.
 | `DS:[ptr538A]:CB0C` | 2048 | **World Map Visibility bitmask** (128×128 bit-packed) |
 
 ### 12. TILE PROPERTIES
