@@ -51,7 +51,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       12 outer passes × 24 units × 12 stages over `target_table` with
       0x80 consume, stage-0xB kick/skip, `combat_active` 0x14A guard,
       heat once; `v15_sequence`; legacy `battle_run_round` maps orders to
-      stage 0). OPEN: AI targeting (C2), 0x3800 producer / first movement+fog loop / tile loop / 17BB epilogue, A6 room/dummy
+      stage 0). OPEN: AI targeting (C2), 0x3800 producer / first movement unit loop / tile loop / 17BB epilogue, A6 room/dummy
       `E48E` micro-branch. (MaxStructure loaded; `0FAE:11AB` crit
       handler ported; heat generation + full `wLoc06` dissipation modeled;
       TN/tail scratch derive from target `heat_vis`/`heat_range`; A4 halve

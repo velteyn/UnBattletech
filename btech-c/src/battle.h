@@ -1,6 +1,7 @@
 /* BattleTech CHI C recreation — battle encounter scaffold (library only).
  * Scripted round runner wiring the Ring 5a resolution core (combat.c) into
- * a drivable battle: 24 unit slots, twin fog grids, phase tracking,
+ * a drivable battle: 24 unit slots, per-slot path-step rows (24x24),
+ * phase tracking,
  * story-slot setup, per-unit scripted orders, single-shot resolution
  * (TN + hitloc + cluster + damage), kill marking, heat stub, wrap-up.
  * v3 combat model: target-class dispatch (mech slots 0-3/12-15 -> Path B,
@@ -22,15 +23,15 @@
 
 #include <stddef.h>
 
-/* Mirrors CombatTypes.MaxUnits / FogGridW,H / NumHitLocations (Godot
- * CombatTypes.cs, CombatState.cs — read-only reference). */
+/* Mirrors CombatTypes.MaxUnits / NumHitLocations (Godot reference); the old
+ * "fog grids" were corrected 2026-12-17 to the 24-slot x24-byte path-step
+ * array at 0x2A0F:0x40B4 (12 signed dx,dy pairs/slot, 0x02 = empty). */
 #define BATTLE_UNITS 24
 #define BATTLE_LOCS 11
 #define BATTLE_STRUCT 8
 #define BATTLE_INFANTRY_RECORDS 16
 #define BATTLE_INFANTRY_STRIDE 0x11
-#define BATTLE_FOG_H 12
-#define BATTLE_FOG_W 24
+#define BATTLE_PATH_ROW 24 /* 12 signed (dx,dy) pairs; 0x02 sentinel */
 #define BATTLE_STORY_STRIDE 0x7D /* 125 B story slots (Eq_107947) */
 #define BATTLE_NO_TARGET 0xFF    /* FIRE order: pick nearest enemy */
 #define BATTLE_CRIT_LOG 16       /* HARNESS: max crit-flagger 2D6 rolls kept */
@@ -181,13 +182,15 @@ typedef struct {
     u8 d_inf[BATTLE_CRIT_LOG]; /* Path A pool dice in draw order */
 } BattleShot;
 
-/* Mirrors CombatState (Godot CombatState.cs): twin fog grids, 24 slots,
- * phase + kill-chain state. Segments are caller-managed (weapons table is
- * passed in per call so perturbations can swap bytes without touching the
- * canonical const table; default is combat_weapons). */
+/* Mirrors CombatState (Godot CombatState.cs): 24 slots, phase + kill-chain
+ * state. path_steps replaces the retired fog-grid model (docs/combat-system.md
+ * §20.3): [55D8]:0x40B4 24 slots x24 bytes, row stride 0x18, 12 signed
+ * (dx,dy) pairs per slot, 0x02 = empty sentinel (init 183B:000A). Segments
+ * are caller-managed (weapons table is passed in per call so perturbations
+ * can swap bytes without touching the canonical const table). */
 typedef struct {
     BattleUnit units[BATTLE_UNITS];
-    u8 fog[2][BATTLE_FOG_H][BATTLE_FOG_W];
+    u8 path_steps[BATTLE_UNITS][BATTLE_PATH_ROW];
     /* Path A infantry/pilot records: 16 records x 0x11, mirroring the
      * runtime array at ES:0xC614 (armor +0x0E, health +0x0F). Index map:
      * combat slots 4-11 -> records 0-7; slots >=16 -> records 8-15
@@ -222,7 +225,8 @@ typedef struct {
     u8 combat_active;
 } BattleState;
 
-/* Zero all slots (alive=0), zero fog, phase INIT. HARNESS-neutral init. */
+/* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),
+ * phase INIT. HARNESS-neutral init. */
 void battle_init(BattleState *b);
 
 /* Stage one unit explicitly. Returns slot, or -1 on bad slot. Structure
@@ -257,7 +261,7 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride);
 int battle_nearest_enemy(const BattleState *b, int slot);
 
 /* One 8-dir sign step toward (tx,ty). SIMPLIFIED (no pathfinding, no
- * collision, no fog writes — original approach/collision open, C2). */
+ * collision, no path-step writes — original approach/collision open, C2). */
 void battle_move_toward(BattleState *b, int slot, int tx, int ty);
 
 /* Path B / mech-class predicate (TARGET slot dispatch).

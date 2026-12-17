@@ -34,7 +34,7 @@
  * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Per-round sequencing:
  * battle_run_round_staged implements the outer 12-pass x 24-unit x
  * 12-stage scan over target_table (0x3800); open micro-items are the
- * 0x3800 producer/AI, first-pass fog loop, tile loop and BP-120 counter
+ * 0x3800 producer/AI, first-pass movement unit loop, tile loop and BP-120 counter
  * (see WIP). Tail
  * gate now derives from target heat_vis/heat_range ([0x32AE]/[0x3750]);
  * tn_scratch derives from target heat_vis (>>3 mech / >>1 non-mech).
@@ -55,6 +55,7 @@ void battle_init(BattleState *b)
         b->units[i].story_7a = 0xFF;
     }
     memset(b->target_table, 0xFF, sizeof b->target_table);
+    memset(b->path_steps, 0x02, sizeof b->path_steps); /* 183B:000A path sentinel */
     b->combat_active = 1;
     b->phase = BATTLE_INIT;
 }

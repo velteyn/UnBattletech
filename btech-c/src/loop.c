@@ -311,7 +311,7 @@ void phase_combat(void)
     /* Harness round cap 64. battle_run_round is the legacy single-stage
      * wrapper over battle_run_round_staged's 12-pass engine (commands are
      * placed at stage 0); the original 0x3800 target/weapon producer and
-     * first-pass fog loop are still open, and the cap only guarantees
+     * first-pass movement unit loop are still open, and the cap only guarantees
      * termination for order sets that never strip, e.g. all HOLD. */
     while (rounds < 64 && !b.fled && combat_side_up(&b, SIDE_PARTY) > 0 &&
            combat_side_up(&b, SIDE_ENEMY) > 0) {
