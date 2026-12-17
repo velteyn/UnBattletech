@@ -69,7 +69,7 @@ typedef enum {
 } BattleOrderKind;
 
 typedef enum {
-    OUTCOME_VICTORY = 0, /* restore armor from max template */
+    OUTCOME_VICTORY = 0, /* A7 wrap-up: pool/min-need repair + Tech salvage */
     OUTCOME_ELUDE = 1    /* skip wrap-up entirely (proven live E4) */
 } BattleOutcome;
 
@@ -113,6 +113,14 @@ typedef struct {
     u8 link;               /* hitloc link byte (defender-staged; source open) */
     u8 link_base;          /* link table base ([BP-96]; corpus: 0x11) */
     u8 link_fallback;      /* FF-link alternate (corpus: 0x15) */
+    /* A7 wrap-up state. occupied = story slot byte0 != 0xFF (C724+...);
+     * marker_393c = combat-state word at [0x393C + slot*2] (kill cleanup
+     * sets it to 1; [0x3954 + i*2] == marker_393c[12+i] because
+     * 0x3954 = 0x393C + 12*2); story_7b = story slot byte +0x7B
+     * (0xC79F; == 0xC8 is the 183B:273D early-out). */
+    u8 occupied;
+    u16 marker_393c;
+    u8 story_7b;
 } BattleUnit;
 
 /* One scripted order, indexed by unit slot in battle_run_round. */
@@ -181,6 +189,7 @@ typedef struct {
     u8 last_killer;
     u8 last_victim;
     int fled; /* any unit fled (elude path latch) */
+    u32 credits; /* staged game credits (D370:D372); A7 scrap adds here */
 } BattleState;
 
 /* Zero all slots (alive=0), zero fog, phase INIT. HARNESS-neutral init. */
@@ -291,11 +300,28 @@ void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
  * remain OPEN (round_count staged; terrain is raw [0x32C6] byte). */
 void battle_dissipate_heat(BattleState *b);
 
-/* Wrap-up. Victory restores alive units' armor and structure from
- * maxarmor/max_structure (scaffold; the original 0728 pool/min-need
- * distribution, A7, is OPEN). Elude: NO-OP, proven live E4 (post-elude
- * story armor identical to pre-elude). No auto-detection (open). */
-void battle_wrap_up(BattleState *b, BattleOutcome outcome);
+/* A7 wrap-up (0728:0002 / 0DAB:0002, verified 2026-12-17). Elude: NO-OP
+ * (proven live E4). Victory runs the full routine:
+ *  - prologue scans C614 records 0..7 (infantry_records[i][0]!=0xFF) for
+ *    signed max Tech at +0x09 -> max_tech + holder record index;
+ *  - armor pool = sum current armor (+0x11..+0x1B) over enemy slots
+ *    12..15 with marker_393c != 0 (also counts wrecks); repair party
+ *    slots 0..3 (occupied) per location 0x1B..0x11, need=max-current
+ *    capped by pool;
+ *  - if max_tech >= 4: same over structure 0x23..0x1C with max +0x61..68
+ *    and a fresh pool from the marked enemies' structure;
+ *  - if max_tech >= 2: party crit bytes 0xA2 -> 0x22 when the 183B:273D
+ *    probe passes (story_7b==0xC8 or structure at the mapped location
+ *    nonzero); enemy 0x22 count is tallied/decremented but not a gate;
+ *  - if max_tech >= 3: count enemy crit bytes 0x10..0x20 in marked wrecks,
+ *    clear bit 0x80 on party crit bytes with matching value (bounded by
+ *    that count) when the probe passes;
+ *  - scrap: if wrecks != 0 && holder != 0, sum (RNG&0x7F)+90 wrecks times,
+ *    multiply by holder index (low 16 bits), sign-extend and add to
+ *    b->credits (D370:D372).
+ * Presentation text/format calls are omitted. rng may be NULL only when
+ * the scrap branch is not taken. */
+void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3]);
 
 /* One scripted round: phase UNIT_LOOP, iterate alive non-fled units in
  * slot order; MOVE steps toward nearest enemy; FIRE defaults target to

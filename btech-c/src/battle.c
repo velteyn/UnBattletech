@@ -95,6 +95,9 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     u->link = 0x11;
     u->link_base = 0x11;
     u->link_fallback = 0x15;
+    u->occupied = 1;
+    u->marker_393c = 0;
+    u->story_7b = 0;
     return slot;
 }
 
@@ -163,6 +166,9 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->link = 0x11;
         u->link_base = 0x11;
         u->link_fallback = 0x15;
+        u->occupied = 1;
+        u->marker_393c = 0;
+        u->story_7b = 0;
         }
     b->phase = BATTLE_INIT;
 }
@@ -217,6 +223,7 @@ void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag)
         }
     }
     u->alive = 0;
+    u->marker_393c = 1; /* kill cleanup [0x393C]=1 (A7 marker subset) */
     b->kills++;
     b->last_killer = (u8)b->current_unit;
     b->last_victim = (u8)slot;
@@ -788,17 +795,207 @@ void battle_dissipate_heat(BattleState *b)
     }
 }
 
-void battle_wrap_up(BattleState *b, BattleOutcome outcome)
+/* 183B:273D prop-index -> mech-record location mapping:
+ * thresholds 0x3A/0x41/0x48/0x4F/0x51/0x53/0x55 map crit offsets
+ * 0x33..0x55 to structure locations 0x1C..0x23. */
+static int battle_wrap_loc_from_prop(int prop)
 {
-    int i;
+    int loc = 0x1C;
+    if (prop >= 0x3A) loc = 0x1D;
+    if (prop >= 0x41) loc = 0x21;
+    if (prop >= 0x48) loc = 0x22;
+    if (prop >= 0x4F) loc = 0x1E;
+    if (prop >= 0x51) loc = 0x23;
+    if (prop >= 0x53) loc = 0x20;
+    if (prop >= 0x55) loc = 0x1F;
+    return loc;
+}
+
+/* 183B:273D probe: returns 1 (early-out) when story slot +0x7B == 0xC8,
+ * else the story byte at the resolved structure location; caller tests
+ * nonzero (so current structure at that location must exist). In C the
+ * story_7b field and structure[] carry those bytes. */
+static int battle_wrap_probe(const BattleUnit *u, int prop)
+{
+    int loc;
+    if (u->story_7b == 0xC8)
+        return 1;
+    loc = battle_wrap_loc_from_prop(prop);
+    return u->structure[loc - 0x1C] != 0;
+}
+
+void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3])
+{
+    int i, s, loc;
+    u16 pool = 0;
+    u16 wrecks = 0;
+    u16 holder = 0;
+    s16 max_tech = 0;
+    if (!b)
+        return;
     if (outcome == OUTCOME_ELUDE)
         return; /* proven live E4: elude skips wrap-up entirely */
-    for (i = 0; i < BATTLE_UNITS; i++) {
-        BattleUnit *u = &b->units[i];
-        if (u->alive) {
-            memcpy(u->armor, u->maxarmor, BATTLE_LOCS);
-            memcpy(u->structure, u->max_structure, BATTLE_STRUCT);
+
+    /* Prologue (0DAB:001D-004E): scan unit records 0..7 (C614, stride
+     * 0x11) skipping status 0xFF; signed max Tech at +0x09 (C61D). */
+    for (i = 0; i < 8; i++) {
+        const u8 *rec = b->infantry_records[i];
+        s16 tech;
+        if (rec[0] == 0xFF)
+            continue;
+        tech = (s16)(s8)rec[0x09];
+        if (max_tech < tech) {
+            holder = (u16)i;
+            max_tech = tech;
         }
+    }
+
+    /* Armor pool + wreck count: enemy slots 12..15 with marker 393C != 0. */
+    for (i = 0x0C; i < 0x10; i++) {
+        BattleUnit *e = &b->units[i];
+        if (e->marker_393c == 0)
+            continue;
+        for (loc = 0x11; loc <= 0x1B; loc++)
+            pool = (u16)(pool + e->armor[loc - 0x11]);
+        wrecks++;
+    }
+
+    /* Armor distribution (0DAB:0115-018D): locations descending 0x1B..0x11,
+     * party slots 0..3 (occupied) ascending; need = max - current; skip 0;
+     * clamp to pool; pool -= need; current += need. Signed compare mirrors
+     * the original cmp/jle. */
+    for (loc = 0x1B; loc >= 0x11; loc--) {
+        for (s = 0; s < 4; s++) {
+            BattleUnit *p = &b->units[s];
+            u16 need;
+            if (!p->occupied)
+                continue;
+            need = (u16)((u16)p->maxarmor[loc - 0x11] -
+                         (u16)p->armor[loc - 0x11]);
+            if (need == 0)
+                continue;
+            if ((s16)need > (s16)pool)
+                need = pool;
+            pool = (u16)(pool - need);
+            p->armor[loc - 0x11] =
+                (u8)(p->armor[loc - 0x11] + (u8)need);
+        }
+    }
+
+    /* Structure repair (0DAB:0196-0257): only when max Tech >= 4. Fresh
+     * pool from marked enemies' structure 0x1C..0x23; same distribution
+     * over locations 0x23..0x1C with max_structure +0x61..0x68. */
+    if (max_tech >= 4) {
+        pool = 0;
+        for (i = 0x0C; i < 0x10; i++) {
+            BattleUnit *e = &b->units[i];
+            if (e->marker_393c == 0)
+                continue;
+            for (loc = 0x1C; loc <= 0x23; loc++)
+                pool = (u16)(pool + e->structure[loc - 0x1C]);
+        }
+        for (loc = 0x23; loc >= 0x1C; loc--) {
+            for (s = 0; s < 4; s++) {
+                BattleUnit *p = &b->units[s];
+                u16 need;
+                if (!p->occupied)
+                    continue;
+                need = (u16)((u16)p->max_structure[loc - 0x1C] -
+                             (u16)p->structure[loc - 0x1C]);
+                if (need == 0)
+                    continue;
+                if ((s16)need > (s16)pool)
+                    need = pool;
+                pool = (u16)(pool - need);
+                p->structure[loc - 0x1C] =
+                    (u8)(p->structure[loc - 0x1C] + (u8)need);
+            }
+        }
+    }
+
+    /* Tech >= 2 (0DAB:0259-031F): repair party crit 0xA2 -> 0x22 when the
+     * probe passes. Enemy 0x22 count is computed and decremented but never
+     * read as a gate (original quirk; kept for fidelity). */
+    if (max_tech >= 2) {
+        s16 count = 0;
+        for (i = 0; i < 4; i++) {
+            BattleUnit *e = &b->units[12 + i];
+            if (e->marker_393c == 0)
+                continue;
+            for (loc = 0x33; loc <= 0x55; loc++) {
+                if (e->crit_slots[loc - 0x33] == 0x22)
+                    count++;
+            }
+        }
+        for (s = 0; s < 4; s++) {
+            BattleUnit *p = &b->units[s];
+            if (!p->occupied)
+                continue;
+            for (loc = 0x33; loc <= 0x55; loc++) {
+                if (p->crit_slots[loc - 0x33] != 0xA2)
+                    continue;
+                if (!battle_wrap_probe(p, loc))
+                    continue;
+                p->crit_slots[loc - 0x33] = 0x22;
+                count--;
+            }
+        }
+        (void)count;
+    }
+
+    /* Tech >= 3 (0DAB:031F-042A): count clean enemy crit bytes 0x10..0x20
+     * in marked wrecks, then clear bit 0x80 on party crit bytes of the same
+     * value (bounded by that count) when the probe passes. The original
+     * clears only 16 stack bytes but indexes 0x10..0x20 (17 entries); the
+     * C port zero-initializes all 33 entries deterministically. */
+    if (max_tech >= 3) {
+        u8 counts[0x21];
+        memset(counts, 0, sizeof counts);
+        for (i = 0; i < 4; i++) {
+            BattleUnit *e = &b->units[12 + i];
+            if (e->marker_393c == 0)
+                continue;
+            for (loc = 0x33; loc <= 0x55; loc++) {
+                u8 v = e->crit_slots[loc - 0x33];
+                if (v >= 0x10 && v <= 0x20)
+                    counts[v]++;
+            }
+        }
+        for (s = 0; s < 4; s++) {
+            BattleUnit *p = &b->units[s];
+            u8 v, val;
+            if (!p->occupied)
+                continue;
+            for (loc = 0x33; loc <= 0x55; loc++) {
+                v = p->crit_slots[loc - 0x33];
+                if ((v & 0x80) == 0)
+                    continue;
+                val = (u8)(v & 0x7F);
+                if (val < 0x10 || val > 0x20)
+                    continue;
+                if (counts[val] == 0)
+                    continue;
+                if (!battle_wrap_probe(p, loc))
+                    continue;
+                p->crit_slots[loc - 0x33] = (u8)(v & 0x7F);
+                counts[val]--;
+            }
+        }
+    }
+
+    /* Scrap (0DAB:042A-04F3): only when wrecks != 0 AND holder != 0 (a
+     * record-0 max-Tech holder skips, original quirk). Each wreck draws
+     * (RNG & 0x7F) + 90; sum * holder (16-bit), cwd sign-extended, added
+     * to credits D370:D372. Presentation calls omitted. */
+    if (wrecks != 0 && holder != 0) {
+        u16 sum = 0;
+        u16 total;
+        if (!rng)
+            return; /* HARNESS guard; scrap requires RNG */
+        for (i = 0; i < (int)wrecks; i++)
+            sum = (u16)(sum + ((u16)(combat_rng_next(rng) & 0x7F) + 0x5A));
+        total = (u16)((u16)holder * sum); /* imul low word */
+        b->credits += (u32)(s32)(s16)total; /* cwd + add/adc to D370 */
     }
 }
 
@@ -958,7 +1155,8 @@ static int battle_selftest_srm_r2(void)
 }
 
 /* Live vector (c) E4 elude: post-elude story armor identical to pre-elude
- * (no template restore); victory restores armor from max. */
+ * (no template restore); victory runs A7 pool repair (staged wreck pool
+ * fills max; max-Tech holder 0 skips scrap). */
 static int battle_selftest_elude(void)
 {
     BattleState b;
@@ -966,15 +1164,22 @@ static int battle_selftest_elude(void)
         { 9, 13, 15, 20, 18, 11, 18, 8, 12, 8, 11 };
     static const u8 MAX[BATTLE_LOCS] =
         { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    u8 rng[3] = { 0, 0, 0 };
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM, MAX, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", MAX, MAX, 5, 0);
     memset(b.units[0].structure, 3, BATTLE_STRUCT);
-    battle_wrap_up(&b, OUTCOME_ELUDE);
+    /* A7: repair needs marked wrecks (pool) and Tech; max-Tech holder 0
+     * skips the scrap path (holder==0 quirk). */
+    b.units[12].marker_393c = 1;
+    b.infantry_records[0][0] = 0;    /* occupied C614 record */
+    b.infantry_records[0][0x09] = 4; /* max Tech 4: structure gate */
+    battle_wrap_up(&b, OUTCOME_ELUDE, rng);
     if (memcmp(b.units[0].armor, ARM, BATTLE_LOCS) != 0)
         return bbad("elude skips wrap-up");
     if (b.units[0].structure[0] != 3)
         return bbad("elude skips structure wrap-up");
-    battle_wrap_up(&b, OUTCOME_VICTORY);
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
     if (memcmp(b.units[0].armor, MAX, BATTLE_LOCS) != 0)
         return bbad("victory restores from max");
     if (b.units[0].structure[0] != BATTLE_DEFAULT_STRUCTURE)
@@ -2196,6 +2401,232 @@ static int battle_selftest_v12_heat(void)
     return 0;
 }
 
+/* A7 wrap-up (0DAB:0002): armor/structure pool repair, Tech>=2/3 crit
+ * salvage gates, scrap credit formula/guards, marker and occupancy gates.
+ * The original listing uses story bytes C724 (party mechs), C918 (enemy
+ * story slots 4..7), C614 records (Tech +0x09) and 393C markers; the C
+ * port maps these to BattleUnit fields + infantry_records. HARNESS. */
+static int battle_selftest_v13_wrap_up(void)
+{
+    BattleState b;
+    u8 rng[3];
+    u8 arm20[BATTLE_LOCS];
+    u8 zero[33];
+    int i;
+
+    memset(zero, 0, sizeof zero);
+    memset(arm20, 20, sizeof arm20);
+
+    /* (a) Armor pool from marked enemies only; locations descending
+     * 0x1B..0x11, party slots ascending; need clamped to pool. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "B", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 6, 0);
+    b.units[0].armor[10] = 10; /* loc 0x1B need 10 */
+    b.units[0].armor[0] = 5;   /* loc 0x11 need 15 */
+    b.units[1].armor[0] = 18;  /* loc 0x11 need 2 */
+    memset(b.units[12].armor, 0, BATTLE_LOCS);
+    b.units[12].armor[0] = 17; /* pool = 17 */
+    b.units[12].marker_393c = 1;
+    b.units[13].marker_393c = 0; /* excluded even though armor=20 */
+    memset(&b.infantry_records[0][0], 0xFF, BATTLE_INFANTRY_STRIDE);
+    for (i = 1; i < 8; i++)
+        memset(&b.infantry_records[i][0], 0xFF, BATTLE_INFANTRY_STRIDE);
+    rng[0] = rng[1] = rng[2] = 0;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].armor[10] != 20) /* 10 need paid first (descending) */
+        return bbad("v13 armor loc order");
+    if (b.units[0].armor[0] != 12) /* 5 + min(15, pool 7) */
+        return bbad("v13 armor pool clamp");
+    if (b.units[1].armor[0] != 18) /* pool exhausted at loc 0x11 */
+        return bbad("v13 armor second slot");
+    if (rng[0] != 0 || rng[1] != 0 || rng[2] != 0)
+        return bbad("v13 armor scrap skipped (holder 0)");
+    /* Perturbation: unmarked enemy excluded -> no pool, no repair. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    b.units[0].armor[0] = 5;
+    b.units[12].marker_393c = 0;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].armor[0] != 5)
+        return bbad("v13 armor marker gate");
+
+    /* (b) Structure repair only when max Tech >= 4; fresh pool from marked
+     * enemies' structure; max_tech holder 0 skips scrap. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    memcpy(b.units[0].max_structure, arm20, BATTLE_STRUCT);
+    memset(b.units[0].structure, 20, BATTLE_STRUCT);
+    b.units[0].structure[7] = 10; /* loc 0x23 need 10 */
+    b.units[0].structure[0] = 5;  /* loc 0x1C need 15 */
+    memset(b.units[12].structure, 0, BATTLE_STRUCT);
+    b.units[12].structure[4] = 17; /* fresh pool = 17 */
+    b.units[12].marker_393c = 1;
+    b.infantry_records[0][0x09] = 4;
+    rng[0] = rng[1] = rng[2] = 0;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].structure[7] != 20 || b.units[0].structure[0] != 12)
+        return bbad("v13 structure pool/order");
+    if (rng[0] || rng[1] || rng[2])
+        return bbad("v13 structure holder0 no scrap");
+    /* Perturbation: Tech 3 gates the whole structure branch. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    memcpy(b.units[0].max_structure, arm20, BATTLE_STRUCT);
+    memset(b.units[0].structure, 20, BATTLE_STRUCT);
+    b.units[0].structure[7] = 10;
+    b.units[0].structure[0] = 5;
+    b.units[12].marker_393c = 1;
+    b.infantry_records[0][0x09] = 3;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].structure[7] != 10 || b.units[0].structure[0] != 5)
+        return bbad("v13 structure tech gate");
+
+    /* (c) Tech >= 2: party 0xA2 -> 0x22 only when 183B:273D probe passes
+     * (structure at mapped location nonzero OR story_7b == 0xC8). */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "B", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    b.units[12].marker_393c = 1;
+    memset(b.units[0].structure, 0, BATTLE_STRUCT);
+    b.units[0].structure[0] = 1; /* loc 0x1C alive */
+    memset(b.units[1].structure, 0, BATTLE_STRUCT);
+    b.units[1].story_7b = 0xC8;
+    memset(b.units[0].crit_slots, 0, sizeof b.units[0].crit_slots);
+    memset(b.units[1].crit_slots, 0, sizeof b.units[1].crit_slots);
+    b.units[0].crit_slots[0] = 0xA2;  /* prop 0x33 -> loc 0x1C alive */
+    b.units[0].crit_slots[7] = 0xA2;  /* prop 0x3A -> loc 0x1D dead */
+    b.units[1].crit_slots[0] = 0xA2;  /* story_7b C8 early-out */
+    b.infantry_records[0][0x09] = 2;
+    rng[0] = rng[1] = rng[2] = 0;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].crit_slots[0] != 0x22)
+        return bbad("v13 tech2 probe pass");
+    if (b.units[0].crit_slots[7] != 0xA2)
+        return bbad("v13 tech2 probe fail");
+    if (b.units[1].crit_slots[0] != 0x22)
+        return bbad("v13 tech2 c8 early-out");
+    /* Perturbation: Tech 1 skips the branch. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    b.units[0].crit_slots[0] = 0xA2;
+    b.infantry_records[0][0x09] = 1;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].crit_slots[0] != 0xA2)
+        return bbad("v13 tech2 gate");
+
+    /* (d) Tech >= 3: clear high bit on party crit bytes 0x10..0x20 using
+     * counts from marked wrecks' clean crit bytes; bounded by count;
+     * unmarked enemies excluded. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 6, 0);
+    b.units[12].marker_393c = 1; /* marked: supplies one 0x15 */
+    memset(b.units[12].crit_slots, 0, sizeof b.units[12].crit_slots);
+    memset(b.units[13].crit_slots, 0, sizeof b.units[13].crit_slots);
+    b.units[12].crit_slots[0] = 0x15;
+    b.units[13].crit_slots[0] = 0x16; /* unmarked: not counted */
+    memset(b.units[0].structure, 1, BATTLE_STRUCT);
+    memset(b.units[0].crit_slots, 0, sizeof b.units[0].crit_slots);
+    b.units[0].crit_slots[0] = 0x95;  /* prop 0x33 val 0x15 -> repair */
+    b.units[0].crit_slots[7] = 0x95;  /* prop 0x3A val 0x15 -> count 0 */
+    b.units[0].crit_slots[14] = 0x96; /* prop 0x41 val 0x16 -> unmarked */
+    b.units[0].crit_slots[21] = 0x97; /* prop 0x48 val 0x17 -> none */
+    b.infantry_records[0][0x09] = 3;
+    rng[0] = rng[1] = rng[2] = 0;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].crit_slots[0] != 0x15)
+        return bbad("v13 tech3 repair first");
+    if (b.units[0].crit_slots[7] != 0x95)
+        return bbad("v13 tech3 count bound");
+    if (b.units[0].crit_slots[14] != 0x96)
+        return bbad("v13 tech3 unmarked enemy excluded");
+    if (b.units[0].crit_slots[21] != 0x97)
+        return bbad("v13 tech3 missing value");
+    /* Probe failure skips high-bit clear. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 6, 0);
+    b.units[12].marker_393c = 1;
+    memset(b.units[12].crit_slots, 0, sizeof b.units[12].crit_slots);
+    memset(b.units[13].crit_slots, 0, sizeof b.units[13].crit_slots);
+    b.units[12].crit_slots[0] = 0x15;
+    b.units[13].crit_slots[0] = 0x16;
+    memset(b.units[0].structure, 0, BATTLE_STRUCT); /* probe fails */
+    memset(b.units[0].crit_slots, 0, sizeof b.units[0].crit_slots);
+    b.units[0].crit_slots[0] = 0x95;
+    b.units[0].crit_slots[14] = 0x96;
+    b.infantry_records[0][0x09] = 3;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.units[0].crit_slots[0] != 0x95 ||
+        b.units[0].crit_slots[14] != 0x96)
+        return bbad("v13 tech3 probe fail");
+    (void)zero;
+
+    /* (e) Scrap: wrecks=2 marked enemies, max-Tech holder record 3; seed
+     * {4,3,2} first raw draws 4,141 -> (4&7F)+90=94, (13)+90=103,
+     * sum 197 * holder 3 = 591 credits. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 6, 0);
+    memset(b.units[12].armor, 0, BATTLE_LOCS);
+    memset(b.units[13].armor, 0, BATTLE_LOCS);
+    b.units[12].marker_393c = 1;
+    b.units[13].marker_393c = 1;
+    b.infantry_records[3][0] = 0;
+    b.infantry_records[3][0x09] = 2; /* holder 3 (no scrap gate from 0) */
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.credits != 591)
+        return bbad("v13 scrap formula");
+    if (rng[0] == 4 && rng[1] == 3 && rng[2] == 2)
+        return bbad("v13 scrap consumed rng");
+    /* Perturbations: holder record 0 => scrap skipped; no wrecks => skipped. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "E2", arm20, arm20, 6, 0);
+    memset(b.units[12].armor, 0, BATTLE_LOCS);
+    memset(b.units[13].armor, 0, BATTLE_LOCS);
+    b.units[12].marker_393c = 1;
+    b.units[13].marker_393c = 1;
+    b.infantry_records[0][0x09] = 2; /* holder stays 0 */
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.credits != 0 || rng[0] != 4 || rng[1] != 3 || rng[2] != 2)
+        return bbad("v13 scrap holder0 guard");
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    b.infantry_records[3][0x09] = 2;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+    if (b.credits != 0 || rng[0] != 4 || rng[1] != 3 || rng[2] != 2)
+        return bbad("v13 scrap wrecks0 guard");
+    /* Elude remains a complete no-op even with wrecks/Tech staged. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 5, 0);
+    b.units[0].armor[0] = 1;
+    b.units[0].crit_slots[0] = 0xA2;
+    b.units[12].marker_393c = 1;
+    b.infantry_records[3][0x09] = 4;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_wrap_up(&b, OUTCOME_ELUDE, rng);
+    if (b.units[0].armor[0] != 1 || b.units[0].crit_slots[0] != 0xA2 ||
+        b.credits != 0)
+        return bbad("v13 elude no-op");
+    return 0;
+}
+
 static int battle_selftest_perturb(void)
 {
     /* Anti-tautology: each perturbation must move the outcome, proving
@@ -2279,6 +2710,8 @@ int selftest_battle(void)
     if (battle_selftest_v11_crit())
         return 1;
     if (battle_selftest_v12_heat())
+        return 1;
+    if (battle_selftest_v13_wrap_up())
         return 1;
     if (battle_selftest_perturb())
         return 1;

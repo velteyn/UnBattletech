@@ -316,7 +316,7 @@ void phase_combat(void)
         battle_run_round(&b, orders, rng, combat_weapons);
         rounds++;
     }
-    battle_wrap_up(&b, b.fled ? OUTCOME_ELUDE : OUTCOME_VICTORY);
+    battle_wrap_up(&b, b.fled ? OUTCOME_ELUDE : OUTCOME_VICTORY, rng);
     g.rng_s0 = rng[0];
     g.rng_s1 = rng[1];
     g.rng_s2 = rng[2];

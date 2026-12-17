@@ -43,7 +43,7 @@ void phase_bld(void);
  * one side is stripped or has fled (harness cap 64 rounds; AI targeting
  * is a separate open work order — orders are caller-staged, never
  * invented here), battle_wrap_up by outcome (fled -> ELUDE which skips,
- * else VICTORY which restores armor from max; both live-verified), then
+ * else VICTORY A7 pool/min-need repair + Tech salvage; both live-verified), then
  * clears the latch. Deterministic: consumes the g RNG bytes as the
  * battle roller and writes them back. The last battle + round count are
  * kept for HARNESS audit (loop_combat_last/loop_combat_rounds).

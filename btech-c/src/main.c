@@ -318,11 +318,11 @@ static int selftest_loop_latch(void)
     if (check(!last->fled, "v6: victory path")) return 1;
     if (check(last->units[0].alive && last->units[12].alive,
               "v6: no kills")) return 1;
-    /* Victory wrap-up restores armor from max (live-verified E4 twin). */
+    /* A7 wrap-up: this synthetic battle has no killed enemies (no 393C
+     * wreck markers), so the armor pool is 0 and battle damage stays in
+     * place (the old scaffold max-restore is retired). */
     if (check(memcmp(last->units[0].armor, last->units[0].maxarmor,
-                     BATTLE_LOCS) == 0 &&
-              memcmp(last->units[12].armor, last->units[12].maxarmor,
-                     BATTLE_LOCS) == 0, "v6: victory restore")) return 1;
+                     BATTLE_LOCS) != 0, "v6: no-wreck armor kept")) return 1;
     rounds_end = loop_combat_rounds();
     rng_end[0] = g.rng_s0; rng_end[1] = g.rng_s1; rng_end[2] = g.rng_s2;
     memcpy(arm0_end, last->units[0].armor, BATTLE_LOCS);
