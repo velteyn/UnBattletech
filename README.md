@@ -56,11 +56,11 @@ interpreter library.
 
 **Open items (tracked in [`btech-c/README.md`](btech-c/README.md) and [`docs/WIP.md`](docs/WIP.md)):**
 - Ring 4 BLD library is not yet wired into the full interactive game loop.
-- AI targeting (C2), wrap-up detail (A6/A7), tail-gate scratch/`tn_scratch` sources,
-  per-round sequencing. (MaxStructure loading, a scaffold victory structure restore, the
-  `0FAE:11AB` crit/structure handler, and heat generation/dissipation are done; wrap-up pool A7,
-  crit presentation side effects, and the `wLoc06` end-of-round extra-term source remain. A4 halve
-  audit is static scratch-only, with live sweep optional.)
+- AI targeting (C2), wrap-up detail (A6/A7), per-round sequencing (outer 12-pass /
+  subphase model), `round_count` pass-counter semantics, crit presentation side effects.
+  (MaxStructure, crit/structure handler, heat generation + full `wLoc06` dissipation,
+  target-derived TN/tail scratch, and A4 scratch-only audit are done; live watchpoint
+  confirmation of tail/heat scratch values remains optional.)
 - End-to-end story/shop/save round-trip playthrough validation; Ring 6 sound.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
@@ -92,8 +92,8 @@ behaviour as the spec.
 ## 4. Known unknowns / remaining work
 
 1. **Finish the C loop.** Wire the verified BLD interpreter into the full loop, then close the
-   Ring 5c open items listed above (AI C2, per-round sequencing, wrap-up A6/A7,
-   `0x80` marking presentation, tail scratch sources, `wLoc06` heat term).
+   Ring 5c open items listed above (AI C2, per-round sequencing, wrap-up A6/A7, crit
+   presentation side effects, pass-counter semantics).
 2. **End-to-end differential validation.** Scripted scenarios across loop + BLD + combat +
    economy/shops + saves are the remaining keystone before claiming a faithful port.
 3. **Viewport model.** The composition/push-pop model is still incomplete (`docs/engine/viewport.md`).

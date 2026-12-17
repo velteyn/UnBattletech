@@ -31,10 +31,13 @@
  * 0971+0A42 (D=4); X2 ML+SRM2-1-hit-flag2 = 0971+0A42 +
  * 0971+0A1A+0A42 (D=16). Each 19DD = 2 dice + R rejections (200-seed max
  * 7 raw draws/site). 1000: ZERO dice (4889-4C3F = TN/messages/strings).
- * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Open: 1E46 tail-gate
- * scratch values (not in corpus -> miss-round compositions keep a +1x2D6
- * ambiguity); per-round sequencing for Ring 5. Crit/structure handler
- * (0FAE:11AB) now models the 2D6 budget, overkill 0x80 crit-band marking,
+ * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Open: per-round
+ * sequencing for Ring 5 (outer 12-pass/subphase model; see WIP). Tail
+ * gate now derives from target heat_vis/heat_range ([0x32AE]/[0x3750]);
+ * tn_scratch derives from target heat_vis (>>3 mech / >>1 non-mech).
+ * Live scratch values remain optional confirmation (corpus keeps a
+ * +1x2D6 ambiguity on miss rounds until then). Crit/structure handler
+ * (0FAE:11AB) models the 2D6 budget, overkill 0x80 crit-band marking,
  * actuator nibble clears, and the location jump-table effects (critical
  * text/flag presentation omitted; bands/actuators/aux loaded from story).
  * Scripted dice order here = the verified order above. */
@@ -85,14 +88,13 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     u->heat = 0;
     u->heat_pool = 0;
     u->heat_surge = 0;
-    u->heat_extra = 0;
+    u->round_count = 0;
     u->heat_vis = 0;
     u->heat_range = 0;
     u->story_byte = 0;
     u->link = 0x11;
     u->link_base = 0x11;
     u->link_fallback = 0x15;
-    u->tn_scratch = 0;
     return slot;
 }
 
@@ -154,15 +156,14 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->heat = 0;
         u->heat_pool = 0;
         u->heat_surge = 0;
-        u->heat_extra = 0;
+        u->round_count = 0;
         u->heat_vis = 0;
         u->heat_range = 0;
         u->story_byte = 0;
         u->link = 0x11;
         u->link_base = 0x11;
         u->link_fallback = 0x15;
-        u->tn_scratch = 0;
-    }
+        }
     b->phase = BATTLE_INIT;
 }
 
@@ -232,17 +233,23 @@ int battle_is_mech_slot(int slot)
     return 0;
 }
 
-/* Tail-gate predicate (miss path only).
- * Original: 1E46 fires ONLY via miss-path scratch (0A99) or middle-path
- * scratch (0839); scratch bytes unmodeled (OPEN). */
-static int battle_tail_armed(u8 widx, const BattleTailGate *tail)
+/* Arithmetic right shift of a signed 8-bit value (cbw + sar). */
+static s16 battle_asr_s8(s8 v, int n)
+{
+    if (v >= 0)
+        return (s16)(v >> n);
+    return (s16)(-((((int)(-v)) + ((1 << n) - 1)) >> n));
+}
+
+/* Tail-gate predicate (miss path only, 1465:0A64/0839):
+ * target [0x32AE] (heat_vis) != 0, weapon {0x0B,0x10,0x11,0x12}, target
+ * [0x3750] (heat_range) in unsigned 0x10..0x3F. */
+static int battle_tail_armed(const BattleUnit *d, u8 widx)
 {
     int in_set;
-    if (!tail)
+    if ((s8)d->heat_vis == 0)
         return 0;
-    if (!tail->scratch_nz)
-        return 0;
-    if (tail->range < 0x10 || tail->range > 0x3F)
+    if (d->heat_range < 0x10 || d->heat_range > 0x3F)
         return 0;
     in_set = (widx == 0x0B || widx == 0x10 || widx == 0x11 ||
               widx == 0x12);
@@ -589,8 +596,7 @@ static void battle_apply_infantry_damage(BattleState *b, BattleUnit *d,
 
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
-                            const CombatWeapon *weapons,
-                            const BattleTailGate *tail)
+                            const CombatWeapon *weapons)
 {
     BattleShot s;
     BattleUnit *a;
@@ -610,12 +616,14 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
     /* TN value is draw-free (slice A 1465:0297-0428 draws 0, re-proven):
      * compute any time. Slot-aware: story/heat addends apply only to
      * party slots 0-3 and enemy slots 12-15 (slice 0330-0428); kick bytes
-     * are unmodeled pool bytes (OPEN, staged 0). Caller-staged tn_scratch
-     * is the separate 092E >>3 term (source OPEN, default 0). */
-    s.tn = (u16)(combat_target_number_ex(a->action, widx == 0x20,
-                                        a->skill, a->terrain, a->heat,
-                                        a->story_byte, (u8)attacker, 0,
-                                        0) + a->tn_scratch);
+     * are unmodeled pool bytes (OPEN, staged 0). Target scratch addend
+     * (1465:0924/0771): target [0x32AE] signed >>3 for mech targets
+     * 0-3/12-15, >>1 for non-mech targets. */
+    s.tn = combat_target_number_ex(a->action, widx == 0x20,
+                                   a->skill, a->terrain, a->heat,
+                                   a->story_byte, (u8)attacker, 0, 0);
+    s.tn = (u16)(s.tn + battle_asr_s8((s8)d->heat_vis,
+                                      battle_is_mech_slot(target) ? 3 : 1));
     /* Weapon heat generation (1465:0330-03F6): every shot by a mech slot
      * (party 0-3 / enemy 12-15) adds weapon record +0x0D & 0x0F to the
      * unit's pool; slots 4-11/16-23 generate no heat. TN above uses the
@@ -684,7 +692,7 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
         if (!s.hit) {
             /* (6m) Miss: tail check, no damage. */
-            if (battle_tail_armed(widx, tail))
+            if (battle_tail_armed(d, widx))
                 battle_fire_tail(b, &s, rng);
             b->phase = BATTLE_POSTFIRE;
             return s;
@@ -715,7 +723,7 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
         b->phase = BATTLE_TOHIT;
         if (!s.hit) {
-            if (battle_tail_armed(widx, tail))
+            if (battle_tail_armed(d, widx))
                 battle_fire_tail(b, &s, rng);
             b->phase = BATTLE_POSTFIRE;
             return s;
@@ -737,24 +745,34 @@ void battle_dissipate_heat(BattleState *b)
     int g, gi;
     if (!b)
         return;
-    /* End-of-round dissipation (0FAE:0C63; file 0x11...): per story slot
-     * (party 0-3 -> units 0-3; enemy 4-7 -> units 12-15) it adds the
-     * weapon-heat pool (0x92..0x99) + staged wLoc06 term (heat_extra) into
-     * the penalty (0x6E..0x75), clears the pool, applies the 0xD576 surge
-     * (+6, counter--), the -4 relief when visibility != 0 and range < 0x10,
-     * and clamps 0..0x1E. The original wLoc06 term (terrain + stack input +
-     * 5*record[+0x75] - record[+0x26] - count(0x22 crit bytes)) is staged
-     * in heat_extra; source/tables still OPEN. Upper clamp indexes only
-     * the outer group (party slot g) in the original — replicated. */
+    /* End-of-round dissipation (0FAE:0C63; file 0x128? pseudocode fn1631_0C63):
+     * per story slot (party 0-3 -> units 0-3; enemy 4-7 -> units 12-15)
+     * wLoc06 = (s8)terrain + 1 [raw terrain byte; 0x32C6/0x3506 stride
+     *   0x30], replaced by round_count if wLoc06==3 and round_count>3;
+     * then + 5*crit_aux[0] (+0x75) - actuators[2] (+0x26) - count(crit_slots
+     * == 0x22, raw, +0x33..+0x55); add sign-extended pool (+0x92/0x8A);
+     * penalty (+0x6E) += low byte. Then surge +6/counter--, -4 relief
+     * (vis != 0 && range < 0x10), clamps 0..0x1E (original upper clamp
+     * indexes only outer party slot g), pool cleared. */
     for (g = 0; g < 4; g++) {
         for (gi = 0; gi < 2; gi++) {
             int s = g + (gi ? 4 : 0);
             BattleUnit *u = &b->units[(s < 4) ? s : 12 + (s - 4)];
-            s16 total;
+            u16 w;
+            int i;
             if (!u->alive)
                 continue;
-            total = (s16)(u->heat_extra + (s16)(s8)u->heat_pool);
-            u->heat = (u8)(u->heat + (u8)total);
+            w = (u16)((s16)(s8)u->terrain + 1);
+            if (w == 3 && u->round_count > 3)
+                w = (u16)(s8)u->round_count;
+            w = (u16)(w + (u16)(5u * u->crit_aux[0]));
+            w = (u16)(w - (u16)u->actuators[2]);
+            for (i = 0; i < 35; i++) {
+                if (u->crit_slots[i] == 0x22)
+                    w--;
+            }
+            w = (u16)(w + (u16)(s16)(s8)u->heat_pool);
+            u->heat = (u8)(u->heat + (u8)w);
             if (u->heat_surge != 0) {
                 u->heat = (u8)(u->heat + 6);
                 u->heat_surge--;
@@ -829,8 +847,7 @@ int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
             battle_move_toward(b, i, b->units[tgt].x, b->units[tgt].y);
             continue;
         }
-        battle_fire_shot(b, i, tgt, o->weapon_stats_idx, rng, weapons,
-                         NULL); /* scripted rounds run tail-disabled (OPEN:
+        battle_fire_shot(b, i, tgt, o->weapon_stats_idx, rng, weapons); /* scripted rounds run tail-disabled (OPEN:
                                  * scratch unmodeled; wire when driven) */
         shots++;
     }
@@ -1131,7 +1148,6 @@ static int battle_selftest_v1_dr1(void)
     b.units[12].terrain = 0xFF;
     b.units[12].heat = 0;
     b.units[12].story_byte = 0;
-    b.units[12].tn_scratch = 0;
     /* Hitloc row R1 staging: link 0x12, base 0x11 -> row 1 via
      * combat_link_row (R1[10]=0x11 idx0 for shot-4 sum 10;
      * R1[2]=0x15 idx4 for shot-5 sum 2). */
@@ -1139,8 +1155,7 @@ static int battle_selftest_v1_dr1(void)
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
     for (i = 0; i < 5; i++) {
-        s = battle_fire_shot(&b, 12, 0, WEAPONS[i], rng, combat_weapons,
-                             NULL);
+        s = battle_fire_shot(&b, 12, 0, WEAPONS[i], rng, combat_weapons);
         if (s.hit != WANT_HIT[i] || s.exited != WANT_EXIT[i])
             return bbad("v1 hit/exit flags");
         if (!s.path_b)
@@ -1170,7 +1185,7 @@ static int battle_selftest_v1_dr1(void)
     rng[2] = 28;
     for (i = 0; i < 5; i++) {
         u8 wx = (i == 1) ? 0x10 : WEAPONS[i];
-        s = battle_fire_shot(&b, 12, 0, wx, rng, combat_weapons, NULL);
+        s = battle_fire_shot(&b, 12, 0, wx, rng, combat_weapons);
     }
     (void)s;
     if (rng[0] == 106 && rng[1] == 65 && rng[2] == 160)
@@ -1202,7 +1217,7 @@ static int battle_selftest_v2_exit(void)
                     0, 0);
     b.units[12].action = 2;
     b.units[12].terrain = 0xFF;
-    s = battle_fire_shot(&b, 12, 0, 0x07, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x07, rng, combat_weapons);
     if (!s.exited || s.hit || s.damage || s.tail_fired)
         return bbad("v2 silent exit");
     if (!s.path_b)
@@ -1228,7 +1243,7 @@ static int battle_selftest_v2_exit(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (s.exited)
         return bbad("v2 perturb gate cleared");
     if (rng[0] != 160 || rng[1] != 48 || rng[2] != 36)
@@ -1265,7 +1280,7 @@ static int battle_selftest_v3_kick(void)
     b.units[0].link = 0x12;
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
-    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons);
     if (!s.path_b || s.exited || s.tail_fired)
         return bbad("v3 path/exit/tail");
     if (s.tn != 9)
@@ -1298,7 +1313,7 @@ static int battle_selftest_v3_kick(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (s.kick_raw || s.kick_quot)
         return bbad("v3 perturb no kick fields");
     if (s.hitloc != 0x11)
@@ -1310,21 +1325,19 @@ static int battle_selftest_v3_kick(void)
 
 /* (V4) Tail gate: same shot twice — ML 0x10 (IN the weapon set), seed
  * {4,3,2}, TN 8, to-hit dice 1,1 = 2 -> forced MISS every time.
- * Gated-off (NULL, or a zeroed struct): no extra dice, exact rng end
- * {160,48,36} (hitloc + to-hit 2D6s only). Gated-on (scratch_nz=1,
- * range 0x20 in [0x10,0x3F]): exactly one extra tail 2D6 (dice 1,1) ->
- * exact rng end {232,192,144}. Both: hit==0, armor untouched.
- * Twins: zeroed gate == off (pins the scratch_nz condition); weapon
- * 0x17 (MG-mech, NOT in the set) with the gate all-set -> no tail
- * (pins the weapon set; byte-proven: MG can never tail). HARNESS. */
+ * Gate uses target [0x32AE] (heat_vis != 0) and [0x3750] (heat_range
+ * 0x10..0x3F) per 1465:0A64. Off (heat_vis=0): no extra dice, exact rng
+ * end {160,48,36} (hitloc + to-hit 2D6s only). On (heat_vis=4, range
+ * 0x20): exactly one extra tail 2D6 (dice 1,1) -> exact rng end
+ * {232,192,144}; target mech heat_vis>>3=0 so TN stays 8.
+ * Twins: heat_vis=0 == off; weapon 0x17 (MG-mech, NOT in the set) with
+ * gate all-set -> no tail; range 0x0F/0x40 -> no tail. HARNESS. */
 static int battle_selftest_v4_tail(void)
 {
     BattleState b;
     u8 rng[3] = { 4, 3, 2 };
     static const u8 ARM20[BATTLE_LOCS] =
         { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
-    static const BattleTailGate GATE_ON = { 1, 0x20 };
-    static const BattleTailGate GATE_ZERO = { 0, 0x20 };
     BattleShot s;
     battle_init(&b);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
@@ -1336,8 +1349,8 @@ static int battle_selftest_v4_tail(void)
     b.units[0].link = 0x12;
     b.units[0].link_base = 0x11;
     b.units[0].link_fallback = 0x15;
-    /* Gated-off (NULL): miss consumes hitloc + to-hit only. */
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    /* Gated-off (target heat_vis=0): miss consumes hitloc + to-hit only. */
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (s.hit || s.tail_fired || s.exited)
         return bbad("v4 off miss no tail");
     if (rng[0] != 160 || rng[1] != 48 || rng[2] != 36)
@@ -1345,10 +1358,12 @@ static int battle_selftest_v4_tail(void)
     if (memcmp(b.units[0].armor, ARM20, BATTLE_LOCS) != 0)
         return bbad("v4 off armor");
     /* Gated-on: exactly one extra tail 2D6. */
+    b.units[0].heat_vis = 4;
+    b.units[0].heat_range = 0x20;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, &GATE_ON);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (s.hit || !s.tail_fired)
         return bbad("v4 on miss + tail");
     if (s.d_tail[0] != 1 || s.d_tail[1] != 1)
@@ -1357,27 +1372,39 @@ static int battle_selftest_v4_tail(void)
         return bbad("v4 on rng end");
     if (memcmp(b.units[0].armor, ARM20, BATTLE_LOCS) != 0)
         return bbad("v4 on armor");
-    /* Zeroed gate behaves as off (pins scratch_nz). */
+    /* Zeroed vis behaves as off (pins target [0x32AE] condition). */
+    b.units[0].heat_vis = 0;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons,
-                         &GATE_ZERO);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (s.tail_fired)
         return bbad("v4 zero gate no tail");
     if (rng[0] != 160 || rng[1] != 48 || rng[2] != 36)
         return bbad("v4 zero gate rng end");
     /* Out-of-set weapon (0x17 MG-mech) with gate all-set: no tail. */
+    b.units[0].heat_vis = 4;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 12, 0, 0x17, rng, combat_weapons, &GATE_ON);
+    s = battle_fire_shot(&b, 12, 0, 0x17, rng, combat_weapons);
     if (s.tail_fired)
         return bbad("v4 MG never tails");
     if (rng[0] != 160 || rng[1] != 48 || rng[2] != 36)
         return bbad("v4 MG rng end");
     if (memcmp(b.units[0].armor, ARM20, BATTLE_LOCS) != 0)
         return bbad("v4 MG armor");
+    /* Range bounds: 0x0F and 0x40 are outside 0x10..0x3F. */
+    b.units[0].heat_range = 0x0F;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
+    if (s.tail_fired)
+        return bbad("v4 range 0x0F no tail");
+    b.units[0].heat_range = 0x40;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
+    if (s.tail_fired)
+        return bbad("v4 range 0x40 no tail");
     return 0;
 }
 
@@ -1389,7 +1416,8 @@ static int battle_selftest_v4_tail(void)
  * record8 armor=10 health=20: weak armor (10 < 127/2) absorbs/shatters
  * (pool 127-10=117, arm=0); health 20 <= 117 -> 0 -> target killed,
  * record armor/health zero, mech armor untouched.
- * Twins: miss (tn_scratch=10 -> TN 18, same dice/rng, records untouched);
+ * Twins: miss (target infantry heat_vis=20 -> >>1=10, TN 18, same
+ * dice/rng, records untouched);
  * strong armor (arm=100 >= 63 -> pool halves 63, arm=37, hp 100-63=37);
  * record-index mapping (target 5 -> record 1, record 8 stays staged);
  * bit-7 personal rifle (0x07 dmg 35=0x23, flags 0x81): pre-roll pool
@@ -1417,7 +1445,7 @@ static int battle_selftest_v5_path_a(void)
     b.units[0].terrain = 0xFF;
     b.infantry_records[8][0x0E] = 10;
     b.infantry_records[8][0x0F] = 20;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
     if (s.path_b || s.exited || s.tail_fired)
         return bbad("v5 path A");
     if (s.tn != 8)
@@ -1445,13 +1473,13 @@ static int battle_selftest_v5_path_a(void)
                     5, 0);
     b.units[0].action = 2;
     b.units[0].terrain = 0xFF;
-    b.units[0].tn_scratch = 10; /* TN 18: 11<18 miss */
+    b.units[16].heat_vis = 20; /* TN term 20>>1=10 -> TN 18: 11<18 miss */
     b.infantry_records[8][0x0E] = 10;
     b.infantry_records[8][0x0F] = 20;
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
     if (s.hit || s.damage)
         return bbad("v5 miss twin");
     if (rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
@@ -1472,7 +1500,7 @@ static int battle_selftest_v5_path_a(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
     if (!s.hit || s.damage != 0x7F || s.killed)
         return bbad("v5 strong armor pool");
     if (b.infantry_records[8][0x0E] != 37 ||
@@ -1495,7 +1523,7 @@ static int battle_selftest_v5_path_a(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 5, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 5, 0x10, rng, combat_weapons);
     if (!s.hit || b.infantry_records[1][0x0F] != 0)
         return bbad("v5 slot5 record1");
     if (b.infantry_records[8][0x0E] != 77 ||
@@ -1517,7 +1545,7 @@ static int battle_selftest_v5_path_a(void)
     rng[0] = 8;
     rng[1] = 1;
     rng[2] = 8;
-    s = battle_fire_shot(&b, 0, 16, 0x07, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x07, rng, combat_weapons);
     if (s.exited || !s.hit || s.damage != 6 || s.inf_dice != 2)
         return bbad("v5 rifle pool");
     if (s.d_inf[0] != 2 || s.d_inf[1] != 1)
@@ -1542,7 +1570,7 @@ static int battle_selftest_v5_path_a(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x07, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x07, rng, combat_weapons);
     if (s.hit || s.damage || s.inf_dice != 2)
         return bbad("v5 rifle miss consumes pool dice");
     if (s.d_inf[0] != 5 || s.d_inf[1] != 6)
@@ -1579,7 +1607,7 @@ static int battle_selftest_v6_dispatch(void)
                     0, 0);
     b.units[5].action = 0;
     b.units[5].terrain = 0xFF; /* TN 4 */
-    s = battle_fire_shot(&b, 5, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 5, 0, 0x10, rng, combat_weapons);
     if (!s.path_b || !s.hit || s.hitloc != 0x11)
         return bbad("v6 attacker5->target0 path B");
     if (s.d_hit[0] != 5 || s.d_hit[1] != 5)
@@ -1605,7 +1633,7 @@ static int battle_selftest_v6_dispatch(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
     if (s.path_b || s.d_hit[0] || s.d_hit[1])
         return bbad("v6 attacker0->target16 path A");
     if (!s.hit || s.d_tn[0] != 5 || s.d_tn[1] != 6)
@@ -1655,7 +1683,7 @@ static int battle_selftest_v7_transfer(void)
     rng[0] = 16;
     rng[1] = 2;
     rng[2] = 0;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (!s.hit || s.hitloc != 0x11 || s.damage != 5)
         return bbad("v7a hit");
     if (s.crit_calls != 2 || s.crit_site1 != 1 || s.crit_site2 != 1)
@@ -1686,7 +1714,7 @@ static int battle_selftest_v7_transfer(void)
     rng[0] = 38;
     rng[1] = 3;
     rng[2] = 0;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (!s.hit || s.hitloc != 0x14)
         return bbad("v7b hitloc 0x14");
     if (s.crit_calls != 1 || s.crit_site2 != 1 || s.crit_site1 != 0)
@@ -1714,7 +1742,7 @@ static int battle_selftest_v7_transfer(void)
     rng[0] = 16;
     rng[1] = 2;
     rng[2] = 0;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     if (!s.hit || s.crit_calls != 1 || s.crit_site1 != 1 ||
         s.crit_site2 != 0)
         return bbad("v7c crit site1");
@@ -1750,7 +1778,7 @@ static int battle_selftest_v8_kick_damage(void)
     b.units[12].terrain = 0xFF;
     b.units[12].tonnage = 55;
     b.units[0].tonnage = 99;
-    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons);
     if (!s.path_b || !s.hit || s.hitloc != 0x18 || s.damage != 11)
         return bbad("v8 kick pool/dmg");
     if (s.tn != 9 || s.kick_raw != 136 || s.kick_quot != 3)
@@ -1774,7 +1802,7 @@ static int battle_selftest_v8_kick_damage(void)
     rng[0] = 8;
     rng[1] = 1;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons);
     if (!s.hit || s.damage != 4 || b.units[0].armor[7] != 16)
         return bbad("v8 kick perturb pool");
     if (rng[0] != 106 || rng[1] != 129 || rng[2] != 16)
@@ -1806,7 +1834,7 @@ static int battle_selftest_v9_path_a_edges(void)
     b.infantry_records[15][0x0F] = 20;
     b.infantry_records[8][0x0E] = 77;
     b.infantry_records[8][0x0F] = 88;
-    s = battle_fire_shot(&b, 0, 23, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 23, 0x10, rng, combat_weapons);
     if (!s.hit || s.path_b || !s.killed)
         return bbad("v9 slot23 path A");
     if (b.infantry_records[15][0x0F] != 0 || b.units[23].alive)
@@ -1830,7 +1858,7 @@ static int battle_selftest_v9_path_a_edges(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped);
     if (!s.hit || s.damage != 1 || s.inf_dice != 0)
         return bbad("v9 clamp pool 1");
     if (b.infantry_records[8][0x0F] != 9)
@@ -1849,7 +1877,7 @@ static int battle_selftest_v9_path_a_edges(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped);
     if (!s.hit || s.damage != 1 || b.infantry_records[8][0x0E] != 5 ||
         b.infantry_records[8][0x0F] != 10 || !b.units[16].alive)
         return bbad("v9 zero-pass no-op");
@@ -1888,7 +1916,7 @@ static int battle_selftest_v10_path_a_passes(void)
     b.units[0].terrain = 0xFF;
     b.infantry_records[8][0x0E] = 100;
     b.infantry_records[8][0x0F] = 200;
-    s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons);
     if (!s.hit || s.damage != 0x7F || s.inf_dice != 0 || s.killed)
         return bbad("v10a hit/pool");
     if (b.infantry_records[8][0x0E] != 0 ||
@@ -1911,7 +1939,7 @@ static int battle_selftest_v10_path_a_passes(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x1E, rng, combat_weapons);
     if (!s.hit || !s.killed || b.units[16].alive)
         return bbad("v10b weak-armor 3-pass kill");
     if (b.infantry_records[8][0x0E] != 0 ||
@@ -1933,7 +1961,7 @@ static int battle_selftest_v10_path_a_passes(void)
     rng[0] = 4;
     rng[1] = 3;
     rng[2] = 2;
-    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped, NULL);
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, swapped);
     if (!s.hit || s.damage != 3 || s.inf_dice != 0)
         return bbad("v10c flags84 pool");
     if (b.infantry_records[8][0x0F] != 188 || !b.units[16].alive)
@@ -2041,10 +2069,10 @@ static int battle_selftest_v11_crit(void)
 
 /* (V12) Heat generation + end-of-round dissipation (0FAE:0C63):
  *   weapon heat adds to party 0-3 / enemy 12-15 pools only;
- *   dissipation: penalty += pool + staged extra; surge +6/decrement;
- *   -4 relief iff vis != 0 && range < 0x10; lower clamp 0; original
- *   upper clamp quirk indexes only party slot g (enemy stays >0x1E);
- *   pool cleared. HARNESS. */
+ *   dissipation computes wLoc06 (terrain/round_count/record fields),
+ *   adds pool, surge +6/decrement, -4 relief iff vis != 0 && range <
+ *   0x10, lower clamp 0, original upper clamp quirk indexes only party
+ *   slot g (enemy stays >0x1E), pool cleared. HARNESS. */
 static int battle_selftest_v12_heat(void)
 {
     BattleState b;
@@ -2063,24 +2091,26 @@ static int battle_selftest_v12_heat(void)
     b.units[12].terrain = 0xFF;
     b.units[4].terrain = 0xFF;
     rng[0] = 8; rng[1] = 198; rng[2] = 28;
-    s = battle_fire_shot(&b, 0, 12, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 0, 12, 0x10, rng, combat_weapons);
     (void)s;
     if (b.units[0].heat_pool != wh)
         return bbad("v12 party mech heat gen");
     rng[0] = 8; rng[1] = 198; rng[2] = 28;
-    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
     (void)s;
     if (b.units[12].heat_pool != wh)
         return bbad("v12 enemy mech heat gen");
     rng[0] = 8; rng[1] = 198; rng[2] = 28;
-    s = battle_fire_shot(&b, 4, 12, 0x10, rng, combat_weapons, NULL);
+    s = battle_fire_shot(&b, 4, 12, 0x10, rng, combat_weapons);
     (void)s;
     if (b.units[4].heat_pool != 0)
         return bbad("v12 infantry no heat gen");
-    /* dissipation mechanics */
+    /* dissipation mechanics (terrain 0xFF -> wLoc06 0) */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
+    b.units[0].terrain = 0xFF;
+    b.units[12].terrain = 0xFF;
     b.units[0].heat = 5;
     b.units[0].heat_pool = 3;
     b.units[12].heat = 2;
@@ -2095,19 +2125,54 @@ static int battle_selftest_v12_heat(void)
     if (b.units[12].heat != 8 || b.units[12].heat_pool != 0 ||
         b.units[12].heat_surge != 0)
         return bbad("v12 enemy surge/relief");
-    /* extra addend + negative clamp */
+    /* wLoc06 formula: terrain raw 0 -> w=1; +5*crit_aux[0]=10;
+     * -actuators[2]=1; -count(crit==0x22)=1; +pool 2 -> 11. */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
-    b.units[0].heat_extra = 5;
-    b.units[0].heat_pool = 4;
-    b.units[0].heat_vis = 1;
-    b.units[0].heat_range = 0;
+    b.units[0].terrain = 0;
+    b.units[0].crit_aux[0] = 2;
+    b.units[0].actuators[2] = 1;
+    b.units[0].crit_slots[0] = 0x22;
+    b.units[0].heat_pool = 2;
     battle_dissipate_heat(&b);
-    if (b.units[0].heat != 5) /* 0 + 5 + 4 - 4 */
-        return bbad("v12 extra/relief");
-    /* negative clamp: 2 - 4 -> 0 */
+    if (b.units[0].heat != 11)
+        return bbad("v12 wLoc06 formula");
+    /* 0xA2 is NOT counted (raw == 0x22 only) */
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].terrain = 0;
+    b.units[0].crit_slots[0] = 0xA2;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 1)
+        return bbad("v12 0xA2 not counted");
+    /* terrain+1 == 3 replaced by round_count when >3 */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].terrain = 2;
+    b.units[0].round_count = 4;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 4)
+        return bbad("v12 terrain->round_count replace");
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].terrain = 2;
+    b.units[0].round_count = 3;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 3)
+        return bbad("v12 terrain/round_count <=3");
+    /* pool byte is sign-extended: heat 5 + pool 0xFE (-2) + w(1) = 4 */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].heat = 5;
+    b.units[0].heat_pool = 0xFE;
+    b.units[0].terrain = 0;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 4)
+        return bbad("v12 signed pool");
+    /* negative clamp: 2 - 4 -> 0 (w=0) */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].terrain = 0xFF;
     b.units[0].heat = 2;
     b.units[0].heat_vis = 1;
     b.units[0].heat_range = 0;
@@ -2119,6 +2184,8 @@ static int battle_selftest_v12_heat(void)
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
+    b.units[0].terrain = 0xFF;
+    b.units[12].terrain = 0xFF;
     b.units[0].heat = 0x1F;
     b.units[12].heat = 0x1F;
     battle_dissipate_heat(&b);

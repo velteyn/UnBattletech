@@ -2819,11 +2819,15 @@ penalty = max(0, penalty); penalty = min(penalty, 0x1E)      # clamp 0..30
 ```
 
 `wLoc06` (verified in `0FAE:0C63` 2026-12-17) is not a flat constant: it starts at
-`terrain_TN[slot] + 1` (stride 0x30 at `0x32C6`/`0x3506`), optionally replaces value 3 from a
-stack input `ptrArg04[group]` >3, then adds `5*story[+0x75] − story[+0x26] − count(crit bytes
-==0x22)`. The `ptrArg04`/`+0x75`/`+0x26` semantics are still OPEN; the C port stages the net
-term in `BattleUnit.heat_extra`. The original upper clamp indexes only the outer group index
-(party slot g) even for the second (enemy) group — a quirk the C port replicates.
+`(s8)terrain[slot] + 1` (raw byte stride 0x30 at `0x32C6`/`0x3506`; sign-extended), is replaced
+by the stack input `ptrArg04[group]` when it equals 3 and that value is >3, then adds
+`5*record[+0x75] − record[+0x26] − count(crit bytes == 0x22)`, plus the sign-extended pool
+byte; only its low byte is added to the penalty. `ptrArg04` is a per-slot pass counter 0..12
+(role/pass semantics still open) and the exact identities of record `+0x75`/`+0x26` remain partly
+open. The C port computes the full formula from `BattleUnit` fields (`terrain`, staged
+`round_count`, `crit_aux[0]`, `actuators[2]`, `crit_slots`, `heat_pool`). The original upper
+clamp indexes only the outer group index (party slot g) even for the second (enemy) group — a
+quirk the C port replicates.
 
 So heat **never** cools gradually; it accumulates into a **penalty** that is only clamped and
 occasionally relieved.

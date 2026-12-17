@@ -43,11 +43,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       (verified map) and loads `CurrentStructure[8]` (+0x1C) + tonnage
       (+0x10). The dr1 5-shot round still replays EXACT (seed `08c61c` →
       `6a41a0`, 17 draws, armor idx0 20→18 / idx4 20→15). OPEN: AI
-      targeting (C2), wrap-up detail (A6/A7), tail-gate scratch /
-      `tn_scratch` sources, per-round sequencing, heat `wLoc06` extra-term
-      source. (MaxStructure loaded; `0FAE:11AB` crit handler ported;
-      heat generation + dissipation passed with `heat_extra`/`heat_vis`/
-      `heat_range` staged; A4 halve static audit = scratch-only.)
+      targeting (C2), wrap-up detail (A6/A7), per-round sequencing, and
+      `round_count` pass semantics. (MaxStructure loaded; `0FAE:11AB` crit
+      handler ported; heat generation + full `wLoc06` dissipation modeled;
+      TN/tail scratch derive from target `heat_vis`/`heat_range`; A4 halve
+      static audit = scratch-only; presentation/flag side effects and live
+      scratch confirmation remain optional.)
 - [ ] Ring 6 — sound (trivial beeps last, per project policy).
 
 ## Build & run

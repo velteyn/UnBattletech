@@ -304,8 +304,8 @@ u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 terrain,
  * path at 03A9, which gates slot<12 and slot>=16 straight to 0428).
  * Slots 4..11 get NO story/heat addends. Story test bytes: nonzero
  * [SI+0xC79B] party (value byte [SI+0xC79D] goes to scratch only) /
- * [SI+0xC3B3] enemy. Heat pools: [BX+0x6E] seg 0x5650 party /
- * [BX+0x66] enemy (the single `heat` arg is the pool byte for `slot`).
+ * [SI+0xC3B3] enemy. Heat penalty: [BX+0x6E] seg 0x5650 party /
+ * [BX+0x66] enemy (the single `heat` arg is the penalty byte for `slot`).
  * Original: 1465:0330-0428 (unicorn tn_bench slot sweeps). */
 u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 terrain,
                             u8 heat, u8 story_byte, u8 slot, u8 kb1, u8 kb2)

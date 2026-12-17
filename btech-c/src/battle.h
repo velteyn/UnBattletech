@@ -102,17 +102,17 @@ typedef struct {
                             * (TN thresholds 8/13/17/24; dissipation target) */
     u8 heat_pool;          /* per-round heat accumulator ([0x92]/[0x8A]) */
     u8 heat_surge;         /* heat-surge counter ([0xD576], Inferno = 3) */
-    s16 heat_extra;        /* staged end-of-round wLoc06 addend (source OPEN;
-                            * terrain/stack/record-0x75 term unmodeled) */
-    u8 heat_vis;           /* staged [0x32AE] visibility flag for -4 relief */
-    u8 heat_range;         /* staged [0x3750] range byte (-4 if < 0x10) */
+    u8 round_count;        /* staged ptrArg04 per-slot pass counter (0..12;
+                            * exact pass semantics OPEN) */
+    u8 heat_vis;           /* [0x32AE] per-slot byte: TN >>3 (mech) / >>1
+                            * (non-mech), tail gate, -4 relief (alias of
+                            * 0x55AA/0x5662 OPEN; staged) */
+    u8 heat_range;         /* [0x3750] per-slot byte: tail 0x10..0x3F,
+                            * -4 relief < 0x10 (alias OPEN; staged) */
     u8 story_byte;         /* TN story bit ([0xC79B] nonzero -> +2) */
     u8 link;               /* hitloc link byte (defender-staged; source open) */
     u8 link_base;          /* link table base ([BP-96]; corpus: 0x11) */
     u8 link_fallback;      /* FF-link alternate (corpus: 0x15) */
-    u16 tn_scratch;        /* caller-staged 092E >>3 scratch addend (OPEN:
-                            * source byte unmodeled; default 0). Added to
-                            * the TN draw-free. */
 } BattleUnit;
 
 /* One scripted order, indexed by unit slot in battle_run_round. */
@@ -162,17 +162,6 @@ typedef struct {
     int inf_dice;   /* Path A pool dice count (flag&0x80 high-nibble count) */
     u8 d_inf[BATTLE_CRIT_LOG]; /* Path A pool dice in draw order */
 } BattleShot;
-
-/* Tail-gate scratch inputs (all unmodeled bytes are OPEN). The tail
- * (1465:1E46 2D6, inside the 1E46 proc) fires on a MISS only when all three
- * hold: scratch_nz != 0 AND weapon record index in {0x0B,0x10,0x11,0x12}
- * AND range word in [0x10,0x3F]. MG records (0x17/0x08) are byte-proven
- * tail-incapable (never in the weapon set). NULL or zeroed -> no tail, so
- * a future slice can drive the gate without touching this path. */
-typedef struct {
-    u8 scratch_nz; /* nonzero = first scratch condition met (OPEN) */
-    u16 range;     /* range word; tail needs 0x10..0x3F */
-} BattleTailGate;
 
 /* Mirrors CombatState (Godot CombatState.cs): twin fog grids, 24 slots,
  * phase + kill-chain state. Segments are caller-managed (weapons table is
@@ -252,7 +241,9 @@ int battle_is_mech_slot(int slot);
  * 2D6 -> combat_cluster_total; for widx==0x20 the damage pool is attacker
  * tonnage/5 instead of the record byte; (5) to-hit 2D6 AFTER
  * hitloc/cluster dice; TN = combat_target_number_ex(..., attacker slot) +
- * attacker tn_scratch; hit iff roll >= TN; (6m) miss -> tail check;
+ * target heat_vis term (1465:0924/0771: target [0x32AE] as s8, >>3 for
+ * mech target slots 0-3/12-15, >>1 for non-mech slots; replaces the old
+ * staged tn_scratch); hit iff roll >= TN; (6m) miss -> tail check;
  * (6h) hit -> decoded damage-transfer loop with pool u16 and code =
  * hitloc: armor band 0x11..0x1B consumes armor (pool<=cur: subtract, no
  * crit; else zero + combat_damage_transfer_code, 0x11..0x18 -> structure
@@ -275,15 +266,15 @@ int battle_is_mech_slot(int slot);
  * absorbs+shatters, else halve dmg and sub from armor) exactly
  * (flags & 0x7F) passes, reusing/mutating the SAME pool across passes
  * (0x13771 loop); after loop hp==0 -> target not alive (0x1377E).
- * Tail (BOTH paths, miss ONLY): fires iff tail && tail->scratch_nz &&
- * widx in {0x0B,0x10,0x11,0x12} && tail->range in [0x10,0x3F]: consumes
- * exactly one extra 2D6. NULL or zeroed tail -> no tail.
+ * Tail (BOTH paths, miss ONLY): fires iff target heat_vis (s8) != 0 &&
+ * widx in {0x0B,0x10,0x11,0x12} && target heat_range in [0x10,0x3F]:
+ * consumes exactly one extra 2D6 (1E46/1E52; roll 5..9 is a no-op,
+ * otherwise presentation position call).
  * Hit rule: hit iff (d1+d2) >= tn.
  * HARNESS guards: bad slots or widx>=33 return a zeroed shot. */
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
-                            const CombatWeapon *weapons,
-                            const BattleTailGate *tail);
+                            const CombatWeapon *weapons);
 
 /* Kill marking v3: alive=0 + kill-chain bump when kill_flag (Head/CT
  * structure 0x1F/0x20 Route-B kill) OR all 8 structure bytes are zero.
@@ -293,10 +284,11 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
 void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
 
 /* Heat dissipation: end-of-round per story slot (0-3 party / 4-7 enemy):
- * penalty += heat_pool + staged heat_extra; surge +6/decrement; -4 relief
- * iff heat_vis != 0 && heat_range < 0x10; clamps 0..0x1E (upper clamp
- * quirk: original indexes outer party slot g only); pool cleared. The
- * wLoc06 extra term source is OPEN (staged in heat_extra). */
+ * computes wLoc06 (terrain/round_count/record fields), adds pool, surge
+ * +6/decrement, -4 relief iff heat_vis != 0 && heat_range < 0x10, clamps
+ * 0..0x1E (upper clamp quirk: original indexes outer party slot g only),
+ * clears pool. ptrArg04 pass-count semantics and terrain/record identities
+ * remain OPEN (round_count staged; terrain is raw [0x32C6] byte). */
 void battle_dissipate_heat(BattleState *b);
 
 /* Wrap-up. Victory restores alive units' armor and structure from
