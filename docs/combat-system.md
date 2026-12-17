@@ -72,8 +72,8 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
   │     │     │
   │     │     ├─► Unit ID range classification:
   │     │     │   ├─► 0..3 (indices 0-3) → player lance (4 MechWarriors)
-  │     │     │   ├─► 4..0xB (indices 4-11) → enemy units (8 slots)
-  │     │     │   └─► 0xC..0x17 (indices 12-23) → extended pool
+  │     │     │   ├─► 4..0xB (4-11) → player infantry (8 slots)
+  │     │     │   └─► 0xC..0x17 → 12-15 enemy mechs; 16-23 enemy infantry
   │     │     │
   │     │     ├─► Check ES:[ID*2 + 0x406A] != 0 (unit alive/active?)
   │     │     │   └─► If 0 → skip unit (dead/inactive)
@@ -83,7 +83,7 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
   │     │     │       AX < 3 → unit can act
   │     │     │       AX >= 3 → skip unit
   │     │     │
-     │     │     ├─► AI TARGET SELECTION (enemy units 4-11):
+     │     │     ├─► AI TARGET SELECTION (shared pipeline):
      │     │     │   └─► Call ghidra_guess_1000_0AB2_10AB2(stageCounter, unitID)
      │     │     │       → Scans story state properties offsets 0x33-0x55
      │     │     │       → Each property byte = (target_slot_id + 1) in range 0x10-0x20
@@ -107,7 +107,7 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
      │     │     │       → Returns AX=0 (blocked) or AX≠0 (LoS clear)
      │     │     │
      │     │     ├─► TO-HIT SETUP:
-     │     │     │   ├─► Weapon slot lookup (enemy units 4-11, slots 0xB):
+     │     │     │   ├─► Weapon slot lookup (infantry slots 4-11/16-23 share the shortcut):
      │     │     │   │   AX = 0x11 * weapon_slot → ES:[BX+0x2EE8] = skill class (+0x10)
      │     │     │   │   Compares with currently equipped weapon, inc counter if match
      │     │     │   │   Ammo check: if finite → check remaining, handle out-of-ammo
@@ -175,7 +175,7 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
 **File:** `GeneratedCode10.cs` (lines 3913-4062)
 **Segment:Offset:** 1000:0AB2 (linear 0x10AB2)
 
-Called for enemy units (ID 4-11) during the combat loop. The caller at `GeneratedCode13.cs:1953` pushes:
+Called for acting units during the combat loop (shared targeting pipeline, §23.4). The caller at `GeneratedCode13.cs:1953` pushes:
 | Param | Stack Offset | Source | Meaning |
 |-------|-------------|--------|---------|
 | `unit_id` | `[BP+0x6]` | `[BP-0x2]` (slot iterator) | Current unit slot ID |
@@ -631,33 +631,34 @@ if (status_byte >= 17) TN += 1    // threshold 3: heat ≥ 17 (total +3)
 if (status_byte >= 24) TN += 1    // threshold 4: heat ≥ 24 (total +4)
 ```
 
-**Heat penalty** — Enemy units (unit_id 4-11, lines 2842-2886):
+**Heat penalty** — enemy mechs (slots 12-15, lines 2842-2886):
 ```
-status_byte = ES:[BX + 0x66]   // enemy heat level (different offset!)
+status_byte = ES:[BX + 0x66]   // enemy-mech heat penalty (different offset)
 if (status_byte >= 8)  TN += 1
 if (status_byte >= 13) TN += 1
 if (status_byte >= 17) TN += 1
 if (status_byte >= 24) TN += 1
 ```
 
+**Scope:** the story (+2) and heat-ladder addends apply only to party mechs (slots 0-3) and
+enemy mechs (slots 12-15); infantry slots 4-11 and 16-23 get base + skill + terrain only.
+The heat compares are signed 8-bit (`jl`, thresholds 8 / `0x0D` / `0x11` / `0x18`).
+
+**Target heat scratch (TN addend)** — the target's `[0x32AE]` (heat_vis) signed byte is
+arithmetic-shifted and added to the shooter's TN: `>>3` for mech targets (0-3/12-15), `>>1` for
+non-mech targets (4-11/16-23) — `1465:0924/0771`; implemented in `battle_fire_shot`.
+
 #### 6.3 Heat Generation per Shot
 
 After to-hit TN calculation but before the hit check, weapon heat is accumulated (GeneratedCode13.cs lines 2670-2697):
 
 ```
-// For all units — weapon heat value
+// Only mech slots generate heat: party 0-3 (pool 0x92) and enemy 12-15 (pool 0x8A).
+// Slots 4-11 (player infantry) and 16-23 (enemy infantry) generate NO heat.
 SI = 0x11 * weapon_slot              // weapon definition stride
 ES = DS:[0x5652]                      // (= data segment; same table as DS:0x2ED8)
 AL = ES:[SI + 0x2EE5] & 0x0F          // heat per shot = low nibble of record +0x0D
-
-// Add to unit's heat pool:
-BX = unit_id
-if (unit_id < 4):                      // player unit
-    ES = DS:[0x5658]
-    ES:[BX + 0x92] += AL              // player heat accumulator
-else:                                  // enemy unit
-    ES = DS:[0x5658]
-    ES:[BX + 0x8A] += AL              // enemy heat accumulator (different offset)
+pool[slot] += AL                      // every shot (hit or miss), before hitloc/cluster/to-hit
 ```
 
 The definition record at `DS:0x2ED8` (stride 0x11) stores the stats below — there is **no separate
@@ -671,52 +672,13 @@ The heat pool offset differs between player (`0x92`) and enemy (`0x8A`) units, a
 
 #### 6.4 Heat Dissipation (End-of-Round Reset)
 
-**Function:** `ghidra_guess_1000_0673_10673`
-**File:** `GeneratedCode10.cs` (lines 2677-3330)
-**Called from:** `GeneratedCode13.cs:6953` (end of combat loop, guarded by `ES:[0x14A]`)
-
-Heat does NOT dissipate gradually between turns. Instead, at the **end of each combat round** (after all units have acted), the system:
-
-1. **Transfers** the accumulated heat pool to the penalty register:
-   ```
-   // For each player unit (IDs 0-3):
-   ES = DS:[0x55A6]         // heat pool segment
-   AL = ES:[SI + 0x92]      // read heat pool (current round's accumulated heat)
-   ES = DS:[0x5598]          // heat penalty segment
-   ES:[SI + 0x6E] += AL     // ADD pool value to penalty accumulator
-   ```
-   The penalty register at `0x6E` accumulates across rounds — each round adds the pool value.
-
-2. **Clears** the heat pool to zero:
-   ```
-   ES = DS:[0x55A6]
-   ES:[BX + 0x92] = 0       // reset heat pool for next round
-   ```
-
-3. **Heat-surge penalty** (`ES:[SI + 0xD576]`, the "Inferno counter"): if non-zero:
-   - Adds an additional +6 to the penalty at `0x6E`
-   - Decrements the counter
-   - Armed to **3** by a successful **Inferno** hit (`1000:50E7`, §27.2) → +18 over 3 rounds
-
-4. **Conditional penalty reduction**: Under certain conditions (weapon range check):
-   - Subtracts 4 from the penalty at `0x6E`
-
-5. **Clamp**: The penalty at `0x6E` is capped at 30 (`0x1E`):
-   ```
-   if (ES:[BX + 0x6E] > 0x1E)
-       ES:[BX + 0x6E] = 0x1E
-   ```
-
-**Enemy units** — the heat pool at `0x8A` and penalty at `0x66` are **NOT** cleared by this function. Enemy heat pool only increases from weapon fire. The enemy penalty is clamped at 30 (`0x1E`) elsewhere (GeneratedCode13.cs line 5804-5805).
-
-**Guarding mechanism:** The dissipation call is skipped if `ES:[0x14A]` (from segment `DS:[0x5630]`) is zero.
-
-**Summary:**
-| Event | Player Heat Pool (0x92) | Player Heat Penalty (0x6E) | Enemy Pool (0x8A) | Enemy Penalty (0x66) |
-|-------|------------------------|---------------------------|-------------------|---------------------|
-| Weapon fires | +heat value | — | +heat value | — |
-| End of round | → copied to penalty, then cleared to 0 | += pool value | — (never cleared) | — (never cleared) |
-| Clamp | — | ≤ 30 | — | ≤ 30 |
+**Canonical: §24.2.** The end-of-round dissipation runs once per round for party mechs
+(0-3) and enemy mechs (12-15) via story slots 0-3/4-7: pool is added to the penalty through the
+full `wLoc06` formula, pool cleared, surge `+6`/counter--, relief `-4` when
+`heat_vis != 0 && heat_range < 0x10`, lower clamp 0, upper clamp `0x1E` (with the original
+group-index quirk). The earlier description here — `1000:0673`, "enemy pool/penalty never
+cleared", and the "-4 weapon-range check" wording — was superseded by the verified `0FAE:0C63`
+decode (2026-12-17).
 
 #### 6.5 Ammo Check (lines 4610-4670)
 
@@ -773,13 +735,14 @@ DEC byte ptr [0x2A02 : 0xC363 + unit_id * 0x7D + stage_counter]
 ```
 - Same stride and guards, different base
 
-**Enemy units (4-11):** Use a burst counter mechanism instead of ammo bins:
+**Player infantry (slots 4-11):** use a burst counter mechanism instead of ammo bins:
 ```
-INC byte ptr [0x2A02 : 0xC5D4 + unit_id * 0x11 + weapon_type_field]
+INC byte ptr [0x2A02 : 0xC5D4 + unit_id * 0x11 + skill_class]
 ```
-- Capped at 4 (CMP 0x4, JGE = skip)
-- Per-unit weapon tracking at `DS:[0x5648]→[BX+0xD358]` (shot counter) and `[BX+0xD360]` (weapon type)
-- Enemies get unlimited "bursts" of up to 4 shots per weapon type rather than limited ammo
+- Per-(slot, skill class) counter capped at 4 (CMP 0x4, JGE = skip; cap consumer unlocated, §23.2)
+- Tracking at `DS:[0x5648]→[BX+0xD358]` (consecutive count) and `[BX+0xD360]` (last-fired skill class)
+- Infantry get unlimited "bursts" of up to 4 shots; enemy infantry (16-23) skip this block
+- No ammo is decremented for any infantry slot (`1000:47B9`–`4817`, §23.4)
 
 #### 6.6 Cluster Weapons — Damage Grouping (lines 4636-4693)
 
@@ -819,6 +782,10 @@ if (roll >= TN) → HIT
 - Display miss message (string at segment 0x3EDE)
 - Set damage = 0
 - Check if unit has returning fire capability
+- **Miss tail gate** (`1465:0A64/0839`): target `heat_vis != 0` && weapon index in
+  `{0x0B,0x10,0x11,0x12}` && target `heat_range` in unsigned `0x10..0x3F` → consume one 2D6
+  (roll 5..9 no-op, else presentation/position call — open). Implemented as
+  `battle_tail_armed`/`battle_fire_tail`.
 
 **On HIT** (line 4953-4985):
 - Display hit message (string at segment 0x3EE7)
@@ -1032,11 +999,10 @@ For weapons with `0x2EE4 > 1` (LRM, SRM, multi-shot):
 
 ---
 
-#### 7.4 Hit Location Selection (lines 4586-4607 and 4367-4450)
+#### 7.4 Hit Location Selection
 
-[Duplicate of §6.8 — see above for details]
-
-The hit location offset `[BP-0x60]` selects which field within the 125-byte mech struct receives damage. It indexes into the armor+internal array at `C724 + unit_id*125 + offset`.
+See **§6.8** (canonical). The selected `[BP-0x60]` offset indexes the 125-byte mech record's
+armour/structure bytes at `0xC724 + unit_id*125 + offset`.
 
 ---
 
@@ -1395,8 +1361,11 @@ Access pattern: `BX = weaponSlot * 0x11`, then `DS:[BX + 0x2ED8]` (name) / `DS:[
 
 #### Mech/Unit State Array (stride = 0x7D = 125 bytes, Eq_107947)
 
-Full battlefield unit state, including mechs and infantry. The 125-byte record matches the save game format documented in `InceptionTools/Data/SaveGame.cs`:
-- Name (15 bytes), Tonnage, Armour (11 slots), Internal Structure (8 slots), Actuators (4 slots), Heat Sinks, Ammo (10 slots), Walk/Jump MP, Critical slots per location (7/7/7/7/2/2/2/1)
+Canonical layout: [`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d).
+Verified rows only: Name `+0x00` (16 B), Tonnage `+0x10`, CurrentArmour `+0x11..+0x1B`,
+CurrentStructure `+0x1C..+0x23`, CurrentActuators `+0x24..+0x27` (partly verified),
+crit bands `+0x33..+0x55` (per-location start/len in §7.14.1), MaxArmour `+0x56..+0x60`,
+MaxStructure `+0x61..+0x68`. Ammo/heat-sink/walk/jump offsets remain unverified.
 
 #### Combat State Arrays (at segment from DS:0x5648)
 
@@ -1425,7 +1394,7 @@ The game implements a simplified version of the tabletop BattleTech rules:
 | Tabletop Phase | Game Implementation | Status |
 |----------------|-------------------|--------|
 | **Initiative** | Slot-based turn order (sequential 0..23) rather than dice-off. Player mechs 0-3 + player infantry 4-11; enemy mechs 12-15 + enemy infantry 16-23 (fork boundaries + live slot-5 trace; §23.4) | Confirmed |
-| **Movement** | Direction calculation via `unknown_19EF_0971_1A861`. Walk/Jump MP from mech data at offset 0x30/0x31 | Confirmed |
+| **Movement** | Direction calculation via `unknown_19EF_0971_1A861`. Walk/Jump MP fields (offsets unverified; memory-map) | Confirmed |
 | **Weapon Attack** | Per-body-part weapon mounts checked via 9-location loop (0x564 stride 0x40) | Confirmed |
 | **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + skill (popcount of story state bits) + terrain (tile property at 0x32C6 + 1) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked). Roll < TN = miss | CONFIRMED |
 | **Hit Location** | 9 body part pairs processed in `unknown_19EF_1886_1B776` (RA, RL, RT, HD, CT, LA, LL, LT, CTR). RNG & 0x8 selects 1 of 2 hit location variants | Confirmed |
@@ -1816,7 +1785,7 @@ gated on `!= 0x90`, accepted cells call `fn0800_2DA8` (combat unit placement).
 ### 15. KNOWN GAPS (STILL UNVERIFIED)
 
 1. ~~**Damage grouping:** How cluster weapons (LRM/SRM) distribute their multiple shots~~ **RESOLVED**: LRM/SRM fire as single aggregated salvo. 2D6 + cluster hits table at `DS:[0x566C]→0x2E5E` determines number of hits. Total damage = per_missile_damage (at 0x2EE3) × cluster_result, applied to ONE hit location. No per-missile distribution. See §6.6.
-2. ~~**Ammo decrement instruction:** Where the ammo count is decremented~~ **RESOLVED**: The weapon definition table (`0x2ED8`, incl. `0x5652:0x2EE4`) is read-only (it holds class/cluster, not shots). Ammo decrement on the story slot mech struct (segment `0x3092`, stride 125, ammo at offset `+0x27`): players (combat units 0-3, story slots 0-3) at `0x2A02:C74B + unit_id*125 + stage_counter`, enemy mechs (combat units 12-15, story slots 4-7) at `0x2A02:C363 + unit_id*125 + stage_counter`. Enemies (units 4-11) use a per-(slot,**skill-class**) burst counter at `0x2A02:C5D4 + slot*0x11 + skill` (`D360` = last-fired skill class, `D358` = consecutive count; the 4-check at `1000:479A` joins the same path either way — consumer unlocated) and decrement **no** ammo (`1000:47B9`–`4817` skip; §23.2/§23.4). See §6.5 Ammo Check.
+2. ~~**Ammo decrement instruction:** Where the ammo count is decremented~~ **RESOLVED**: The weapon definition table (`0x2ED8`, incl. `0x5652:0x2EE4`) is read-only (it holds class/cluster, not shots). Ammo decrement on the story slot mech struct (segment `0x3092`, stride 125, ammo at offset `+0x27`): players (combat units 0-3, story slots 0-3) at `0x2A02:C74B + unit_id*125 + stage_counter`, enemy mechs (combat units 12-15, story slots 4-7) at `0x2A02:C363 + unit_id*125 + stage_counter`. Player infantry (units 4-11) use a per-(slot,**skill-class**) burst counter at `0x2A02:C5D4 + slot*0x11 + skill` (`D360` = last-fired skill class, `D358` = consecutive count; the 4-check at `1000:479A` joins the same path either way — consumer unlocated) and decrement **no** ammo (`1000:47B9`–`4817` skip; §23.2/§23.4). See §6.5 Ammo Check.
 3. ~~**Heat dissipation:** The heat sink logic between combat turns — how unit heat pool at `0x92`/`0x8A` decreases between rounds or after combat~~ **RESOLVED**: `ghidra_guess_1000_0673_10673` copies heat pool to penalty accumulator (0x6E) and clears pool to zero at end of each round. No gradual dissipation
 4. ~~**Facing / firing arcs:** Whether torso twist restricts which weapons can fire~~ **RESOLVED**: **Not implemented.** The 9 body-part loop `unknown_19EF_1886_1B776` is a critical hit grid-adjacency propagator (cellular automaton on 6×6 grid with stride 8), NOT a weapon fire loop. No facing-direction variable exists for combat units. The targeting function `ghidra_guess_1000_0934_10934` checks only range, LoS, and ammo — no arc check. AI target selection is purely data-driven from story state preference table. Movement direction is only used for pathfinding tile-stepping. See §7.15.
 5. ~~**Complete damage pipeline:** How to-hit, cluster hits, armor subtraction, damage overflow, and VGA effects chain together~~ **RESOLVED**: Full pipeline documented in §7. The to-hit check (2D6 vs TN at 0x4FC2), cluster table lookup (0x4F9F-0x4FC2), armor read (0x50F5-0x510E), damage subtraction (0x5133-0x5147), overkill/overflow (0x51C4-0x5250), slot advance via jump table (0x0B32), and VGA impact effect (0x18EF) are all mapped. Key discovery: damage overflow loops back to apply excess to the next body part via `ghidra_guess_1000_0B32_10B32`.
@@ -1863,16 +1832,15 @@ Called twice and summed for 2D6 range 2-12 (function at `ghidra_guess_0000_30DD_
 
 ## 19. AMMO LIFECYCLE & ITEM-TO-UNIT BRIDGE
 
-### Corrected Ammo Offsets
+### Ammo offsets — open audit
 
-The mech struct at `C724` (0x7D stride per slot) stores ammo at:
-
-| Field | Struct Offset | Code Offset | Width | Description |
-|-------|--------------|-------------|-------|-------------|
-| CurrentAmmo | +0x27 | `C74B` | 10 bytes | Per-weapon-slot ammo count (one per weapon, 0xFF = energy/infinite) |
-| MaxAmmo | +0x6B | `C78F` | 10 bytes | Maximum capacity from mech template |
-
-**Correction vs earlier documentation**: Struct table had +0x29/+0x6F; actual code confirms +0x27/+0x6B.
+The code operands use `C74B` (= `0xC724 + 0x27`) for player ammo and `C78F` for max ammo
+(`C363` for the enemy-mech base, same `+0x27`-relative shape). That suggests struct offsets
+`+0x27` / `+0x6B`, but the record audit could not reconcile them with the verified actuator
+bytes `+0x24..+0x27` and the crit band starting at `+0x33`; earlier docs listed `+0x29/+0x6F`
+or `+0x28/+0x7A`. **Treat the ammo struct offsets as unverified** until the struct audit closes;
+the code offsets below are what the binary instructions actually address. Canonical layout table:
+[`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d).
 
 ### Two subsystems: equipment vs ammo
 
@@ -1883,7 +1851,7 @@ The game tracks items and ammo in **separate** subsystems:
   [`story/story-system.md`](story/story-system.md) §17.11 — *not* covered here.
 - **Per-mech ammo bins** — below.
 
-### Per-Mech Ammo Bins (`C724+0x27..0x32`, 10 bytes per slot)
+### Per-Mech Ammo Bins (code base `C74B + stage`, 10 stages)
 - Tracks current ammo counts for up to 10 weapon systems per mech
 - Initialized from mech templates
 - Decremented by combat code
@@ -1924,12 +1892,12 @@ Combat code at segment `0x2A02`:
 ```
 Player mechs:  DEC byte ptr [0x2A02:C74B + unit*0x7D + stage_counter]
 Enemy mechs:   DEC byte ptr [0x2A02:C363 + unit*0x7D + stage_counter]
-Enemy infantry: INC word ptr [0x2A02:C5D4 + unit*0x11] (burst counter, capped at 4)
+Player infantry (slots 4-11): INC byte ptr [0x2A02:C5D4 + unit*0x11 + skill_class] (burst counter, capped 4)
 ```
 
-- `stage_counter` = combat phase counter `[BP-0x42]` (0..0xB)
-  - Stages 0-1 → struct offsets +0x27/+0x28 (actuator bytes, not ammo — **ammo starts at +0x29**)
-  - Stages 2-0xB → struct offsets +0x29..+0x32 (ammo bytes 0-9)
+- `stage_counter` = per-unit attack sub-phase `[BP-0x42]` (0..0xA at this site)
+- The instruction adds `stage_counter` to `C74B`; which struct bytes that maps to is part of the
+  open offset audit above (the old "ammo starts at +0x29" claim is not confirmed)
 - `0xFF` sentinel check: if byte == 0xFF, skip decrement (energy/infinite ammo)
 - Weapon class check: definition byte at `[SI+0x2EE4]` bit 7 = personal weapon; low bits = cluster column (the table does **not** store shot counts)
 
@@ -2742,10 +2710,6 @@ sold (BLD prices display-only) and the walkthrough says kits speed recovery, but
 the undecoded day-cycle code. The medical **seminar** (astronomical fee) presumably
 raises Medical, feeding the self-heal tier above.
 
-The personal weapons (weapon-table entries 0-14, skill classes 0-2) — Cudgel, Knife, Sword, VibroBlade,
-Shortbow, Longbow, Crossbow, Pistol, Rifle, MachineGun, SR Missile, Inferno, LaserPistol, LaserRifle,
-Flamer — carry the weapon's `+0x0B` damage; the record's `+0x0B` picks which one is equipped.
-
 ### 23.4 Infantry weapon selection + target logic — closed 2026-11-04 (C7)
 
 **Weapon selection: infantry always fire the equipped weapon — there is no combat-time
@@ -2804,11 +2768,13 @@ remap proof OPEN).
 
 ### 24.1 Generation (on fire)
 Weapon heat = weapon **definition** record `+0x0D` (abs `0x2EE5`) `& 0x0F`, added to the firing unit's
-pool: **player pool = `+0x92`**, **enemy pool = `+0x8A`** (segment `DS:[0x5658]`). Energy weapons still
+pool: **player pool = `+0x92`**, **enemy pool = `+0x8A`** (segment `DS:[0x5658]`). Only mech slots
+generate heat (party 0-3 / enemy 12-15); slots 4-11 and 16-23 generate none. Energy weapons still
 generate heat.
 
 ### 24.2 End-of-round dissipation (no gradual cooling)
-Runs once per round (guarded). For each mech:
+Runs once per round after all outer passes (guarded). For each mech — party slots 0-3 (story
+slots 0-3) and enemy slots 12-15 (story slots 4-7):
 
 ```
 pool(0x92, seg 0x55A6)  ──►  penalty(0x6E, seg 0x5598)   # penalty += pool + (u8)wLoc06
@@ -2843,9 +2809,9 @@ occasionally relieved.
   That mechanism reads actuator bytes, not heat pools, so it leaves this finding intact.)
 
 ### 24.4 Heat sinks — present but NOT modelled
-Heat sinks exist as a mech field (`+0x27`/`+0x28`, `EngineHeatSinks`) and as a critical-slot item
-(`$22` in the templates), **but the dissipation code does not read them** — the game does **not**
-subtract heat-sink capacity. Treat heat sinks as flavour/crit-slot filler for combat maths.
+Heat sinks exist as a mech field (offset still unverified — see the ammo-offset audit, §19) and as a
+critical-slot item (`$22` in the templates), **but the dissipation code does not read them** — the
+game does **not** subtract heat-sink capacity. Treat heat sinks as flavour/crit-slot filler.
 
 ### 24.5 `penalty/5` consumer — resolved
 `penalty/5` is written to `[0x5624]:0x4592` (`1000:3EB1`), and that value is then read as a **non-zero
@@ -2864,23 +2830,28 @@ not a discrete numeric effect; heat's numeric effect remains the **to-hit penalt
 ### 25.1 Nesting
 
 ```
-fn1000_458C  (combat handler, called per round; runs until one side is dead)
- ├─ init: clear 24 unit working slots (1000:45B4 .. < 0x18)
- ├─ OUTER index  [BP-0x4] = 0 .. 0xB   (1000:5579 CMP 0xC, 1000:5576 INC)
- │    └─ selects which unit-preferences/target set to use; guarded by ES:[0x14A] (1000:5586)
- │
- └─ UNIT loop   [BP-0x28] = 0 .. 0x17  (24 slots)   (1000:5396/53AE/53CE)
-      └─ ATTACK sub-phase  [BP-0x42] = 0 .. 0xB   (1000:535A INC, 1000:535D CMP 0xC)
-           │  each stage selects the n-th AI target: pref_table[0x7D·unit + 0x33 + stage] (§3)
-           └─ PER-UNIT SUBPHASES (below), one shot per stage
+fn1465_000C  (combat handler; runs 12 outer passes then returns)
+ ├─ init: clear 24 unit working slots (1465:001D .. 24 slots)
+ ├─ OUTER index  [BP-0x4] = 0 .. 0xB   (12 passes; 1465:0FF9 CMP 0xC)
+ │    ├─ guarded by ES:[0x14A] (from DS:[0x5630]) != 0; if 0 the pass does no work but still advances
+ │    └─ UNIT loop  [BP-0x28] = 0 .. 0x17  (24 slots)
+ │         └─ ATTACK sub-phase  [BP-0x42] = 0 .. 0xB   (12 stages: 0x535A INC / 0x535D CMP 0xC)
+ │              ├─ stage 0xB = kick/skip (unit>=0xC normalised to -8, actuator nibbles +0x24/+0x25 bit3;
+ │              │    both set -> weapon 0x20, else 0x80 and stage row = 0xFF)
+ │              └─ stages 0..0xA: target from [0x564E]:unit*0xC+stage+0x3800 (0xFF skip, 0x80 bit skip),
+ │                   action check 0FAE:0F24, movement, presentation, LoS/range, then per-class fire path
+ ├─ after all 12 passes: heat dissipation 0FAE:0C63 once (guarded by [0x14A])
+ └─ exit (no side-alive/win check inside the handler)
 ```
 
-> **Corrected:** `[BP-0x42]` is the **per-unit attack sub-phase** (one shot per stage, the n-th
-> preference target), **not** a round counter; the outer counter is `[BP-0x4]` (0..0xB), and the unit
-> index is `[BP-0x28]`. **End of round** = heat dissipation (§24.2) after the outer loop.
+> **Corrected:** `[BP-0x42]` is the **per-unit attack sub-phase** (12 stages), **not** a round
+> counter; the outer counter is `[BP-0x4]` (12 passes), and the unit index is `[BP-0x28]`.
+> **End of round** = heat dissipation (§24.2) once after all 12 outer passes. The meaning of the
+> outer pass and the `[0x3800]` producer remain open; the C `battle_run_round` is currently a
+> single per-round sweep (a known divergence).
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
-12-15), `0x10` (extended pool 16-23) — see §1/§13.
+12-15), `0x10` (enemy infantry 16-23) — see §1/§13.
 
 ### 25.2 Per-unit subphases (in call order)
 
@@ -2898,12 +2869,13 @@ Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0
 | 9 | **Damage** | `19EF:1886`, `0B32` | armour → structure → **overflow** to next location (`0B32` slot-advance), crits (`19EF:1886`), ammo/explosion (§7) ✅ store |
 | 10 | **Heat gen** | — | `weapon[0x2EE5]&0xF` → pool `0x92`/`0x8A` (§24.1) ✅ |
 | 11 | **Post-fire** | `1000:5847`, `17BB` (msg), `159F`, `BDBE`, `17DC` | miss/hit/kill messages + presentation/cleanup; fully enumerated **§25.5** |
-| 12 | **Infantry variant** | — | units 4-11 use the 17-byte record: burst cap 4, armour `+0x0E`→health `+0x0F` (§23) ✅ |
+| 12 | **Infantry variant** | — | infantry slots 4-11/16-23 use the 17-byte record: burst cap 4 (4-11), armour `+0x0E`→health `+0x0F` (§23) ✅ |
 
 ### 25.3 End of round
-- **Heat dissipation** for every mech: `pool → penalty(0x6E)`, pool cleared, `+6`/`-4`, clamp `0x1E`
-  (§24.2) ✅.
-- Weapon/unit status, fog, encounter-flag updates; then the next activation.
+- **Heat dissipation** (`0FAE:0C63`) runs **once after all 12 outer passes**, for party mechs
+  (0-3) and enemy mechs (12-15): `pool → penalty` via `wLoc06`, pool cleared, surge `+6`, relief
+  `-4`, clamps 0..`0x1E` (§24.2) ✅.
+- Weapon/unit status, fog, encounter-flag updates; the handler then returns to its caller.
 
 ### 25.4 Open
 - ✅ **C1 resolved (static):** `[BP-0x42]` = **per-unit attack sub-phase** (0..0xB, `1000:535A` INC /
