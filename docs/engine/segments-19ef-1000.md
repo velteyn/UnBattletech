@@ -49,7 +49,7 @@ recovered files for its label (`label_1000_<OFF>_<LIN>` / `label_19EF_...`).
 | `1000:17DC` `ghidra_guess_1000_17DC_117DC` | combat panel refresh at end of a shot (§25.5) |
 | `1000:9352` `ghidra_guess_1000_9352_19352` | cue player reached from `0000:30BF` (weapon-class PC-speaker sound id; true off `1000:7C52`, §28.1) |
 | `19EF:0971` `unknown_19EF_0971_1A861` | **movement direction calc** (§2) |
-| `19EF:0BC0` `unknown_19EF_0BC0_1AAB0` | **RNG** (24-bit LFSR) (§16) |
+| `19EF:0BC0` `unknown_19EF_0BC0_1AAB0` | **RNG** (3-byte rotate-through-carry) (§16) |
 | `19EF:0BFB` `unknown_19EF_0BFB_1AAEB` | fired per body-part pair (§7.9) |
 | `19EF:1886` `unknown_19EF_1886_1B776` | **fire phase / crit-adjacency propagator** (§7.9) |
 | `19EF:18EF` `unknown_19EF_18EF_1B7DF` | **impact VFX** (VGA `0x3CE`) — [`viewport.md`](viewport.md) |

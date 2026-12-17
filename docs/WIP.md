@@ -16,11 +16,8 @@
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
 - **AI targeting C2** — static spec in [`combat-system.md`](combat-system.md) §3.
-- **Wrap-up A6/A7** — `btech-c` `battle_wrap_up` is a scaffold. Verified spec (`0728:0002`, static):
-  prologue scans records 0–7 (stride `0x11` at `0xC614`) for max byte `+0x09`; armor pool = enemy slots
-  12–15 (story 4–7) with `0x393C != 0`, summed `+0x11..+0x1B`; party slots 0–3 (status != 0xFF) get
-  `min(max[0x45+loc] - cur, pool)` over locs `0x1B..0x11`; structure repair same over `0x23..0x1C`
-  gated on max Tech ≥ 4; Tech ≥ 2/≥ 3 gates select crit passes; scrap path `0728:042A-04F8`.
+- **Wrap-up A6/A7** — `btech-c` `battle_wrap_up` is a scaffold; verified spec in
+  [`combat-system.md`](combat-system.md) §25.6.13 (pool/min-need repair, Tech gates, scrap path).
 - **Per-round sequencing** — original `1465:000C` runs 12 outer passes × 24 unit slots × 12 stages
   (`[0x14A]` guard), heat dissipation once after all passes; C `battle_run_round` is still a single
   sweep. `round_count`/`ptrArg04` pass-counter semantics remain open.

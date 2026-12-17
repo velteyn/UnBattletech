@@ -32,7 +32,7 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **Heat generation** | `weapon[0x2EE5] & 0xF` → `unit+0x92` | `IMUL 0x11`; `AND 0xF`; `[BX+0x92] += AL` (`1000:48E3`) ✓ |
 | **Heat penalty** | thresholds **8/13/17/24 → +1 each** | `cmp [BX+0x6E],{8,D,11,18}` → `INC [BP-0x30]` ×4 (`1000:48FD`) ✓ |
 | **Ammo (enemy mech)** | `0xC363 + 0x7D·slot + phase`, `0xFF` sentinel | `IMUL 0x7D; + 0xC363`; `cmp …,0xFF; DEC` (`1000:47FA`) ✓ |
-| **RNG (LFSR)** | §16 algorithm, state `384B:4FC0` | `DS=0x1DDC; ES=0x384B; SI=0x4FC0; AL=S0>>2; RCL S2; RCL S1; CMC; SBB AL,S0; SHR AL,1; RCR S0; AL=S0^S1` (`19EF:0BC0`) ✓ |
+| **RNG (rotate-through-carry)** | §16 algorithm, state `384B:4FC0` | `DS=0x1DDC; ES=0x384B; SI=0x4FC0; AL=S0>>2; RCL S2; RCL S1; CMC; SBB AL,S0; SHR AL,1; RCR S0; AL=S0^S1` (`19EF:0BC0`) ✓ |
 | **Hit location A** | `RNG & 0x8` → `[0x566A]:0x2E43` → `[BP-0x60]` | `AND BX,0x8; ES=[0x566A]; AL=ES:[BX+0x2E43]` (`1000:4F60`) ✓ |
 | **Cluster weapons** | skip table if col ≤ 1; `2D6*7 + col` → `[0x566C]:0x2E5E` | `CMP ES:[SI+0x2EE4],1; JBE skip; CALL 30DD; IMUL 7; BX=col+2D6*7; ES=[0x566C]; AL=ES:[BX+0x2E5E]` (`1000:4F92`) ✓ |
 | **Heat dissipation** | pool(`0x92`, seg `0x55A6`)→penalty(`0x6E`, seg `0x5598`); `+6` if `0xD576`; conditional `-4`; clamp `0x1E` | `MOV AL,ES:[SI+0x92]; ES=[0x5598]; ADD ES:[SI+0x6E],AL; CMP ES:[SI+0xD576],0; ADD …,6; DEC; SUB …,4; CMP …,0x1E` (`1000:07D2`, inside fn `1000:0673`) ✓ |
@@ -3544,6 +3544,26 @@ the recruit's *specialty*, not identity. Caveats: segment aliasing for the
 need a live recruit-and-dump to verify.
 
 ---
+
+#### 25.6.13 Post-combat wrap-up armor/structure restoration (`0728:0002`, A7 spec)
+
+Verified static decode of `0728:0002` (the per-unit wrap-up called from `11B8:141A+`); the C
+`battle_wrap_up` in `btech-c` is still a scaffold that diverges from this.
+
+- **Prologue** (`0728:001D-004E`): scan unit records 0–7 (stride `0x11` at `0xC614`, skip status
+  `0xFF`) for max Tech byte `+0x09` (`C61D`), storing max in `[BP-6]` and its record index `[BP-4]`.
+- **Armor repair** (`0728:00C7-018D`): pool = sum of current armor `+0x11..+0x1B` over enemy slots
+  12–15 (story slots 4–7) whose marker `[0x393C] != 0`. Then party slots 0–3 (status != `0xFF`),
+  descending locations `0x1B..0x11`: `need = max[0x45+loc] - current[loc]` (max record
+  `+0x56..+0x60`), skip if 0, cap at pool, `pool -= need`, `record[loc] += need`.
+- **Structure repair** (`0728:0196-0257`): only if max Tech (`[BP-6]`) >= 4; mirror over locations
+  `0x23..0x1C` using max `+0x61..+0x68`, resetting pool to 0 first.
+- **Crit/Tech gates**: max Tech >= 2 (`0728:0259`) and >= 3 (`0728:031F`) drive crit-band
+  `0x22`/`0xA2` passes (`272D` stubs/queue writes — open detail).
+- **Scrap path** (`0728:042A-04F8`): when wrecks exist and `[BP-4]` set: draws RNG `[BP-8]` times,
+  multiplies by `[BP-4]`, prints `DS:0xF40`; accumulation/credit write gap open.
+- **Caller** (`11B8:141A+`): restores positions, clears markers, sets `D335=0`. `0728` contains
+  **no** heat reset and **no** `D330` write (old doc attributions corrected).
 
 ## 26. TERRAIN EFFECTS IN COMBAT (summary)
 

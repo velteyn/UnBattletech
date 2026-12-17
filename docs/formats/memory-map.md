@@ -851,7 +851,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `ghidra_guess_0000_2EBB_02EBB` | `0000:2EBB` | `0x02EBB` | Coordinate utility |
 | `ghidra_guess_0000_2F6F_02F6F` | `0000:2F6F` | `0x02F6F` | 8-direction angle calculation |
 | `unknown_19EF_0971_1A861` | `19EF:0971` | `0x1A861` | Movement phase — direction calculation |
-| `unknown_19EF_0BC0_1AAB0` | `19EF:0BC0` | `0x1AAB0` | 24-bit LFSR RNG |
+| `unknown_19EF_0BC0_1AAB0` | `19EF:0BC0` | `0x1AAB0` | 3-byte rotate-through-carry RNG (no LFSR taps) |
 | `unknown_19EF_1886_1B776` | `19EF:1886` | `0x1B776` | Fire phase (9 body part/weapon mount pairs) |
 | `unknown_19EF_11BB_1B0AB` | `19EF:11BB` | `0x1B0AB` | Grid adjacency / critical hit transfer |
 | `unknown_19EF_12BA_1B1AA` | `19EF:12BA` | `0x1B1AA` | Helper: grid adjacency |
@@ -1146,9 +1146,9 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 
 | Address | Type | Size | Purpose |
 |---------|------|------|---------|
-| `384B:4FC0` | byte | 3 bytes | LFSR state byte 0 (S0) |
-| `384B:4FC1` | byte | 3 bytes | LFSR state byte 1 (S1) |
-| `384B:4FC2` | byte | 3 bytes | LFSR state byte 2 (S2) |
+| `384B:4FC0` | byte | 3 bytes | RNG state byte 0 (S0) |
+| `384B:4FC1` | byte | 3 bytes | RNG state byte 1 (S1) |
+| `384B:4FC2` | byte | 3 bytes | RNG state byte 2 (S2) |
 | `3EDB:4FC0` | byte | 3 bytes | Same RNG state (aliased segment) |
 | `DS = 0x1DDC` | segment | — | DS value for RNG access in segment 19EF |
 
