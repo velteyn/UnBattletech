@@ -31,8 +31,11 @@
  * 0971+0A42 (D=4); X2 ML+SRM2-1-hit-flag2 = 0971+0A42 +
  * 0971+0A1A+0A42 (D=16). Each 19DD = 2 dice + R rejections (200-seed max
  * 7 raw draws/site). 1000: ZERO dice (4889-4C3F = TN/messages/strings).
- * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Open: per-round
- * sequencing for Ring 5 (outer 12-pass/subphase model; see WIP). Tail
+ * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Per-round sequencing:
+ * battle_run_round_staged implements the outer 12-pass x 24-unit x
+ * 12-stage scan over target_table (0x3800); open micro-items are the
+ * 0x3800 producer/AI, first-pass fog loop, tile loop and BP-120 counter
+ * (see WIP). Tail
  * gate now derives from target heat_vis/heat_range ([0x32AE]/[0x3750]);
  * tn_scratch derives from target heat_vis (>>3 mech / >>1 non-mech).
  * Live scratch values remain optional confirmation (corpus keeps a
