@@ -815,7 +815,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `207F:1D3A` | fn207F_1D3A — Narrow border draw |
 | `207F:245C` | fn207F_245C — Text overlay border |
 | `207F:24D7` | fn207F_24D7 — Core EGA framebuffer blitter (4 cases) |
-| `207F:275C` | fn207F_275C — VGA pixel writer (4 sub-modes) |
+| `207F:275C` | fn207F_275C — 8×8 cell/pattern stamper `(srcOff,srcSeg,cellX,cellY)`; 4 adapter formats (CGA 2bpp bank / EGA 4-plane GC map-mask / MCGA nibble-expand ×8 / Tandy B800) for window frames and stats cells |
 | `207F:158C` | fn207F_158C — Move cursor UP |
 | `207F:163B` | fn207F_163B — Move cursor DOWN |
 | `207F:16E3` | fn207F_16E3 — Move cursor LEFT |

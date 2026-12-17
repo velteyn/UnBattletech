@@ -619,9 +619,29 @@ No standalone viewport-dimension-config function exists (`fn207F_1B80` does
 | `0x02` | **EGA/VGA 320×200×16** | 0x28 (40) × 0xC8 (200) | `AC00`→`A000` | 0x28 | `GC[5]=0x01` = write mode 1 (latch copy), `rep movsb`; live-verified |
 | else (`0x03`) | 320-byte linear | 0x140 (320) × 0xC8 | `0xA000` | 0x140 | `rep movsw`; 320×200 8-bit path; not proven "mode X" |
 
-**`fn207F_275C` (pixel/line writer)** has mode-specific branches (`tB764=2`
-uses GC write mode 2 `0x0205`; other modes use B800/A000 paths; one branch
-computes `y*0xA00`). Full semantics of each sub-mode remain open.
+**`fn207F_275C` — 8×8 cell/pattern stamper (decoded 2026-12-17).** Signature
+`275C(srcOff, srcSeg, cellX, cellY)`; source is 32 bytes (8 rows ×4 bytes) in a
+mode-specific per-adapter tile format. It is used for window-frame 9-patch
+cells (`1E56:0004`, calls at four edge/corner positions) and stats overlay
+stamps (`0800:4334`). Sub-modes:
+- **mode 0 (CGA)**: `ES=B800`, `DI=cellY*0x140 + cellX*2`, 4 iterations; each
+  writes 2 words at the even bank then 2 words at `+0x2000` (odd bank) and
+  advances +80 = 4 row pairs/8 rows → 8×8 glyph in 2-bpp CGA bank layout.
+- **mode 2 (EGA/VGA 4-plane)**: `ES=A000`, `DI=cellX + cellY*0x140` (character
+  row = 8 scanlines ×40 B); GC[5]=0 (write mode 0), GC[8]=0xFF, GC[1]=0;
+  8 rows, per row selects sequencer map mask planes 1/2/4/8 (`0x0102/0x0202/
+  0x0402/0x0802` on `3C4h`), copies one source byte per plane into that plane
+  at the same offset (with `dec di` after each `movsb` so all four planes share
+  the byte column), then `add di,0x27` (+1 from movsb +39 = 40 B/row).
+- **mode 3 (MCGA mode 13h)**: `ES=A000`, `DI=cellY*0xA00 + cellX*8`; 8 rows,
+  each row reads 4 nibble-packed source bytes and expands each via
+  `and 0x0FF0` → two output bytes `[L&0xF0,L&0x0F]` (8 pixels), then advances
+  to next scanline (+0x138 after 8 bytes = 320 B stride).
+- **default/mode 1 (Tandy/other)**: `ES=B800`, `DI=cellY*0x140 + cellX*4`,
+  two passes of four words with `+0x1FFC` bank stepping, row net +0x50.
+`275C` is therefore the adapter-specific 8×8 cell blitter behind window
+borders/panels and stats cells, distinct from the 16×16 map-tile painters and
+the 8×8 text-glyph writer `2251`.
 
 **`fn207F_245C` (blitter-context wrapper)** stores the 8 args into
 `B78A..B79C` (srcOff, srcSeg, dstOff, dstSeg, srcX, srcY, width, height) with
@@ -669,7 +689,7 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
 - `w3988` **resolved**: tile/location graphics load state (0x2A0F:3988 live 0; nonzero suppresses `0800:240B` animation page swap; 1/2/3 load phases).
 - `w37FE` **resolved**: primary text colour word (0x2A0F:37FE live 0x0F; companion `0x377E`; passed to `00D5`→`2127` as B772/B775) — not a text-mode flag.
 - **64-entry object/marker layer** partially resolved (see "Additional verified state" below): table `0x2A0F:D457/D497/D4D7/D517`, `183B:27C9` writer, `2A93→0377/28EB` painter; open: complete call-site/arg semantics and tile table `[539E]+39FA` contents by scene.
-- Exact stats/combat screen layout (adapter-indexed 0+2+3 painter paths observed, no adapters 4+).
+- Exact stats/combat screen layout (adapter-indexed 0+2+3 painter paths observed; `275C` is the 8×8 cell stamper for panel frames/stats, decoded above).
 
 ### Additional verified state (2026-12-17 live/static pass 2)
 
