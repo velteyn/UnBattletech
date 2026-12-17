@@ -816,11 +816,31 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
     }
 }
 
+/* 0FAE:0C63 part 1 (0C6F-0CCE): 24x12 0x3800 table cleanup — skip 0xFF,
+ * else clear the high 0x80 mark and if the target slot is dead set 0xFF.
+ * This runs before the heat dissipation loop (part 2). */
+static void battle_clear_target_marks(BattleState *b)
+{
+    int i, st;
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            u8 cell = b->target_table[i][st];
+            if (cell == 0xFF)
+                continue;
+            cell = (u8)(cell & 0x7F);
+            if (cell < BATTLE_UNITS && !b->units[cell].alive)
+                cell = 0xFF;
+            b->target_table[i][st] = cell;
+        }
+    }
+}
+
 void battle_dissipate_heat(BattleState *b)
 {
     int g, gi;
     if (!b)
         return;
+    battle_clear_target_marks(b);
     /* End-of-round dissipation (0FAE:0C63; file 0x128? pseudocode fn1631_0C63):
      * per story slot (party 0-3 -> units 0-3; enemy 4-7 -> units 12-15)
      * wLoc06 = (s8)terrain + 1 [raw terrain byte; 0x32C6/0x3506 stride
@@ -2930,10 +2950,12 @@ static int battle_selftest_v15_sequence(void)
     shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
     if (shots != 2)
         return bbad("v15 two-stage shots");
-    if (b.target_table[0][0] != (u8)(0x80 | 12))
-        return bbad("v15 stage0 cell 0x80");
-    if (b.target_table[0][1] != (u8)(0x80 | 13))
-        return bbad("v15 stage1 cell 0x80");
+    /* After the round, 0FAE:0C63 part 1 clears 0x80 marks (alive targets
+     * return to plain target values; dead targets become 0xFF). */
+    if (b.target_table[0][0] != 12)
+        return bbad("v15 stage0 cell cleared to target");
+    if (b.target_table[0][1] != 13)
+        return bbad("v15 stage1 cell cleared to target");
     if (b.units[0].heat_pool != 0)
         return bbad("v15 heat once after passes");
     if (b.phase != BATTLE_COMPLETE)
@@ -2963,8 +2985,8 @@ static int battle_selftest_v15_sequence(void)
         return bbad("v15 dead-target continue shots");
     if (b.target_table[0][0] != 0xFF)
         return bbad("v15 dead-target cell 0xFF");
-    if (b.target_table[0][1] != (u8)(0x80 | 13))
-        return bbad("v15 dead-target next stage used");
+    if (b.target_table[0][1] != 13)
+        return bbad("v15 dead-target next stage cleared");
 
     /* (c) Stage 0xB mech kick/skip: both actuator bytes bit3 set -> kick
      * weapon 0x20; one clear -> cell=0xFF and no action. */
@@ -2984,8 +3006,8 @@ static int battle_selftest_v15_sequence(void)
     shots = battle_run_round_staged(&b, plan, rng, combat_weapons);
     if (shots != 1)
         return bbad("v15 stage11 kick shot");
-    if (b.target_table[0][11] != (u8)(0x80 | 12))
-        return bbad("v15 stage11 kick cell");
+    if (b.target_table[0][11] != 12)
+        return bbad("v15 stage11 kick cell cleared");
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20, 0, 0);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", arm20, arm20, 1, 0);
@@ -3045,8 +3067,8 @@ static int battle_selftest_v15_sequence(void)
     if (shots != 12)
         return bbad("v15 12-stage shots");
     for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
-        if (b.target_table[0][st] != (u8)(0x80 | 12))
-            return bbad("v15 12-stage cells consumed");
+        if (b.target_table[0][st] != 12)
+            return bbad("v15 12-stage cells cleared");
     }
     return 0;
 }

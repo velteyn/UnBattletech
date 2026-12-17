@@ -2840,8 +2840,8 @@ penalty = max(0, penalty); penalty = min(penalty, 0x1E)      # clamp 0..30
 `(s8)terrain[slot] + 1` (raw byte stride 0x30 at `0x32C6`/`0x3506`; sign-extended), is replaced
 by the stack input `ptrArg04[group]` when it equals 3 and that value is >3, then adds
 `5*record[+0x75] − record[+0x26] − count(crit bytes == 0x22)`, plus the sign-extended pool
-byte; only its low byte is added to the penalty. `ptrArg04` is a per-slot pass counter 0..12
-(role/pass semantics still open) and the exact identities of record `+0x75`/`+0x26` remain partly
+byte; only its low byte is added to the penalty. `ptrArg04[slot]` is the per-slot count of **accepted non-zero movement steps** this combat
+(`BP-120`, 0..12, incremented at `1465:113F`; `[slot+0x78]` is the per-slot movement-table index) and the exact identities of record `+0x75`/`+0x26` remain partly
 open. The C port computes the full formula from `BattleUnit` fields (`terrain`, staged
 `round_count`, `crit_aux[0]`, `actuators[2]`, `crit_slots`, `heat_pool`). The original upper
 clamp indexes only the outer group index (party slot g) even for the second (enemy) group — a
@@ -2902,11 +2902,12 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > **C port (2026-12-17):** `battle_run_round_staged` implements the 12-pass × 24-unit × 12-stage
 > scan over the `target_table[24][12]` (`0x3800`) cells (bit `0x80` consumed, dead-target cell
 > `0xFF` skip + continue scan, one action per unit/pass, stage `0xB` mech kick/skip via actuator
-> bit 3, `combat_active` = `[0x14A]` pass+epilogue guard, heat once after passes);
-> `battle_run_round` is a legacy wrapper placing each per-unit order at stage 0 so single-shot
-> scripted vectors are unchanged. **Open:** `0x3800` producer/AI targeting C2, first per-pass
-> unit/fog loop (`100E-11D3`), tile-update loop (`0F03-0FF3`), `BP-120`/`round_count` semantics,
-> epilogue `17BB`/`0FAE:0C63` details.
+> bit 3, `combat_active` = `[0x14A]` pass+epilogue guard, heat once after passes); `0FAE:0C63`
+> part 1 target-table cleanup (`cell &= 0x7F`, dead target → `0xFF`, before dissipation) is in
+> `battle_dissipate_heat`; `battle_run_round` is a legacy wrapper placing each per-unit order at
+> stage 0 so single-shot scripted vectors are unchanged. **Open:** `0x3800` producer/AI targeting
+> C2, first movement/fog unit loop (`100E-11D3`, `BP-120`/movement table), tile-update loop
+> (`0F03-0FF3` order rows `0x32C6`), epilogue `17BB`/detail calls, full `0FAE:10A2` weapon picker.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.

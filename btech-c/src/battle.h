@@ -104,8 +104,10 @@ typedef struct {
                             * (TN thresholds 8/13/17/24; dissipation target) */
     u8 heat_pool;          /* per-round heat accumulator ([0x92]/[0x8A]) */
     u8 heat_surge;         /* heat-surge counter ([0xD576], Inferno = 3) */
-    u8 round_count;        /* staged ptrArg04 per-slot pass counter (0..12;
-                            * exact pass semantics OPEN) */
+    u8 round_count;        /* 0FAE:0C63 ptrArg04[slot] = accepted non-zero
+                            * movement count this combat (0..12; original
+                            * first-loop BP-120, incremented at 1465:113F;
+                            * staged until first movement pass is ported) */
     u8 heat_vis;           /* [0x32AE] per-slot byte: TN >>3 (mech) / >>1
                             * (non-mech), tail gate, -4 relief (alias of
                             * 0x55AA/0x5662 OPEN; staged) */
