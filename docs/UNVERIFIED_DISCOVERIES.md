@@ -148,7 +148,10 @@ Attempts to reach combat for a **live** confirmation of the combat segment (see 
   settling at the 50 cap (live chain 2026-12-14: 35 at map entry = 20 + first tick → 50) — the
   walkthrough confirms this: *"Every five minutes or so your account is boosted by fifteen credits as
   your parents send you more allowance."* So the docs' **`NEW_GAME_INIT` = 1500 cr is WRONG**; the real
-  new-game start is 50 cr + allowance ticks while under the cap. (Docs corrected.)
+  new-game start is **20 cr** + allowance ticks (+15) while wealth stays under the **50 cr cap**
+  (observed 35 at map entry after the first tick → 50). (Docs corrected.)
+
+> The live-verified economy model is canonical in [`economy.md`](economy.md).
 - **Combat was not reachable this session**: random encounters did not fire (state array all zero →
   encounter mask unset), and entering the training building was not achieved (world-map `(26,5)` is a
   *local-map* coordinate; the world-map building tile for the training center wasn't located).
