@@ -52,7 +52,7 @@ unless noted (all previously pinned; re-verify by signature).
 | A4 | Damage write + halve hunt | `1465:0BC2` (`sub ES:[BX-14556],CL`, BX=`0x7D`*slot+hitloc); `085B-08FE` loop + 08xx fork | **2026-12-17 static audit (done):** the 08xx halve/absorb fork writes only the 16×0x11 pilot/infantry records (`0xC614+0x11*idx+0x0E/+0x0F`, max 0xC723 < story base 0xC724) and exits to `0CD3`; story writes `0BC2`/`0C59` always use the full `[BP-124]` pool. No reachable halved story write found (listing gap 07EB-084A + live watchpoint sweep optional). |
 | A5 | Crit path | 2D6≥8 gate, aux effect (`aux[7]` 4→0 observed), `0x0D` handling | Separates crit damage from base damage (the srm_crit round conflated them) |
 | A6 | Kill cleanup | `0EC0:0A35` (fog→0, destroyed=1, roster `0xFF` scan, `0x2A0F:0x3800` 0x18×12) | Roster/marker writes byte-exact |
-| A7 | Wrap-up loop | `0728:00C7-018D` (pool = Σ enemy slots 12–15→story 4–7 gated `[0x393C]`; per-location-descending min(need,pool); victory template restore vs elude-skip) | E4's elude finding becomes a gate (restore iff victory) |
+| A7 | Wrap-up loop | `0728:0002` (pool = Σ enemy slots 12–15→story 4–7 gated `[0x393C]`; per-location-descending min(need,pool); structure gated max Tech ≥ 4; crit Tech gates; scrap path) | `battle_wrap_up` faithful port; verified spec in `docs/combat-system.md` §25.6.13 |
 | A8 | Post-fire message path | `1000:521D→5847` (miss `DS:0x3EDE`, hit `0x3EE7`, kill `0x41FC`, 11-arg call, weapon-class cue dispatch) | Message + cue dispatch byte-exact |
 | A9 | TN end-to-end | full `000C` draw census (`07DE→0976→09D9(raw)→0A1F→0A47` + 12C7 tail `19DD` at `1E52`) | **Pins the draw order** — the single most valuable artifact: turns every live round into exact dice |
 

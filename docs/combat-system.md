@@ -3845,7 +3845,7 @@ the real routine at `1000:AC12` (`mov dx,0xF20`; big-endian extended run; `xor e
 | `O9` | **mech stomping a downed pilot/wreck** — a large leg/foot descends over a small figure *(this is the "stomp")* |
 | `O16` | mech **firing twin beams** into an explosion (file is outside the game's `0…0x0F` table) |
 
-**ANMs are a generic animation resource, not a "combat" or "story" subsystem.** The `O0.ANM`–`O16.ANM`
+**ANMs are a generic animation resource, not a "combat" or "story" subsystem.** The `O0.ANM`–`O21.ANM`
 files are 88×88 animations that the top-left (or full) panel displays on demand; the *game logic*
 decides when. They are reused across contexts — building/room interiors, story beats, and combat
 dramatisation — so there is **no separate "combat ANM" vs "story ANM" split**. Treat any individual

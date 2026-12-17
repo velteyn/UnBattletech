@@ -37,7 +37,7 @@
 - `replay_corpus.py check` needs the Unicorn venv (build, `--selftest` 10 OK, `combat_diff.py`
   209/209 re-checked 2026-12-17 on `e22cd23`).
 
-### Story / manual gaps (detail in [`story/story-system.md`](story/story-system.md) §17.11 and §25.6)
+### Story / manual gaps (detail in [`story/story-system.md`](story/story-system.md) §17.11 and [`combat-system.md`](combat-system.md) §25.6)
 - **S3** micro: `C724=='L'` writer proof, `C61B/C61C` consumers + strided alias, `458C` purpose,
   HOSPITAL `SET 05=FA` collision, `0xD310` alias audit, dead `0x1BEE` text.
 - **S4** exact cap-gate branch mapping (needs `_ip`-base resolution).
