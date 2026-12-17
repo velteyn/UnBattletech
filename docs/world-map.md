@@ -160,7 +160,14 @@ Tile index = Y * 64 + X         -> offset within 4096-byte buffer
 
 ### Display Viewport
 
-The game displays an **8x8 tile viewport** (64 tiles) of the world map at a time. The rendering function `fn0800_2A93` reads tile coordinates from three parallel arrays at offsets 0xD4D7 (X) and 0xD517 (Y) within the segment pointed to by `DS:[0x538Ah]`.
+The world map is composed as a **13×12 grid of 16×16 tiles** (216×200 px) by `fn207F_18EF`; see
+[`engine/viewport.md`](engine/viewport.md). `fn0800_2A93` is **not** the base-map renderer: it is
+the **64-entry dynamic marker/object overlay** (combat/story markers) drawn from four arrays in
+the game-state segment `[0x538Ah] = 0x2A0F` (live):
+`D457[64]` marker/tile id, `D4D7[64]` X low 7 bits, `D517[64]` Y low 7 bits, and `D497[64]`
+packed high bits (low nibble = X bits 8–11, high nibble = Y bits 12–15); counter `D557` (word,
+low byte wraps at `>=0x40` back to 0). Descriptor far pointers for the ids live at
+`[0x539E]+0x39FA + id*4` (offset,segment); writer `1F3D:070A` stores to `[0x56FC]+0x39FA`.
 
 ### Save Game Coordinates
 
@@ -191,36 +198,36 @@ The world map data flow is:
 3. **Source copy**: `fn0800_48B7` (at `0x0800:0x48B7`) orchestrates world map initialization:
    - Copies `0x3F00` bytes from segment `0x3092` (save game/game state) to a work area
    - Clears `0x1E78` bytes starting at `0x244B` (the tile buffer area)
-   - Calls `fn0800_1AFD` which copies from `(0x246C:0x42F6)` to `(0x246C:0x244B)`
+   - Calls `fn0800_1AFD` — note: 1AFD is the ANM frame step / CGA frame expansion helper (not a tile-buffer copy; the old attribution here is stale)
 
 4. **Game state overrides**: The tile buffer is then modified based on:
    - **Visibility** (`0xCB0C` bitmask in segment `[0x538Ah]`) -- explored/unexplored areas differ
    - **Story progression** -- buildings change (e.g., Citadel destruction in MAP11)
    - **Encounter placement** -- `fn183B_27C9` writes to the 0xD457/0xD497/0xD4D7/0xD517 arrays
 
-5. **Rendering pipe**: `fn0800_051B` (called on every frame from main loop) calls `fn0800_2A93` which reads the tile buffer and renders it to screen.
+5. **Rendering pipe**: `fn0800_051B` calls `fn0800_2A93` for the 64-entry marker overlay and also paints the unit-slot descriptors; the **base map** is composed by `207F:18EF` into the VRAM composition page (`AC00`/staging) and committed by `1F3D:06C3`.
 
 ### Key Functions
 
 | Function | Address | Role |
 |---|---|---|
-| `fn0800_2A93` | `0800:2A93` | World map tile renderer -- reads 64 tiles, positions them on screen |
-| `fn0800_1AFD` | `0800:1AFD` | Copies tile data from source buffer to display buffer |
+| `fn0800_2A93` | `0800:2A93` | **64-entry marker/object overlay painter** (not base map); culls/relocates D457/D497/D4D7/D517 entries, animates 0x7C–0x7F, calls 0377 (AC00) or 28EB (staging) |
+| `fn0800_1AFD` | `0800:1AFD` | ANM frame step / CGA frame expansion helper (`23EC` decode → `0163`→`246C:336B` on w4FBA=0); not a world-map tile copy |
 | `fn0800_48B7` | `0800:48B7` | State machine init -- clears buffer, sets up source pointers |
 | `fn0800_051B` | `0800:051B` | Main unit processing -- calls tile renderer, initializes unit data |
 | `fn183B_27C9` | `183B:27C9` | Writes to tile data arrays (0xD457, 0xD497, 0xD4D7, 0xD517) |
 | `fn207F:28EB` | `207F:28EB` | Tile blit to framebuffer |
-| `fn207F:23EC` | `207F:23EC` | Block memory copy (used by fn0800_1AFD) |
+| `fn207F:23EC` | `207F:23EC` | XOR-delta/ANM frame decoder into ES:DI (returns length; used by 0800:1AFD) |
 
 ### Array Layout (segment pointed by `DS:[0x538Ah]`)
 
 | Offset | Size | Content |
 |---|---|---|
-| `0xD457` | 64 | Per-viewport-tile data (tile IDs, packed with flags) |
-| `0xD497` | 64 | Packed position/screen X data (viewport tile X + cursor offset) |
-| `0xD4D7` | 64 | Y-component of world coordinates per tile |
-| `0xD517` | 64 | X-component of world coordinates per tile |
-| `0xD557` | 2 | Pointer/counter into the above arrays (next slot index) |
+| `0xD457` | 64 | Marker/tile id (0x7C/0x7E/0x7F/0x80/0x81/dynamic; bit0 toggled for animated 0x7C–0x7F) |
+| `0xD497` | 64 | Packed high bits: low nibble = X bits 8–11, high nibble = Y bits 12–15 (written as high byte of wordA\|wordB) |
+| `0xD4D7` | 64 | X low 7 bits (`wordA & 0x7F`) |
+| `0xD517` | 64 | Y low 7 bits (`wordB & 0x7F`) |
+| `0xD557` | 2 | Next-slot counter (word increment; only low byte compared/written; wraps to 0 after 0x3F → 0x40) |
 | `0xCB0C` | 2048 | Visibility bitmask (128x128 bit-packed?) |
 
 ---
@@ -434,8 +441,8 @@ Legend: ~=Water  ░=Light  ▒=Medium  ▓=Dark  █=City  ═=Road  ║=Wall  
 6. **The 14 local maps (MAP1-14) overlay the world map** - each is a separate 64x64 or 32x32 tile grid inside an MTP file, loaded when entering that location
 7. **Visibility is 128x128 bit-packed** - 2x2 visibility bits per world map tile, persisted in save files
 8. **Coordinates use 16-bit world-space values** - cursor formula `(wA44B & 0x7F) >> 1` extracts 0-63 tile coordinates
-9. **Three parallel arrays** at `(DS:[0x538Ah]):0xD457/0xD497/0xD4D7/0xD517` govern the 64-tile viewport display
-10. **fn0800_2A93 is the world map renderer** - called each frame when `bD310 != 0` (world map active flag)
+9. **Four parallel arrays** at `(DS:[0x538Ah]):0xD457/D497/D4D7/D517` govern the 64-entry **dynamic marker/object overlay** (combat/story markers), not the base map
+10. **fn0800_2A93 renders that marker overlay**; the base map is composed by `207F:18EF` into four VRAM planes (see `engine/viewport.md`)
 
 For reconstruction in Godot: replicate the 64x64 tile grid as a `TileMap` (or 2D array), load MAP.ICN tiles as atlas/subresources, implement the same cursor-to-tile coordinate mapping, and add the visibility 2D bit-grid as a Fog of War layer.
 

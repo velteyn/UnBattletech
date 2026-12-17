@@ -747,23 +747,44 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
 - **Second `0163` caller = `0800:1AFD`** (CGA ANM-frame decode → `246C:336B`,
   DL=0x16, CX=0x790; source from `23EC` decoded frame; called from `0800:48B7`
   and `11B8:16B2`), not map-entry border assembly.
-- **64-entry map object/marker layer (`0800:2A93`).** Table in game state
-  `0x2A0F`: `D457[64]` tile/entry id, `D497[64]` packed flag/high byte,
-  `D4D7[64]` and `D517[64]` low-7-bit coordinate/arg bytes; index counter
-  `D557`. `183B:27C9(tile, wordA, wordB)` appends entries and its live call
-  sites use ids `0x7C`, `0x7E`, `0x7F`, `0x80/0x81` and a dynamic id
-  (`1AE8:3268`), for unit/combat markers; also called from story/`1631:1A50`.
-  New-game init clears all 64 (`0800:4F8F`); room/encounter transitions clear
-  entries with tile `&0x7E==0x7C` (`1CD3:01FC/10EF`). `2A93` runs per spin,
-  culls relative to cursor, toggles bit 0 for ids `0x7C–0x7F`, looks up paint
-  descriptor `[0x539E]+0x39FA` (selector `[0x539E]=0x2A0F` live; 4 B/entry:
-  far_ptr offset + segment), and paints: adapter 2 →
-  `0377(dst 0,AC00, srcOff/srcSeg, x<<3, y<<3)`; other adapters →
-  `28EB(..., dst 246C:244B)`. Live descriptor examples: ids `0x7C/0x7D` →
-  `4859:2FB8/302E` (header `00 0D 02 00`), `0x7E/0x7F` → `4859:30A4/30CA`
-  (header `00 07 01 00`). Live on the peaceful world map all 64 entries read
-  zero — this is the combat/story marker overlay, not the base map (table
-  descriptors are populated regardless).
+- **64-entry map object/marker layer (`0800:2A93`).** Verified 2026-12-17
+  (static + live): table in game state `0x2A0F`:
+  - `D457[64]` marker/tile id;
+  - `D4D7[64]` = X low 7 bits (`wordA & 0x7F`), `D517[64]` = Y low 7 bits
+    (`wordB & 0x7F`);
+  - `D497[64]` = high byte of `wordA | wordB`, interpreted by 2A93 as low nibble =
+    X bits 8–11, high nibble = Y bits 12–15 (thus X/Y high/flag bits);
+  - `D557` = word slot counter, incremented after reads; only the low byte is
+    compared to 0x3F and wrapped to 0 (`AH=0`).
+  `183B:27C9(id, wordA, wordB)` appends at `D557`, writing D517 at the old
+  index; call sites verified: `183B:0989` (0x7E), `183B:0B11` (0x80/0x81 by
+  D55E<1), `183B:0BCA` (0x7E), `183B:0C01` (0x7E), `1631:1A50` (0x7E),
+  `1AE8:0B18` (0x7F), `1AE8:1B7F` (0x7E), `1AE8:1C6E` (0x80/0x81 by D55E<1,
+  dynamic id — **not 1AE8:3268**), `1AE8:1EA7` (0x7C). Contexts are removal/
+  death/hit markers (0x7E/0x80/0x81 at unit positions immediately before
+  slot invalidation; 0x7C offset from unit by (−1,0)/(0,−1)). `183B:27C9`
+  itself performs no validity/status writes. 0x7C↔0x7D and 0x7E↔0x7F are frame
+  pairs (2A93 toggles bit 0); the doc mapping Fire/Impact/Wreck is inferred.
+  `1CD3` case 0x03 and case 0x23 clear entries with `(D457&0x7E)==0x7C`
+  (case 0x23 additionally requires D497==0x8A); new-game `0800:4F8F` clears
+  D497/D4D7/D517 and D557=0 but **not D457** (quirk: ids remain).
+  `2A93` computes `relX = X − A44B + 0x1A`, `relY = Y − A44D + 0x0C`, applies
+  two unsigned window tests (`relX` in 0x8D..0xA7, `relY` in 0xF080..0x0F98)
+  and off-screen tests when high nibbles match cursor high byte; then masks X/Y
+  to 0x7F and paints via descriptor `[0x539E]+0x39FA + id*4` (offset word +
+  segment word; reader selector live 0x2A0F; writer `1F3D:070A` stores to
+  `[0x56FC]+0x39FA` and allocates the sprite via `1F3D:05BC`→heap INT21 48h).
+  Adapter 2 → `0377(dst 0:AC00, src descriptor, x<<3, y<<3)`; others →
+  `28EB(..., dst 246C:244B)`. `0377` header parse: skip byte0, `lodsw` at +1
+  gives `rows-1` low and `columns` high; data at +4; live ids 0x7C/0x7D
+  → `4859:2FB8/302E` header `00 0D 02 00` = 14 rows ×2 byte-columns (16 px),
+  0x7E/0x7F → `4859:30A4/30CA` `00 07 01 00` = 8 rows ×1 column (8 px).
+  `0800:051B` before 2A93 checks `[538A]:D346==0`, then after 2A93 clears
+  `406A[0..0xB]`, paints 8 party + 8 enemy + 4 mech descriptors from unit-story
+  tables via 0377/28EB, repositions 8 units (`191B`, 400C/403E, 4072=1), loads
+  4 mech positions from `D724`, optional 4 fade descriptors from `0xD13` when
+  `[398E]≠0`, and restores cursor. Live peaceful map has all 64 entries zero
+  (descriptor table populated regardless).
 
 ### Stats / status screen — two views, not one (`fn0800_3D40` + `fn0DAB_1467`/`1AFE`)
 

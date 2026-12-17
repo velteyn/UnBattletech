@@ -268,7 +268,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x5364` | ! | `t5364` | Weapon/data pointer |
 | `0x5378` | ! | `t5378` | Weapon/data pointer |
 | `0x537A` | ! | `t537A` | Weapon/data pointer |
-| `0x538A` | 2 | `ptr538A` | **Pointer to world map viewport segment** (contains array data at D457, D497, D4D7, D517) |
+| `0x538A` | 2 | `ptr538A` | **Game-state segment selector** (live `0x2A0F`; contains marker arrays D457/D497/D4D7/D517 at +0xD…, visibility CB0C, etc.) |
 | `0x53C2` | 2 | `ptr53C2` | **ANM decode workspace segment** (`+0x64`/`+0x66` = ANM source far pointer) |
 | `0x53C4` | 2 | `ptr53C4` | ANM player state (`+0xE48A` = frame-loop stop flag) |
 | `0x53C6` | 2 | `ptr53C6` | **Pointer to world map tile buffer segment** (resolves dynamically); also read as `+0x42C3` ANM stop flag |
@@ -325,7 +325,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x56F6` | 2 | `t56F6` | Combat data |
 | `0x56F8` | 2 | `t56F8` | Combat data |
 | `0x56FA` | 2 | `t56FA` | Combat data |
-| `0x56FC` | 2 | `ptr56FC` | Combat data pointer |
+| `0x56FC` | 2 | `ptr56FC` | Runtime descriptor-table writer selector for `1F3D:070A` (`+0x39FA + id*4` far ptr); reader is `[0x539E]` (live 0x2A0F); identity live-unverified |
 | `0x56FE` | 2 | `t56FE` | Combat data |
 | `0x5700` | 2 | `t5700` | Combat data |
 | `0x5702` | 2 | `t5702` | Combat data |
@@ -376,11 +376,11 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 |----------|-----:|-------------|
 | `246C:244B` (linear 0x26B0B) | 4096 | **World Map Tile Buffer** (64×64 grid, 1 byte/tile ID) |
 | `246C:42F6` | 4096 | **World Map Source Template** (base terrain, copied to 244B at init) |
-| `DS:[ptr538A]:D457` | 64 | Viewport tile data array (tile IDs + packed flags) |
-| `DS:[ptr538A]:D497` | 64 | Viewport packed screen X data |
-| `DS:[ptr538A]:D4D7` | 64 | Viewport Y world coordinates |
-| `DS:[ptr538A]:D517` | 64 | Viewport X world coordinates |
-| `DS:[ptr538A]:D557` | 2 | Viewport next slot index |
+| `0x2A0F:D457` | 64 | Marker/tile id array (0x7C/0x7E/0x7F/0x80/0x81/dynamic; bit0 toggles 0x7C–0x7F animated) |
+| `0x2A0F:D497` | 64 | Packed high bits: low nibble = X bits 8–11, high nibble = Y bits 12–15 (27C9 stores high byte of wordA\|wordB) |
+| `0x2A0F:D4D7` | 64 | Marker X low 7 bits (not Y) |
+| `0x2A0F:D517` | 64 | Marker Y low 7 bits (not X) |
+| `0x2A0F:D557` | 2 | Marker slot counter (word increment; low byte compared/written; wraps at >=0x40 to 0) |
 | `DS:[ptr538A]:CB0C` | 2048 | **World Map Visibility bitmask** (128×128 bit-packed) |
 
 ### 12. TILE PROPERTIES

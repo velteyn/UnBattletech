@@ -1375,11 +1375,11 @@ MaxStructure `+0x61..+0x68`. Ammo/heat-sink/walk/jump offsets remain unverified.
 
 | Symbol | Size | Description |
 |--------|------|-------------|
-| `aD457` | 64 | Combatant status/type per slot |
-| `aD497` | 65 | ID or team flags |
-| `aD4D7` | 65 | Initial positions/movement state |
-| `aD517` | 65 | Target coordinates or target ID |
-| `tD557` | 1 | Combatant iteration index |
+| `aD457` | 64 | Marker/tile id (0x7C/0x7E/0x7F/0x80/0x81/dynamic; bit0 toggles for 0x7C–0x7F animation) |
+| `aD497` | 64 | Packed high bits: low nibble = X bits 8–11, high nibble = Y bits 12–15 (183B:27C9 stores high byte of wordA\|wordB) |
+| `aD4D7` | 64 | X low 7 bits (`wordA & 0x7F`) |
+| `aD517` | 64 | Y low 7 bits (`wordB & 0x7F`) |
+| `tD557` | 2 | Next-slot counter (word increment; low byte compared/written; wraps to 0 after 0x3F) |
 
 #### To-Hit Target Number
 
@@ -3763,7 +3763,7 @@ hit "blink" is the `19EF:18EF` direct-pixel sparkle plus the MECHSHAP fire sprit
 | `0x80`/`0x81` | **Locust_Wreck** / **Commando_Wreck** | destroyed mechs |
 
 **Registration (setup):** `18AD:070A` = *Extract_Sprites_From_MECHSHAP(id, x, y, w, h)* decodes one
-sprite from `MECHSHAP.CMP` into the runtime sprite table `[0x56FC]:0x39FA + id*4` (pointer + pitch).
+sprite from `MECHSHAP.CMP` into the runtime descriptor table `[0x56FC]:0x39FA + id*4` (4-byte far pointer: offset word + segment word to a heap-allocated decoded sprite; header byte+1=rows-1, byte+2=columns; readers use `[0x539E]`; live `[0x539E]=0x2A0F`).
 Called in loops during game setup (`0697:040B`…, duplicated verbatim in segment `0D27:040B`), which
 loads `MECHSHAP.CMP` into `3092:0x4614` first.
 
