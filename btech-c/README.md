@@ -45,7 +45,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `6a41a0`, 17 draws, armor idx0 20→18 / idx4 20→15). OPEN: AI
       targeting (C2), crit-flag equipment `0x80` marking (only the 2D6 roll
       is modeled), halve (A4), wrap-up detail (A6/A7), tail-gate scratch /
-      `tn_scratch` sources, MaxStructure loading, per-round sequencing.
+      `tn_scratch` sources, per-round sequencing. MaxStructure[8] is loaded
+      from story +0x61 and restored from `max_structure` on victory
+      (scaffold; the original 0728 pool distribution remains A7).
 - [ ] Ring 6 — sound (trivial beeps last, per project policy).
 
 ## Build & run

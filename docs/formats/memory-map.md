@@ -477,6 +477,14 @@ The save file binary (no extension) has this layout:
 
 ### Mech Data Format (125 bytes each, stride 0x7D)
 
+> **Offset correction (live-verified 2026-12-17, GAME5 slots + wrap-up `0728:013E`/`020A`):**
+> `CurrentArmour` = **`+0x11..+0x1B`** and `CurrentStructure` = **`+0x1C..+0x23`**;
+> `MaxArmour` = **`+0x56..+0x60`** and `MaxStructure` = **`+0x61..+0x68`** (wrap-up reads the
+> max byte at record `0x45+loc`). The stale `+0x58`/`+0x63` rows below, the overlapping
+> critical-slot rows, and the §11 `+0x63`/`+0x6E` table are wrong. The remaining field offsets
+> (ammo, heat sinks, walk/jump, actuators beyond `+0x24`) are still under audit — treat as
+> unverified.
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | +0x00 | 16 | Name | Mech name (ASCIIZ, null-padded) |
@@ -496,10 +504,10 @@ The save file binary (no extension) has this layout:
 | +0x53 | 2 | Critical_R_Leg[2] | Right leg criticals |
 | +0x55 | 2 | Critical_C_Torso[2] | Center torso criticals |
 | +0x57 | 1 | Critical_Head | Head criticals |
-| +0x58 | 11 | MaxArmour[11] | Maximum armour (template) |
-| +0x63 | 8 | MaxStructure[8] | Maximum structure (template) |
-| +0x6B | 4 | MaxActuators[4] | Maximum actuators (template) |
-| +0x6F | 10 | MaxAmmo[10] | Maximum ammo (template) |
+| +0x56 | 11 | MaxArmour[11] | Maximum armour (template; **live-verified `+0x56..+0x60`**) |
+| +0x61 | 8 | MaxStructure[8] | Maximum structure (template; **live-verified `+0x61..+0x68`**) |
+| +0x6B | 4 | MaxActuators[4] | Maximum actuators (template; offset unverified) |
+| +0x6F | 10 | MaxAmmo[10] | Maximum ammo (template; offset unverified) |
 | +0x79 | 4 | Unknown[4] | Unknown/padding |
 
 ## Reko Code Sub-Segments (within segment 0x0000)
@@ -1191,23 +1199,21 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 
 ### Mech Data Layout (125 bytes, within story slot array)
 
+> **Offset correction (live-verified 2026-12-17):** `CurrentArmour` is `+0x11..+0x1B`,
+> `CurrentStructure` `+0x1C..+0x23`, `MaxArmour` `+0x56..+0x60`, `MaxStructure`
+> `+0x61..+0x68` (see the Mech Data Format table above; the old `+0x0F/+0x10/+0x1B/+0x63/+0x6E`
+> rows in this table were off by one/0x0B and are superseded).
+
 | Offset Range | Field | Type | Size |
 |-------------|-------|------|------|
 | `+0x00` | Name | char[] | 15 |
-| `+0x0F` | Tonnage | uint8 | 1 |
-| `+0x10` | CurrentArmour | uint8[] | 11 |
-| `+0x1B` | CurrentStructure | uint8[] | 8 |
-| `+0x23` | CurrentActuators | uint8[] | 4 |
-| `+0x27` | EngineHeatSinks | uint8 | 1 |
-| `+0x28` | CurrentAmmo | uint8[] | 10 |
-| `+0x32` | WalkMove | uint8 | 1 |
-| `+0x33` | JumpMove | uint8 | 1 |
-| `+0x34` | CritSlotData | uint8[] | 47 |
-| `+0x63` | MaxArmour | uint8[] | 11 |
-| `+0x6E` | MaxStructure | uint8[] | 8 |
-| `+0x76` | MaxActuators | uint8[] | 4 |
-| `+0x7A` | MaxAmmo | uint8[] | 10 |
-| `+0x7C` | Unknown | uint8[] | 4 |
+| `+0x10` | Tonnage | uint8 | 1 |
+| `+0x11` | CurrentArmour | uint8[] | 11 |
+| `+0x1C` | CurrentStructure | uint8[] | 8 |
+| `+0x24` | CurrentActuators | uint8[] | 4 |
+| `+0x56` | MaxArmour | uint8[] | 11 |
+| `+0x61` | MaxStructure | uint8[] | 8 |
+| `+0x69` | MaxActuators/MaxAmmo/Unknown — **layout not re-audited** | — | 0x14 |
 
 ---
 

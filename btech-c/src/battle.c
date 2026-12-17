@@ -68,6 +68,7 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     memcpy(u->armor, armor, BATTLE_LOCS);
     memcpy(u->maxarmor, maxarmor, BATTLE_LOCS);
     memset(u->structure, BATTLE_DEFAULT_STRUCTURE, BATTLE_STRUCT);
+    memset(u->max_structure, BATTLE_DEFAULT_STRUCTURE, BATTLE_STRUCT);
     u->tonnage = BATTLE_DEFAULT_TONNAGE;
     u->x = x;
     u->y = y;
@@ -128,6 +129,7 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         memcpy(u->armor, sl + 0x11, BATTLE_LOCS);
         memcpy(u->maxarmor, sl + 0x56, BATTLE_LOCS);
         memcpy(u->structure, sl + 0x1C, BATTLE_STRUCT);
+        memcpy(u->max_structure, sl + 0x61, BATTLE_STRUCT);
         u->tonnage = sl[0x10];
         u->x = 0;
         u->y = 0;
@@ -535,8 +537,10 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome)
         return; /* proven live E4: elude skips wrap-up entirely */
     for (i = 0; i < BATTLE_UNITS; i++) {
         BattleUnit *u = &b->units[i];
-        if (u->alive)
+        if (u->alive) {
             memcpy(u->armor, u->maxarmor, BATTLE_LOCS);
+            memcpy(u->structure, u->max_structure, BATTLE_STRUCT);
+        }
     }
 }
 
@@ -707,12 +711,17 @@ static int battle_selftest_elude(void)
         { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
     battle_init(&b);
     battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM, MAX, 0, 0);
+    memset(b.units[0].structure, 3, BATTLE_STRUCT);
     battle_wrap_up(&b, OUTCOME_ELUDE);
     if (memcmp(b.units[0].armor, ARM, BATTLE_LOCS) != 0)
         return bbad("elude skips wrap-up");
+    if (b.units[0].structure[0] != 3)
+        return bbad("elude skips structure wrap-up");
     battle_wrap_up(&b, OUTCOME_VICTORY);
     if (memcmp(b.units[0].armor, MAX, BATTLE_LOCS) != 0)
         return bbad("victory restores from max");
+    if (b.units[0].structure[0] != BATTLE_DEFAULT_STRUCTURE)
+        return bbad("victory restores structure from max");
     return 0;
 }
 
@@ -740,6 +749,8 @@ static int battle_selftest_setup_move_kill(void)
                BATTLE_LOCS);
         memset(story + (size_t)i * BATTLE_STORY_STRIDE + 0x1C, 12,
                BATTLE_STRUCT);
+        memset(story + (size_t)i * BATTLE_STORY_STRIDE + 0x61, 14,
+               BATTLE_STRUCT);
         story[i * BATTLE_STORY_STRIDE + 0x10] = 55;
     }
     battle_setup_story(&b, story, BATTLE_STORY_STRIDE);
@@ -755,6 +766,9 @@ static int battle_selftest_setup_move_kill(void)
         return bbad("setup armor copy");
     if (b.units[0].structure[7] != 12 || b.units[13].structure[0] != 12)
         return bbad("setup structure copy");
+    if (b.units[0].max_structure[7] != 14 ||
+        b.units[13].max_structure[0] != 14)
+        return bbad("setup max structure copy");
     if (b.units[0].tonnage != 55 || b.units[13].tonnage != 55)
         return bbad("setup tonnage copy");
     /* Movement: MOVE steps one 8-dir tile toward nearest enemy. */

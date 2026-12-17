@@ -75,8 +75,10 @@ typedef enum {
 
 /* One combat unit. armor index 0..10 = story +0x11..+0x1B (current);
  * maxarmor = story +0x56..+0x60 (max template); structure[0..7] =
- * story +0x1C..+0x23 (CurrentStructure[8]); tonnage = story +0x10 (the
- * kick divisor source, 1000:4F10-4F55). See memory-map §33.1 / §Mech Data. */
+ * story +0x1C..+0x23 (CurrentStructure[8]); max_structure = story
+ * +0x61..+0x68 (MaxStructure[8], live-verified; wrap-up 0728:020A reads
+ * mech-record +0x45+loc); tonnage = story +0x10 (the kick divisor source,
+ * 1000:4F10-4F55). See memory-map §33.1 / §Mech Data. */
 typedef struct {
     int slot;              /* 0..23 */
     u8 side;               /* BattleSide */
@@ -85,6 +87,7 @@ typedef struct {
     u8 armor[BATTLE_LOCS];
     u8 maxarmor[BATTLE_LOCS];
     u8 structure[BATTLE_STRUCT]; /* CurrentStructure[8], story +0x1C..+0x23 */
+    u8 max_structure[BATTLE_STRUCT]; /* MaxStructure[8], story +0x61..+0x68 */
     u8 tonnage;            /* story +0x10; kick damage pool = tonnage / 5 */
     int x, y;              /* map tile (staged by caller) */
     int alive;             /* 1 in battle, 0 dead/empty */
@@ -205,11 +208,11 @@ int battle_infantry_record_index(int slot);
  * 12-15 (enemy mechs) per the verified combat->story map (memory-map §3 /
  * combat-system §22: combat 12->story 4, 13->5). Occupied = story[0] not
  * 0x00/0xFF (status-byte offset assumed 0 — open). armor = story+0x11
- * (current), max = story+0x56 (template), structure = story+0x1C..
- * +0x23, tonnage = story+0x10; kind defaults MECH, x/y zeroed (caller
- * stages positions), TN fields zeroed, link 0x11/base 0x11/fallback 0x15
- * (corpus defaults). Original: encounter staging around 0728:0F10+ (C1
- * open). */
+ * (current), maxarmor = story+0x56 (template), structure = story+0x1C..
+ * +0x23, max_structure = story+0x61..+0x68, tonnage = story+0x10; kind
+ * defaults MECH, x/y zeroed (caller stages positions), TN fields zeroed,
+ * link 0x11/base 0x11/fallback 0x15 (corpus defaults). Original:
+ * encounter staging around 0728:0F10+ (C1 open). */
 void battle_setup_story(BattleState *b, const u8 *story, size_t stride);
 
 /* Nearest alive enemy unit slot, or -1. Manhattan distance. */
@@ -280,9 +283,9 @@ void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
  * so the round driver mirrors the original phase shape. */
 void battle_dissipate_heat(BattleState *b);
 
-/* Wrap-up. Victory: restore every alive unit's armor from maxarmor
- * (template restore; the original 0728 pool/min-need loop, A7, is OPEN —
- * scaffold restores directly). Elude: NO-OP, proven live E4 (post-elude
+/* Wrap-up. Victory restores alive units' armor and structure from
+ * maxarmor/max_structure (scaffold; the original 0728 pool/min-need
+ * distribution, A7, is OPEN). Elude: NO-OP, proven live E4 (post-elude
  * story armor identical to pre-elude). No auto-detection (open). */
 void battle_wrap_up(BattleState *b, BattleOutcome outcome);
 

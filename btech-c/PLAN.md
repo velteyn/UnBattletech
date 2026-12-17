@@ -17,7 +17,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 | Rings 0–3 (loop, timer/economy, RLE, border dispatch, 1CB8, 24D7, 0163 XLAT) | done | `--selftest` green incl. live vectors + perturbations |
 | `tools/playtest/corpus/shots-v1.json` | 209 records | `replay_corpus.py check` + `combat_diff.py` green (209/209), negative controls green |
 | Ring 5 combat (DG order + 0x80 exit + tail/kick + target-class dispatch; v3 transfer loop/crit hooks/Path A pre-roll pool + flags&0x7F repeated infantry passes; dr1 round replays exact, 17 draws) | done 2026-12-14; v3 model 2026-12-16 | `./build/btech-c --selftest` green (V1-V10 + perturbations) + `replay_corpus`/`combat_diff` 209/209 |
-| Ring 5c combat model v3 (open items) | partial: crit equipment `0x80` marking, halve A4, AI C2, MaxStructure, per-round sequencing, tail scratch/`tn_scratch` sources | marked OPEN in `README.md` + `src/battle.h`; no fitting to corpus |
+| Ring 5c combat model v3 (open items) | partial: crit equipment `0x80` marking, halve A4, AI C2, wrap-up pool A7, per-round sequencing, tail scratch/`tn_scratch` sources; MaxStructure loaded + victory structure restore scaffolded | marked OPEN in `README.md` + `src/battle.h`; no fitting to corpus |
 | Ring 5a combat core (rng/die/2d6/hitloc/kick/cluster/damage/TN/weapons+skew) | done | `--shot` CLI + `combat_diff.py` 72/72 |
 | Open T3 items (carried, not blocking) | halve trigger (sar/08xx scratch-side hypothesis); draw-order pinning; slot-swap timing; phantom hits D3; E5 per-shot refuted→per-battle | recorded in corpus notes + `docs/WIP.md` |
 

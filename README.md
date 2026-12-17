@@ -57,7 +57,8 @@ interpreter library.
 **Open items (tracked in [`btech-c/README.md`](btech-c/README.md) and [`docs/WIP.md`](docs/WIP.md)):**
 - Ring 4 BLD library is not yet wired into the full interactive game loop.
 - AI targeting (C2), crit equipment `0x80` marking, halve trigger (A4), wrap-up detail (A6/A7),
-  tail-gate scratch/`tn_scratch` sources, `MaxStructure` loading, per-round sequencing.
+  tail-gate scratch/`tn_scratch` sources, per-round sequencing. (MaxStructure loading and a
+  scaffold victory structure restore are done; the original 0728 pool distribution is A7.)
 - End-to-end story/shop/save round-trip playthrough validation; Ring 6 sound.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
@@ -90,7 +91,7 @@ behaviour as the spec.
 
 1. **Finish the C loop.** Wire the verified BLD interpreter into the full loop, then close the
    Ring 5c open items listed above (AI C2, per-round sequencing, halve A4, wrap-up A6/A7,
-   `MaxStructure`, `0x80` marking, tail scratch sources).
+   `0x80` marking, tail scratch sources).
 2. **End-to-end differential validation.** Scripted scenarios across loop + BLD + combat +
    economy/shops + saves are the remaining keystone before claiming a faithful port.
 3. **Viewport model.** The composition/push-pop model is still incomplete (`docs/engine/viewport.md`).
