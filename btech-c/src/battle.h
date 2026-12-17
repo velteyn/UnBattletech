@@ -98,7 +98,14 @@ typedef struct {
     u8 action;             /* TN action code (CombatManager ActionCode) */
     u8 skill;              /* TN skill index ([0x5656] via combat.h) */
     u8 terrain;            /* TN terrain addend ([0x5654]+1) */
-    u8 heat;               /* TN heat pool (model open; dissipate is no-op) */
+    u8 heat;               /* heat penalty byte: [0x6E] party/[0x66] enemy
+                            * (TN thresholds 8/13/17/24; dissipation target) */
+    u8 heat_pool;          /* per-round heat accumulator ([0x92]/[0x8A]) */
+    u8 heat_surge;         /* heat-surge counter ([0xD576], Inferno = 3) */
+    s16 heat_extra;        /* staged end-of-round wLoc06 addend (source OPEN;
+                            * terrain/stack/record-0x75 term unmodeled) */
+    u8 heat_vis;           /* staged [0x32AE] visibility flag for -4 relief */
+    u8 heat_range;         /* staged [0x3750] range byte (-4 if < 0x10) */
     u8 story_byte;         /* TN story bit ([0xC79B] nonzero -> +2) */
     u8 link;               /* hitloc link byte (defender-staged; source open) */
     u8 link_base;          /* link table base ([BP-96]; corpus: 0x11) */
@@ -285,8 +292,11 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
  * writes + destroyed markers, A6) remains OPEN. */
 void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
 
-/* Heat dissipation: NO-OP. Heat pools/model are OPEN (C2); the hook exists
- * so the round driver mirrors the original phase shape. */
+/* Heat dissipation: end-of-round per story slot (0-3 party / 4-7 enemy):
+ * penalty += heat_pool + staged heat_extra; surge +6/decrement; -4 relief
+ * iff heat_vis != 0 && heat_range < 0x10; clamps 0..0x1E (upper clamp
+ * quirk: original indexes outer party slot g only); pool cleared. The
+ * wLoc06 extra term source is OPEN (staged in heat_extra). */
 void battle_dissipate_heat(BattleState *b);
 
 /* Wrap-up. Victory restores alive units' armor and structure from

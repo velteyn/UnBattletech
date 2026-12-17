@@ -83,6 +83,11 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     u->skill = 0;
     u->terrain = 0;
     u->heat = 0;
+    u->heat_pool = 0;
+    u->heat_surge = 0;
+    u->heat_extra = 0;
+    u->heat_vis = 0;
+    u->heat_range = 0;
     u->story_byte = 0;
     u->link = 0x11;
     u->link_base = 0x11;
@@ -147,6 +152,11 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->skill = 0;
         u->terrain = 0;
         u->heat = 0;
+        u->heat_pool = 0;
+        u->heat_surge = 0;
+        u->heat_extra = 0;
+        u->heat_vis = 0;
+        u->heat_range = 0;
         u->story_byte = 0;
         u->link = 0x11;
         u->link_base = 0x11;
@@ -606,6 +616,12 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                                         a->skill, a->terrain, a->heat,
                                         a->story_byte, (u8)attacker, 0,
                                         0) + a->tn_scratch);
+    /* Weapon heat generation (1465:0330-03F6): every shot by a mech slot
+     * (party 0-3 / enemy 12-15) adds weapon record +0x0D & 0x0F to the
+     * unit's pool; slots 4-11/16-23 generate no heat. TN above uses the
+     * current penalty, not the freshly added pool. */
+    if (attacker < 4 || (attacker >= 12 && attacker < 16))
+        a->heat_pool = (u8)(a->heat_pool + (w->heat & 0x0F));
     /* Dispatch is by TARGET slot class (memory-map §33.1 step 2): mech
      * targets 0-3/12-15 -> Path B; infantry targets 4-11/16-23 -> Path A. */
     s.path_b = battle_is_mech_slot(target);
@@ -718,8 +734,40 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
 
 void battle_dissipate_heat(BattleState *b)
 {
-    /* NO-OP: heat pools/model open (C2). Phase shape only. */
-    (void)b;
+    int g, gi;
+    if (!b)
+        return;
+    /* End-of-round dissipation (0FAE:0C63; file 0x11...): per story slot
+     * (party 0-3 -> units 0-3; enemy 4-7 -> units 12-15) it adds the
+     * weapon-heat pool (0x92..0x99) + staged wLoc06 term (heat_extra) into
+     * the penalty (0x6E..0x75), clears the pool, applies the 0xD576 surge
+     * (+6, counter--), the -4 relief when visibility != 0 and range < 0x10,
+     * and clamps 0..0x1E. The original wLoc06 term (terrain + stack input +
+     * 5*record[+0x75] - record[+0x26] - count(0x22 crit bytes)) is staged
+     * in heat_extra; source/tables still OPEN. Upper clamp indexes only
+     * the outer group (party slot g) in the original — replicated. */
+    for (g = 0; g < 4; g++) {
+        for (gi = 0; gi < 2; gi++) {
+            int s = g + (gi ? 4 : 0);
+            BattleUnit *u = &b->units[(s < 4) ? s : 12 + (s - 4)];
+            s16 total;
+            if (!u->alive)
+                continue;
+            total = (s16)(u->heat_extra + (s16)(s8)u->heat_pool);
+            u->heat = (u8)(u->heat + (u8)total);
+            if (u->heat_surge != 0) {
+                u->heat = (u8)(u->heat + 6);
+                u->heat_surge--;
+            }
+            if ((s8)u->heat_vis != 0 && u->heat_range < 0x10)
+                u->heat = (u8)(u->heat - 4);
+            if ((s8)u->heat < 0)
+                u->heat = 0;
+            if (b->units[g].heat > 0x1E)
+                b->units[g].heat = 0x1E;
+            u->heat_pool = 0;
+        }
+    }
 }
 
 void battle_wrap_up(BattleState *b, BattleOutcome outcome)
@@ -1991,6 +2039,96 @@ static int battle_selftest_v11_crit(void)
     return 0;
 }
 
+/* (V12) Heat generation + end-of-round dissipation (0FAE:0C63):
+ *   weapon heat adds to party 0-3 / enemy 12-15 pools only;
+ *   dissipation: penalty += pool + staged extra; surge +6/decrement;
+ *   -4 relief iff vis != 0 && range < 0x10; lower clamp 0; original
+ *   upper clamp quirk indexes only party slot g (enemy stays >0x1E);
+ *   pool cleared. HARNESS. */
+static int battle_selftest_v12_heat(void)
+{
+    BattleState b;
+    BattleShot s;
+    u8 rng[3];
+    u8 wh = (u8)(combat_weapons[0x10].heat & 0x0F);
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    if (wh == 0)
+        return bbad("v12 weapon heat fixture");
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 4, SIDE_PARTY, KIND_HUMAN, "HUMAN", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
+    b.units[0].terrain = 0xFF;
+    b.units[12].terrain = 0xFF;
+    b.units[4].terrain = 0xFF;
+    rng[0] = 8; rng[1] = 198; rng[2] = 28;
+    s = battle_fire_shot(&b, 0, 12, 0x10, rng, combat_weapons, NULL);
+    (void)s;
+    if (b.units[0].heat_pool != wh)
+        return bbad("v12 party mech heat gen");
+    rng[0] = 8; rng[1] = 198; rng[2] = 28;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons, NULL);
+    (void)s;
+    if (b.units[12].heat_pool != wh)
+        return bbad("v12 enemy mech heat gen");
+    rng[0] = 8; rng[1] = 198; rng[2] = 28;
+    s = battle_fire_shot(&b, 4, 12, 0x10, rng, combat_weapons, NULL);
+    (void)s;
+    if (b.units[4].heat_pool != 0)
+        return bbad("v12 infantry no heat gen");
+    /* dissipation mechanics */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
+    b.units[0].heat = 5;
+    b.units[0].heat_pool = 3;
+    b.units[12].heat = 2;
+    b.units[12].heat_pool = 4;
+    b.units[12].heat_surge = 1;
+    b.units[12].heat_vis = 1;
+    b.units[12].heat_range = 0x0F;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 8 || b.units[0].heat_pool != 0)
+        return bbad("v12 party pool->penalty");
+    /* enemy: 2+4=6, surge +6=12, -4=8, pool clear */
+    if (b.units[12].heat != 8 || b.units[12].heat_pool != 0 ||
+        b.units[12].heat_surge != 0)
+        return bbad("v12 enemy surge/relief");
+    /* extra addend + negative clamp */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].heat_extra = 5;
+    b.units[0].heat_pool = 4;
+    b.units[0].heat_vis = 1;
+    b.units[0].heat_range = 0;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 5) /* 0 + 5 + 4 - 4 */
+        return bbad("v12 extra/relief");
+    /* negative clamp: 2 - 4 -> 0 */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    b.units[0].heat = 2;
+    b.units[0].heat_vis = 1;
+    b.units[0].heat_range = 0;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 0)
+        return bbad("v12 negative clamp");
+    /* upper clamp: party clamps at 0x1E; enemy second-group stays >0x1E
+     * (original upper clamp indexes outer group only). */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 5, 0);
+    b.units[0].heat = 0x1F;
+    b.units[12].heat = 0x1F;
+    battle_dissipate_heat(&b);
+    if (b.units[0].heat != 0x1E)
+        return bbad("v12 party upper clamp");
+    if (b.units[12].heat != 0x1F)
+        return bbad("v12 enemy upper clamp quirk");
+    return 0;
+}
+
 static int battle_selftest_perturb(void)
 {
     /* Anti-tautology: each perturbation must move the outcome, proving
@@ -2072,6 +2210,8 @@ int selftest_battle(void)
     if (battle_selftest_setup_move_kill())
         return 1;
     if (battle_selftest_v11_crit())
+        return 1;
+    if (battle_selftest_v12_heat())
         return 1;
     if (battle_selftest_perturb())
         return 1;

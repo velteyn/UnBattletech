@@ -2811,12 +2811,19 @@ generate heat.
 Runs once per round (guarded). For each mech:
 
 ```
-pool(0x92, seg 0x55A6)  ──►  penalty(0x6E, seg 0x5598)   # penalty += pool
+pool(0x92, seg 0x55A6)  ──►  penalty(0x6E, seg 0x5598)   # penalty += pool + (u8)wLoc06
 pool = 0                                                  # pool cleared
 if (counter(0xD576, seg 0x55A8) != 0): penalty += 6; counter--   # heat "surge" carry-over
-if (<range condition>):                penalty -= 4              # cooling relief
-penalty = min(penalty, 0x1E)                                  # CLAMP at 30
+if (heat_vis != 0 && heat_range < 0x10): penalty -= 4        # cooling relief
+penalty = max(0, penalty); penalty = min(penalty, 0x1E)      # clamp 0..30
 ```
+
+`wLoc06` (verified in `0FAE:0C63` 2026-12-17) is not a flat constant: it starts at
+`terrain_TN[slot] + 1` (stride 0x30 at `0x32C6`/`0x3506`), optionally replaces value 3 from a
+stack input `ptrArg04[group]` >3, then adds `5*story[+0x75] − story[+0x26] − count(crit bytes
+==0x22)`. The `ptrArg04`/`+0x75`/`+0x26` semantics are still OPEN; the C port stages the net
+term in `BattleUnit.heat_extra`. The original upper clamp indexes only the outer group index
+(party slot g) even for the second (enemy) group — a quirk the C port replicates.
 
 So heat **never** cools gradually; it accumulates into a **penalty** that is only clamped and
 occasionally relieved.
