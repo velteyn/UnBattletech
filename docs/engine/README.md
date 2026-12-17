@@ -91,6 +91,10 @@ more reliable than reverse-engineering each game's quirks in isolation.
 - FASA is only a trademark string; shared Westwood core = planar graphics/text
   primitives in `207F`/`1E56`/`1F3D` (fingerprint doc updated: not mode-13h-only,
   runtime mapping `file - 0x1C30`).
+- Live world-map proof: `w014A=1`, AC00 cols 13..39 == A000 cols 13..39 across all
+  4 planes (21600/21600 bytes); `w014A` is the main-loop world-render gate (nonzero
+  renders map, zero runs BLD/text), not a suspend flag. Adapter matrix keys 1/3/4 →
+  `w4FBA=tB764=0/2/3` with BIOS modes 0x04/0x0D/0x13; key 2 (Tandy) MCP dropped.
 - **Mars Saga (1988) DOS is not available**: the archive.org `msdos_Mars_Saga_1988` item is
   mislabeled (contains Mines of Titan), and the `MarsSaga_449` ISO is a DOSBox bundle that also
   only ships Mines of Titan. Genuine Mars Saga is **C64 / Apple II** (6502) — not byte-fingerprintable
