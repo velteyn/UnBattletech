@@ -1,74 +1,71 @@
 # UnBattletech
 
 Reverse engineering of **BattleTech: The Crescent Hawk's Inception** (1988, MS-DOS; published by
-Infocom, engine by **Westwood Associates**) — and an in-progress **Godot 4 / C# recreation** of it.
+Infocom, engine by **Westwood Associates**) — and a verification-gated **C99 recreation** of it.
 
-> **Read this section before trusting anything else in this repo.**
-> The project is two efforts with very different maturity, and the word "phase" elsewhere in the
-> docs means *code written*, **not** *behaviour proven*.
-
----
-
-## 1. Two deliverables, built in parallel
-
-This project produces **two artifacts at the same time**, and the second one *poses on* the first:
-
-**(1) The documented reverse engineering.** The `reko/` decompilation, `docs/` specifications, the
-Spice86 emulator with BattleTech-specific MCP tools, and the Python tooling. This is the real RE work:
-file formats, story text, memory map, and a large part of engine logic are documented and
-cross-checked against decompiler output and live emulator traces. It is a deliverable **in its own
-right**, and it is also the **specification** for (2).
-
-**(2) The recreation (`BattleTechCHI/`).** A Godot 4 C# program that **derives from (1)**: it reads
-original data files (`.BLD`, `.MTP`, `.ANM`, `GAME*` saves) and re-implements the engine behaviour
-*as documented by (1)*. It is **data-faithful, not behaviour-faithful**, and has **never been
-validated end-to-end** against the original.
-
-They run **in parallel**, but the dependency direction is fixed:
-
-> **(2) can only be as faithful as (1) is complete and verified.**
-> Where (1) says *inferred* or *open*, (2) is a guess.
-
-That is why the roadmap puts closing the RE gaps (Track 1) and **differential validation of (2)
-against the emulator (Track 3)** ahead of feature work. A recreation is only as good as the
-reverse engineering that poses it.
-
-If you are looking for a bit-exact port, it does not exist yet. If you are looking for a tool-assisted
-RE environment plus a data-driven reconstruction that runs on original assets, that is what is here.
+> **Read this first.**
+> - **(1) The documented reverse engineering** (`docs/`, `reko/`, `tools/`) is the specification.
+> - **(2) The active recreation is [`btech-c/`](btech-c/README.md)** — a from-scratch C99 + SDL2
+>   port grown outward from the main loop in rings, each gated by differential tests against the
+>   original.
+> - The older **Godot 4 / C# rebuild** (`BattleTechCHI/`) is **frozen** until the C loop is green;
+>   its status notes are historical.
+>
+> Status labels below mean *verified*, *inferred*, or *unknown*. "Code written" is not "done".
+> There is not yet a complete, end-to-end validated playable port.
 
 ---
 
-## 2. Honest status matrix
+## 1. Deliverables
 
-Legend: **✅** true / done · **⚠️** partial, approximate, or with silent gaps · **❓** unknown / unverified · **❌** absent
+**(1) The documented reverse engineering.** `reko/` decompilation, `docs/` specifications,
+the Spice86 emulator hooks with BattleTech MCP tools, DOSBox-X live-analysis tooling, the
+Unicorn benches, and the scripted-battle replay corpus. This is both a deliverable in its own
+right and the specification for (2).
 
-| System | Reads original files at runtime | Behaviour matches the original | Validation |
-|---|---|---|---|
-| BLD decrypt + cipher text | ✅ `BldLoader.cs` | ✅ (text) | ✅ round-trip BLD↔JSON byte-identical (`tools/bld`) |
-| BLD opcode interpreter (28 slots 0xE4–0xFF) | ✅ | ⚠️ partial | ❓ never played end-to-end; operand sizes fixed (EB/EC/F6/F7 **and ED: 4 bytes idx/thresh/LE-target, match→jump**); all slots handled (no silent drop) |
-| `Fn1CD3` dispatch (47 cases) | ✅ | ⚠️ partial | ❓ implemented from decomp; several cases are approximations; **known-wrong: `0x23` is arena/room combat setup (`1CD3:1062` → `fn0FDC_0629(8)`), not new-game init — the rebuild's `NewGameInit` would wipe a run if an arena bout fires it; `ED` UnitCheckLoop consumes 2 bytes instead of 4 and skips the skill check + jump** |
-| MTP map header/tiles | ✅ `MapLoader.cs` / `LocalMapView.cs` | ✅ (structure) | ⚠️ layout decoded, not diffed frame-by-frame |
-| ANM animation (XOR-delta RLE) | ✅ runtime, PNG fallback | ⚠️ | ❓; **repo has no ANM spritesheets** (`Assets/Animations/` empty) |
-| ICN/CMP tiles | ❌ (pre-converted) | — | `TileManager` loads BMP; **`Assets/Tilesets/` empty** |
-| Save files `GAME1–6` (4096 B) | ✅ parser `SaveManager.cs` | ❓ | ❌ round-trip **not** verified against original saves |
-| Story state (`b0057`, props) | ✅ (reads) | ❓ meaning **inferred** | ❓ semantics not confirmed in play |
-| Combat (to-hit, damage, AI, heat, ammo, fog) | — (own logic) | ❌ approximate | ❌ RNG/formulas **never diffed** against the original |
-| Viewport / screen layout | — | ⚠️ approximate | ❓ no canonical viewport struct located |
-| Sound / music | ❌ | ❌ | ❌ format undecoded |
-| Map→BLD trigger mapping | ✅ decoded | ✅ (`[0x5460]:0x4602` + building-position tables → MTP name list; `docs/formats/map-bld-triggers.md`) | ⚠️ entrances hand-verified only on MAP1 so far |
+**(2) The C99 recreation (`btech-c/`).** It reads original data files (`.BLD`, `.MTP`, `CMP`/`ICN`
+assets, `GAME*` saves) and re-implements engine behaviour as verified against the original. The
+smaller historical Godot prototype in `BattleTechCHI/` was a parallel attempt; the C track is now
+the active reconstruction because it mirrors the original Microsoft C 5.0 structure closely and
+each slice can be diffed directly against original execution.
 
-### What the rebuild can do today
-- Boot the title/startup sequence and the local-map + world-map views.
-- Load and decrypt the real `.BLD` scripts and interpret them (dialogue, menus, shops, many dispatch
-  cases) — with silent gaps on unimplemented opcodes.
-- Parse the real `.MTP` maps, and read/write the real 4096-byte save layout.
-- Run a from-scratch tactical combat loop (own RNG/LoS/to-hit/damage/AI).
+Dependency direction is fixed: **(2) can only be as faithful as (1) is complete and verified.**
 
-### What it cannot do honestly claim
-- That it reproduces the original's behaviour. Combat, viewport rendering, and parts of the story
-  state machine are reconstructions, not verified ports.
-- That it is self-contained visually: **tilesets, animations and fonts are not in the repo**
-  (only 15 converted map PNGs and 44 mech-sprite PNGs are).
+---
+
+## 2. Current state (2026-12-17)
+
+### C99 recreation — [`btech-c/`](btech-c/README.md)
+
+| Area / ring | State | Verification |
+|---|---|---|
+| Rings 0–3: main loop, timer/economy tick, tile decoders, EGA border/planar blit dispatch | ✅ done | `--selftest` green incl. live vectors |
+| Ring 4: BLD loader/decrypt + interpreter (28 opcode bodies) | ✅ done (library only) | 26-script replay + `--selftest` |
+| Ring 5 / 5a / 5b: combat core + main-loop wiring | ✅ done | `combat_diff.py` 209/209 |
+| Ring 5c: combat model v3 (target-class dispatch, armor→structure transfer + `0x1122` chain, crit hooks, Path A infantry records, kick tonnage/5) | ✅ accepted 2026-12-16 | `--selftest` 10 OK; `combat_diff` 209/209; `replay_corpus` 209/209 |
+| Ring 6: sound | ⬜ open | — |
+
+Acceptance gates recorded for Ring 5c (2026-12-16): clean `make clean && make` (0 warnings),
+`./build/btech-c --selftest` (10 OK), `python3 tools/playtest/combat_diff.py` 209/209, and
+`replay_corpus.py check` 209/209 (Unicorn venv). Re-checked 2026-12-17: build, `--selftest`, and
+`combat_diff` are green; `replay_corpus.py check` needs the Unicorn venv.
+
+**Working today:** builds and runs the SDL2 320×200 shell; runs the main-loop phases; replays
+the verified 209-record combat corpus; implements the Ring 5c combat model and the BLD
+interpreter library.
+
+**Open items (tracked in [`btech-c/README.md`](btech-c/README.md) and [`docs/WIP.md`](docs/WIP.md)):**
+- Ring 4 BLD library is not yet wired into the full interactive game loop.
+- AI targeting (C2), crit equipment `0x80` marking, halve trigger (A4), wrap-up detail (A6/A7),
+  tail-gate scratch/`tn_scratch` sources, `MaxStructure` loading, per-round sequencing.
+- End-to-end story/shop/save round-trip playthrough validation; Ring 6 sound.
+
+### Frozen Godot prototype (`BattleTechCHI/`)
+
+A Godot 4 / C# partial reimplementation exists but is frozen until the C loop is green. It was
+never validated end-to-end against the original and still has documented gaps (e.g. approximated
+combat/viewport logic, pre-converted assets). Use it as historical context only; do not treat its
+behaviour as the spec.
 
 ---
 
@@ -76,164 +73,125 @@ Legend: **✅** true / done · **⚠️** partial, approximate, or with silent g
 
 | Area | State | Canonical doc |
 |---|---|---|
-| BLD format, cipher, opcodes | 🟢 solid | `docs/formats/bld-bytecode.md` |
-| Story text (all 26 BLD) | 🟢 extracted | `docs/story/STORY_TEXT.txt` |
-| Memory map (100+ addresses, segments) | 🟢 solid | `docs/formats/memory-map.md` |
-| World map / local maps | 🟢 solid | `docs/world-map.md` |
-| Combat model | 🟡 ~90%, some inferred | `docs/combat-system.md` |
-| Economy / shops / stock | 🟡 UI flow now observed live | `docs/story/story-system.md` |
-| ANM format | 🟢 documented | `docs/formats/anm-format.md` |
-| Viewport abstraction | 🔴 incomplete | `docs/engine/viewport.md` |
-| Sound | 🔴 0% | — |
+| BLD format, cipher, opcodes | 🟢 solid | [`docs/formats/bld-bytecode.md`](docs/formats/bld-bytecode.md) |
+| Story text (all 26 BLD) | 🟢 extracted | [`docs/story/STORY_TEXT.txt`](docs/story/STORY_TEXT.txt) |
+| Memory map (addresses, segments) | 🟢 solid | [`docs/formats/memory-map.md`](docs/formats/memory-map.md) |
+| World map / local maps, water + deep-water block rule | 🟢 solid (verified live) | [`docs/world-map.md`](docs/world-map.md) |
+| Combat model (to-hit, damage transfer, crits, Path A infantry, kick) | 🟡 ~90%, corpus-backed | [`docs/combat-system.md`](docs/combat-system.md) |
+| Economy / shops / stock | 🟡 partially mapped; stock UI open | [`docs/economy.md`](docs/economy.md), [`docs/story/story-system.md`](docs/story/story-system.md) |
+| ANM animation format | 🟢 documented | [`docs/formats/anm-format.md`](docs/formats/anm-format.md) |
+| Viewport / composition pipeline | 🔴 incomplete | [`docs/engine/viewport.md`](docs/engine/viewport.md) |
+| Sound / music | 🔴 0% | — |
+| Map→BLD trigger mapping | 🟢 decoded | [`docs/formats/map-bld-triggers.md`](docs/formats/map-bld-triggers.md) |
 
 ---
 
-## 4. Known unknowns (the RE still to do)
+## 4. Known unknowns / remaining work
 
-These are the *real* blockers; the roadmap in §6 is gated on them.
-
-1. **Byte-exact combat.** RNG, initiative/turn order, to-hit modifiers, hit-location table, cluster
-   resolution, heat, ammo explosion, AI target selection — currently *inspired by* the disassembly,
-   never diffed. (`docs/combat-system.md`)
-2. ~~Not-decompiled segments.~~ **Recovered.** Combat/movement segments `19EF` / `1000` live in `reko/gencode/` (23 files from the old Spice86 codegen, excluded from compilation) plus a fresh regeneration in `reko/gencode-current/`; function map in `docs/engine/segments-19ef-1000.md`. (`docs/UNVERIFIED_DISCOVERIES.md` §7)
-3. **Story-state semantics.** `b0057` (0/1/2) and neighbours `b0055/b0056/b0058` are *pinned to code* (`fn1631_11AB`); `D30C` array semantics substantially mapped (training/invasion, traitor, uniform, garage, video-store, hut, arena flags — `docs/story/story-system.md` §17.5/§17.11). Property IDs `0x1C–0x23` unmapped. (§5)
-4. **Map→BLD trigger mapping.** ~~Tile property table (`0x32C6`) + translation table (`[0x5460]:0x4602`) not decoded~~ **Decoded** (`docs/formats/map-bld-triggers.md`); entrances hand-verified on MAP1 so far (Citadel `(34,10)`, ComStar `(51,10)`). (`docs/context.md`)
-5. **Viewport model.** No canonical viewport struct found; the seg-`0x246C` config struct is only
-   partly mapped; push/pop semantics unknown. (`docs/engine/viewport.md`)
-6. **Tile properties / collision.** ~~Which bits mean water/wall; which routine reads `0x32C6` for movement~~ **Closed (C9):** one property byte, passability = `prop < per-scene gate t0150`; all `0x32C6` readers enumerated (to-hit +1, `0xFF` gates, pathfinding scan) — **no per-terrain movement cost exists** (MP decrements are fixed step costs). (§2)
-7. **Save format round-trip.** Parser exists; a real `GAME*` load→save→compare has not been done.
-8. **Cadet economy & day cycle.** Allowance tick (+15 iff wealth < 50, `D323`-gated), wealth-cap stop, holdings growth — **mechanic decoded + live-validated 2026-10-14** (`docs/economy.md`); fee/tick isolation + finance-block source tables still open. (`docs/story/story-system.md`)
-9. **BLD opcode gaps.** ~~Which opcodes actually occur across the 26 files, and which the interpreter
-   silently skips~~ **Covered (B8):** 27/28 slots observed (`tools/bld/opcode_coverage.py`), only `0xE7` unemitted; operand sizes corrected (EB/EC/F6/F7 **and ED**). (`BldInterpreter.cs` default branch)
-10. **Sound/music format.** Entirely undecoded.
-11. **World-map data location.** Loaders mapped (E4: title `BTTLTECH←fn0800_4621`, combat/local `MAP15←fn135D_055A via 1F3D:0814` — `docs/formats/file-formats.md`); segment-`2A02`-vs-elsewhere wording retired.
+1. **Finish the C loop.** Wire the verified BLD interpreter into the full loop, then close the
+   Ring 5c open items listed above (AI C2, per-round sequencing, halve A4, wrap-up A6/A7,
+   `MaxStructure`, `0x80` marking, tail scratch sources).
+2. **End-to-end differential validation.** Scripted scenarios across loop + BLD + combat +
+   economy/shops + saves are the remaining keystone before claiming a faithful port.
+3. **Viewport model.** The composition/push-pop model is still incomplete (`docs/engine/viewport.md`).
+4. **Save format round-trip.** Load→save→byte-compare against real `GAME*` saves is still open.
+5. **Sound/music format.** Undecoded; Ring 6 is last in priority.
+6. **Stock market UI** and remaining shop/finance details (`docs/economy.md`).
 
 ---
 
-## 5. Retro archaeology (outside the binary)
+## 5. Method & evidence rules
 
-RE from the executable alone has limits (compiler-optimised code, absent segments, inferred
-semantics). To understand *what is actually in the game* we cross-check several kinds of source —
-none can *replace* the binary, but together they resolve intent and fill gaps:
-
-- **Original documents** — the **manual**, the **clue/hint book**, and 1988–89 **magazine reviews**
-  (design intent, terminology, intended UI). *Not yet acquired — an archaeology task.*
-- **Personal playtesting** — the author's own sessions: what a player actually observes, and the best
-  generator of hypotheses to verify in the emulator.
-- **Published walkthroughs** — already used: `docs/walkthrough/bt-walkthrough-1..3.md` (navigation and
-  event sequence).
-- **Sibling Westwood engine titles** — *Mines of Titan* (1989, x86, already fingerprinted: 25 shared
-  functions in graphics/text) and the later viewport engines (*Eye of the Beholder*, *Kyrandia*,
-  *Lands of Lore*) for the viewport model.
-- **Other BattleTech CHI ports/releases** — C64 / Apple II / Amiga (if any) and the later "Gold"
-  editions; different compilers expose different structure.
-- **Emulator tooling as ground truth** — Spice86 traces + the 23 `bt_*` MCP tools give exact
-  runtime register/memory state to diff against.
-
-**Precedence:** for *behaviour*, the binary/emulator wins; documents are authoritative for *intent*.
-Every claim recovered from a document or from memory is **marked as sourced and re-verified against
-the binary** before it enters the recreation. The full policy (source classes, evidence tags ✅/🟡/❓,
-and the source→verified workflow) is in [`docs/SOURCES.md`](docs/SOURCES.md).
+- For **behaviour**, the binary/emulator wins; documents are authoritative only for **intent**.
+  Claims taken from documents or memory are re-verified against the binary before entering the
+  recreation. Full policy: [`docs/SOURCES.md`](docs/SOURCES.md).
+- Every ported slice is gated by a **verification artifact**: Unicorn original-byte benches,
+  a scripted replay corpus, a byte/pixel diff, or a green differential run. A slice is accepted
+  only with clean build warnings, green gates, and an independent perturbation check.
+- Combat corpus: `tools/playtest/corpus/shots-v1.json` — 209 records (68 rule-level + 141 live
+  shots). Divergence classes D1 (draw order/count), D2 (value), D3 (outcome with draws aligned)
+  are surfaced, never fitted.
+- Live analysis uses **Spice86** (primary: BattleTech MCP tools, scripted battles, `combat_diff`
+  staging) and **DOSBox-X** (fast pristine-EXE oracle for targeted live probes, memory pokes, and
+  breakpoints). Tooling lives in `tools/playtest/`, `tools/unicorn/`, `tools/dosbox/`.
 
 ---
 
-## 6. True roadmap (from here to a faithful Godot recreation)
+## 6. Running & verifying
 
-> **2026-12-17 status:** this roadmap is the frozen Godot track. The active reconstruction is the
-> **C99 track** in [`btech-c/`](btech-c/README.md) — plan [`btech-c/PLAN.md`](btech-c/PLAN.md),
-> status [`btech-c/README.md`](btech-c/README.md), ledger [`docs/WIP.md`](docs/WIP.md). It is
-> gated by `--selftest` + the 209-record corpus (all green); Rings 0–5c are done and Godot stays
-> frozen until the C loop is green. The checklist below is kept as the historical Track 0–6 plan.
+### C recreation (`btech-c/`)
 
-The order is deliberate: **prove the data path and the behaviour before building more screens.**
-Each gate is a *verification*, not a feature.
+```bash
+cd btech-c
+make                    # builds build/btech-c (strict C99 + SDL2, -Wall -Wextra)
+./build/btech-c         # SDL2 window; ESC or window-close quits (or --frames N)
+./build/btech-c --selftest                  # headless invariant/physics checks
+./build/btech-c --dump-fb frame.ppm         # headless framebuffer dump
+./build/btech-c --shot '<flat args>'        # combat rule shot (used by the corpus gate)
+./build/btech-c --workdir /path/to/repo --selftest  # resolve original data files explicitly
+```
 
-### Track 0 — Truth upkeep (continuous)
-- Keep this README, `docs/rebuild/progress.md` and the wiki honest; mark every claim
-  **verified / inferred / unknown** and date it.
-- No new "✅" without a verification artifact (trace, diff, or byte-compare).
+Without original game files, file-dependent checks print `selftest: SKIP ...` and still exit 0;
+in-code vectors still gate. Windows builds are supported via `CMakeLists.txt` (MSVC/vcpkg or
+MinGW); see [`btech-c/README.md`](btech-c/README.md).
 
-### Track 1 — Close the RE mysteries (§4, priority order)
-1. ~~Decompile/annotate segments `19EF`/`1000` (combat/movement).~~ ✅ **Recovered** (`reko/gencode/` + `gencode-current/`, map in `docs/engine/segments-19ef-1000.md`).
-2. Diff combat formulas/RNG against emulator traces (byte-exact tables). ← *unblocks Track 3*
-3. ~~Decode the map→BLD trigger table so entrances are data-driven, not hand-found.~~ ✅ **Decoded** (`docs/formats/map-bld-triggers.md`).
-4. ~~Locate the cadet economy / day-cycle code.~~ 🟡 **Decoded + live-validated** (`docs/economy.md`); fee/tick isolation open.
-5. Resolve viewport struct + `w4FBC`/push-pop; finish tile-property bits.
-6. Verify save round-trip against real `GAME*` files.
+### Differential gates
 
-### Track 2 — Make the data path faithful
-- TileManager should decode **ICN/CMP at runtime** (no pre-baked BMP requirement); commit or
-  regenerate tilesets/animations/fonts, or document the exact extraction step.
-- ANM: eliminate the PNG fallback dependence; the runtime decoder is the single source of truth.
-- Enumerate and implement every BLD opcode that actually occurs; fail loudly on unknown ones.
+```bash
+# from repo root (stdlib)
+python3 tools/playtest/combat_diff.py                 # 209/209 expected
 
-### Track 3 — Differential validation (the missing keystone)
-- Build a harness that runs the **same scripted input** through (a) the Spice86 emulator and
-  (b) the Godot rebuild, then compares: state array, story slots, credits, cursor, unit slots,
-  combat grids, and rendered frames.
-- First targets: a full training day (mission → sleep), a shop transaction, one combat encounter.
-- A system is "done" only when the diff is empty for its scenario.
+# replay corpus check needs the Unicorn Python package (e.g. inside a venv)
+python3 tools/playtest/replay_corpus.py check         # 209/209 expected
+```
 
-### Track 4 — Feature completion (only after Track 3 for each area)
-- Stock market UI (dispatcher 0x2A/0x2B exist; UI pending).
-- Tech/BTSTATS screen, full equipment management.
-- Endgame: `WINSCENE` / `ENDMECH` / `TINYLAND`.
-- Sound, if Track 1 decodes the format.
+### Emulator + live tooling (Spice86)
 
-### Track 5 — Retro archaeology (parallel, feeds Track 1)
-- Manual / clue book / magazine scans; sibling-game function map extension.
+```bash
+fuser -k 20000/tcp 8086/tcp 2>/dev/null
+: > /tmp/emu.log
+dotnet build UNBATTLETECH.csproj
+dotnet exec bin/Debug/net10.0/UNBATTLETECH.dll \
+  --Exe "/path/to/UNBTECH.exe" --CDrive "/path/to/game/" \
+  --HeadlessMode Minimal --McpHttpPort 8086 --NoGui
+```
 
-Detailed per-step checklists live in `docs/rebuild/roadmap.md`; the phase ledger is
-`docs/rebuild/progress.md`.
+BattleTech MCP tools are served on port 8086. Story extraction / BLD tools live in `tools/bld/`;
+asset extraction and comparison tools live in `tools/assets/` and `tools/analysis/`.
 
 ---
 
 ## 7. Repository layout
 
 ```
-docs/                 RE documentation (canonical doc per topic: docs/INDEX.md)
-reko/                 Reko decompiler output (C + asm, per segment)
+README.md              this overview
+AGENTS.md              working instructions + current priorities
+btech-c/               active C99 + SDL2 recreation (PLAN.md, README.md, src/)
+docs/                  canonical RE documentation (index: docs/INDEX.md, ledger: docs/WIP.md)
+  engine/              main loop, viewport, input/navigation, segments
+  formats/             file formats, memory map, bytecode
+  story/               story text + story system
+  rebuild/             historical Godot rebuild notes
+reko/                  Reko decompiler output (C + asm) and gencode
 tools/
-  bld/                BLD decode / JSON round-trip / story extraction
-  assets/             Asset extraction & rendering
-  analysis/           Binary & memory-dump analysis
-  playtest/           bt.py — drive the emulator via MCP + memory API
-BattleTechCHI/        Godot 4 + C# recreation (~4.9k lines, ~45 scripts)
-  Scripts/{Core,Data,Maps,BLD,Combat,UI}
-  Assets/             15 map PNGs, 44 mech sprites, 9 screens (tilesets/ANM/fonts EMPTY)
-original/             Original game files (local only, gitignored)
-BattleTechMcpTools/   Spice86 override supplier + 23 bt_* MCP tools
+  analysis/            binary/memory analysis helpers
+  assets/              asset extractors/renderers
+  bld/                 BLD decode/JSON round-trip/story extraction
+  dosbox/              DOSBox-X MCP bridge/snap helpers
+  playtest/            emulator replay, combat_diff, corpus, render capture/diff
+  unicorn/             original-byte execution benches
+  pack/                original EXE pack/unpack helpers
+BattleTechCHI/         frozen Godot 4/C# prototype
+BattleTechMcpTools/    Spice86 override supplier + BattleTech MCP tools
+original/              original game files (gitignored, required to run loaders)
 ```
 
 ---
 
-## 8. Running the pieces
-
-```bash
-# Emulator + MCP (ground truth for traces)
-fuser -k 20000/tcp 8086/tcp 2>/dev/null
-: > /tmp/emu.log
-dotnet exec bin/Debug/net10.0/UNBATTLETECH.dll \
-  --Exe "/path/to/UNBTECH.exe" --CDrive "/path/to/game/" \
-  --HeadlessMode Minimal --McpHttpPort 8086 --NoGui
-
-# Playtest harness
-python3 tools/playtest/bt.py state      # mode/cursor/credits/flags snapshot
-python3 tools/playtest/bt.py png out.png # true-colour screenshot
-
-# Godot rebuild (needs a display; use xvfb-run headless)
-cd BattleTechCHI && dotnet build && bash run.sh
-
-# BLD round-trip / story extraction
-python3 tools/bld/bld_json_converter.py to-json original/bld/
-python3 tools/bld/extract_story.py
-```
-
----
-
-## 9. Disclaimer
+## 8. Disclaimer
 
 This repository contains **no original game assets** (EXE, BLD, CMP, ICN, MTP, ANM, saves). Only
-reverse-engineering analysis, documentation, and original source for a clean-room reconstruction are
-included. The 69 PNGs under `BattleTechCHI/Assets/` are converted renders used for local development.
-Original assets stay in `original/` (gitignored) and are required to run the loaders.
+reverse-engineering analysis, documentation, tooling, and original source for a clean-room
+reconstruction are included. The converted PNGs under `BattleTechCHI/Assets/` are development
+renders; original assets stay in `original/` (gitignored) and are required to run the loaders
+with real data.
