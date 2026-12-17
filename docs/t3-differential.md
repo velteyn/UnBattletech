@@ -59,7 +59,7 @@ Non-goals: AI-vs-AI (Phase 2), menus/shop/story draws, sound, graphics.
 | `1465:085B–08FE` | per-shot loop (`[BP-52]`=count byte) | `sar` + halve/absorb fork present in ASM; **all live story writes are FULL record dmg (MG 2, ML 5, SRM2 2x1), so the halve path is scratch-side ([BP-124]/pre-slot scratch per Nov-08 REA) or on an unobserved gate — never on the story write** (corrected 2026-12-12; was misread as halve-if-armored) | ApplyLocationDamage — full-dmg story write; sar/halve trigger OPEN |
 | `1465:0CD3` | 12C7 setup | 10-word frame order: `[BP-86],[BP-12],[BP-58],[BP-44],[BP-6],[BP-88],[BP-72],[BP-40],[BP-2]`+`DX:AX` | probe context decoded |
 | flags | — | `[BP-86]`=hit(1)/miss(0), `[BP-44]`=bypass(structure-0 precheck), `[BP-58]`=kill (via `0EC0:0A35`, uncovered by dumps), `[BP-88]`=geometry copy of `[BP-96]`, `[BP-40]`=defender/`FFFF`, `[BP-2]`=counter | — |
-| `1465:0A42–0A4F` (`0A42` proper; doc "0A47" inside) | 19DD (2D6), 1×2D6 = 2+R raw | **to-hit: 2D6 < TN → `0x3EDE` Missed**; TN = `[BP-92]`×2+4 (action×2+4 ✓ rebuild shape) + `>>3` term added at `092E`; kick (`[BP-72]`==`0x20`)→3 ✓, + table addends (`1B44` skill ×2; `[0x5654]` terrain+1; `[0x5656]` table) — A1: all five D2s ported with signed semantics | ComputeTargetNumber — ✅ VERIFIED (A1: 72 tn + 9 to-hit, zero D2) |
+| `1465:0A42–0A4F` (`0A42` proper; doc "0A47" inside) | 19DD (2D6), 1×2D6 = 2+R raw | **to-hit: 2D6 < TN → `0x3EDE` Missed**; TN = `[BP-92]`×2+4 (action×2+4 ✓ rebuild shape) + `>>3` term added at `092E`; kick (`[BP-72]`==`0x20`)→3 ✓, + table addends (`1B44` skill ×2; `[0x5654]` order-mode byte+1 = attacker movement 0/1/2/3; `[0x5656]:0x2D1A[target moved steps]` = target movement modifier) — A1: all five D2s ported with signed semantics | ComputeTargetNumber — ✅ VERIFIED (A1: 72 tn + 9 to-hit, zero D2) |
 | `1465:1E52` tail (inside `1E46` proc; only 19DD in `1465:12C7..1F60`, zero raw 0BC0) | 19DD (2D6), 1×2D6 = 2+R raw, conditional | `1E46` fires ONLY via miss-path scratch (`0A99`) or middle-path scratch (`0839`); roll→`[BP-2]`; roll∈[5,9]→skip to epilogue (no-op), else body→`lcall 103B:27C9` position call. Both stops observed 62/62 | — open (scratch-gate values not in corpus) |
 | `19BF` ×10 (sites `152B/154F/1561/1579/1591/1678/19FF/1A14/1C7A/1CA3`) | **none — exactly 0 draws** (hook-counted, both `[0x15C]` branches × 3 cue ids × 2 seeds) | sound cues on hit/miss/kill paths; proc = 2 far calls only | — verified no-dice |
 
@@ -97,10 +97,10 @@ currently runs two independent streams. Route BLD through `CombatRng` in P2.
   `[BP-72],[BP-40],[BP-2]` + `DX:AX` (+CS = 12 words ✓) — caller-frame
   Rosetta stone (local-by-local mapping now trivially next).
 - Segments: tables/`0x5656`/`0x5652`/`0x5668`/`0x566A`/`0x566C` = `0x3858` (static);
-  **correction (live 2026-11-08):** `0x5654`/`0x5662`/`0x5416`/`0x563C`/`0x5666`/`0x5648`/`0x5412` = `0x2A0F` (story/live; terrain/heat/fog are map-state, zeros at field).
+  **correction (live 2026-11-08):** `0x5654`/`0x5662`/`0x5416`/`0x563C`/`0x5666`/`0x5648`/`0x5412` = `0x2A0F` (story/live; combat order/heat state zeros at field).
 - TN formula (all shapes verified vs rebuild `ComputeTargetNumber`): base action×2+4, kick→3,
   + skill (`[0x5656]` table: `00 00 00 01 01 02 02 03 03 03 04 04 04…`, or `1B44`×2 for kick),
-  + terrain (story `[0x5654]`+1), + target heat scratch (`[0x32AE]` signed: `>>3` mech targets 0-3/12-15, `>>1` non-mech; `1465:0924/0771`), + story (+2 on nonzero byte).
+  + attacker movement mode (`[0x5654]:32C6` order byte0 +1: stationary 0/walk +1/run +2/jump +3), + target movement (`0x2D1A[target moved steps]` = 00 00 00 01 01 02 02 03 03 03 04 04 04), + target heat scratch (`[0x32AE]` signed: `>>3` mech targets 0-3/12-15, `>>1` non-mech; `1465:0924/0771`), + story (+2 on nonzero byte).
 - Wrap-up callers (both in `11B8:000A` scan): per-unit restore `0728:0002` (verified spec in
   `combat-system.md` §25.6.13: enemy-armor pool `[0x393C]`-gated, min-need descending, Tech gates;
   NO rout-gate — rout restores too, presumably; E4 optional); crit path `0728:04F9` UNRECOVERED.

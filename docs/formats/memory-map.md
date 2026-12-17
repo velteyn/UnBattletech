@@ -284,7 +284,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x5592` | 2 | `t5592` | Segment pointer for X positions |
 | `0x55C0` | 2 | `t55C0` | → **sprite table** read by the MECHSHAP blit `1000:1983(id,x,y)` (`+0x39FA` + id*4) |
 | `0x55D8` | 2 | `t55D8` | Segment pointer for per-unit path-step rows (24 slots ×24 B at 0x40B4; NOT fog) |
-| `0x55DC` | 2 | `t55DC` | Segment pointer for terrain TN modifiers |
+| `0x55DC` | 2 | `t55DC` | Segment pointer for per-unit order queues (`0x32C6`, 24 slots ×0x30) |
 | `0x5636` | 2 | `t5636` | Data segment pointer |
 | `0x5638` | 2 | `t5638` | Data segment pointer |
 | `0x5642` | 2 | `t5642` | Data segment pointer |
@@ -390,7 +390,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Segment | Offset | Size | Description |
 |---------|--------|------|-------------|
-| `3000` | `0x32C6` | var | **Tile terrain TN modifier table** (stride 0x30, `0xFF`=impassable, packed X/Y coords) |
+| `3000` | `0x32C6` | 24×0x30 | **Per-unit order/action queue** (24 combat slots; 48 B/slot = 12 ×4 B entries `{mode, packed coords}`, all-0xFF init; `3506` = row 12 base; NOT terrain) |
 | `246C` | `0x7AD` | 1 per tile | **Tile property table** — a **magnitude** (not bits). Passability = `prop < t0150` (per-scene gate); reader `fn1631_0006`. See [`../world-map.md`](../world-map.md) §7a (B6). |
 | `3000` | `0xCC30` | var | **BLD filename list** (array of .BLD file entries) |
 
@@ -1022,16 +1022,16 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 
 | Address | Type | Stride | Purpose |
 |---------|------|--------|---------|
-| `DS:[0x55DC]→0x32C6` | byte | 0x30 (48) per unit slot | Terrain TN modifier table. `0xFF`=impassable, `0x00`=clear, higher=more cover |
-| `+0x00` (`b32C6`) | byte | — | Tile property (cover class; NOT a movement cost — C9) |
-| `+0x01` (`b32C7`) | byte | — | Packed X-coordinate high |
-| `+0x02` (`b32C8`) | byte | — | Packed X-coordinate low |
-| `+0x03` (`b32C9`) | byte | — | Sub-type / flag field |
-| `DS:[0x5654]→0x32C6` | byte | 0x30 | Same terrain table, alternate segment access |
+| `DS:[0x55DC]→0x32C6` | byte | 0x30 (48) per unit slot | **Per-unit order/action queue** (24 slots ×12 ×4-byte entries; NOT terrain). Entry0 byte0 = movement mode: `0xFF` stationary/no-move, `0x00` Walk, `0x01` Run, `0x02` Jump (`3506`=row12 base; `32DE`/`351E`=row byte+0x18) |
+| `+0x00` (`b32C6`) | byte | — | Order entry 0 mode byte (stationary FF/Walk0/Run1/Jump2); attacker TN `sign_extend(byte)+1` = 0/1/2/3; heat base uses same byte+1 |
+| `+0x01` (`b32C7`) | byte | — | Packed target-coordinate high (from `(X&0x0F00 | Y&0xF000)>>8`) |
+| `+0x02` (`b32C8`) | byte | — | Packed target X low (`X&0x7F`) |
+| `+0x03` (`b32C9`) | byte | — | Packed target Y low (`Y&0x7F`) |
+| `DS:[0x5654]→0x32C6` | byte | 0x30 | Same order queue, alternate segment access (TN/heat readers) |
 | `DS:[0x5588]→[index+0x7AD]` | byte | 1 | LoS blocking / tile property per tile |
 | `seg 246C +0x7AD[tile_index]` | byte | 1 | Tile blocking strength for rendering/visibility |
 | `DS:[0x558A]→t0150` | byte | — | Skill gate threshold (global) |
-| `ES:[BX + 0x2D1A]` | byte | — | Additional terrain/status table modifier |
+| `ES:[BX + 0x2D1A]` | byte | 13 | **Target movement TN modifier** table (`00 00 00 01 01 02 02 03 03 03 04 04 04` indexed by target accepted-step count 0..12; `ES=[0x5656]`; NOT terrain) |
 | `DS:(0x32C6)` at segment [0x5460] | byte | 16 (translation) | BLD index translation table loaded from MTP header |
 | `[0x5460]:0x4602` | byte[16] | — | Building slot→index table; live selector → seg **`0x2A0F`** (**not** `0x3092`) |
 
@@ -1054,9 +1054,9 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `DS:0x5598` | `ptr5598` | `→[SI+0x6E]` | Heat penalty segment |
 | `DS:0x5652` | `ptr5652` | `→0x2ED8` | Weapon **definition** table (data segment; `0x2EE4` = record `+0x0C`) |
 | `DS:0x5658` | `ptr5658` | `→[BX+0x92]/[BX+0x8A]` | Heat accumulator segment |
-| `DS:0x5654` | `ptr5654` | `→0x32C6` | Terrain TN modifier table |
+| `DS:0x5654` | `ptr5654` | `→0x32C6` | Order-queue mode reader base (attacker movement TN/heat) |
 | `DS:0x55D8` | `ptr55D8` | `→0x40B4` | Per-unit path-step rows (24 slots × 24 bytes; 0x41D4 = slots 12–23; NOT fog) |
-| `DS:0x55DC` | `ptr55DC` | `→0x32C6` | Tile property table (terrain TN) |
+| `DS:0x55DC` | `ptr55DC` | `→0x32C6` | Order-queue writer/reader segment (`0x32C6`, 24 slots ×0x30) |
 | `DS:0x566C` | `ptr566C` | `→0x2E5E` | Cluster hits table |
 | `DS:0x5630` | `ptr5630` | `→[0x14A]` | Guard for dissipation call |
 | `DS:0x5648` | `ptr5648` | `→[BX+0xD358]` | Enemy shot counter |
@@ -1344,7 +1344,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 
 | Address | Segment | Description |
 |---------|---------|-------------|
-| `3000:32C6` | — | Tile properties (cover class, blocking; NOT movement cost — C9) |
+| `3000:32C6` | — | Per-unit order/action queue base (24 slots ×0x30; `3506`=slot12; NOT terrain) |
 | `3000:CC30` | — | .BLD filename list |
 | `DS:0x4602` | `0x5460`→0x4602 | BLD index translation table (22 entries in CTX, 16-byte in doc) |
 | `DS:[0x55D8]→0x40B4` | — | Per-unit path-step rows (24 slots × 24 B; NOT fog) |

@@ -26,8 +26,8 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **To-hit base** | `targeting_return*2 + 4` | `[BP-0x5c] << 1 + 4` → `[BP-0x30]` (`1000:481A`) ✓ |
 | **Kick override** | weapon 0x20 → TN = 3 | `cmp [BP-0x48],0x20` → `[BP-0x30] = 3` (`1000:4822`) ✓ |
 | **Skill term** | `fn1554(unit, 0x24) + fn1554(unit, 0x25)` | `1000:483C`/`484E` ✓ |
-| **Terrain** | `0x32C6[stride 0x30 × slot] + 1` | `IMUL 0x30`; `ES=[0x5654]; AL=ES:[BX+0x32C6]; INC` (`1000:4863`) ✓ |
-| **Terrain table** | `[0x5656]:0x2D1A` | `1000:4883` ✓ |
+| **Attacker movement** | order-queue byte0 +1: stationary `0xFF`→0, Walk `0x00`→+1, Run `0x01`→+2, Jump `0x02`→+3 | `IMUL 0x30`; `ES=[0x5654]; AL=ES:[BX+0x32C6]; CBW; INC; ADD` (`1000:4863` = `1AE8:02E0`) ✓ (corrected 2026-12-17; not terrain) |
+| **Target movement** | `[0x5656]:0x2D1A[target moved steps 0..12]` = `00 00 00 01 01 02 02 03 03 03 04 04 04` | `1000:4883` (`1AE8:02E0`..`0321`) ✓ (classic target-movement ladder; not terrain) |
 | **Story penalty** | `+2 if 0xC79B != 0` | `cmp ES:[SI+0xC79B],0` → `TN += 2` (`1000:48CC`) ✓ |
 | **Heat generation** | `weapon[0x2EE5] & 0xF` → `unit+0x92` | `IMUL 0x11`; `AND 0xF`; `[BX+0x92] += AL` (`1000:48E3`) ✓ |
 | **Heat penalty** | thresholds **8/13/17/24 → +1 each** | `cmp [BX+0x6E],{8,D,11,18}` → `INC [BP-0x30]` ×4 (`1000:48FD`) ✓ |
@@ -35,7 +35,7 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **RNG (rotate-through-carry)** | §16 algorithm, state `384B:4FC0` | `DS=0x1DDC; ES=0x384B; SI=0x4FC0; AL=S0>>2; RCL S2; RCL S1; CMC; SBB AL,S0; SHR AL,1; RCR S0; AL=S0^S1` (`19EF:0BC0`) ✓ |
 | **Hit location A** | `RNG & 0x8` → `[0x566A]:0x2E43` → `[BP-0x60]` | `AND BX,0x8; ES=[0x566A]; AL=ES:[BX+0x2E43]` (`1000:4F60`) ✓ |
 | **Cluster weapons** | skip table if col ≤ 1; `2D6*7 + col` → `[0x566C]:0x2E5E` | `CMP ES:[SI+0x2EE4],1; JBE skip; CALL 30DD; IMUL 7; BX=col+2D6*7; ES=[0x566C]; AL=ES:[BX+0x2E5E]` (`1000:4F92`) ✓ |
-| **Heat dissipation** | pool→penalty via `wLoc06` (terrain+1, aux/actuator/0x22 terms, signed pool); surge `+6`/counter--; relief `-4` if `heat_vis!=0 && heat_range<0x10`; clamps 0..`0x1E` (group-index quirk) | `0FAE:0C63` (old label `1000:07D2`–`0883`), §24.2 ✓ |
+| **Heat dissipation** | pool→penalty via `wLoc06` (order-mode+1: stationary 0/walk 1/run 2/jump 3 or move-count if jump>3; aux/actuator/0x22 terms, signed pool); surge `+6`/counter--; relief `-4` if `heat_vis!=0 && heat_range<0x10`; clamps 0..`0x1E` (group-index quirk) | `0FAE:0C63` (old label `1000:07D2`–`0883`), §24.2 ✓ |
 | **Damage slot-advance** | `[0x11..0x18] → +0xB`; else internal jump table | `CMP arg,0x11 / 0x18 → ADD AX,0xB` (`1000:0B3D`) ✓ |
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
@@ -119,8 +119,8 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
      │     │     │   │   AX = targeting_return * 2 + 4 → base TN
      │     │     │   │   If weapon type 0x20 (kick): override TN = 3
      │     │     │   │   + skill (popcount of story state byte 0x24 & 0x25)
-     │     │     │   │   + terrain (tile property at 0x32C6 + 1)
-     │     │     │   │   + terrain table (at 0x2D1A)
+     │     │     │   │   + attacker movement mode (order byte0 at 0x32C6 + 1: stationary 0, walk +1, run +2, jump +3)
+     │     │     │   │   + target movement modifier (table 0x2D1A[target moved steps 0..12])
      │     │     │   │   + story state penalty (+2 if 0xC79B != 0)
      │     │     │   │   + heat penalty (thresholds 8/13/17/24 → +1 each)
      │     │     │   │
@@ -597,27 +597,32 @@ Called twice per unit in the TN calculation:
 
 The story state properties at offsets 0x24/0x25 encode a unit's piloting and gunnery skill. Each cleared bit in the low 3 bits represents a +1 TN penalty (i.e., less skilled). A fully cleared byte (0x00) gives +3 penalty per property; a fully set byte (0x07) gives +0.
 
-**Terrain modifier** (lines 2540-2551):
+**Attacker movement modifier** (lines 2540-2551; corrected 2026-12-17):
 ```
-tile_property = ES:[BX + 0x32C6]  // tile terrain property (cover class; NOT a movement cost — C9)
-TN += sign_extend(tile_property) + 1
+order_mode = ES:[BX + 0x32C6]     // byte0 of order entry 0 for the attacker slot
+TN += sign_extend(order_mode) + 1
 ```
-The tile at `unit_id * 0x30` from segment at DS:0x5654 — terrain affects to-hit.
+`0x32C6 + slot*0x30` is the per-slot 48-byte **order queue** (24 slots; row stride 0x30,
+12 entries ×4 bytes `{mode, packed target coords}`, all-0xFF init). Entry0 byte0 is the
+movement mode: `0xFF` = no move/stationary → `sign_extend(0xFF)+1 = 0`; `0x00` = Walk → +1;
+`0x01` = Run → +2; `0x02` = Jump → +3. Player move orders are written by
+`183B:1C1F(slot, selection)` (selection 0/1/2 = Walk/Run/Jump; Jump requires `C756 != 0`);
+AI `1631:03AB` writes `1` (Run) when a mech's heat byte is 0 else `0` (Walk), and the
+same routine fills the attacker's target table plan. `3506` is simply row 12 base
+(`32C6 + 12*0x30`, enemy mech slots 12–15); `32DE`/`351E` are byte +0x18 of those rows.
+`183B:193B` scans 4-byte entries (mode + packed coords) to build the path-step rows;
+`1AE8:0F08` matches target coords and shifts the queue left as orders are consumed. The old
+"terrain TN modifier" reading was wrong: the write sites are order-generation functions
+(`1631:03AB`, `183B:1C1F`), not a terrain table.
 
-Tile property table at `DS:[0x55DC]→0x32C6` (also accessible via `DS:[0x5654]→0x32C6`):
-- **4-byte record per tile** within 0x30 (48-byte) stride per unit slot:
-  - `+0` (`b32C6`): Tile property (cover class) — 0xFF=impassable, 0x00=clear terrain, higher=more cover. **Not a movement cost** (C9: no reader uses it as MP — see §26).
-  - `+1` (`b32C7`): Packed X-coordinate high (from `((X & 0x0F00 | Y & 0xF000) >> 8)`)
-  - `+2` (`b32C8`): Packed X-coordinate low (from `(X & 0x7F)`)
-  - `+3` (`b32C9`): Sub-type / flag field (compared to determine blocking writes)
-- Value ranges: `0xFF` = impassable/uninitialized; `0x00-0x02` = normal terrain; higher = more cover
-- To-hit contribution: `sign_extend(value) + 1` → `0xFF`→`0`, `0x00`→`+1`, `0x01`→`+2`, etc.
-- Separate LoS blocking check at `DS:[0x5588]→[index+0x7AD]` — uses a different property value compared against skill gate at `DS:[0x558A]→t0150`
-
-**Terrain table modifier** (lines 2568-2575):
+**Target movement modifier** (lines 2568-2575; corrected 2026-12-17):
 ```
-TN += sign_extend(ES:[BX + 0x2D1A])  // additional terrain/status table
+TN += sign_extend(ES:[BX + 0x2D1A])  // ES=[0x5656]; BX = target's accepted-step count
 ```
+Indexed by the target's per-slot movement count (`[bp-78h]` array, 0..12); the 13-byte table
+is `00 00 00 01 01 02 02 03 03 03 04 04 04` (0–2 steps 0, 3–4 +1, 5–6 +2, 7–9 +3, 10–12 +4)
+— the classic target-movement modifier, not terrain. Terrain/LoS blocking remains the
+separate `DS:[0x5588]→[index+0x7AD]` property check against the `t0150` gate.
 
 **Story state penalty** (lines 2655-2665):
 ```
@@ -644,7 +649,7 @@ if (status_byte >= 24) TN += 1
 ```
 
 **Scope:** the story (+2) and heat-ladder addends apply only to party mechs (slots 0-3) and
-enemy mechs (slots 12-15); infantry slots 4-11 and 16-23 get base + skill + terrain only.
+enemy mechs (slots 12-15); infantry slots 4-11 and 16-23 get base + skill + the two movement modifiers only (no heat/story terms).
 The heat compares are signed 8-bit (`jl`, thresholds 8 / `0x0D` / `0x11` / `0x18`).
 
 **Target heat scratch (TN addend)** — the target's `[0x32AE]` (heat_vis) signed byte is
@@ -1387,7 +1392,7 @@ MaxStructure `+0x61..+0x68`. Ammo/heat-sink/walk/jump offsets remain unverified.
 - The to-hit target number is built in `[BP-0x30]` throughout the combat loop
 - Initial value = `targeting_return * 2 + 4` (maps range band to base TN)
 - Weapon type 0x20 (kick) overrides to TN=3
-- Accumulates skill, terrain, heat, and story state modifiers
+- Accumulates skill, attacker/target movement, heat, and story state modifiers
 - Final comparison: `2D6_roll >= [BP-0x30]` → hit
 
 ---
@@ -1401,7 +1406,7 @@ The game implements a simplified version of the tabletop BattleTech rules:
 | **Initiative** | Slot-based turn order (sequential 0..23) rather than dice-off. Player mechs 0-3 + player infantry 4-11; enemy mechs 12-15 + enemy infantry 16-23 (fork boundaries + live slot-5 trace; §23.4) | Confirmed |
 | **Movement** | Direction calculation via `unknown_19EF_0971_1A861`. Walk/Jump MP fields (offsets unverified; memory-map) | Confirmed |
 | **Weapon Attack** | Per-body-part weapon mounts checked via 9-location loop (0x564 stride 0x40) | Confirmed |
-| **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + skill (popcount of story state bits) + terrain (tile property at 0x32C6 + 1) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked). Roll < TN = miss | CONFIRMED |
+| **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + skill (popcount of story state bits) + attacker movement mode (order byte0 at 0x32C6 +1: stationary 0/walk +1/run +2/jump +3) + target movement (table 0x2D1A[target moved steps]) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked). Roll < TN = miss | CONFIRMED (movement labels corrected 2026-12-17; no terrain TN term) |
 | **Hit Location** | 9 body part pairs processed in `unknown_19EF_1886_1B776` (RA, RL, RT, HD, CT, LA, LL, LT, CTR). RNG & 0x8 selects 1 of 2 hit location variants | Confirmed |
 | **Damage** | Full pipeline: weapon definition load → per-missile damage → cluster hits table (2D6×7 + col → segment 0x566C:0x2E5E) → total = hits × per-missile → armor subtraction at `C724 + unit_id*125 + offset` → overflow to next slot | Fully mapped (§7) |
 | **Critical Hits** | Grid adjacency `unknown_19EF_11BB_1B0AB` handles slot→slot transfer | Confirmed |
@@ -2855,16 +2860,20 @@ if (heat_vis != 0 && heat_range < 0x10): penalty -= 4        # cooling relief
 penalty = max(0, penalty); penalty = min(penalty, 0x1E)      # clamp 0..30
 ```
 
-`wLoc06` (verified in `0FAE:0C63` 2026-12-17) is not a flat constant: it starts at
-`(s8)terrain[slot] + 1` (raw byte stride 0x30 at `0x32C6`/`0x3506`; sign-extended), is replaced
-by the stack input `ptrArg04[group]` when it equals 3 and that value is >3, then adds
+`wLoc06` (verified in `0FAE:0C63` 2026-12-17; mode-byte interpretation corrected 2026-12-17)
+starts at `(s8)order_mode + 1` — the same order-queue byte0 used by the attacker TN term:
+stationary `0xFF`→0, Walk `0x00`→1, Run `0x01`→2, Jump `0x02`→3. If the result is 3 (Jump) and
+the slot's accepted-move count `ptrArg04[slot]` (0..12) is >3, it is replaced by that count
+(jump heat scales with distance >3). It then adds
 `5*record[+0x75] − record[+0x26] − count(crit bytes == 0x22)`, plus the sign-extended pool
-byte; only its low byte is added to the penalty. `ptrArg04[slot]` is the per-slot count of **accepted non-zero movement steps** this combat
-(`BP-120`, 0..12, incremented at `1465:113F`; `[slot+0x78]` is the per-slot movement-table index) and the exact identities of record `+0x75`/`+0x26` remain partly
-open. The C port computes the full formula from `BattleUnit` fields (`terrain`, staged
+byte; only its low byte is added to the penalty. `ptrArg04[slot]` is the per-slot count of
+**accepted non-zero movement steps** (`BP-120`, 0..12, incremented at `1465:113F`;
+`[slot+0x78]` is the per-slot movement-table index). This is **movement heat**, not a terrain
+term (the old "terrain" label was a misread of the `(s8)byte+1` sign-extension idiom). The C
+port computes the full formula from `BattleUnit` fields (`move_mode` (renamed from `terrain`),
 `round_count`, `crit_aux[0]`, `actuators[2]`, `crit_slots`, `heat_pool`). The original upper
 clamp indexes only the outer group index (party slot g) even for the second (enemy) group — a
-quirk the C port replicates.
+quirk the C port replicates. The exact identities of record `+0x75`/`+0x26` remain partly open.
 
 So heat **never** cools gradually; it accumulates into a **penalty** that is only clamped and
 occasionally relieved.
@@ -3663,21 +3672,25 @@ write (old doc attributions corrected).
   sign-extend `total` (`cwd`) and add to credits `D370:D372` (`add/adc`). `DS:0xF40`/`0xF65`/
   `0xF9E`/`0xFA0` text formatting calls are presentation-side (omitted in C).
 
-## 26. TERRAIN EFFECTS IN COMBAT (summary)
+## 26. TERRAIN / MOVEMENT EFFECTS IN COMBAT (summary)
 
-BattleTech tabletop is terrain-heavy; this game implements only **part** of it. Verified 2026-09-28:
+BattleTech tabletop is terrain-heavy; this game implements only **part** of it. Verified 2026-09-28,
+corrected 2026-12-17 after tracing the `0x32C6`/`3506` writers (they are order queues, not terrain):
 
 | Terrain effect (tabletop) | In this game? | Evidence |
 |---------------------------|---------------|----------|
-| **Terrain → to-hit modifier** (cover/woods) | ✅ **yes** | `TN += 0x32C6[stride 0x30] + 1` (+ the `0x2D1A` table) — §6.2, `1000:4863` ✅ |
+| **Terrain → to-hit modifier** (cover/woods) | ❌ **no terrain TN term** | To-hit uses attacker movement mode (`0x32C6` order byte0 +1) + target movement count (`0x2D1A` table) — §6.2; the old "terrain" labels were a misread of the order-queue mode byte. The only terrain-like table (`0x7AD` tile property) is passability/LoS. |
 | **Terrain → movement blocking** | ✅ **yes** | passability `prop < t0150` (per-scene gate); `fn1631_0006` — [§world-map §7a, B6] |
-| **Terrain → movement cost (MP per terrain)** | ✅ **none — label was wrong** (C9 closed 2026-11-04: all `0x32C6` readers enumerated — TN modifier `+1` at `1631:0D01`/`1AE8:02E0`, `0xFF` passability gates at `183B:0708/1E04`/`1AE8:0F08`, pathfinding tile/coordinate scan at `183B:19B6`; MP decrements are fixed step costs (`183B_1BDD`), heat (`183B_23F2`), armour-halving — never terrain-derived) |
-| **Terrain → heat** | ✅ **terrain term in dissipation** | `wLoc06` starts at `(s8)terrain+1` (raw byte at `0x32C6`/`0x3506`, replaced by `round_count` when it equals 3 and `round_count>3`), added to the heat penalty in end-of-round `0FAE:0C63` (§24.2); no separate water-cooling mechanic |
+| **Terrain → movement cost (MP per terrain)** | ✅ **none — label was wrong** (C9 closed 2026-11-04: all `0x32C6` readers are order queues — TN/movement-mode `+1` at `1631:0D01`/`1AE8:02E0`, `0xFF` order-empty gates at `183B:0708/1E04`/`1AE8:0F08`, path scan at `183B:19B6`; MP decrements are fixed step costs (`183B_1BDD`), heat (`183B_23F2`), armour-halving — never terrain-derived) |
+| **Terrain → heat** | ❌ **no terrain term** | `wLoc06` starts at `(s8)order_mode+1` (order queue byte0 at `0x32C6`/`0x3506`: stationary 0, walk 1, run 2, jump 3; jump & move count >3 uses count), added to the heat penalty in end-of-round `0FAE:0C63` (§24.2); no separate water-cooling mechanic |
+| **Attacker movement → to-hit** | ✅ **yes** | Stationary `0xFF` +0, Walk `0x00` +1, Run `0x01` +2, Jump `0x02` +3 (`order byte0 + 1`, §6.2) |
+| **Target movement → to-hit** | ✅ **yes** | `0x2D1A[target moved steps 0..12]` = `00 00 00 01 01 02 02 03 03 03 04 04 04` (§6.2) |
 | **Elevation / partial cover / water depth** | ❌ no model found | |
 
-**Bottom line:** terrain matters for **to-hit**, **whether you can enter a tile**, and the
-**end-of-round heat-penalty term** (`wLoc06`, §24.2); there is no per-terrain movement-point cost and
-no separate water-cooling mechanic. The to-hit term is the classic tabletop "target in cover" modifier.
+**Bottom line:** terrain only affects **whether you can enter a tile / LoS** (`0x7AD` property vs
+`t0150`); combat to-hit uses the classic **attacker movement mode** and **target movement step**
+modifiers, and the heat base uses the attacker's movement mode (jump scaling with move count).
+There is no per-terrain movement-point cost and no separate water-cooling mechanic.
 
 ---
 

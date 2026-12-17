@@ -14,8 +14,13 @@
   else blocked. Reader: **`fn1631_0006`** (Reko `UNBTECH_1631.c:90/100`). `t0150` is set per scene by
   `fn135D` (`0x8B`=139 or `0x21`=33). `0xFF` = maximally blocking. See
   [`world-map.md`](world-map.md) §7a. *(The "which bit = Water/Wall" question was based on a wrong premise.)*
-- **Two tables, easy to conflate:** passability property `+0x7AD` (movement) vs the terrain
-  **to-hit** modifier `[0x5654]:0x32C6` (stride `0x30`, combat).
+- **Correction 2026-12-17:** `[0x5654]:0x32C6` is NOT a terrain to-hit table — it is the per-slot
+  **order/action queue** (24 slots ×0x30 = 12 ×4-byte `{mode, packed coords}` entries, init 0xFF;
+  `3506` = row 12 base). Entry0 byte0 is the movement mode (`FF` stationary/no-move → `+0`, `00`
+  Walk → `+1`, `01` Run → `+2`, `02` Jump → `+3`) used by attacker TN (`sign_extend(byte)+1`) and
+  as the movement-heat base in `wLoc06`; `0x2D1A` is the target-movement table indexed by target
+  accepted-step count (`00 00 00 01 01 02 02 03 03 03 04 04 04`), not terrain. Terrain/LoS
+  blocking is only `+0x7AD` vs `t0150`.
 - **Also resolved:** the **map→BLD building-trigger** uses the building-position tables +
   `[0x5460]:0x4602` (not `0x32C6`) — [`formats/map-bld-triggers.md`](formats/map-bld-triggers.md).
 
@@ -140,15 +145,15 @@ and whether we have fully mapped its workflow**.
 - Combat UI mostly mapped (stats/status U1 closed; window/menu UI engine closed; combat
   panel/route/message gates verified 2026-12-17; `w4FBC` CGA-only decode tail; descriptor
   table boot-populated `0x00–0x177` from MECHSHAP.CMP). Remaining: live-only message
-  placements, exact `2B87` colour-combine semantics, and 32C6 dual-use (order/marker record
-  vs terrain TN byte; `0FAE:03AB` writes it; selectors 55DC/5654 both live `0x2A0F`).
+  placements and exact `2B87` colour-combine semantics. (32C6 closed 2026-12-17 as the
+  per-slot order queue / movement-mode byte, not terrain.)
 - Tandy adapter (key 2) requests BIOS mode 0x09; Spice86 aborts (not runnable here).
   Keys 1/3/4 verified `w4FBA=tB764=0/2/3` with modes 0x04/0x0D/0x13.
 - Data tables closed 2026-12-17 (exact bytes in `docs/engine/viewport.md`): `0A38/0A46/0A54/0A62`,
   `0A70`, `0A8A/A92`, `DS:0170` descriptor pointers, `1DE9:424/664` runtime scratch, `1306`/
   `131C`/`1332` bars, `1348`/`1358` palettes, `1378`/`137C` animation values, `3B06` glyphs,
-  `3B12` masks and `7AD` tile-property path cost. Remaining: `32C6` dual-use order/marker
-  record vs terrain TN byte; live-only message placements; exact `2B87` colour combine.
+  `3B12` masks and `7AD` tile-property path cost. Remaining: live-only message placements;
+  exact `2B87` colour combine.
 - Relationship to later Westwood viewport models (shared core fingerprint; note 25
   TITAN-shared functions mix MS C runtime and Westwood planar/text code).
 

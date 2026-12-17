@@ -122,7 +122,9 @@ more reliable than reverse-engineering each game's quirks in isolation.
 > (U1), window/menu UI engine (`1E56` pass 8), and combat UI/message pipeline
 > (`183B:1774/193B/28DB/2B87`, `1465/0FAE` gates, pass 9) are verified. The old
 > "12×24 combat fog grids" were a misread of the per-unit path-step array `40B4`.
-> Remaining opens: per-scene descriptor-table contents (now known boot-static), live-only
-> message placements, `32C6` dual-use (order row vs terrain TN byte), and the full
-> shared-function/Westwood core spec. Further content work can rely on the verified model
-> in `viewport.md`/`main-loop.md`.
+> Remaining opens: live-only message placements, exact `2B87` colour combine, and the full
+> shared-function/Westwood core spec. `32C6` closed 2026-12-17: it is a 24-slot ×0x30
+> order/action queue whose entry-0 byte0 is the movement mode (stationary `FF`/Walk0/Run1/
+> Jump2) used for attacker TN `+1` and movement heat; `0x2D1A` is the target-movement TN
+> table, not terrain. Further content work can rely on the verified model in
+> `viewport.md`/`main-loop.md`.

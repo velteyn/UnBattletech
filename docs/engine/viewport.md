@@ -745,7 +745,7 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
 - `w3988` **resolved**: tile/location graphics load state (0x2A0F:3988 live 0; nonzero suppresses `0800:240B` animation page swap; 1/2/3 load phases).
 - `w37FE` **resolved**: primary text colour word (0x2A0F:37FE live 0x0F; companion `0x377E`; passed to `00D5`→`2127` as B772/B775) — not a text-mode flag.
 - **64-entry object/marker layer** partially resolved (see "Additional verified state" below): table `0x2A0F:D457/D497/D4D7/D517`, `183B:27C9` writer, `2A93→0377/28EB` painter; open: complete call-site/arg semantics and tile table `[539E]+39FA` contents by scene.
-- Combat screen layout: stats/status U1 closed 2026-12-17 (View A/B above); combat left-panel/menu/feedback layout partially closed (see `docs/combat-system.md` §20/§22; `183B:14C3`, `1774`, `2B87`, `193B`, `2591`, `1465/0FAE` message gates). Remaining: a few live-only message placements and the `32C6` dual-use open item.
+- Combat screen layout: stats/status U1 closed 2026-12-17 (View A/B above); combat left-panel/menu/feedback layout partially closed (see `docs/combat-system.md` §20/§22; `183B:14C3`, `1774`, `2B87`, `193B`, `2591`, `1465/0FAE` message gates). Remaining: a few live-only message placements (`32C6` closed 2026-12-17 as the 24-slot ×0x30 order queue / movement-mode byte0, not terrain).
 
 ### Additional verified state (2026-12-17 live/static pass 2)
 
@@ -910,7 +910,7 @@ Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 
     GC5=2 (write mode 2), GC8=0xFF, GC3=0x18 and writes `width` bytes × 8 scanlines at
     `y*0x140 + x` (40-byte row advance); mode 3 duplicates the nibble when `B782` is set.
   - After the blocks, slots `>= 0x0C` **return early**. Slots `< 0x0C` then call
-    `183B:22BC(slot, terrainByte)` (movement budget from story `C755`/`C756`, actuator bits
+    `183B:22BC(slot, orderModeByte)` (movement budget from story `C755`/`C756`; mode 0=Walk, 1=Run (+50%+odd bonus), 2=Jump uses `C756`; actuator bits
     `C748/C749`, heat `[55EA]:slot+0x6E/5`; `mode==1` adds 50% + odd-bit bonus; `mode==2`
     alternative base) or `183B:2474(slot)` (non-mech jump/step budget: base 6, `(3*C616)>>2`
     min 3, halve if `C621>1`, cap 8), then `183B:193B(slot)`.
