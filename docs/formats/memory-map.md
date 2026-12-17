@@ -514,7 +514,7 @@ These represent code sections within the main code segment, as labeled by Reko:
 | `UNBTECH_0DAB` | 0x0DAB | Combat enemy spawning, random encounter setup |
 | `UNBTECH_0FDC` | 0x0FDC | BLD loader/decrypt, bytecode interpreter (`fn0FDC_0008`, `fn0FDC_01C0`, `fn0FDC_1D30`) |
 | `UNBTECH_11B8` | 0x11B8 | Room handler dispatch (`fn11B8_0D58`), encounter probability control |
-| `UNBTECH_135D` | 0x135D | Animation dispatch (DISP/LOAD/INIT/CLEAR for left panel) |
+| `UNBTECH_135D` | 0x135D | Location/building graphics + room helpers (`fn135D_0004` entry etc.; no DISP/LOAD/INIT/CLEAR dispatch table) |
 | `UNBTECH_1431` | 0x1431 | Map rendering, star map |
 | `UNBTECH_1467` | 0x1467 | Mode trigger functions |
 | `UNBTECH_1543` | 0x1543 | Numeric input (`fn1543_0CDE`), utility functions |
@@ -754,7 +754,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `1631:0006` | fn1631_0006 — LoS pathfinding tile-step |
 | `1AE8:000C` | fn1AE8_000C — Combat narrative handler |
 | `1F3D:06C3` | fn1F3D_06C3 — Border dispatcher |
-| `1F3D:0259` | fn1F3D_0259 — Key scanning input |
+| `1F3D:0259` | fn1F3D_0259 — Blocking key read/ring buffer `[56F4]:39F8`, 0x68→0x48 remap, `0006` tick waits, `207F:3BDC` kbhit; extended-key negation is in `207F:0B8A` |
 | `1F3D:086A` | fn1F3D_086A — Render room description |
 | `1F3D:03EB` | fn1F3D_03EB — Mode-specific rendering param lookup |
 | `1F3D:0006` | fn1F3D_0006 — Software timer decrement |
@@ -800,16 +800,13 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `1467:0002` | fn1467_0002 — Trigger action / rebuild mode |
 | `1431:0091` | fn1431_0091 — Map tile render |
 | `1431:000A` | fn1431_000A — Star map (SPACE menu option 3) |
-| `135D:0004+0x0000` | DISP — Display animation frame |
-| `135D:0004+0x0010` | LOAD — Load animation data from ANM file |
-| `135D:0004+0x0020` | INIT — Initialize animation sequence |
-| `135D:0004+0x0030` | CLEAR — Clear animation state |
+| `135D:0004` | fn135D_0004 — Location/building entry helper: loads location graphics via 0260→A400, sets w3988 2/3, room data load; 12 more funcs in segment (01E9/0288/02A8/02D2/0327/03AA/04AB/055A/079C/0913/0980/0AB6). No DISP/LOAD/INIT/CLEAR +0x10/+0x20/+0x30 dispatch exists |
 | `1543:0CDE` | fn1543_0CDE — Numeric keypad input |
 | `204B` | Segment for SoundBlaster/PC Speaker interrupt handler |
 | `094C:0008` | unknown_094C_0008_094C8 — BLD index translation |
 | `094C:17B9` | unknown_094C_17B9_0AC79 — BLD index translation |
 | `207F:0BC0` | fn207F_0BC0 — RNG (same algorithm, segment 207F) |
-| `207F:2FDC` | fn207F_2FDC — Save segment context |
+| `207F:2FDC` | fn207F_2FDC — MS C 5.x alloca/stack probe (`__chkstk`); adjusts SP or calls stack-overflow vector [5330] |
 | `207F:18EF` | fn207F_18EF — Screen refresh (13×12 tile grid) |
 | `207F:1CB8` | fn207F_1CB8 — Full border draw |
 | `207F:1D3A` | fn207F_1D3A — Narrow border draw |

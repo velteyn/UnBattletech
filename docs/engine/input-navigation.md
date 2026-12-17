@@ -56,12 +56,15 @@ training-center entrance. Other buildings: Weapons, Armor, Lounge, Mechit-Lube.
 - **Coordinate packing** (used in combat targeting): X = `(val & 0xF00) >> 1 | (val & 0x7F)`,
   Y = `(val & 0xF000) >> 5 | (val & 0x7F)`; masks `0xF7F`/`0xF07F` for grid/sub-pixel precision.
 
-## Keyboard / menu input (`fn1F3D_0259`)
+## Keyboard / menu input (`fn1F3D_0259` + `207F:0B8A`)
 
-*(moved from `story/story-system.md` §17.12)*
+*(moved from `story/story-system.md` §17.12; corrected 2026-12-17)*
 
-Key scanning at segment `1F3D:0259`. Returns extended scan codes (combined with `~` bitwise NOT in
-the decompiled code):
+`207F:0B8A` issues BIOS INT 16h and returns extended keys as **negated** `-AH` (so arrows are
+negative values). `1F3D:0259` calls `0B8A`, buffers keys at `[56F4]:39F8`, remaps `0x68→0x48`,
+waits retrace ticks via `1F3D:0006` (0x1E after 0x48, 1 otherwise) and calls `207F:3BDC`
+(kbhit, INT 21h AH=0Bh). It does **not** invoke movement handlers itself; the loop /
+`0800:218F` dispatches them. Effective key table (handler layer in `0800`):
 
 | Key | Code | Handler |
 |-----|------|---------|

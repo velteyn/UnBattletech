@@ -251,9 +251,12 @@ while the visible left panel remained 104 px. Exact gameplay effect open.
 
 ## Shared with Mines of Titan
 
-The renderer primitives (`fn207F_0313` write-mode-2 blitter, the `fn207F_33xx` text/char
-cluster, `fn1F3D_031C`) are **shared engine code** — confirming this subsystem is the
-reusable Westwood core, not BattleTech-specific.
+The renderer primitives (`fn207F_0313` planar-read blitter, the `1E56` window/text
+system, `fn1F3D_031C`) are shared code with Mines of Titan. **Correction 2026-12-17:**
+the `fn207F_33xx–3E..` "text/char cluster" is not a renderer/tokenizer — it is the
+**MS C 5.x runtime library** (alloca/`__chkstk`, fopen/fread/fgets, heap allocator,
+32-bit shift), shared because both titles were built with the same compiler runtime.
+See [`fingerprint-mines-of-titan.md`](fingerprint-mines-of-titan.md).
 
 ## Resolved: runtime segment & table values (2026-09-28)
 
@@ -668,9 +671,16 @@ the 8×8 text-glyph writer `2251`.
 mode-dependent scaling (`tB764`: mode2 ×1, mode0 ×2, mode1 ×4, mode3 ×8) and
 calls `24D7`.
 
-### Animation System (segment 135D)
+### Location graphics / room helpers (segment 135D)
 
-4-function dispatch for left-panel location graphics: `DISP` (`fn135D_0004+0x0000`), `LOAD` (`+0x0010`), `INIT` (`+0x0020`), `CLEAR` (`+0x0030`). Called from BLD building entry (`fn0FDC_0008`) to render the location portrait in the left-panel clip region at the top of the left panel (13-column / 104 px layout; see verified model).
+**Correction 2026-12-17:** there is **no** `DISP`/`LOAD`/`INIT`/`CLEAR` dispatch table at
+`fn135D_0004+0/+0x10/+0x20/+0x30`; the segment contains ordinary functions
+(`0004`, `01E9`, `0288`, `02A8`, `02D2`, `0327`, `03AA`, `04AB`, `055A`, `079C`, `0913`,
+`0980`, `0AB6`). `fn135D_0004` is the building/location entry helper: copies/clears
+party story slots (`0xC724..`), loads location graphics (through `207F:0260`→`A400`,
+sets `w3988` 2/3), loads room data, and drives the left-panel location/window drawing
+for BLD interiors. Called from `fn0FDC_0008` and `0800:32B3`. Exact role split of the
+remaining helpers is open.
 
 ### Building-interior render
 
@@ -860,7 +870,7 @@ unit-title call; mech-range units (`4..0xF`) additionally get `ds:0x1189` (`Deta
 | Actuator block | header `ds:0x12D6` (`Actuators`), labels `ds:0x12E0` (`Left Leg/Right Leg/Left Arm/Right Arm`, rows `0x14..0x17`); per row: low nibble of `[C748]/[C749]` vs `0xF`/`0`, high nibble vs `[C78D]/[C78E]` (Ghidra-confirmed structure). Outcome mapping (resolved 2026-10-13, `UNBTECH_0DAB.asm:3085` + rows `1F86–21AA` — the "enum" was position args + far-string pointers set at entry: `[bp-0x0C/0x0A]=ds:0x1265`, `[bp-0x32/0x30]=ds:0x1269`, `[bp-8/0x-6]=ds:0x126D`): nibble `0xF`/at-max → `ds:0x1265` **" OK"** (`0x0F`); `0` → `ds:0x126D` **"Gone"** (dim); else → `ds:0x1269` **"Hit"** (`0x0F`). Same bytes feed the §3.1 Kick rule | `1F86`–`21AA` (closed 2026-10-13) |
 | 11 location bars | `fn0DAB_174C(x, y, vb, va)` ×11 (`local_26`=0..0x0A): `vb` = story `+0x11+i` (CURRENT armour — **all 11 mapped amount-exact**, isolated rounds, buffed base 15: `+0x11`=Left Arm, `+0x12`=Left Torso, `+0x13`=Left Leg, `+0x14`=Head, `+0x15`=Center Torso, `+0x16`=Right Arm, `+0x17`=Right Torso, `+0x18`=Right Leg, `+0x19`=Left Rear Torso, `+0x1A`=Rear Center Torso, `+0x1B`=Right Rear Torso; cross-mech consistent (Jason + Rex), `12C7` CX = damage (`0005` MedLaser / `0002` MG / `0000` clean miss; `19FE` seen once on a miss), SI varies per weapon instance), `va` = story `+0x1C+i` (`i<8`; `SI=0` → `va=0` for bars 8–10, offsets table `ds:0x1306` = words `1C..23,0,0,0`); positions `ds:0x131C`/`0x1332` (11 words each). Fill height = `vb−1` px absolute (not a fraction); second rect iff `va≠0`. Probe-verified live 2026-11-07 (`PROBE 174C` args == story bytes twice, fresh GAME5). Story slots base **`0xC724`** (names/units verified: `2A0F:C724` = unit-name print source; `+0x10` = tonnage 50/25/20t) — the `aC744` Reko symbol is the ARRAY NAME, not the base; WIP "C744-rel" offsets are `+0x20` high (their `+0x36` = `+0x56` here) | Ghidra `1AFE` loop (resolved 2026-10-13); arg semantics + base + full 11-location order closed live 2026-11-07 |
 | Heat bar | `es:[unit+0x6E]` signed-clamped `0..0x1E`, via `174C(0x100,0xB7,0x1E−heat,heat)` | Ghidra-confirmed 2026-10-13 |
-| Anim tick | `w4FBA==3 ? ds:0x1358 : ds:0x1348` (MCGA adapter vs others) via `1F3D:0525`, frames cycle `0x1378/0x137C` → `[0x134C]/[0x1360]` | `2281`–`22BD` |
+| Palette | `w4FBA==3 ? ds:0x1358 : ds:0x1348` (MCGA vs others) passes a 16-byte colour table to **`1F3D:0525`**, which loads the 16-colour palette per adapter (EGA `022A` attribute writes, Tandy `2B45`, MCGA `207F:0FEE` DAC INT 10h AX=1010h) — not an animation tick; animation counters are in the `0x134C/0x1360` chain around `2281`–`22BD` | `2281`–`22BD` |
 
 > **Note (corrected 2026-11-07 — base was `0xC724`, bar args resolved live):** the
 > 11-bar loop reads CURRENT armour at story `+0x11..+0x1B` (fill `vb−1` px) plus an

@@ -2917,7 +2917,7 @@ Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0
 
 | # | Subphase | Function(s) | Calculation / effect |
 |---|----------|-------------|----------------------|
-| 0 | save DSP context | `19EF:2FDC` | segment-context save |
+| 0 | stack frame | `19EF:2FDC` | alloca/`__chkstk` stack probe (alias of `207F:2FDC`; reserves locals) |
 | 1 | **Act check** | `1000:0934` | action code; `AX ≥ 3` → unit skips its turn |
 | 2 | **AI target** | `1000:0AB2` | `target = pref_table[0x7D·unit + 0x33 + stage]`, mask `0x7F`, keep `0x10..0x20` (§3) ✅ |
 | 3 | **Movement** | `19EF:0971` (dir), `1000:17BB` (steps) | direction toward target; 1 tile/step; collision/bounds; fog cleared |

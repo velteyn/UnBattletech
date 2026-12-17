@@ -33,13 +33,13 @@ more reliable than reverse-engineering each game's quirks in isolation.
 
 | # | Subsystem | Key questions | Existing clues |
 |---|-----------|---------------|----------------|
-| A | **Memory model / startup** | PSP/segment layout; segment roles (resolved: UI/viewport `0x3858`, render/config `0x1DE9`, game state `0x2A0F`; selector table `DS:0x53A0`); protection screen; mode selection | `context.md` §1/§3; UNVERIFIED §6; `viewport.md` verified model |
-| B | **Resource system** | `.CMP/.ICN/.MTP/.ANM/.BLD` formats + loader; the Westwood RLE; where files are opened/read | `formats/*` |
+| A | **Memory model / startup** | PSP/segment layout; segment roles (`0x3858` UI/viewport, `0x1DE9` render/config, `0x2A0F` game state; selector `DS:0x53A0`); **MS C startup `207F:2D82–2E3B`, alloca `2FDC` (`__chkstk`), heap `38FD/3874/38E2/3A5E/3ACC`, stdio `33D0/3580/366A`/`3BDC` kbhit; no EMS/XMS/INT33**; protection screen; mode selection | `engine-map` audit 2026-12-17; `docs/tools/reko-vs-ghidra.md` |
+| B | **Resource system** | `.CMP/.ICN/.MTP/.ANM/.BLD` formats + loader (`1F3D:063B/0814`, `049D` fmt dispatch, `22F8` row-major / `2368` column-major RLE, `23EC` ANM XOR-delta); file I/O = MS C stdio `207F:33D0/3580/366A`; BLD decrypt `0FDC:1D30` | `formats/*`; `viewport.md`; engine-map audit |
 | C | **Rendering / viewport** | no viewport struct/push-pop (scattered `1DE9` globals + per-call rect `B78A..B79C`); 4-plane VRAM pages `A000/A400/A800/AC00`; commit `245C/24D7`; `tB764` modes; asset staging `0260`/`0086`; text direct `03F5→00D5→2251` | [`viewport.md`](viewport.md); UNVERIFIED §7 |
-| D | **Input** | keyboard/mouse, menu/cursor loop, action dispatch | `tools/spice86-mcp.md` |
+| D | **Input** | **keyboard only (no mouse/INT33 code)**; `207F:0B8A` INT16 key read + extended-key negate, `1F3D:0259` ring buffer `[56F4]:39F8`/tick waits/`3BDC` kbhit, `1E56:0D1D` normalize, `0800:218F` cursor dispatch, `1543:0CDE` numeric input; menu/cursor loop | `input-navigation.md`; engine-map audit |
 | E | **Text** | font, renderer, word-wrap, markers | `formats/bld-bytecode.md` |
-| F | **Sound / music** | driver + format | WONT_DO (modern replacement) |
-| G | **Timing / animation** | frame counter, ANM page swap, economy tick | `context.md` §7 |
+| F | **Sound / music** | **PC-speaker sequencer `1FC5:0002`** (reads table DS:0x5008, bound DS:0x5006), speaker bit-bang helpers `207F:001C/0030/0051/0067/007D/00A9`, `204B` IRQ0/INT8 PWM player, wrapper `0800:19BF` gated `[015C]`; data format WONT_DO | engine-map audit; `memory-map.md` |
+| G | **Timing / animation** | retrace wait `1F3D:0006` → `207F:0B40` (in 3DA bit3), status `0B26`, EGA attr write `022A`, palette loader `1F3D:0525`, tile anim `0800:240B`/`w5800`, NPC anim `24C2`, ANM decode `207F:23EC`; game timers main-loop | `main-loop.md`; `viewport.md`; engine-map audit |
 | H | **Script / event system** | BLD bytecode + `fn1CD3` dispatch (game-specific layer on engine hooks) | `formats/bld-bytecode.md`, `story/story-system.md` |
 
 ## Deliverables
@@ -99,8 +99,19 @@ more reliable than reverse-engineering each game's quirks in isolation.
   mislabeled (contains Mines of Titan), and the `MarsSaga_449` ISO is a DOSBox bundle that also
   only ships Mines of Titan. Genuine Mars Saga is **C64 / Apple II** (6502) — not byte-fingerprintable
   against x86. So Mines of Titan is our only x86 sibling.
-- **Shared scope**: loader / RLE / input are **not** shared (Mines of Titan packs resources into
-  `DISK*.DAT`). The reusable engine surface is rendering + text + drawing primitives.
+- **Shared scope (corrected 2026-12-17)**: the 25 shared functions mix the **MS C 5.x
+  runtime** (alloca/stdio/heap/32-bit shift/kbhit/retrace) with Westwood planar renderer/text
+  code (`0313`, format-02 RLE `2368`, `01D7`/`022A`, `1E56` window/text); full loader/input
+  are not shared (Mines of Titan packs resources into `DISK*.DAT`).
+- **Engine-map pass 4 (2026-12-17):** full non-game function map established: MS C startup
+  `207F:2D82–2E3B`, argv parser `207F:3000`, stdio `33D0/3580/366A/…`, heap `38FD/3874/38E2/3A5E/3ACC`,
+  32-bit math `3EC4`/`3D6C`, retrace `0B40`, key `0B8A`, sound `1FC5:0002`/`204B`; **no EMS/XMS/mouse**;
+  `1F3D:0FEE` does not exist (it is `207F:0FEE` DAC palette loader); `1F3D:0525` is a
+  per-adapter 16-colour palette loader (EGA `022A` / Tandy `2B45` / MCGA `207F:0FEE`),
+  not an animation tick; `135D` has 13 ordinary functions and **no** `DISP/LOAD/INIT/CLEAR`
+  dispatch table; `fn1F6F`/segment 1F6F has no code in Reko (real coordinate primitives are
+  `207F:0971`, `1314`, `1DF8`). Input layer split: `0B8A` negates extended keys, `0259`
+  buffers/ticks, `0800:218F` dispatches.
 
 > Until A and C are settled, further content-level spelunking (story/combat tuning) risks
 > building on an unverified foundation.

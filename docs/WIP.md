@@ -28,6 +28,8 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 
 ---
 
+**Session 2026-12-17 pass 4 (engine-map audit + verification):** Verified the non-game engine map across all Reko segments. **MS C runtime corrections:** `207F:2FDC` = alloca/`__chkstk` stack probe (not segment save); `33D0` = stdio file open (INT21 3D) + `3580` fread (3F/^Z) + `366A` fgets-like + heap `38FD/3874/38E2/3A5E/3ACC`; `3EC4` = 32-bit right shift DX:AX>>CL; `3BDC` = kbhit (INT21 AH=0Bh); startup `207F:2D82–2E3B`, argv parser `207F:3000` (not text tokenizer). **Input:** `207F:0B8A` INT16 read negates extended keys; `1F3D:0259` buffers at `[56F4]:39F8`, remaps 0x68→0x48, waits ticks via `1F3D:0006` (0x1E after 0x48 else 1), calls `3BDC`; does not dispatch movement handlers (that is `0800:218F`). **Sound:** sequencer `1FC5:0002` reads DS:0x5008 bound by DS:0x5006; speaker helpers `207F:001C…00A9`; IRQ0/INT8 PWM player `204B`; wrapper `0800:19BF` gated `[015C]`. **Timing/palette:** `1F3D:0006`→`207F:0B40` retrace wait (3DA bit3); `1F3D:0525` is per-adapter 16-colour palette loader (Tandy `2B45` / EGA 16× `022A` / MCGA `207F:0FEE` INT10 AX=1010h), not an animation tick; stats-section palette calls at `0DAB:2297/2306` pass `DS:0x1348`/`0x1358` tables. **Corrections:** `1F3D:0FEE` does not exist (it is `207F:0FEE`; `19EF:0FEE` is a gencode alias); `135D` has 13 ordinary functions and **no** DISP/LOAD/INIT/CLEAR `+0x10/+0x20/+0x30` dispatch; `fn1F6F`/segment 1F6F has no code in Reko (coordinate primitives = `207F:0971` direction, `1314/1DF8` cursor↔tile); no EMS/XMS/INT33 code exists (A400 is not EMS). Shared-function map: the 25 TITAN-shared functions mix MS C runtime (alloca/stdio/heap/32-bit shift/kbhit/retrace) and Westwood planar/text code (`0313`, format-02 RLE `2368`, `1E56` window/text); full loader/input not shared. Docs synced: main-loop, segments-19ef-1000, memory-map, viewport, fingerprint, input-navigation, combat-system, engine README; wiki + megamemory updated.
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
@@ -59,7 +61,8 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 - B7 save round-trip verification; B9 sound/music format; B11 design-intent archaeology.
 - **Viewport/engine open**: complete `183B:27C9` call-site/arg semantics and per-scene
   contents of descriptor table `[539E]+39FA`; exact stats/combat screen layouts; complete
-  subsystem A–H engine spec and remaining shared-function map. (Resolved 2026-12-17:
+  subsystem A–H engine spec and remaining shared-function map (pass 4 mapped CRT/stdio/heap/
+  input/sound/timing, see session note above). (Resolved 2026-12-17:
   adapter matrix keys 1/3/4 → modes 0x04/0x0D/0x13; key2 Tandy = BIOS mode 0x09,
   unsupported by Spice86; `1C83` count = 13 side calls/18EF, 182 tile calls total;
   `275C` 8×8 cell stamper all 4 adapter modes; `A400`/`A800` writers; `w37FE` text colour;
@@ -123,6 +126,7 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
   scrap) replicated — [`combat-system.md`](combat-system.md) §25.6.13.
 - BLD decrypted text is literal ASCII (no post-decrypt mapping); real typos only `craftmanship`,
   `proprieter` — [`formats/file-formats.md`](formats/file-formats.md).
+- Engine map (2026-12-17): `207F:2FDC` = alloca/`__chkstk`; `33D0/3580/366A` = MS C stdio; `38FD/3874/38E2` = heap; `3EC4` = 32-bit shift; `3BDC` = kbhit; `1F3D:0525` = palette loader (not anim); `135D` = 13 funcs, no DISP/LOAD/INIT/CLEAR table; `1F3D:0FEE` absent (`207F:0FEE` DAC palette); no EMS/XMS/INT33; input = `207F:0B8A` negate → `1F3D:0259` buffer/ticks → `0800:218F` dispatch; sound = `1FC5:0002` sequencer + `204B` IRQ0 PWM; TITAN-shared 25 funcs = MS C runtime + Westwood planar/text. Canonical docs: `engine/README.md`, `engine/fingerprint-mines-of-titan.md`, `formats/memory-map.md`.
 - Viewport/VRAM (2026-12-17 live proof): 4 VGA bit-planes share every aperture offset; pages
   `A000` visible / `A400` 256×16×16 tile atlas / `A800` staged image / `AC00` 4-plane map
   composition; `B800` CGA-only; plane-select recombination matches screenshot 64000/64000;

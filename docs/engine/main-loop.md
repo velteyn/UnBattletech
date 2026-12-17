@@ -13,7 +13,7 @@ The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Phase o
 
 ```
 fn0800_0000(wArg04):
-    fn207F_2FDC(0x30)         // Save segment context
+    fn207F_2FDC(0x30)         // alloca/stack probe (__chkstk); reserves frame
     fn0800_48B7(0x0F)         // Init state machine (fn0800_1B8E sub-dispatch)
     while (w0152 == 0):
         // PHASE 1: INPUT

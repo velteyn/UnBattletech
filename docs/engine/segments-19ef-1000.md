@@ -56,7 +56,7 @@ recovered files for its label (`label_1000_<OFF>_<LIN>` / `label_19EF_...`).
 | `19EF:1DF8` `unknown_19EF_1DF8_1BCE8` | combat stage / sparkle buffer (§7.12) |
 | `19EF:163B`/`16E3`/`17C5` | buffer counters (up/down/left/right variants) |
 | `19EF:11BB`/`12BA`/`12D9`/`12F2` | slot scroll/rotate variants (§7.11) |
-| `19EF:2FDC` `unknown_19EF_2FDC_1CECC` | segment-context save (`fn207F_2FDC` callers) |
+| `19EF:2FDC` `unknown_19EF_2FDC_1CECC` | alloca/stack probe (`__chkstk`, alias of 207F:2FDC; reserves BP frame) |
 | `19EF:2D82` | EXE **entry point** (`0x1CC72`) |
 
 ## Full function map
@@ -249,7 +249,7 @@ recovered files for its label (`label_1000_<OFF>_<LIN>` / `label_19EF_...`).
 | `0xD07` | `unknown_19EF_0D07_1ABF7` |  |
 | `0xD79` | `unknown_19EF_0D79_1AC69` |  |
 | `0xDF8` | `unknown_19EF_0DF8_1ACE8` |  |
-| `0xFEE` | `unknown_19EF_0FEE_1AEDE` |  |
+| `0xFEE` | `unknown_19EF_0FEE_1AEDE` | alias of 207F:0FEE — MCGA 16-colour DAC palette loader (INT 10h AX=1010h) |
 | `0x104E` | `unknown_19EF_104E_1AF3E` |  |
 | `0x11BB` | `unknown_19EF_11BB_1B0AB` | ✓ |
 | `0x12BA` | `unknown_19EF_12BA_1B1AA` | ✓ |

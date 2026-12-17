@@ -69,7 +69,7 @@ runtime_phys = file_offset - 0x1C30      # file = runtime_phys + 0x1C30
 | `207F:0313` (`fn207F_0313`) | planar 4-plane → chunky cell reader (GC read map select 0..3) | ✓ |
 | `207F:0A47` | 2-bit mask expansion (`0xF00F`) | ✓ |
 | ~`207F` | framebuffer scroll (`rep movsw`) | ✓ |
-| ~`2385` region (~4 KB) | **text tokenizer** (`cmp al,20h/09h/0Dh/22h/5Ch`) + EGA expansion tables + string tables | ✓ |
+| ~`2385` region (~4 KB) | **MS C startup argv parser** at `207F:3000` (`cmp al,20h/09h/0Dh/22h/5Ch`) + EGA expansion tables + string tables (correction 2026-12-17: not a game text tokenizer) | ✓ |
 | ~`3ED9–0x444D` | further shared code/data | ✓ |
 
 So the shared engine module bundles the **planar EGA/VGA bitmap primitives** and the
@@ -84,21 +84,21 @@ rendering/text segment **207F**:
 
 | Shared bytes | Function | Notes |
 |--------------|----------|-------|
-| 1051 | `fn207F_3EC4` | low-level primitive (`dx_ax`,`cl`), called from `fn207F_3D6C` |
-| 347 | `fn207F_2FDC` | memory/buffer cluster (`fn207F_2E3B`, `fn207F_2F9F`) |
-| 305 | `fn207F_33D0` | text/char-render cluster (`fn207F_32F5/3308/3356/3580/366A/371E`); `fn207F_3308` writes config byte `DS:0x52FC` |
+| 1051 | `fn207F_3EC4` | **32-bit right shift `DX:AX >> CL`** (MS C runtime helper), called from `fn207F_3D6C` |
+| 347 | `fn207F_2FDC` | **MS C alloca / `__chkstk` stack probe** (confirmed Ghidra FIDB + code) |
+| 305 | `fn207F_33D0` | **MS C stdio/open cluster** — INT 21h AH=3Dh file open; related `32F5/3308/3356/3580/366A/371E` = fclose/fseek/error mapping/fread(3Fh, CRLF/^Z translation)/fgets-like helper; `3308` writes `DS:0x52FC` |
 | 160 | `fn207F_3D6C` | renderer caller of `fn207F_3EC4` |
 | 145 | `fn1F3D_031C` | border/config — calls `fn207F_05D0` (writes seg-`246C` config `t0220/t0234`) |
-| 106 | `fn207F_38FD` | renderer |
+| 106 | `fn207F_38FD` | **MS C heap allocator/free-list** (`[bx+2]` block scan, 0x3874/38E2/3A5E helpers) |
 | 103 | `fn207F_3356` | text/char-render cluster |
-| 100 | `fn207F_3BDC` | renderer |
+| 100 | `fn207F_3BDC` | **kbhit / console status helper** (INT 21h AH=0Bh; `[5366]` path), not renderer |
 | 98 | `fn207F_0313` | **VGA write-mode-2 blitter** (confirmed) |
 | 95 | `fn207F_3E62` | renderer |
-| 92 | `fn207F_3580` | text/char-render cluster |
+| 92 | `fn207F_3580` | **stdio text-mode read** (INT 21h AH=3Fh + LF/^Z flag handling `[bx+5300]`) |
 | 86 | `fn207F_39E0` | renderer |
-| 85 | `fn207F_2368` | text tokenizer region |
+| 85 | `fn207F_2368` | **format-02 column-major RLE decoder** (`DI+=0xA0` column walk) — confirms the format-02 core is shared; `22F8` row-major is not in the shared list |
 | 85 | `fn207F_38E2` | renderer |
-| 84 | `fn207F_366A` | text/char-render cluster |
+| 84 | `fn207F_366A` | **stdio line/buffer read helper** (fgets-like, uses 3Fh + CR/LF handling) |
 | 74 | `fn207F_3B22` | renderer |
 | 60 | `fn207F_3874` | renderer |
 | 58 | `fn207F_01D7` | renderer |
@@ -108,17 +108,25 @@ rendering/text segment **207F**:
 | 52 | `fn207F_022A` | renderer |
 | 52 | `fn207F_3E2E` | renderer |
 | 50 | `fn207F_371E` | text/char-render cluster |
-| 49 | `fn207F_0B40` | renderer |
+| 49 | `fn207F_0B40` | **vertical-retrace wait** (`in al,3DAh` bit 3; arg 1 = only wait end, else start+end) |
 
-**Interpretation**: the shared Westwood engine core is the **graphics/text subsystem**
-(segment `207F` + the text renderer `1E56` + border/config `1F3D`). These are the routines
-to treat as *engine*; the game-specific layer (story, combat, maps, economy) sits on top.
+**Interpretation (corrected 2026-12-17)**: the 25 shared functions are a mix of
+(a) the **MS C 5.x runtime library** statically linked into both titles — alloca/`__chkstk`
+(`2FDC`), stdio (`33D0/3580/366A/38FD/3BDC/...`), 32-bit shift (`3EC4`), `0B8A` INT16 key
+read, `0B40` retrace; and (b) **Westwood graphics/text code** in `207F` (`0313` planar
+reads, `2368` format-02 RLE, `01D7`, `022A`, text/number helpers) plus the `1E56` window/text
+system (`01E7/0A3B`) and `1F3D:031C`. The runtime-library matches are compiler artifacts,
+not proof of a shared engine; the Westwood-specific shared surface is the planar
+renderer/text/window code. The game-specific layer (story, combat, maps, economy) is not
+shared.
 
 ## What is NOT shared: loader / RLE / input
 
 Lowering the run threshold to 32 bytes found **no new segments** — every match stays in the
-graphics/text core (segment `207F`), the coordinate primitive (segment `1F6F`), or data
-regions (`~2385–246E`, `3ED9–444D`). In particular the **resource loader, RLE decompressor,
+graphics/text core (segment `207F`), the MS C runtime library code in `207F`, or data
+regions (`~2385–246E`, `3ED9–444D`). **Correction:** the docs' "coordinate primitive
+(segment `1F6F`)" has no segment/code in the Reko corpus; the real coordinate primitives
+are `207F:0971` (8-direction delta), `207F:1314`/`1DF8` (cursor↔tile index). In particular the **resource loader, RLE decompressor,
 and input handlers do not match** between the two titles. The likely reason is that the
 resource packaging differs:
 
