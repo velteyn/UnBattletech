@@ -36,6 +36,8 @@
 #define BATTLE_CRIT_LOG 16       /* HARNESS: max crit-flagger 2D6 rolls kept */
 #define BATTLE_DEFAULT_STRUCTURE 10 /* staged default structure per location */
 #define BATTLE_DEFAULT_TONNAGE 20   /* staged default tonnage (kick pool = /5) */
+#define BATTLE_TARGET_STAGES 12     /* 0x3800 table: 24 units x 12 stages */
+#define BATTLE_OWNED_UNITS 8        /* aC614 owned-unit records (0..7) */
 
 /* Mirrors CombatPhase (Godot CombatTypes.cs): Init/UnitLoop/Movement /
  * Targeting/ToHit/Fire/PostFire/HeatDissipation/Complete. */
@@ -117,10 +119,16 @@ typedef struct {
      * marker_393c = combat-state word at [0x393C + slot*2] (kill cleanup
      * sets it to 1; [0x3954 + i*2] == marker_393c[12+i] because
      * 0x3954 = 0x393C + 12*2); story_7b = story slot byte +0x7B
-     * (0xC79F; == 0xC8 is the 183B:273D early-out). */
+     * (0xC79F; == 0xC8 is the 183B:273D early-out). story_byte0 mirrors
+     * story slot +0 (C724+slot*0x7D; A6 saves it to 0x323E then sets 0xFF);
+     * story_79/story_7a mirror +0x79/+0x7A (C79D/C79E owned-unit links,
+     * 0xFF = unassigned; A6 unlinks them on a party-mech death). */
     u8 occupied;
     u16 marker_393c;
     u8 story_7b;
+    u8 story_byte0;
+    u8 story_79;
+    u8 story_7a;
 } BattleUnit;
 
 /* One scripted order, indexed by unit slot in battle_run_round. */
@@ -190,6 +198,23 @@ typedef struct {
     u8 last_victim;
     int fled; /* any unit fled (elude path latch) */
     u32 credits; /* staged game credits (D370:D372); A7 scrap adds here */
+    /* A6 kill cleanup state (0EC0:0A35, verified 2026-12-17):
+     * target_table = 0x3800 24x12 stage-target table (init 0xFF; kill
+     * cleanup clears cells equal to the dead slot to 0xFF);
+     * wreck_type[16] = 0x323E array (saved story byte0 by mapped story
+     * index); owned_{status,x,y}[8] = 0x4072/0x400C/0x403E owned-unit
+     * arrays updated when a party story slot 0..3 dies (primary link
+     * copies slot x/y, secondary copies x+1 with 0x80 carry adjust);
+     * flag_4586/flag_3986 = 0x4586/0x3986 cleared on kill;
+     * death_anim_type = 0x37FE (set 0x000F on kill; presentation). */
+    u8 target_table[BATTLE_UNITS][BATTLE_TARGET_STAGES];
+    u8 wreck_type[16];
+    u16 owned_status[BATTLE_OWNED_UNITS];
+    u16 owned_x[BATTLE_OWNED_UNITS];
+    u16 owned_y[BATTLE_OWNED_UNITS];
+    u16 flag_4586;
+    u16 flag_3986;
+    u16 death_anim_type;
 } BattleState;
 
 /* Zero all slots (alive=0), zero fog, phase INIT. HARNESS-neutral init. */
@@ -285,11 +310,22 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
                             const CombatWeapon *weapons);
 
-/* Kill marking v3: alive=0 + kill-chain bump when kill_flag (Head/CT
- * structure 0x1F/0x20 Route-B kill) OR all 8 structure bytes are zero.
- * Armor is NOT part of the predicate (a mech with all armor stripped but
- * live structure survives). The real cleanup (0EC0 roster scan + fog
- * writes + destroyed markers, A6) remains OPEN. */
+/* A6 kill cleanup (0EC0:0A35, verified 2026-12-17): status alive=0,
+ * marker_393c=1, clear all 0x3800 target-table cells equal to slot
+ * (24x12 scan), save story_byte0 to wreck_type[mapped_idx] and set story
+ * slot byte0/occupied to 0xFF (mapped idx = slot or slot-8 when slot>=12),
+ * clear flags 0x4586/0x3986, set death anim type 0x37FE=0x0F, and for
+ * mapped idx<4 (party mechs) unlink primary/secondary owned-unit slots
+ * (story_79/story_7a): aC614[unit].+0x0C=8, owned_status[unit]=1, copy
+ * position arrays (primary x/y; secondary x+1 with carry 0x80 adjust).
+ * Room/dummy E48E branches (story C995/unit 0x4084 + 0EC0:0C72) remain
+ * outside this combat library. Presentation text/FX omitted. */
+void battle_kill_cleanup(BattleState *b, int slot);
+
+/* Kill marking v3: calls A6 battle_kill_cleanup (alive=0 + kill cleanup)
+ * and kill-chain bump when kill_flag (Head/CT structure 0x1F/0x20 Route-B
+ * kill) OR all 8 structure bytes are zero. Armor is NOT part of the
+ * predicate (a mech with all armor stripped but live structure survives). */
 void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag);
 
 /* Heat dissipation: end-of-round per story slot (0-3 party / 4-7 enemy):

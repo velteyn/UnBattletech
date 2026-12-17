@@ -48,6 +48,7 @@ void battle_init(BattleState *b)
     memset(b, 0, sizeof *b);
     for (i = 0; i < BATTLE_UNITS; i++)
         b->units[i].slot = i;
+    memset(b->target_table, 0xFF, sizeof b->target_table);
     b->phase = BATTLE_INIT;
 }
 
@@ -98,6 +99,9 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     u->occupied = 1;
     u->marker_393c = 0;
     u->story_7b = 0;
+    u->story_byte0 = (u8)(name && name[0] ? (u8)name[0] : 0);
+    u->story_79 = 0xFF;
+    u->story_7a = 0xFF;
     return slot;
 }
 
@@ -169,6 +173,9 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->occupied = 1;
         u->marker_393c = 0;
         u->story_7b = 0;
+        u->story_byte0 = sl[0];
+        u->story_79 = sl[0x79];
+        u->story_7a = sl[0x7A];
         }
     b->phase = BATTLE_INIT;
 }
@@ -205,6 +212,62 @@ void battle_move_toward(BattleState *b, int slot, int tx, int ty)
         u->y--;
 }
 
+/* A6 kill cleanup — 0EC0:0A35 (verified 2026-12-17). */
+static void battle_unlink_owned_unit(BattleState *b, u8 unit_slot,
+                                     u16 src_x, u16 src_y, int secondary)
+{
+    u16 x;
+    if (unit_slot == 0xFF)
+        return;
+    if (unit_slot < BATTLE_INFANTRY_RECORDS)
+        b->infantry_records[unit_slot][0x0C] = 8; /* C620 unlink */
+    if (unit_slot >= BATTLE_OWNED_UNITS)
+        return;
+    b->owned_status[unit_slot] = 1;
+    x = secondary ? (u16)(src_x + 1) : src_x;
+    if (secondary && (x & 0x0080)) /* test low byte bit7, then add 0x80 */
+        x = (u16)(x + 0x0080);
+    b->owned_x[unit_slot] = x;
+    b->owned_y[unit_slot] = src_y;
+}
+
+void battle_kill_cleanup(BattleState *b, int slot)
+{
+    BattleUnit *u;
+    int idx, i, st;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return;
+    u = &b->units[slot];
+    u->alive = 0;
+    u->marker_393c = 1;
+    /* 0x3800 table: 24 rows (units) x 12 stages, stride 12; any cell equal
+     * to the dead slot becomes 0xFF (24x12 scan, original order outer row
+     * then inner col). */
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            if (b->target_table[i][st] == (u8)slot)
+                b->target_table[i][st] = 0xFF;
+        }
+    }
+    /* Story-slot mapping: idx = slot - 8 when slot >= 0x0C, else slot. */
+    idx = (slot >= 0x0C) ? slot - 8 : slot;
+    if (idx >= 0 && idx < (int)(sizeof b->wreck_type))
+        b->wreck_type[idx] = u->story_byte0; /* 0x323E save */
+    u->story_byte0 = 0xFF;
+    u->occupied = 0;
+    /* 0x4586 (crit notification) / 0x3986 (internal structure flag). */
+    b->flag_4586 = 0;
+    b->flag_3986 = 0;
+    /* Party-mech cleanup (mapped story idx 0..3): owned primary/secondary
+     * unit slots at story +0x79/+0x7A. */
+    if (idx < 4) {
+        battle_unlink_owned_unit(b, u->story_79, (u16)u->x, (u16)u->y, 0);
+        battle_unlink_owned_unit(b, u->story_7a, (u16)u->x, (u16)u->y, 1);
+    }
+    /* 0x37FE death animation type = 0x000F. */
+    b->death_anim_type = 0x000F;
+}
+
 void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag)
 {
     int i;
@@ -222,8 +285,7 @@ void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag)
                 return;
         }
     }
-    u->alive = 0;
-    u->marker_393c = 1; /* kill cleanup [0x393C]=1 (A7 marker subset) */
+    battle_kill_cleanup(b, slot);
     b->kills++;
     b->last_killer = (u8)b->current_unit;
     b->last_victim = (u8)slot;
@@ -2627,6 +2689,113 @@ static int battle_selftest_v13_wrap_up(void)
     return 0;
 }
 
+/* A6 kill cleanup (0EC0:0A35): status/marker, 0x3800 target-table scan,
+ * 0x323E story-byte save + C724 byte0=0xFF, 0x4586/0x3986 clears, 0x37FE
+ * anim type, party primary/secondary owned-unit cleanup. HARNESS. */
+static int battle_selftest_v14_kill_cleanup(void)
+{
+    BattleState b;
+    u8 arm20[BATTLE_LOCS];
+    int i, st;
+
+    memset(arm20, 20, sizeof arm20);
+
+    /* (a) Enemy mech slot 12 (mapped story idx 4): full cleanup writes. */
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "LCT", arm20, arm20,
+                    3, 4);
+    b.units[12].story_byte0 = 'L';
+    b.target_table[0][0] = 12;
+    b.target_table[5][11] = 12;
+    b.target_table[23][11] = 12;
+    b.target_table[12][0] = 12;
+    b.target_table[0][1] = 11; /* different target: untouched */
+    b.target_table[1][0] = 0xFF;
+    b.flag_4586 = 7;
+    b.flag_3986 = 9;
+    b.death_anim_type = 0;
+    battle_kill_cleanup(&b, 12);
+    if (b.units[12].alive)
+        return bbad("v14 enemy alive");
+    if (b.units[12].marker_393c != 1)
+        return bbad("v14 enemy marker");
+    if (b.target_table[0][0] != 0xFF || b.target_table[5][11] != 0xFF ||
+        b.target_table[23][11] != 0xFF || b.target_table[12][0] != 0xFF)
+        return bbad("v14 target table clear");
+    if (b.target_table[0][1] != 11 || b.target_table[1][0] != 0xFF)
+        return bbad("v14 target table untouched");
+    if (b.wreck_type[4] != 'L')
+        return bbad("v14 wreck_type save idx4");
+    if (b.units[12].story_byte0 != 0xFF || b.units[12].occupied)
+        return bbad("v14 story byte0 clear");
+    if (b.flag_4586 != 0 || b.flag_3986 != 0)
+        return bbad("v14 flags clear");
+    if (b.death_anim_type != 0x000F)
+        return bbad("v14 death anim type");
+    if (b.owned_status[0] != 0)
+        return bbad("v14 enemy no owned cleanup");
+
+    /* (b) Party mech slot 0 (mapped idx 0): primary/secondary links. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", arm20, arm20,
+                    5, 7);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "LCT", arm20, arm20,
+                    9, 9);
+    b.units[0].story_byte0 = 'W';
+    b.units[0].story_79 = 2;
+    b.units[0].story_7a = 5;
+    b.infantry_records[2][0x0C] = 3;
+    b.infantry_records[5][0x0C] = 3;
+    b.units[12].story_byte0 = 'L';
+    battle_kill_cleanup(&b, 0);
+    if (b.wreck_type[0] != 'W' || b.units[0].story_byte0 != 0xFF)
+        return bbad("v14 party story save");
+    if (b.infantry_records[2][0x0C] != 8 ||
+        b.infantry_records[5][0x0C] != 8)
+        return bbad("v14 party unlink records");
+    if (b.owned_status[2] != 1 || b.owned_status[5] != 1)
+        return bbad("v14 owned status");
+    if (b.owned_x[2] != 5 || b.owned_y[2] != 7)
+        return bbad("v14 primary pos copy");
+    if (b.owned_x[5] != 6 || b.owned_y[5] != 7)
+        return bbad("v14 secondary x+1");
+    if (b.wreck_type[4] != 0 || b.units[12].story_byte0 != 'L')
+        return bbad("v14 party kill leaves enemy");
+    /* Secondary x+1 carry adjust: 0x7F+1=0x80 sets low-byte bit7, then
+     * +0x80 -> 0x100 (original test byte [0x400C],0x80 / add 0x0080). */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", arm20, arm20,
+                    0x7F, 9);
+    b.units[0].story_79 = 0xFF;
+    b.units[0].story_7a = 1;
+    battle_kill_cleanup(&b, 0);
+    if (b.owned_status[0] != 0 || b.owned_status[1] != 1)
+        return bbad("v14 unlinked primary");
+    if (b.owned_x[1] != 0x0100 || b.owned_y[1] != 9)
+        return bbad("v14 secondary carry adjust");
+
+    /* (c) battle_mark_kill_if_stripped routes through A6 exactly once. */
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "LCT", arm20, arm20,
+                    3, 4);
+    b.units[12].story_byte0 = 'L';
+    b.target_table[7][3] = 12;
+    memset(b.units[12].structure, 0, BATTLE_STRUCT);
+    battle_mark_kill_if_stripped(&b, 12, 0);
+    if (b.units[12].alive || b.units[12].marker_393c != 1 ||
+        b.kills != 1)
+        return bbad("v14 mark kill route");
+    if (b.wreck_type[4] != 'L' || b.target_table[7][3] != 0xFF)
+        return bbad("v14 mark kill cleanup");
+    b.units[12].story_byte0 = 'Z';
+    battle_mark_kill_if_stripped(&b, 12, 0); /* dead -> no re-cleanup */
+    if (b.wreck_type[4] != 'L' || b.kills != 1)
+        return bbad("v14 mark kill double");
+    (void)st;
+    (void)i;
+    return 0;
+}
+
 static int battle_selftest_perturb(void)
 {
     /* Anti-tautology: each perturbation must move the outcome, proving
@@ -2712,6 +2881,8 @@ int selftest_battle(void)
     if (battle_selftest_v12_heat())
         return 1;
     if (battle_selftest_v13_wrap_up())
+        return 1;
+    if (battle_selftest_v14_kill_cleanup())
         return 1;
     if (battle_selftest_perturb())
         return 1;
