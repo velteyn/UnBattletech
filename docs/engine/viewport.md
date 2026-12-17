@@ -134,10 +134,24 @@ of 16×16 tiles composed into `ES=AC00` (`DI=0x0D`, `A452=2` B/tile column,
 `A454=0x265`, `A456=0x125`; top/body/side painters `1ACE`/`1AF4`/`1AA8` →
 `1BDF`/`1B71`/`1C83`, reading `DS=A400` and copying via `movsb`). The source
 reads load latches; the mask-0 write-mode-2 writes complete a 4-plane copy
-into AC00. Edge flags `A44F/A450/A451` select half tiles. There is **no**
-standalone viewport struct or push/pop primitive: `0x246C` is scattered
-renderer globals in one private data segment; the only rect context is
-`B78A..B79C` set per call. (`fn207F_1B80` does not exist.)
+into AC00. Edge flags `A44F/A450/A451` select half tiles.
+
+**Exact 18EF call counts (static, resolved 2026-12-17):** map region is always
+216 px wide × 200 px tall = (8 + 13×16) × (8 + 12×16). Cursor X parity chooses
+one half-width side column per row: X odd → left `1AA8` then 13×`1AF4`; X even
+→ 13×`1AF4` then right `1AA8` (so each row = 13 full tiles + 1 side tile).
+Cursor Y parity chooses the 8-px top partial row: Y odd → top row of
+13×`1ACE` + side, then 12 full body rows; Y even → 12 full body rows, then an
+8-px bottom partial row (`A44F=1` halves `1B71` from 16 to 8 rows). Per
+`18EF` invocation: **182 tile-painter calls** = 156 `1AF4` body calls + 12
+`1AA8` body-row side calls + 13 partial-row calls + 1 partial-row side call;
+in mode 2 that is **`1C83` exactly 13 times** (once per row, every row has one
+left/right side), `1B71` 156 or 169 times, `1BDF` 13 or 0 times. Each `1C83`
+side tile writes an 8×16 half-column (or 8×8 when `A44F=1`) with source stride
+2 bytes and dest row stride 40. There is **no** standalone viewport struct or
+push/pop primitive: `0x246C` is scattered renderer globals in one private data
+segment; the only rect context is `B78A..B79C` set per call. (`fn207F_1B80`
+does not exist.)
 
 **Image/asset page pipeline.** Asset → `063B` load to `3092` → `049D` decode
 via `22F8`/`2368` into `1DE9:244B` (32000 B nibble-packed) → (adapter 2)
