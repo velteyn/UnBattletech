@@ -61,12 +61,11 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
   (see [`engine/viewport.md`](engine/viewport.md)). Remaining: `w4FBC` exact gameplay meaning
-  and stats/combat exact layouts (`w3988`/`w37FE` resolved 2026-12-17).
+  and exact combat panel layout (stats layout U1 closed 2026-12-17; `w3988`/`w37FE` resolved).
 - B7 save round-trip verification; B9 sound/music format; B11 design-intent archaeology.
-- **Viewport/engine open**: complete `183B:27C9` call-site/arg semantics and per-scene
-  contents of descriptor table `[539E]+39FA`; exact stats/combat screen layouts; complete
-  subsystem A–H engine spec and remaining shared-function map (pass 4 mapped CRT/stdio/heap/
-  input/sound/timing, see session note above). (Resolved 2026-12-17:
+- **Viewport/engine open**: per-scene contents of descriptor table `[539E]+39FA`; exact
+  combat panel layout (stats/status layout closed 2026-12-17); complete subsystem A–H engine
+  spec and remaining shared-function map (pass 4 mapped CRT/stdio/heap/input/sound/timing). (Resolved 2026-12-17:
   adapter matrix keys 1/3/4 → modes 0x04/0x0D/0x13; key2 Tandy = BIOS mode 0x09,
   unsupported by Spice86; `1C83` count = 13 side calls/18EF, 182 tile calls total;
   `275C` 8×8 cell stamper all 4 adapter modes; `A400`/`A800` writers; `w37FE` text colour;

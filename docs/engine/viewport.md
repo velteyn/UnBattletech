@@ -923,9 +923,10 @@ unit-title call; mech-range units (`4..0xF`) additionally get `ds:0x1189` (`Deta
 | Palette | `w4FBA==3 ? ds:0x1358 : ds:0x1348` (MCGA vs others) passes a 16-byte colour table to **`1F3D:0525`**, which loads the 16-colour palette per adapter (EGA `022A` attribute writes, Tandy `2B45`, MCGA `207F:0FEE` DAC INT 10h AX=1010h) — not an animation tick; animation counters are in the `0x134C/0x1360` chain around `2281`–`22BD` | `2281`–`22BD` |
 
 > **Note (corrected 2026-11-07 — base was `0xC724`, bar args resolved live):** the
-> 11-bar loop reads CURRENT armour at story `+0x11..+0x1B` (fill `vb−1` px) plus an
-> aux byte at `+0x1C..+0x23` (`va`, second rect iff nonzero; battle-updated,
-> semantics open — fresh `[0,0,0,1,1,0,0,0]`, mid-battle `[2,3,0,0,0,0,1,1]`).
+> 11-bar loop reads CURRENT armour at story `+0x11..+0x1B` (upper/colour-2 rect height = armor
+> value) plus an aux byte at `+0x1C..+0x23` (`1706` aux table; bottom/colour-4 rect height =
+> aux value; battle-updated, semantics open — fresh `[0,0,0,1,1,0,0,0]`, mid-battle
+> `[2,3,0,0,0,0,1,1]`). Corrected 2026-12-17: heights are exact arg values, not `vb−1`.
 > `0x1306` holds the aux offsets (`0x1C..0x23`, `0` for bars 8–10 → `va=0`, tiny
 > fills observed). Location abbrevs are
 > `LA LT RA RT LL RL CT H` (8, `H` = Head, single char — file `0x3B422` block). Condition
