@@ -80,9 +80,13 @@ sets 1/0 around the CGA title path. Live EGA session: `w4FBA=2`, `tB764=2`.
 **Live adapter matrix (fresh Spice86 boots, 2026-12-17; script/artifacts
 `/mnt/data/opencode/viewport-live/adapter_matrix.py` + `adapter_matrix.json`):**
 - prompt key 1 → `w4FBA=0`, `tB764=0`, BIOS video mode **0x04** (CGA 320×200 4-color);
-- prompt key 2 (Tandy) → captured raw `w4FBA=0x32` at the text prompt, then the
-  emulator/MCP connection dropped during mode switch (harness limitation; no
-  Tandy runtime values);
+- prompt key 2 (Tandy) → raw `w4FBA=0x32` at the text prompt, then after the
+  drive prompt the game calls BIOS INT 10h **set video mode 0x09** (Tandy
+  320×200 16-color). Spice86 aborts in `VgaFunctionality.GetVideoMode` with
+  `Unknown mode (Parameter 'modeId') Actual value was 9` (emulator does not
+  implement mode 09h), so no Tandy runtime capture is possible here; the game
+  path itself is confirmed. Log: `/tmp/opencode/emu-tandy.out` (run at
+  2026-12-17 14:47); script `/mnt/data/opencode/viewport-live/tandy_retry.py`.
 - prompt key 3 → `w4FBA=2`, `tB764=2`, mode **0x0D** (EGA 320×200 16-color; title
   captured, planes/model verified above);
 - prompt key 4 → `w4FBA=3`, `tB764=3`, mode **0x13** (VGA 320×200 256-color).
@@ -722,15 +726,20 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
 - **64-entry map object/marker layer (`0800:2A93`).** Table in game state
   `0x2A0F`: `D457[64]` tile/entry id, `D497[64]` packed flag/high byte,
   `D4D7[64]` and `D517[64]` low-7-bit coordinate/arg bytes; index counter
-  `D557`. `183B:27C9(tile, wordA, wordB)` appends entries (combat setup calls
-  with `tile=0x7E` for unit positions; also called from story/`1631`). New-game
-  init clears all 64 (`0800:4F8F`); room/encounter transitions clear entries with
-  tile `&0x7E==0x7C` (`1CD3:01FC/10EF`). `2A93` runs per spin, culls relative to
-  cursor, toggles bit 0 for ids `0x7C–0x7F`, looks up paint words at
-  `[0x539E]+0x39FA` (`4 B`/entry), and paints: adapter 2 →
+  `D557`. `183B:27C9(tile, wordA, wordB)` appends entries and its live call
+  sites use ids `0x7C`, `0x7E`, `0x7F`, `0x80/0x81` and a dynamic id
+  (`1AE8:3268`), for unit/combat markers; also called from story/`1631:1A50`.
+  New-game init clears all 64 (`0800:4F8F`); room/encounter transitions clear
+  entries with tile `&0x7E==0x7C` (`1CD3:01FC/10EF`). `2A93` runs per spin,
+  culls relative to cursor, toggles bit 0 for ids `0x7C–0x7F`, looks up paint
+  descriptor `[0x539E]+0x39FA` (selector `[0x539E]=0x2A0F` live; 4 B/entry:
+  far_ptr offset + segment), and paints: adapter 2 →
   `0377(dst 0,AC00, srcOff/srcSeg, x<<3, y<<3)`; other adapters →
-  `28EB(..., dst 246C:244B)`. Live on the peaceful world map all 64 entries are
-  zero — this is the combat/story marker overlay, not the base map.
+  `28EB(..., dst 246C:244B)`. Live descriptor examples: ids `0x7C/0x7D` →
+  `4859:2FB8/302E` (header `00 0D 02 00`), `0x7E/0x7F` → `4859:30A4/30CA`
+  (header `00 07 01 00`). Live on the peaceful world map all 64 entries read
+  zero — this is the combat/story marker overlay, not the base map (table
+  descriptors are populated regardless).
 
 ### Stats / status screen — two views, not one (`fn0800_3D40` + `fn0DAB_1467`/`1AFE`)
 
