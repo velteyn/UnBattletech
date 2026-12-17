@@ -88,6 +88,9 @@ typedef struct {
     u8 maxarmor[BATTLE_LOCS];
     u8 structure[BATTLE_STRUCT]; /* CurrentStructure[8], story +0x1C..+0x23 */
     u8 max_structure[BATTLE_STRUCT]; /* MaxStructure[8], story +0x61..+0x68 */
+    u8 actuators[4];       /* story +0x24..+0x27 (crit handler nibbles +0x24/+0x25) */
+    u8 crit_slots[35];     /* story +0x33..+0x55 crit/equipment bands (bit 0x80 = marked) */
+    u8 crit_aux[4];        /* story +0x75..+0x78 crit-handler counters/flags */
     u8 tonnage;            /* story +0x10; kick damage pool = tonnage / 5 */
     int x, y;              /* map tile (staged by caller) */
     int alive;             /* 1 in battle, 0 dead/empty */
@@ -249,9 +252,12 @@ int battle_is_mech_slot(int slot);
  * +0x0B, rear 0x19/0x1A/0x1B -> structure); structure band 0x1C..0x23
  * consumes structure with crit-flagger call site-1 (main path pool<=cur)
  * or site-2 (Route-B pool>cur, before transfer); 0x1F/0x20 Route-B sets
- * kill_flag; structure->adjacent armor transfers per 0x1122 map; each
- * crit call rolls one 2D6 via combat_rng_die x2 (equipment 0x80 marking
- * OPEN); kill marking on kill_flag or all-structure-zero.
+ * kill_flag; structure->adjacent armor transfers per 0x1122 map; the
+ * 0FAE:11AB handler rolls one 2D6 per call (budget ((roll-8)>>1)+1 on
+ * roll>=8, else 1), marks crit-band bytes 0x80 on overkill, runs the
+ * location jump-table effects (equipment marks, actuator nibbles,
+ * 0x1F/0x20 destruction counters); kill marking on kill_flag or
+ * all-structure-zero.
  * Path A (infantry targets 4-11/16-23), in order: (1) NO hitloc/cluster
  * dice; (2) pre-roll pool BEFORE the E-site 2D6 (0x13601-0x1364A): if
  * flag&0x80, pool = (dmg&0x0F) + sum of combat_rng_die over (dmg>>4)

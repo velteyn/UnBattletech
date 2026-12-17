@@ -56,9 +56,10 @@ interpreter library.
 
 **Open items (tracked in [`btech-c/README.md`](btech-c/README.md) and [`docs/WIP.md`](docs/WIP.md)):**
 - Ring 4 BLD library is not yet wired into the full interactive game loop.
-- AI targeting (C2), crit equipment `0x80` marking, halve trigger (A4), wrap-up detail (A6/A7),
-  tail-gate scratch/`tn_scratch` sources, per-round sequencing. (MaxStructure loading and a
-  scaffold victory structure restore are done; the original 0728 pool distribution is A7.)
+- AI targeting (C2), halve trigger (A4), wrap-up detail (A6/A7),
+  tail-gate scratch/`tn_scratch` sources, per-round sequencing. (MaxStructure loading, a
+  scaffold victory structure restore, and the `0FAE:11AB` crit/structure handler are done;
+  wrap-up pool A7 and crit presentation side effects remain.)
 - End-to-end story/shop/save round-trip playthrough validation; Ring 6 sound.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)

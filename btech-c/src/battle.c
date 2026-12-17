@@ -33,9 +33,11 @@
  * 7 raw draws/site). 1000: ZERO dice (4889-4C3F = TN/messages/strings).
  * 0728 (x4) + 0FAE (x1) draws are wrap-up-phase. Open: 1E46 tail-gate
  * scratch values (not in corpus -> miss-round compositions keep a +1x2D6
- * ambiguity); per-round sequencing for Ring 5; crit equipment 0x80
- * marking (only the 2D6 roll accounting is modeled). Scripted dice order
- * here = the verified order above. */
+ * ambiguity); per-round sequencing for Ring 5. Crit/structure handler
+ * (0FAE:11AB) now models the 2D6 budget, overkill 0x80 crit-band marking,
+ * actuator nibble clears, and the location jump-table effects (critical
+ * text/flag presentation omitted; bands/actuators/aux loaded from story).
+ * Scripted dice order here = the verified order above. */
 
 void battle_init(BattleState *b)
 {
@@ -69,6 +71,9 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     memcpy(u->maxarmor, maxarmor, BATTLE_LOCS);
     memset(u->structure, BATTLE_DEFAULT_STRUCTURE, BATTLE_STRUCT);
     memset(u->max_structure, BATTLE_DEFAULT_STRUCTURE, BATTLE_STRUCT);
+    memset(u->actuators, 0, sizeof u->actuators);
+    memset(u->crit_slots, 0, sizeof u->crit_slots);
+    memset(u->crit_aux, 0, sizeof u->crit_aux);
     u->tonnage = BATTLE_DEFAULT_TONNAGE;
     u->x = x;
     u->y = y;
@@ -130,6 +135,9 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         memcpy(u->maxarmor, sl + 0x56, BATTLE_LOCS);
         memcpy(u->structure, sl + 0x1C, BATTLE_STRUCT);
         memcpy(u->max_structure, sl + 0x61, BATTLE_STRUCT);
+        memcpy(u->actuators, sl + 0x24, 4);
+        memcpy(u->crit_slots, sl + 0x33, 35);
+        memcpy(u->crit_aux, sl + 0x75, 4);
         u->tonnage = sl[0x10];
         u->x = 0;
         u->y = 0;
@@ -242,14 +250,74 @@ static void battle_fire_tail(BattleState *b, BattleShot *s, u8 rng[3])
     s->tail_fired = 1;
 }
 
-/* Crit-flagger roll hook: one 2D6 via two 19F3 dice (0x0FAE:11AB calls
- * 19DD at 0x0E31:11DD), recorded for tests. Equipment 0x80-bit marking is
- * OPEN (docs/combat-system.md §25.5e); only the dice + call accounting is
- * modeled here. */
-static void battle_crit_roll(BattleShot *s, u8 rng[3], int site)
+/* Crit/structure handler (0FAE:11AB, file 0x128BB). Called on every
+ * structure-band pass after the structure byte is reduced: (unit, loc)
+ * with loc 0x1C..0x23. Rolls 2D6; budget = ((roll-8)>>1)+1 for roll>=8
+ * else 1. If the location byte is now 0 (overkill) budget is forced 0,
+ * every nonzero byte of the location's crit band is OR'd 0x80, and the
+ * CT/head actuator nibbles are cleared. Otherwise the location jump table
+ * runs the equipment/actuator effects (19F3 rolls, 163E 0x80 marking,
+ * 0x1C/0x21/0x1E/0x23 nibble clears, 0x1F/0x20 destruction counters).
+ * Tables live at DS:0x318A/0x3192 (band start/len), 0x316A/0x3172 (low
+ * nibble mask/clear), 0x317A/0x3182 (high nibble mask/clear); read from
+ * EXE file 0x3D31A..0x3D33A. Crit slots = record +0x33..+0x55 (35 B),
+ * actuators +0x24..0x27, aux +0x75..+0x78. */
+static const u8 battle_crit_band_start[8] = {
+    0x33, 0x3A, 0x4F, 0x55, 0x53, 0x41, 0x48, 0x51
+};
+static const u8 battle_crit_band_len[8] = {
+    7, 7, 2, 1, 2, 7, 7, 2
+};
+static const u8 battle_crit_lo_mask[7] = { 0, 0, 0, 0x08, 0x04, 0x02, 0x01 };
+static const u8 battle_crit_lo_clear[7] = { 0, 0, 0, 0xF7, 0xFB, 0xFD, 0xFE };
+static const u8 battle_crit_hi_mask[7] = { 0, 0, 0, 0x80, 0x40, 0x20, 0x10 };
+static const u8 battle_crit_hi_clear[7] = { 0, 0, 0, 0x7F, 0xBF, 0xDF, 0xEF };
+
+static int battle_crit_unprotected(const BattleUnit *d, u8 start, u8 len)
 {
-    u8 d1 = combat_rng_die(rng);
-    u8 d2 = combat_rng_die(rng);
+    int i, n = 0;
+    for (i = 0; i < (int)len; i++) {
+        u8 b = d->crit_slots[(start - 0x33) + i];
+        if (b != 0 && !(b & 0x80))
+            n++;
+    }
+    return n;
+}
+
+/* 163E: count unprotected bytes; if any, start at RNG&3, scan cyclically
+ * and set bit 7 on the first nonzero unmarked byte (one RNG draw). */
+static int battle_crit_mark_one(BattleUnit *d, u8 start, u8 len, u8 rng[3])
+{
+    int i;
+    if (battle_crit_unprotected(d, start, len) == 0)
+        return 0;
+    i = (int)(combat_rng_next(rng) & 3);
+    for (;;) {
+        u8 *p;
+        if (i >= (int)len)
+            i = 0;
+        p = &d->crit_slots[(start - 0x33) + i];
+        if (*p != 0 && !(*p & 0x80)) {
+            *p |= 0x80;
+            return 1;
+        }
+        i++;
+    }
+}
+
+static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
+                               u8 rng[3], int site)
+{
+    int budget = 1;
+    int overkill;
+    int kill_flag = 0;
+    u8 d1, d2, roll;
+    if (loc < 0x1C || loc > 0x23)
+        return 0;
+    overkill = (d->structure[loc - 0x1C] == 0);
+    d1 = combat_rng_die(rng);
+    d2 = combat_rng_die(rng);
+    roll = (u8)(d1 + d2);
     if (s->crit_calls < BATTLE_CRIT_LOG) {
         s->crit_dice[s->crit_calls][0] = d1;
         s->crit_dice[s->crit_calls][1] = d2;
@@ -259,6 +327,130 @@ static void battle_crit_roll(BattleShot *s, u8 rng[3], int site)
         s->crit_site1++;
     else
         s->crit_site2++;
+    if (roll >= 8)
+        budget = ((roll - 8) >> 1) + 1;
+    if (overkill) {
+        int i;
+        u8 start = battle_crit_band_start[loc - 0x1C];
+        u8 len = battle_crit_band_len[loc - 0x1C];
+        budget = 0;
+        for (i = 0; i < (int)len; i++) {
+            u8 *p = &d->crit_slots[(start - 0x33) + i];
+            if (*p != 0)
+                *p |= 0x80;
+        }
+        switch (loc) {
+        case 0x1C: d->actuators[0] &= 0x0F; break;
+        case 0x1E: d->actuators[0] &= 0xF0; break;
+        case 0x21: d->actuators[1] &= 0x0F; break;
+        case 0x23: d->actuators[1] &= 0xF0; break;
+        default: break;
+        }
+    }
+    while (budget != 0) {
+        int idx = loc - 0x1C;
+        switch (idx) {
+        case 0: case 5: { /* 0x1C / 0x21: high nibble actuator, band 7 */
+            u8 band = (idx == 5) ? 0x41 : 0x33;
+            int ai = (idx == 5) ? 1 : 0;
+            u8 r;
+            if ((d->actuators[ai] & 0xF0) == 0 &&
+                battle_crit_unprotected(d, band, 7) == 0) {
+                budget = 0;
+                break;
+            }
+            r = combat_rng_die(rng);
+            if (r < 3 || (d->actuators[ai] & 0xF0) == 0)
+                budget -= battle_crit_mark_one(d, band, 7, rng);
+            else if ((d->actuators[ai] & battle_crit_hi_mask[r]) == 0)
+                ; /* retry without budget change */
+            else {
+                d->actuators[ai] &= battle_crit_hi_clear[r];
+                budget--;
+            }
+            break;
+        }
+        case 1: case 6: { /* 0x1D / 0x22: band 7 mark only */
+            u8 band = (idx == 6) ? 0x48 : 0x3A;
+            if (battle_crit_unprotected(d, band, 7) == 0)
+                budget = 0;
+            else
+                budget -= battle_crit_mark_one(d, band, 7, rng);
+            break;
+        }
+        case 2: case 7: { /* 0x1E / 0x23: low nibble actuator, band 2 */
+            u8 band = (idx == 7) ? 0x51 : 0x4F;
+            int ai = (idx == 7) ? 1 : 0;
+            u8 r;
+            if ((d->actuators[ai] & 0x0F) == 0 &&
+                battle_crit_unprotected(d, band, 2) == 0) {
+                budget = 0;
+                break;
+            }
+            r = combat_rng_die(rng);
+            if (r < 3 || (d->actuators[ai] & 0x0F) == 0)
+                budget -= battle_crit_mark_one(d, band, 2, rng);
+            else if ((d->actuators[ai] & battle_crit_lo_mask[r]) == 0)
+                ; /* retry without budget change */
+            else {
+                d->actuators[ai] &= battle_crit_lo_clear[r];
+                budget--;
+            }
+            break;
+        }
+        case 3: { /* 0x1F: aux 0x78/0x77, +0x55 mark, head destruction */
+            u8 r = combat_rng_die(rng);
+            if (r == 1 || r == 6) {
+                if (d->crit_aux[3] == 0)
+                    break; /* retry */
+                d->crit_aux[3] = 0xFF;
+                budget--;
+            } else if (r == 2 || r == 5) {
+                if (d->crit_aux[2] >= 2)
+                    break;
+                d->crit_aux[2]++;
+                budget--;
+            } else if (r == 3) {
+                budget = 0;
+                d->structure[0x1F - 0x1C] = 0;
+                kill_flag = 1;
+            } else if (r == 4) {
+                budget -= battle_crit_mark_one(d, 0x55, 1, rng);
+            }
+            break;
+        }
+        case 4: { /* 0x20: aux 0x76/0x75 counters, +0x53 mark, CT destroy */
+            u8 r1 = combat_rng_die(rng);
+            if (r1 > 3) {
+                budget -= battle_crit_mark_one(d, 0x53, 2, rng);
+            } else {
+                u8 r2 = combat_rng_die(rng);
+                if (r2 <= 3) {
+                    budget--;
+                    d->crit_aux[1]++;
+                    if (d->crit_aux[1] >= 2) {
+                        budget = 0;
+                        d->structure[0x20 - 0x1C] = 0;
+                        kill_flag = 1;
+                    }
+                } else {
+                    budget--;
+                    d->crit_aux[0]++;
+                    if (d->crit_aux[0] >= 3) {
+                        budget = 0;
+                        d->structure[0x20 - 0x1C] = 0;
+                        kill_flag = 1;
+                    }
+                }
+            }
+            break;
+        }
+        default:
+            budget = 0;
+            break;
+        }
+    }
+    return kill_flag;
 }
 
 /* Decoded Path B damage-transfer loop (memory-map §33.1 step 9 + 0x1122
@@ -293,12 +485,12 @@ static int battle_apply_damage_loop(BattleUnit *d, u8 code, u16 pool,
             if (pool <= cur) {
                 d->structure[idx] = (u8)(cur - pool);
                 pool = 0;
-                battle_crit_roll(s, rng, 1); /* site-1 main path */
+                kill_flag |= battle_crit_handler(d, code, s, rng, 1);
                 break;
             }
             pool -= cur;
             d->structure[idx] = 0;
-            battle_crit_roll(s, rng, 2); /* site-2 Route-B transfer path */
+            kill_flag |= battle_crit_handler(d, code, s, rng, 2);
             if (code == 0x1F || code == 0x20) {
                 kill_flag = 1;
                 break;
@@ -1703,6 +1895,102 @@ static int battle_selftest_v10_path_a_passes(void)
     return 0;
 }
 
+/* (V11) Crit/structure handler 0FAE:11AB (2026-12-17 static decode):
+ *   (a) overkill (loc byte 0) forces budget 0: marks every nonzero byte
+ *       of the location's crit band 0x80 and clears the CT/head actuator
+ *       nibbles (+0x24 high/low for 0x1C/0x1E; +0x25 for 0x21/0x23);
+ *   (b) non-overkill loc 0x1D marks one unprotected band byte via 163E
+ *       (one extra raw 0BC0 draw for RNG&3); empty band exits budget 0.
+ * HARNESS. */
+static int battle_selftest_v11_crit(void)
+{
+    BattleState b;
+    BattleShot s;
+    BattleUnit *d;
+    u8 rng[3];
+    u8 after_roll[3];
+    int i;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", (const u8[11]){20,20,20,20,20,20,20,20,20,20,20},
+                    (const u8[11]){20,20,20,20,20,20,20,20,20,20,20}, 0, 0);
+    d = &b.units[0];
+    memset(&s, 0, sizeof s);
+    /* (a) loc 0x1C overkill: band 0x33 len7, actuator +0x24 high nibble. */
+    memset(d->crit_slots, 0, sizeof d->crit_slots);
+    d->crit_slots[0x33 - 0x33] = 0x00;
+    d->crit_slots[0x34 - 0x33] = 0x22;
+    d->crit_slots[0x35 - 0x33] = 0x80;
+    d->crit_slots[0x36 - 0x33] = 0x11;
+    d->actuators[0] = 0xF5;
+    d->actuators[1] = 0xAA;
+    d->structure[0] = 0; /* loc 0x1C already zero -> overkill */
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_crit_handler(d, 0x1C, &s, rng, 1);
+    if (s.crit_calls != 1 || s.crit_site1 != 1)
+        return bbad("v11a crit accounting");
+    if (d->crit_slots[0] != 0x00 || d->crit_slots[1] != 0xA2 ||
+        d->crit_slots[2] != 0x80 || d->crit_slots[3] != 0x91)
+        return bbad("v11a overkill band marks");
+    if (d->actuators[0] != 0x05)
+        return bbad("v11a actuator high nibble clear");
+    if (d->actuators[1] != 0xAA)
+        return bbad("v11a other actuator untouched");
+    /* loc 0x1E overkill clears low nibble of +0x24, band 0x4F len2. */
+    memset(d->crit_slots, 0, sizeof d->crit_slots);
+    d->crit_slots[0x4F - 0x33] = 0x33;
+    d->crit_slots[0x50 - 0x33] = 0x44;
+    d->actuators[0] = 0xF5;
+    d->structure[0x1E - 0x1C] = 0;
+    memset(&s, 0, sizeof s);
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_crit_handler(d, 0x1E, &s, rng, 1);
+    if (d->crit_slots[0x4F - 0x33] != 0xB3 ||
+        d->crit_slots[0x50 - 0x33] != 0xC4)
+        return bbad("v11b loc1E band marks");
+    if (d->actuators[0] != 0xF0)
+        return bbad("v11b actuator low nibble clear");
+    /* (b) non-overkill loc 0x1D: band 0x3A len7 marks one unprotected
+     * byte, consuming extra raw RNG draw beyond the entry 2D6. */
+    memset(d->crit_slots, 0, sizeof d->crit_slots);
+    d->crit_slots[0x3A - 0x33] = 0x22;
+    d->crit_slots[0x3B - 0x33] = 0x00;
+    d->crit_slots[0x3C - 0x33] = 0x80;
+    d->crit_slots[0x3D - 0x33] = 0x11;
+    d->structure[0x1D - 0x1C] = 5; /* nonzero -> not overkill */
+    memset(&s, 0, sizeof s);
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    after_roll[0] = rng[0]; after_roll[1] = rng[1]; after_roll[2] = rng[2];
+    (void)combat_rng_die(after_roll);
+    (void)combat_rng_die(after_roll);
+    battle_crit_handler(d, 0x1D, &s, rng, 1);
+    {
+        int newly = 0;
+        if (d->crit_slots[0x3A - 0x33] == 0xA2) newly++;
+        if (d->crit_slots[0x3B - 0x33] == 0x80) newly++;
+        if (d->crit_slots[0x3D - 0x33] == 0x91) newly++;
+        if (newly < 1)
+            return bbad("v11c mark unprotected byte");
+        if (d->crit_slots[0x3C - 0x33] != 0x80)
+            return bbad("v11c premarked byte preserved");
+    }
+    if (rng[0] == after_roll[0] && rng[1] == after_roll[1] &&
+        rng[2] == after_roll[2])
+        return bbad("v11c extra 163E raw draw");
+    /* empty band -> budget 0, no extra draw beyond the entry 2D6. */
+    memset(d->crit_slots, 0, sizeof d->crit_slots);
+    memset(&s, 0, sizeof s);
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    after_roll[0] = rng[0]; after_roll[1] = rng[1]; after_roll[2] = rng[2];
+    (void)combat_rng_die(after_roll);
+    (void)combat_rng_die(after_roll);
+    battle_crit_handler(d, 0x1D, &s, rng, 1);
+    if (rng[0] != after_roll[0] || rng[1] != after_roll[1] ||
+        rng[2] != after_roll[2])
+        return bbad("v11d empty band no extra draw");
+    (void)i;
+    return 0;
+}
+
 static int battle_selftest_perturb(void)
 {
     /* Anti-tautology: each perturbation must move the outcome, proving
@@ -1782,6 +2070,8 @@ int selftest_battle(void)
     if (battle_selftest_elude())
         return 1;
     if (battle_selftest_setup_move_kill())
+        return 1;
+    if (battle_selftest_v11_crit())
         return 1;
     if (battle_selftest_perturb())
         return 1;

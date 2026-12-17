@@ -1442,73 +1442,70 @@ The game uses a multi-layered destruction system spanning critical hit propagati
 
 ---
 
-##### 7.14.1 Critical/Structure Damage Handler — `ghidra_guess_1000_0BBB_10BBB`
+##### 7.14.1 Critical/Structure Handler — `0FAE:11AB` (file `0x128BB`; verified 2026-12-17)
 
-**File:** `GeneratedCode10.cs:4185-4584`
-**Segment:Offset:** 1000:0BBB (linear 0x10BBB)
+> **Correction (2026-12-17):** the earlier Ghidra-derived `1000:0BBB` / "ammo explosion"
+> text was a different routine and mislabeled this path. The handler called from `1465:0BDE`
+> (site 1) and `1465:0C8D` (site 2) is **`0FAE:11AB`**. It never reads or writes ammo; its
+> message string is `"\rCritical!"` and the `0x4586` cell is a critical-notification flag.
 
-Parameters: `[BP+0x6]` = unit_id, `[BP+0x8]` = location_offset (0x11-0x23 range, structure area of the 125-byte mech record)
+**Args:** `[BP+6]` = unit/combat slot; `[BP+8]` = location offset `0x1C..0x23` (the caller has
+already subtracted damage from the matching structure byte).
 
-```
-[BP-0x4] = 0           ; already_destroyed flag
-[BP-0xA] = 1           ; ammo explosion multiplier (starts at 1)
+1. **Overkill flag:** `BX = 0x7D*unit + loc`; reads `story[BX + 0xC724]` (`record[loc]`, i.e.
+   `CurrentStructure[loc-0x1C]`) using `ES=[0x558E]`; if zero sets `[BP-4]=1`.
+2. **Roll/budget:** rolls 2D6 (`017D:19DD`); `[BP-0xA]` starts at **1**; if roll >= 8,
+   `budget = ((roll-8)>>1)+1` (10-11 -> 2, 12 -> 3; roll < 8 leaves 1).
+3. **Message path:** if `DS:[0x2E38] != 0` and `budget != 0`: calls `17D3:0281(4)` (font),
+   prints `DS:0x315E` = `"\rCritical!"` via `0FAE:1DAB` -> `17D3:03F5`, sets
+   `ES=[0x55B4]; ES:[0x4586]=1`.
+4. **Overkill branch (`[BP-4] != 0`):** `budget = 0`; `start = table[0x316E + loc]` (effective
+   table `0x318A`: loc `1C->33, 1D->3A, 1E->4F, 1F->55, 20->53, 21->41, 22->48, 23->51`),
+   `len = table[0x3176 + loc]` (effective `0x3192`: 7,7,2,1,2,7,7,2). For `i in 0..len-1`:
+   if `story[record + start + i] != 0` then `|= 0x80`. Then clear actuator nibbles:
+   loc `1C`: record `+0x24 &= 0x0F`; `1E`: `+0x24 &= 0xF0`; `21`: `+0x25 &= 0x0F`;
+   `23`: `+0x25 &= 0xF0`.
+5. **Location jump table (`CS:0x15E2`, index `loc-0x1C` -> `1525,14ED,1422,12F6,13B5,1525,14ED,1422`):**
+   while `budget != 0`:
+   - **`1C`/`21`** (actuator byte `+0x24`/`+0x25`, band `+0x33`/`+0x41` len 7): if actuator high
+     nibble is 0 and the band has no unprotected byte (`0x15FA == 0`), `budget=0`; else roll
+     19F3. Roll <3 or high nibble 0 -> `163E` marks one unprotected band byte and `budget -= 1`.
+     Otherwise test actuator against `DS:[roll+0x317A]` (`roll 3..6 -> 0x80,0x40,0x20,0x10`);
+     if no matching bit retry without budget change; else clear it with `DS:[roll+0x3182]`
+     (`0x7F,0xBF,0xDF,0xEF`) and `budget -= 1`.
+   - **`1D`/`22`** (band `+0x3A`/`+0x48` len 7): if `15FA` count is zero `budget=0`; else `163E`
+     marks one byte and `budget -= 1`.
+   - **`1E`/`23`** (actuator `+0x24`/`+0x25`, band `+0x4F`/`+0x51` len 2): same shape using low
+     nibble, mask table `DS:[roll+0x316A]` (`roll 3..6 -> 0x08,0x04,0x02,0x01`), clear table
+     `DS:[roll+0x3172]` (`0xF7,0xFB,0xFD,0xFE`).
+   - **`1F`** (roll 19F3): 1/6 -> if record `+0x78 == 0` retry, else set `+0x78=0xFF`,
+     `budget -= 1`; 2/5 -> if `+0x77 >= 2` retry, else inc `+0x77`, `budget -= 1`; 3 ->
+     `budget=0`, record `+0x1F=0`, `ES=[0x55B2]:0xE484=1`; 4 -> `163E(+0x55, 1)`,
+     `budget -= count`.
+   - **`20`**: roll 19F3; >3 -> `163E(+0x53, 2)`, `budget -= count`; else roll again:
+     <=3 -> `budget -= 1`, inc `+0x76`, if `>=2` then `budget=0`, record `+0x20=0`,
+     `ES:[0xE484]=1`; >3 -> `budget -= 1`, inc `+0x75`, if `>=3` then same destruction tail.
+6. **Helpers:** `15FA(start,len)` counts band bytes that are nonzero and have bit 7 clear.
+   `163E(start,len)` returns 0 if that count is 0; otherwise draws one raw `19FC:0BC0` byte,
+   starts at `RNG & 3`, scans cyclically, sets `|= 0x80` on the first unprotected nonzero byte,
+   returns 1.
 
-BX = unit_id * 0x7D + location_offset
-ES = [0x558E]          ; story data segment
-
-if ES:[BX + 0xC724] == 0:       ; location already at 0?
-    [BP-0x4] = 1                ; mark already destroyed
-
-roll = ghidra_guess_0000_30DD_030DD()   ; 2D6 roll (2-12)
-
-if roll >= 8:
-    [BP-0xA] = (roll - 8) / 2 + 1       ; multiplier: 8→1, 10→2, 12→3
-
-; Ammo explosion check
-if [0x2E38] != 0 AND [BP-0xA] > 0:
-    unknown_17C6_0281_17EE1(4)          ; explosion visual effect
-    display_string(seg=DS, offset=0x315E) ; "ammo explosion" text
-    ES = [0x55B4]
-    ES:[0x4586] = 1                     ; mark ammo explosion happened
-
-; --- Overkill propagation (already-destroyed location) ---
-if [BP-0x4] != 0:
-    [BP-0xA] = 0                        ; no explosion multiplier
-    iter_start = [BX + 0x316E]          ; read from location→iteration table
-    iter_count = [BX + 0x3176]          ; number of slots to process
-    for i in 0..iter_count:
-        addr = unit_id * 0x7D + iter_start + i + 0xC724
-        ES = 0x2A02                     ; combat segment
-        if ES:[BX] != 0:
-            ES:[BX] |= 0x80             ; set bit 7 = destroyed marker
-
-    ; Special nibble clears for CT/Head destruction:
-    BX = unit_id * 0x7D
-    ES = [0x558E]
-    switch location_offset:
-        0x1C (CT):  ES:[BX + 0xC748] &= 0x0F   ; clear high nibble (actuator 0)
-        0x1E (Head): ES:[BX + 0xC748] &= 0xF0  ; clear low nibble (actuator 0)
-        0x21:       ES:[BX + 0xC749] &= 0x0F   ; clear high nibble (actuator 1)
-        0x23:       ES:[BX + 0xC749] &= 0xF0   ; clear low nibble (actuator 1)
-
-; Post-handling
-if [BP-0xA] == 0:
-    EXIT                                    ; no explosion, done
-else:
-    normalized = [BP+0x8] - 0x1C
-    if normalized <= 7:
-        jump_table CS:[BX + 0x15E2]         ; location-specific follow-up
-```
-
-**Key details:**
-- The `[0x2E38]` flag gates ammo explosions — when non-zero and a 2D6 roll ≥ 8 occurs, the ammo explosion visual+text fires and `ES:[0x4586]` is set to 1.
-- The overkill path (`[BP-0x4] != 0`) handles a location already at 0 HP receiving additional damage. It marks every slot in the range `iter_start..iter_start+iter_count` with bit 7 (0x80 = destroyed marker) in the combat segment at `0x2A02`.
-- `0xC748` and `0xC749` are at offsets `0x24` and `0x25` from the per-unit data base within the story slot — these correspond to the `CurrentActuators[4]` field. The nibble clears ensure that when CT or Head structure is destroyed, the corresponding actuator data is zeroed.
-- Location offsets 0x1C (CT) and 0x1E (Head) correspond to the first two bytes of the 8-byte internal structure array within the 125-byte mech record at offset 0xC724.
+**Key details (verified):**
+- Crit/structure bands are record `+0x33..+0x55` per location (`+0x33` 7 = 1C, `+0x3A` 7 = 1D,
+  `+0x41` 7 = 21, `+0x48` 7 = 22, `+0x4F` 2 = 1E, `+0x51` 2 = 23, `+0x53` 2 = 20,
+  `+0x55` 1 = 1F).
+- `0xC748`/`0xC749` are record `+0x24`/`+0x25` (`CurrentActuators[4]`). Nibble clears happen
+  only on the overkill branch.
+- No ammo offsets (`+0x29..`) are accessed; presentation text/flag side effects are separate
+  from the marking state.
 
 ---
 
 ##### 7.14.2 Overkill/Destruction Flow (Caller in GeneratedCode13.cs)
+
+> **2026-12-17 correction:** the handler calls labeled `ghidra_guess_1000_0BBB` here are
+> `0FAE:11AB` (see §7.14.1); `0x4586` is a critical-notification flag, not an ammo-explosion
+> flag. The old Ghidra details below are superseded where they disagree with §7.14.1.
 
 **File:** `GeneratedCode13.cs:5140-5390`
 

@@ -276,18 +276,19 @@ static int selftest_loop_latch(void)
     if (check(g.rng_s0 == 8 && g.rng_s1 == 198 && g.rng_s2 == 28,
               "v6: clear latch no draws")) return 1;
     /* Stage story: slots 0 (party) + 4 (enemy mech -> unit 12) occupied,
-     * armor/max 20, structure 100 (v3 structure-strip kill rule; deep
-     * enough to survive the 64-round latch cap), tonnage 20. */
+     * armor/max 200 (enough to avoid internal-structure crit kills across
+     * the 64-round harness cap now that the 0FAE:11AB crit handler is
+     * modeled), structure 100, tonnage 20. */
     memset(story, 0, sizeof story);
     story[0] = 'W';
     story[4 * BATTLE_STORY_STRIDE] = 'L';
-    memset(story + 0x11, 20, BATTLE_LOCS);
-    memset(story + 0x56, 20, BATTLE_LOCS);
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
     memset(story + 0x1C, 100, BATTLE_STRUCT);
     story[0x10] = 20;
-    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 20,
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 200,
            BATTLE_LOCS);
-    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 20,
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 200,
            BATTLE_LOCS);
     memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 100,
            BATTLE_STRUCT);
