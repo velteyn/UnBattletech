@@ -437,10 +437,12 @@ windows of `width` bytes, even windows use table0 (`BX=0`), odd windows table1
 `0x0000`/`0x0100` are PER-LOAD state, not fixed:** captured tables differ on every
 `049D` call (the earlier `x&3` / `x>>2` dump was one load's tables, not canonical).
 Narrow path also trapped live (`dst=file-seg 0x4614`, `DL=0x04`, `CX=0x3E80`).
-A second, non-`049D` caller invokes `0163` during map entry with
-(`0x244B→0x336B`, `DL=0x16`, `CX=0x790`, ×6 calls, evolving `77`-run input) —
-probable border-strip assembler; caller TBD (ret addr not logged — re-trap with
-stack read if needed). This closes Ring-3b's mechanism; the strip-extraction
+**Second `0163` caller resolved 2026-12-17 (static):** `0800:1B3D` inside
+`fn0800_1AFD` (called from `0800:48B7` and `11B8:16B2`), in the `w4FBA==0` CGA
+branch after `207F:23EC` ANM-frame decode. Args: source = `[bp-6]:[bp-4]`
+(decoded frame), destination `0x246C:0x336B`, `DL=0x16` (22-byte width),
+`CX=0x790` (1936 count); the previous "during map entry / probable border
+assembler" attribution was wrong — it is the CGA ANM-frame expansion staging. This closes Ring-3b's mechanism; the strip-extraction
 consumer is the C-code port, not further RE.
 
 > **Open (walk mechanics):** `fn207F_1CB8` reads with `SI+=0x34` (52) and copies
@@ -714,6 +716,9 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
   location graphics); animated tile slots are refreshed via `0800:240B`→`0A9F`.
   `A800` is filled by `0260` from decoded images in title (`0D27`), stats/detail
   (`0DAB`, `1467`) and room setup (`1CD3`), then shown via `0086`→`245C`→`24D7`.
+- **Second `0163` caller = `0800:1AFD`** (CGA ANM-frame decode → `246C:336B`,
+  DL=0x16, CX=0x790; source from `23EC` decoded frame; called from `0800:48B7`
+  and `11B8:16B2`), not map-entry border assembly.
 - **64-entry map object/marker layer (`0800:2A93`).** Table in game state
   `0x2A0F`: `D457[64]` tile/entry id, `D497[64]` packed flag/high byte,
   `D4D7[64]` and `D517[64]` low-7-bit coordinate/arg bytes; index counter
