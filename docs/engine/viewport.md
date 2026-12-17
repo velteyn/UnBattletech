@@ -108,7 +108,7 @@ Values read at `0x3858`:
 | `w4FBC` | `0x4FBC` | `1` |
 | `a4FC4` (Y mask) | `0x4FC4` | `[0x0003, 0x0001, 0x0007, 0x0000]` (modes 0–3) |
 | `a4FCC` (X mask) | `0x4FCC` | `[0x01FC, 0x01FE, 0x01F8, 0x01FF]` |
-| `a4FD4` (shift) | `0x4FD4` | `[2, 0, 1, 0]` |
+| `a4FD4` (shift) | `0x4FD4` | `[0x0002, 0x0001, 0x0003]` (3 words only; mode 3 skips the shift) — live 2026-12-17 + static EXE bytes (`02 00 01 00 03 00` before `Alloc too big!`) agree; old `[2,0,1,0]` value was wrong |
 
 So the per-mode pixel-packing parameters are now known; the viewport system is fully
 located at runtime.
