@@ -69,7 +69,19 @@ sets 1/0 around the CGA title path. Live EGA session: `w4FBA=2`, `tB764=2`.
   (`GC=0x0105` = **write mode 1** — data `0x01`; the earlier doc label
   "write mode 2" was wrong);
 - other (`3`): 320-byte-row linear copy (0x140 width, `rep movsw`), consistent
-  with 320×200 8-bit; "mode X" is not established.
+  with 320×200 8-bit.
+
+**Live adapter matrix (fresh Spice86 boots, 2026-12-17; script/artifacts
+`/mnt/data/opencode/viewport-live/adapter_matrix.py` + `adapter_matrix.json`):**
+- prompt key 1 → `w4FBA=0`, `tB764=0`, BIOS video mode **0x04** (CGA 320×200 4-color);
+- prompt key 2 (Tandy) → captured raw `w4FBA=0x32` at the text prompt, then the
+  emulator/MCP connection dropped during mode switch (harness limitation; no
+  Tandy runtime values);
+- prompt key 3 → `w4FBA=2`, `tB764=2`, mode **0x0D** (EGA 320×200 16-color; title
+  captured, planes/model verified above);
+- prompt key 4 → `w4FBA=3`, `tB764=3`, mode **0x13** (VGA 320×200 256-color).
+So `tB764` tracks the boot adapter after title setup; the old "2=VGA text" label
+was wrong — value 2 is the 16-color EGA/VGA planar path.
 
 **Blitter (`207F:24D7`, via `245C`).** `245C(srcOff,srcSeg,dstOff,dstSeg,x,y,w,h)`
 stores the 8 args into `B78A..B79C` (scaling x/y/w/h by mode: mode2 ×1, mode0

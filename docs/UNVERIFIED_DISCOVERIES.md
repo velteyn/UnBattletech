@@ -136,6 +136,9 @@ and whether we have fully mapped its workflow**.
 
 **Still open**:
 - Exact gameplay effect of `w4FBC` (only CGA decode tail read verified).
+- Tandy adapter (prompt key 2) boot dropped the Spice86 HTTP/MCP connection in the
+  2026-12-17 matrix; keys 1/3/4 verified `w4FBA=tB764=0/2/3` with BIOS modes
+  0x04/0x0D/0x13 (`/mnt/data/opencode/viewport-live/adapter_matrix.json`).
 - Per-tile call multiplicity in `18EF`; `0377`/`28EB` object-layer semantics and
   `2A93` table population (combat/E4 suspected).
 - `tB764==3` linear path details; full `275C` sub-mode semantics; `w3988`/`w37FE`;
