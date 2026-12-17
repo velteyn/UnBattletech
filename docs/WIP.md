@@ -2,6 +2,8 @@
 
 > **Living document.** Update on every work session so nothing is lost across network/session
 
+**Session 2026-12-17 (Ring 5c A6 kill cleanup ported):** `battle_kill_cleanup` implements `0EC0:0A35` (full listing 0EC0:0A35-0C71; docs §7.14.6): status `alive=0`, marker `393C=1`, `0x3800` target table 24×12 scan (cells == slot -> 0xFF), `idx=slot` (or slot-8 if >=12) -> save `story_byte0` to `wreck_type[16]` (0x323E), story byte0/occupied=0xFF, flags 4586/3986=0; party idx<4 primary/secondary story+0x79/+0x7A unit slots -> aC614[unit][0x0C]=8, owned_status[8]=1, owned_x/y copies (secondary x+1, low-byte bit7 -> +0x80); death_anim_type (0x37FE)=0x0F; then text (omitted); `battle_mark_kill_if_stripped` now routes through it; adds `target_table[24][12]`, `wreck_type[16]`, `owned_status/x/y[8]`, flags to BattleState, story_byte0/79/7A to BattleUnit; selftest `v14_kill_cleanup`. Note: old 'fog→0' attribution was wrong — fog clear is separate `0000:EAEE`/`0DE4:0D7E` path; room/dummy E48E branches + `0EC0:0C72` body remain open. Gates: build clean, selftest 10 OK, combat_diff 209/209.
+
 **Session 2026-12-17 (Ring 5c A7 wrap-up ported):** `battle_wrap_up` now implements `0728:0002`/`0DAB:0002` (full body in `reko/segments/UNBTECH_0DAB.asm`; 6-section doc §25.6.13): C614 records 0–7 max-Tech scan (signed `+0x09`), armor pool from enemy slots 12–15 marked `[0x393C]`, descending loc `0x1B..0x11` min-need repair, structure pool/repair only if max Tech >=4 (`0x23..0x1C`), Tech>=2 party `0xA2→0x22` via `183B:273D` probe (story+0x7B==0xC8 or structure nonzero), Tech>=3 high-bit clear bounded by enemy crit-item counts `0x10..0x20`, scrap `(holder * Σ((RNG&0x7F)+90))` added to credits `D370:D372` (holder index 0 skips; count not a Tech2 gate). C: `BattleUnit.occupied/marker_393c/story_7b`, `BattleState.credits`, kill marker subset in `battle_mark_kill_if_stripped`, `battle_wrap_up(...,rng)`, selftest `v13_wrap_up`; loop v6 test updated (no-wreck battle keeps damage). Gates: build clean, selftest 10 OK, combat_diff 209/209. A6 full kill cleanup remains open.
 
 **Session 2026-12-17 (heat wLoc06 formula + TN/tail scratch resolved; audits for A7/round sequencing):** (a) **wLoc06** decoded (`0FAE:0D01-0D88`): `w = (s8)terrain+1` (raw byte, 0x32C6/0x3506 stride 0x30); if `w==3 && round_count>3` replace by `(s8)round_count` (ptrArg04 per-slot pass counter 0..12); `+5*crit_aux[0]` (+0x75) `− actuators[2]` (+0x26) `− count(crit_slots==0x22 raw, +0x33..+0x55)`; `+ (s16)(s8)heat_pool`; low byte added to penalty (`heat`). `battle_dissipate_heat` now computes this formula directly; removed `heat_extra`; added `BattleUnit.round_count` (staged; semantics open) + tests in `v12_heat` (terrain/round_count replacement, 0x22 vs 0xA2, signed pool, relief/clamp/quirk). (b) **TN/tail scratch resolved**: TN target term = `(s8)target heat_vis >>3` for mech targets 0-3/12-15, `>>1` for non-mech slots (1465:091D/0771; replaces `tn_scratch`); tail gate = target `heat_vis !=0` && weapon `{0x0B,0x10,0x11,0x12}` && target `heat_range` in `0x10..0x3F` (1465:0A64/0839), consumes one 2D6 (roll 5..9 no-op); removed `BattleTailGate`/`tn_scratch` from `battle_fire_shot`; tests updated (`v4` target fields + range bounds, `v5` miss twin target infantry `heat_vis=20` → TN 18). (c) Bulk-evidence audits recorded: **A7 wrap-up** (`0728:0002`, pool repair with Tech gates / `0x393C`/`0x3954`; current C scaffold diverges), **per-round sequencing** (outer 12 passes × per-unit 12 stages, `[0x14A]` guard, heat once after passes; C model is per-round single sweep), **A4 halve** scratch-only. Gates: build clean, selftest 10 OK, `combat_diff` 209/209.
@@ -18,9 +20,10 @@
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
 - **AI targeting C2** — static spec in [`combat-system.md`](combat-system.md) §3.
-- **A6 kill cleanup** — full `0EC0:0A35`/roster/fog/record cleanup open; the A7 marker
-  subset (`[0x393C]=1` on kill) is wired in `battle_mark_kill_if_stripped`. A7 wrap-up is ported
-  (`battle_wrap_up`, selftest `v13_wrap_up`, spec [`combat-system.md`](combat-system.md) §25.6.13).
+- **A6 kill cleanup** — ported (`battle_kill_cleanup`, `v14_kill_cleanup`, spec
+  [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
+  (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
+  different routine, and fog clear is the separate `0000:EAEE`/`0DE4:0D7E` path.
 - **Per-round sequencing** — original `1465:000C` runs 12 outer passes × 24 unit slots × 12 stages
   (`[0x14A]` guard), heat dissipation once after all passes; C `battle_run_round` is still a single
   sweep. `round_count`/`ptrArg04` pass-counter semantics remain open.
@@ -81,6 +84,9 @@
   [`combat-system.md`](combat-system.md) §24.
 - Crit handler `0FAE:11AB` message is `"\rCritical!"`, `0x4586` is a notification flag (not ammo
   explosion) — [`combat-system.md`](combat-system.md) §7.14.1.
+- A6 kill cleanup (`0EC0:0A35`) implemented in `btech-c` `battle_kill_cleanup`: status/marker, 0x3800
+  target-table scan, story byte0 save/clear, flags, party owned-unit unlink/pos, anim type —
+  [`combat-system.md`](combat-system.md) §7.14.6.
 - A7 wrap-up (`0728:0002`/`0DAB:0002`) is implemented in `btech-c` `battle_wrap_up`: armor pool
   from marked enemy wrecks (`393C`), descending loc min-need repair, structure only if max Tech
   >=4, Tech>=2 `0xA2→0x22` probe repair, Tech>=3 high-bit salvage bounded by enemy item counts,

@@ -56,9 +56,9 @@ interpreter library.
 
 **Open items** are tracked in [`btech-c/README.md`](btech-c/README.md) (ring status + gates) and
 [`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Headline blockers: the Ring 4 BLD
-library is not yet wired into the interactive loop, the Ring 5c detail items (AI C2, A6 kill
-cleanup, per-round sequencing, `round_count` semantics, crit presentation, unverified struct
-offsets), end-to-end validation, and Ring 6 sound.
+library is not yet wired into the interactive loop, the Ring 5c detail items (AI C2, per-round
+sequencing, `round_count` semantics, crit presentation, unverified struct offsets), end-to-end
+validation, and Ring 6 sound.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
 
@@ -89,8 +89,8 @@ behaviour as the spec.
 ## 4. Known unknowns / remaining work
 
 1. **Finish the C loop.** Wire the verified BLD interpreter into the full loop, then close the
-   Ring 5c open items listed above (AI C2, A6 kill cleanup, per-round sequencing, crit
-   presentation side effects, pass-counter semantics).
+   Ring 5c open items listed above (AI C2, per-round sequencing, crit presentation side
+effects, pass-counter semantics).
 2. **End-to-end differential validation.** Scripted scenarios across loop + BLD + combat +
    economy/shops + saves are the remaining keystone before claiming a faithful port.
 3. **Viewport model.** The composition/push-pop model is still incomplete (`docs/engine/viewport.md`).

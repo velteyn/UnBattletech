@@ -44,9 +44,11 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       (+0x10). The dr1 5-shot round still replays EXACT (seed `08c61c` →
       `6a41a0`, 17 draws, armor idx0 20→18 / idx4 20→15). **A7 wrap-up
       ported** (`battle_wrap_up`: armor/structure pool repair, Tech>=2/3
-      crit salvage, scrap credits; `v13_wrap_up`). OPEN: AI targeting (C2),
-      per-round sequencing, `round_count` pass semantics, A6 full kill
-      cleanup (marker subset only). (MaxStructure loaded; `0FAE:11AB` crit
+      crit salvage, scrap credits; `v13_wrap_up`). **A6 kill cleanup
+      ported** (`battle_kill_cleanup`: status/marker, 0x3800 table scan,
+      story byte0 save/clear, flags, owned-unit unlink; `v14_kill_cleanup`).
+      OPEN: AI targeting (C2), per-round sequencing, `round_count` pass
+      semantics, A6 room/dummy `E48E` micro-branch. (MaxStructure loaded; `0FAE:11AB` crit
       handler ported; heat generation + full `wLoc06` dissipation modeled;
       TN/tail scratch derive from target `heat_vis`/`heat_range`; A4 halve
       static audit = scratch-only; presentation/flag side effects and live

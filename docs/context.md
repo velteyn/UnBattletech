@@ -105,9 +105,9 @@ world-map & local-map structure (incl. deep-water block rule); combat core (to-h
 equipment crit handler `0FAE:11AB`/damage/Path A), 209-record `combat_diff` in C99; live-verified
 ComStar/economy model; viewport/rendering model (`engine/viewport.md`) — Godot pages historical.
 
-**Partial / inferred:** Ring 5c detail items (AI C2, A6 full kill cleanup, per-round 12-pass
-sequencing, `round_count` semantics, crit presentation, ammo/heat-sink/walk struct offsets; A7
-wrap-up ported 2026-12-17); story-state
+**Partial / inferred:** Ring 5c detail items (AI C2, per-round 12-pass sequencing, `round_count`
+semantics, crit presentation, ammo/heat-sink/walk struct offsets; A6 kill cleanup + A7 wrap-up
+ported 2026-12-17); story-state
 semantics (`b0057` et al.); viewport struct push/pop; save round-trip.
 
 **Open:** sound/music format (*out of scope for the recreation* — replace with modern audio); ~1400

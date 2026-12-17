@@ -39,10 +39,11 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **Damage slot-advance** | `[0x11..0x18] → +0xB`; else internal jump table | `CMP arg,0x11 / 0x18 → ADD AX,0xB` (`1000:0B3D`) ✓ |
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
-**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, A6 kill cleanup, per-round
-12-pass sequencing, `round_count` semantics, crit presentation, unverified ammo/heat-sink/walk
-offsets) — see [`WIP.md`](WIP.md). A7 wrap-up (`battle_wrap_up`) is ported; differential gates:
-`btech-c` `combat_diff.py` 209/209.
+**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, per-round 12-pass sequencing,
+`round_count` semantics, crit presentation, unverified ammo/heat-sink/walk offsets; A6 room/dummy
+`E48E`/`0EC0:0C72` micro-open) — see [`WIP.md`](WIP.md). A7 wrap-up (`battle_wrap_up`) and A6
+kill cleanup (`battle_kill_cleanup`) are ported; differential gates: `btech-c` `combat_diff.py`
+209/209.
 
 ---
 
@@ -1665,6 +1666,55 @@ Phase 4: Unit kill handler (conditionally)
       ├─ Display "destroyed by [weapon]" text
       └─ Mark unit slot as 0xFF (dead) in combat segment
 ```
+
+##### 7.14.6 Kill cleanup — `0EC0:0A35` (verified 2026-12-17; A6)
+
+Full body in `reko/gencode-combat/spice86dumpListing.asm` (`0EC0:0A35`–`0C71`); arg
+`[BP+6]` = dead combat slot. Ported to `btech-c` `battle_kill_cleanup` (`v14_kill_cleanup`).
+Note: this routine does **not** clear fog — the fog clear is the separate
+`0000:EAEE` (`0DE4:0D7E` runtime alias) path called from the damage loop; earlier
+"`0EC0:0A35` fog→0" notes conflated them.
+
+- **State writes (in order):**
+  1. `[0x406A + slot*2] = 0` (unit status / alive word); `btech-c`: `alive = 0`.
+  2. `[0x393C + slot*2] = 1` (wreck marker; `%3954 + i*2` is the same array at
+     index `12+i`); `btech-c`: `marker_393c = 1`.
+  3. `0x3800` target-table scan: outer `row = 0..0x17` (24), inner `col = 0..0xB`
+     (12), address `0x2A0F:0x3800 + 12*row + col`; `AL = byte; cbw; cmp AX,slot`;
+     if equal store `0xFF` (only exact slot-value matches; 0x80-flagged cells do
+     not match). `btech-c`: `target_table[24][12]`.
+  4. Story-slot cleanup: `idx = slot; if (slot >= 0x0C) idx -= 8`; copy
+     `story[0xC724 + idx*0x7D + 0]` to `[0x323E + idx]` (wreck/name head table),
+     then set `story[...+0] = 0xFF`. `btech-c`: `BattleState.wreck_type[idx]`,
+     `BattleUnit.story_byte0 = 0xFF`, `occupied = 0`.
+  5. `[0x4586] = 0` (crit notification) and `[0x3986] = 0` (internal-structure
+     flag). `btech-c`: `flag_4586`, `flag_3986`.
+  6. If room/dummy flag `[0xE48E] != 0`: `idx==4` sets story `0xC995=0xFF` and unit
+     `[0x4084]=0`; `idx==5` calls helper `0EC0:0C72` (body not recovered in the
+     trace listing; **open micro-item, outside the C combat library**).
+  7. Text/render calls (`17D3:0281(4)`, `017D:28A2`, optionally `0FAE:1DAB` with
+     `DS:0x2B6D`), omitted in C.
+  8. If mapped `idx < 4` (party mechs only; enemy `idx>=4` skips):
+     - read `story[+0x79]` primary owned-unit slot; if `!= 0xFF`: set
+       `aC614[unit].+0x0C (C620) = 8` (unlink), `0x4072 + unit*2 = 1` (word),
+       copy slot X from `0x4004 + idx*2` to `0x400C + unit*2` and Y from
+       `0x4036 + idx*2` to `0x403E + unit*2`.
+     - read `story[+0x7A]` secondary owned-unit slot; if `!= 0xFF`: same unlink +
+       status, copy X+1 to `0x400C + unit*2`; if low byte after `+1` has bit
+       `0x80` set, add `0x0080` to the word; Y copied from `0x4036 + idx*2`.
+     `btech-c` models `infantry_records[unit][0x0C]`, `owned_status[8]`,
+     `owned_x[8]`, `owned_y[8]`; source X/Y are the dead `BattleUnit`'s x/y.
+  9. If `[0x5xxx]:0x015E < 5` call `0FAE:1DCC` (presentation/speed); then
+     `[0x37FE] = 0x000F` (death animation type). `btech-c`: `death_anim_type = 0x0F`.
+- **Callers:** `1465:0BF5-0C12` when structure loc `0x1F`/`0x20` just reached 0
+  (also sets `[BP-0x58]=1` kill flag, clears `0x4586`, then the separate
+  `0DE4:0D7E` fog-clear path under its slot conditions); and `1465:0CA3-0CB2`
+  after the `1122` location transfer when `E484 != 0`. `0EC0:0A35` is distinct
+  from the `1000:5847` kill bundle (`0x406A=0`, `0x393C=1`, `C614[story]=0xFF`,
+  display `0x7E`, `D55E=0`).
+- **Quirks/open:** room/dummy `E48E` branch + `0EC0:0C72` body; exact semantics of
+  `0x323E` and owned-unit status/position arrays in later flows; old
+  `0000:EB34` Ghidra description (§7.14.4) is not this routine.
 
 #### 7.14.3 Location→linked-slot map + `wE484` writer (`1631:1122`, verified)
 
