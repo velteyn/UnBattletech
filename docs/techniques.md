@@ -14,6 +14,17 @@ or measure, never fit** · cheapest evidence first · frozen dead-ends (record
 when its cost exceeds the value of the answer) · build-bound evidence (every
 claim must terminate in bytes, traces, or green gates).
 
+**Golden rule — fixture-first evidence:** run `python3 tools/verify_fixture.py`.
+[`fixtures/unbtech_exe.json`](../fixtures/unbtech_exe.json) pins the exact
+executable hash/size and byte-anchored function/data slices; file offset +
+bytes/hash is primary truth, runtime/Reko/`ghidra_guess_*` labels are derived
+aliases. Docs/wiki/megamemory are caches, not evidence: a claim there is not
+verified until re-anchored to the binary bytes or a witnessed trace/bench. If a
+pattern is only plausible, tag it inferred/open; do not port it. The old
+"terrain"/"fog-grid"/"viewport-struct" errors came from treating plausible
+labels as facts; `40B4`, `32C6`/`2D1A` and the window/menu functions are now
+byte-anchored in the manifest/fixtures or their owning docs.
+
 ## 1. Trust bytes, not labels
 
 Reko pseudo-segment labels need a per-module file-seg correction (`-0x800`

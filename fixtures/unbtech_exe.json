@@ -1,0 +1,289 @@
+{
+  "schema": 1,
+  "fixture_id": "unbtech-exe-e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+  "description": "Frozen binary fixture for UNBTECH.exe: exact executable hash + byte-anchored function/data slices. File offsets are primary truth; runtime/Reko labels are derived aliases only. See fixtures/README.md.",
+  "golden_rule": {
+    "docs": [
+      "AGENTS.md",
+      "docs/SOURCES.md",
+      "docs/techniques.md",
+      "fixtures/README.md"
+    ],
+    "command": "python3 tools/verify_fixture.py",
+    "rule": "Every behavioural claim cites binary bytes (file offset+hash), a live/runtime fixture, or a bench/replay artifact. Documents/wiki/memory are caches, not evidence. Mark inferred/open unless witnessed. Never fit; decode or measure."
+  },
+  "binary": {
+    "canonical_path": "original/exe/UNBTECH.exe",
+    "fallback_paths": [
+      "/home/velteyn/projects/Reversing/BATTLETECH_CHI/UNBTECH.exe"
+    ],
+    "size": 260528,
+    "sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+    "note": "Unpacked MS-DOS MZ (MS C 5.x) game executable. original/ is gitignored; hash pins identity."
+  },
+  "ds_file_base": "0x3A1B0",
+  "ds_file_base_note": "For runtime DS=0x3858: file = DS*16 + off + 0x1C30 = 0x3A1B0 + off (verified for tables below).",
+  "address_anchors": [
+    {
+      "id": "rng_19FC_0BC0",
+      "file_offset": "0x1c7b0",
+      "length": 16,
+      "bytes_hex": "558bec57561eb86c1c8ed806b8db368e",
+      "sha256": "5dcc7f85ce1bbcf220577220fa7673d95e5bd5b5cdd1fb8bf7f723f56e2075c1",
+      "description": "RNG rotate-through-carry roller (19FC:0BC0); entry prologue",
+      "aliases": {
+        "reko_label": "19FC:0BC0"
+      },
+      "doc": "docs/techniques.md \u00a71/\u00a76"
+    },
+    {
+      "id": "keywait_173D_0259",
+      "file_offset": "0x1aa29",
+      "length": 16,
+      "bytes_hex": "558becb804009adc2f7f188e06f05626",
+      "sha256": "a8b8bf0c5368ed46183d958f0c4806580d5f092d829afe0a757edf0bad90a4d0",
+      "description": "key-wait wrapper (173D:0259 = runtime 18BA:0259); entry prologue",
+      "aliases": {
+        "runtime_seg_off": "18BA:0259",
+        "link_or_reko_label": "173D:0259"
+      },
+      "doc": "docs/techniques.md \u00a71; docs/engine/input-navigation.md"
+    },
+    {
+      "id": "fn1F3D_06C3",
+      "file_offset": "0x1ae93",
+      "length": 16,
+      "bytes_hex": "33c09adc2f7f18833eba4f027525b8c8",
+      "sha256": "448d0c6a3b6feb8bd7847d598e2258a8cdf67a1ba0ab6fe05dc8d12313782081",
+      "description": "border/commit dispatch (1F3D:06C3); file->live linear 0x19263 (=file-0x1C30)",
+      "aliases": {
+        "reko_label": "1F3D:06C3",
+        "live_linear": "0x19263"
+      },
+      "doc": "docs/techniques.md \u00a71; docs/engine/viewport.md"
+    },
+    {
+      "id": "fn1F3D_00D5",
+      "file_offset": "0x1a8b1",
+      "length": 16,
+      "bytes_hex": "7610ff760e9a27217f1883c4048b4606",
+      "sha256": "78c4421af6a4183f3a15ed44472a85592b8f6eb6b398c9aaff5eca4f598c02ca",
+      "description": "text draw entry (1F3D:00D5); live linear observed 0x18C75 (file-0x1C30 predicts 0x18C81: per-module variance)",
+      "aliases": {
+        "reko_label": "1F3D:00D5",
+        "live_linear": "0x18C75"
+      },
+      "doc": "docs/techniques.md \u00a71; memory address-mapping-scheme"
+    }
+  ],
+  "data_fixtures": [
+    {
+      "id": "DS_A38_xOff",
+      "ds_offset": "0xa38",
+      "file_offset": "0x3abe8",
+      "length": 14,
+      "bytes_hex": "0000000000000000000000000000",
+      "sha256": "e7ecebbc590bc88b3761fa6cd03d749f87463dabb67021a5c6768c25ec68b3f2",
+      "description": "View A map-cell block x offsets (14 bytes, all 0)",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_A46_yOff",
+      "ds_offset": "0xa46",
+      "file_offset": "0x3abf6",
+      "length": 14,
+      "bytes_hex": "0000000000000000000000000000",
+      "sha256": "e7ecebbc590bc88b3761fa6cd03d749f87463dabb67021a5c6768c25ec68b3f2",
+      "description": "View A map-cell block y offsets (14 bytes, all 0)",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_A54_w",
+      "ds_offset": "0xa54",
+      "file_offset": "0x3ac04",
+      "length": 14,
+      "bytes_hex": "0808040404040404040408010100",
+      "sha256": "1af8a0bd984242980447fe3af1be7936968dbe081745c9e0b3060992109f0270",
+      "description": "View A map-cell block widths",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_A62_h",
+      "ds_offset": "0xa62",
+      "file_offset": "0x3ac12",
+      "length": 14,
+      "bytes_hex": "0808040404040404040408010100",
+      "sha256": "1af8a0bd984242980447fe3af1be7936968dbe081745c9e0b3060992109f0270",
+      "description": "View A map-cell block heights",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_A70_block_len",
+      "ds_offset": "0xa70",
+      "file_offset": "0x3ac20",
+      "length": 26,
+      "bytes_hex": "0010001000040004000400040004000400040004001000020002",
+      "sha256": "8cd7c10ecfb54713c5dec22f33f614befbd577613c05911dea9ecbd47926d4f3",
+      "description": "View A map-cell block byte lengths (13 words)",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_A8A_A92_label_xy",
+      "ds_offset": "0xa8a",
+      "file_offset": "0x3ac3a",
+      "length": 16,
+      "bytes_hex": "141717171410101008080c0f0f0f0c08",
+      "sha256": "5a30d8703b4ddd4fd7ed9c1e9dbbbe7f6ccc49159e31d8d7c709c9b3e7314289",
+      "description": "View A label x coords (0A8A 8B) + y coords (0A92 8B)",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_0170_descriptor_ptrs",
+      "ds_offset": "0x170",
+      "file_offset": "0x3a320",
+      "length": 36,
+      "bytes_hex": "64056c1ca4056c1ce4056c1c24066c1c64066c1ca4066c1ce4066c1c24076c1c64076c1c",
+      "sha256": "31a3a8bdb0b1c512e982c78ca795e8ce3051d15157a564c245c757ed6f25c8ff",
+      "description": "View A 3x3 map-cell descriptor far pointers (9 x 4 B; seg 1C6C -> runtime 1DE9)",
+      "doc": "docs/engine/viewport.md View A data tables"
+    },
+    {
+      "id": "DS_1306_aux_offsets",
+      "ds_offset": "0x1306",
+      "file_offset": "0x3b4b6",
+      "length": 22,
+      "bytes_hex": "1c001d001e001f002000210022002300000000000000",
+      "sha256": "4d47f062e82d741dd1d938955eb4f9367141e2fe9df646275a1eb0c7de4ad48c",
+      "description": "View B 11 aux byte-offset words (1C..23,0,0,0)",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_131C_bar_x",
+      "ds_offset": "0x131c",
+      "file_offset": "0x3b4cc",
+      "length": 22,
+      "bytes_hex": "f800d000e000c000c0008800b000a000100120013001",
+      "sha256": "acf781686b7e8ee1f29069a5b02764b0162c8386c95c094f4b42056cabdaaa37",
+      "description": "View B 11 bar X words",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_1332_bar_y",
+      "ds_offset": "0x1332",
+      "file_offset": "0x3b4e2",
+      "length": 22,
+      "bytes_hex": "5700370097001f00470057003700970087008f008700",
+      "sha256": "c7ec13933e2474ad34459e307327a1e7903cc0cbd07032ca07b28b0275821e21",
+      "description": "View B 11 bar Y words",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_1348_ega_palette",
+      "ds_offset": "0x1348",
+      "file_offset": "0x3b4f8",
+      "length": 16,
+      "bytes_hex": "000002030409060708010a0b0c0d0e0f",
+      "sha256": "52a1e16100dab1df16a0cf9b1c5d3b97517df46f7a44545abb6ba8db031436fc",
+      "description": "View B EGA/Tandy 16-colour palette",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_1358_mcga_dac",
+      "ds_offset": "0x1358",
+      "file_offset": "0x3b508",
+      "length": 32,
+      "bytes_hex": "0000000060046503200657033006550544043602730577043207470772077707",
+      "sha256": "521f4003d57ad86e74c925cb8f37f4246c5d042e54434598788eb5e75adf8aa6",
+      "description": "View B MCGA packed DAC table (16 x 2 B entries)",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_1378_anim_bytes",
+      "ds_offset": "0x1378",
+      "file_offset": "0x3b528",
+      "length": 4,
+      "bytes_hex": "06040c04",
+      "sha256": "b4bb83d4424fe6055acf3205816e431786ab469c53deffb3d280f4d25348d11e",
+      "description": "View B animation bytes",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_137C_anim_words",
+      "ds_offset": "0x137c",
+      "file_offset": "0x3b52c",
+      "length": 8,
+      "bytes_hex": "3006200632072006",
+      "sha256": "a4f3217cf4321bca59db939a3fcab058fe789c5cfbdeed70e696485bbac8b689",
+      "description": "View B animation words (4)",
+      "doc": "docs/engine/viewport.md View B tables"
+    },
+    {
+      "id": "DS_2D1A_target_move",
+      "ds_offset": "0x2d1a",
+      "file_offset": "0x3ceca",
+      "length": 13,
+      "bytes_hex": "00000001010202030303040404",
+      "sha256": "27f09a3f6b92627ef47943bdb64c336e665e50671c0cdb6fbbe8a2392116ee68",
+      "description": "Combat target-movement TN table indexed by target accepted-step count 0..12 (NOT terrain)",
+      "doc": "docs/combat-system.md \u00a76.2"
+    },
+    {
+      "id": "DS_3B06_path_glyphs",
+      "ds_offset": "0x3b06",
+      "file_offset": "0x3dcb6",
+      "length": 16,
+      "bytes_hex": "08010200070003000605040009030c06",
+      "sha256": "3caa18f887a5e82d905887356a53c9c5f5f6bec8a03da2186aa9cd13d6e4940f",
+      "description": "Combat path glyph chars indexed (dy+1)*4+(dx+1)",
+      "doc": "docs/engine/viewport.md path tables"
+    },
+    {
+      "id": "DS_3B12_path_masks",
+      "ds_offset": "0x3b12",
+      "file_offset": "0x3dcc2",
+      "length": 4,
+      "bytes_hex": "09030c06",
+      "sha256": "6a03e86ab54be37547cc85f7377d83de60d5ba920626d41d40f3a6d333045571",
+      "description": "Combat path parity masks indexed (y&1)*2+(x&1)",
+      "doc": "docs/engine/viewport.md path tables"
+    }
+  ],
+  "golden_runtime_fixtures": [
+    {
+      "id": "combat_corpus_shots_v1",
+      "local_path": "tools/playtest/corpus/shots-v1.json",
+      "required": true,
+      "sha256": "2a02d5b6f871668f68b49cf9dd87faccb646766b79c4f11bc6d1b89b71f8f90d",
+      "size": 108069,
+      "expected_records": 209,
+      "description": "209-record combat replay corpus (68 rule-level + 141 live shots); combat_diff 209/209"
+    },
+    {
+      "id": "live_descriptors_bin",
+      "local_path": "/mnt/data/opencode/ui-window/live_descriptors.bin",
+      "required": false,
+      "sha256": "c7412221d1f9ebeca29fb56ea3da3adefdf10d16e3679a891d16facda5c25662",
+      "size": 1024,
+      "description": "Live window/menu descriptor table dump (window ids 0-8 + menu1), 1024 B",
+      "doc": "docs/engine/viewport.md Window/menu UI engine"
+    },
+    {
+      "id": "mode13_palette_json",
+      "local_path": "/mnt/data/opencode/viewport-live/mode13_palette.json",
+      "required": false,
+      "sha256": "01781b42f5110ebfd4da8e2635186ec701f88aa3657337a1f5f7f104579c49c7",
+      "size": 3449,
+      "description": "Mode-13h DAC palette capture matching 64000/64000 screenshot",
+      "doc": "docs/engine/viewport.md MCGA/mode-13h path"
+    },
+    {
+      "id": "mode13_shot2_png",
+      "local_path": "/mnt/data/opencode/viewport-live/mode13_shot2.png",
+      "required": false,
+      "sha256": "8680efcc36509e19e4e17251f9a111d4da09124f46b23ad5f225842bf0783023",
+      "size": 28617,
+      "description": "Live mode-13h world-map screenshot (64000/64000 recombination proof)",
+      "doc": "docs/engine/viewport.md MCGA/mode-13h path"
+    }
+  ]
+}

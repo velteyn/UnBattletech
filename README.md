@@ -102,6 +102,11 @@ behaviour as the spec.
 
 ## 5. Method & evidence rules
 
+- **Golden rule — fixture-first evidence:** run `python3 tools/verify_fixture.py`.
+  [`fixtures/unbtech_exe.json`](fixtures/unbtech_exe.json) pins `UNBTECH.exe`'s hash/size and
+  byte slices/data tables; file offset + bytes is primary truth, labels are derived aliases.
+  Documents/wiki/memory are caches, not evidence — mark inferred/open until a fixture or live
+  witness exists; never fit, decode or measure.
 - For **behaviour**, the binary/emulator wins; documents are authoritative only for **intent**.
   Claims taken from documents or memory are re-verified against the binary before entering the
   recreation. Full policy: [`docs/SOURCES.md`](docs/SOURCES.md).

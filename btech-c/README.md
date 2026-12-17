@@ -69,6 +69,7 @@ make run        # xvfb-run equivalent for headless hosts (uses SDL dummy if need
 ./build/btech-c --selftest  # no window: executes main-loop phases, checks invariants
 ./build/btech-c --workdir /path/to/repo  # same, with game data resolved
                                          # from DIR instead of the CWD
+# from repo root: python3 tools/verify_fixture.py  # frozen binary/fixture gate
 ```
 
 Key bindings mirror the original scancodes (`docs/engine/input-navigation.md`):

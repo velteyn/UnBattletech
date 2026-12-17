@@ -15,6 +15,33 @@ siblings (`ELIMAN`, `GAMETOOLS`, `Jhora`, `BATTLETECH_CHI`) are unrelated — le
 packer/unpacker) and `reko/gencode/prototype-overrides/{MyOverrideSupplier,GeneratedOverridesManual}.cs`
 (the "register one function at a time" prototype; excluded from compilation via `reko/**/*.cs`).
 
+## ⚠️ Fixture-first Golden Rule (binding — evidence before interpretation)
+
+**The executable bytes and witnessed runtime artifacts are the only ground truth.** Documents,
+wiki pages and megamemory are caches of interpretations, never evidence. This exists because old
+docs repeatedly carried plausible-but-wrong labels/models (mixing file/runtime/Reko address
+spaces, calling `40B4` fog and `32C6`/`2D1A` terrain, inventing functions that do not exist).
+
+- **Frozen fixture:** [`fixtures/unbtech_exe.json`](fixtures/unbtech_exe.json) pins
+  `UNBTECH.exe` (size `260528`, SHA-256
+  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`) plus byte-anchored
+  function slices, DS data-table fixtures, and golden runtime fixtures (tracked combat corpus
+  + optional local live captures). See [`fixtures/README.md`](fixtures/README.md).
+- **Gate:** run `python3 tools/verify_fixture.py` whenever touching fixtures/addresses or before
+  accepting a reconstruction slice. Every mandatory slice/hash/table/corpus must be `OK`.
+- **Claim rule:** every behavioural claim cites a byte anchor (`file_offset` + bytes/hash), a
+  witnessed runtime fixture/bench, or a green differential artifact. File offset is primary
+  truth; runtime/Reko/`ghidra_guess_*` labels are derived aliases. Per-module bias exceptions
+  exist (`file - 0x1C30` is not universal; `Reko_linear + 0x1D00` is not uniform) — locate by
+  byte signature.
+- **No fitting:** if a claim is only a plausible pattern or inference, mark it 🟡 inferred / ❓
+  open in the canonical doc. Do not promote it to verified or implement on it until a fixture or
+  live witness exists. **Never fit; decode or measure.**
+- **When a new anchor/table/behavior is verified:** add the byte slice/table or golden artifact
+  to the manifest (or cite the existing fixture/bench), run the gate, then follow the
+  Documentation Priority Rule below. Memory/wiki/prose must not be the source of a "fact" that
+  has not been re-checked against the binary/trace.
+
 ## ⚠️ Documentation Priority Rule (binding — every discovery)
 
 **Documentation correctness has priority over implementation.** This applies to **every** new
@@ -42,8 +69,9 @@ When a discovery is made (live read, static decode, experiment, or correction):
    existing concept or create one with the specific formula/offsets/strings, file refs, why and
    edges. Confirm with `megamemory:list_roots`. Do this in the same turn as the discovery — do not
    defer memory/wiki sync to session end.
-6. **Verify** — re-grep repo + wiki clone for the old claim, run `git diff --check`, and read back
-   the updated concept. Only then report the discovery.
+6. **Verify** — re-grep repo + wiki clone for the old claim, run `git diff --check`, run
+   `python3 tools/verify_fixture.py` if bytes/addresses/tables changed, and read back the
+   updated concept. Only then report the discovery.
 
 **Definition of done for a discovery:** canonical doc updated · duplicates/pointers fixed ·
 WIP/status/open lists accurate · wiki committed+pushed · megamemory readback verified ·

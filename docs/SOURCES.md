@@ -9,11 +9,35 @@ the workflow that promotes a claim to "verified".
 
 ---
 
+## 0. Fixture-first golden rule (binding)
+
+The only ground truth is the executable bytes and witnessed runtime artifacts:
+
+- **Fixture manifest:** [`fixtures/unbtech_exe.json`](../fixtures/unbtech_exe.json) pins
+  `UNBTECH.exe` (size `260528`, SHA-256
+  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`) and carries byte-anchored
+  prologue slices, DS data-table byte fixtures (base `0x3A1B0` for runtime `DS=0x3858`), and
+  golden runtime fixture metadata. Run `python3 tools/verify_fixture.py` (see
+  [`fixtures/README.md`](../fixtures/README.md)).
+- **File offset is primary truth.** Runtime segment:offset, Reko pseudo-segment labels and
+  `ghidra_guess_*`/`unknown_*` names are derived aliases. Locate routines by byte signature;
+  per-module variance exists, so never trust label arithmetic alone.
+- **Cite evidence or mark open.** A verified claim cites a fixture ID / byte offset+hash / live
+  trace / bench / green diff. An interpretation that has not been witnessed is 🟡 inferred or ❓
+  open and must not be implemented on.
+- **Never fit; decode or measure.** Docs/wiki/megamemory are caches of prior interpretations,
+  not evidence. Re-verify against the binary/trace before promoting any claim or porting it.
+
+A changed byte anchor/table requires updating the fixture manifest and running the gate in the
+same turn as the docs/wiki/memory sync.
+
+---
+
 ## 1. Source classes
 
 | Class | On hand today | Authoritative for | **Not** authoritative for |
 |---|---|---|---|
-| **The executable** | `UNBTECH.exe` (unpacked via `exepack.exe`), `reko/` | actual behaviour — **ground truth**; when a source disagrees with the binary, **the binary wins** | design intent |
+| **The executable** | `UNBTECH.exe` (unpacked via `exepack.exe`; frozen in `fixtures/unbtech_exe.json`), `reko/` | actual behaviour — **ground truth**; when a source disagrees with the binary, **the binary wins** | design intent |
 | **Runtime traces** | Spice86 emulator + 23 `bt_*` MCP tools; `tools/playtest/bt.py`; the `GAME1–6` save pack | exact runtime values / behaviour | intent, unseen code paths |
 | **Original documents** | *original manual, clue/hint book — **to acquire*** | **design intent**, rules, terminology | exact runtime behaviour / numbers |
 | **Published walkthroughs** | `docs/walkthrough/bt-walkthrough-1..3.md` | navigation, sequence of events, hints | exact numbers, code semantics |
@@ -31,8 +55,9 @@ original documents rank highest.
 
 Every factual claim in `docs/` gets one of:
 
-- **✅ verified** — reproduced against the binary/emulator; cite the artifact (trace, screenshot,
-  byte-compare) + date.
+- **✅ verified** — reproduced against the binary/emulator; cite the fixture artifact (file
+  offset+hash, trace, screenshot, byte-compare, bench/diff) + date. If it is in the manifest,
+  cite the fixture ID.
 - **🟡 inferred** — consistent with evidence but not directly reproduced; state the basis.
 - **❓ open** — known unknown; list what would settle it.
 

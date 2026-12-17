@@ -1,0 +1,78 @@
+# Frozen fixtures — the golden rule
+
+> **Golden rule (binding):** the packed executable bytes and witnessed runtime
+> artifacts are the only ground truth. Documents, wiki pages and megamemory are
+> caches of interpretations, never evidence. Every behavioural claim must cite a
+> byte anchor (file offset + hash), a witnessed runtime fixture, or a green
+> bench/replay artifact. Anything else is explicitly inferred/open. **Never fit;
+> decode or measure.**
+
+## Run the gate
+
+```bash
+python3 tools/verify_fixture.py
+# or if the gitignored EXE lives elsewhere:
+python3 tools/verify_fixture.py --exe /path/to/UNBTECH.exe
+```
+
+The script verifies:
+- the exact executable size and SHA-256;
+- every function prologue anchor slice (bytes + SHA-256);
+- every DS-relative data-table fixture at `file = 0x3A1B0 + DS_offset` (bytes +
+  SHA-256), for runtime `DS=0x3858`;
+- the tracked 209-record combat corpus (`tools/playtest/corpus/shots-v1.json`)
+  hash + record count;
+- optional local live artifacts (live window descriptor table, mode-13h
+  palette/screenshot) when present; missing optional artifacts print `SKIP`, not
+  failure.
+
+Binary is **gitignored** under `original/`; the manifest pins its identity:
+`original/exe/UNBTECH.exe` size `260528`, SHA-256
+`e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `fixtures/unbtech_exe.json` | Schema-1 manifest: binary hash, address anchor slices, data-table fixtures, golden runtime fixture metadata |
+| `tools/verify_fixture.py` | The gate (stdlib only) |
+
+## Rules for adding a fixture
+
+1. **File offset is primary truth.** Record `file_offset`, `length`, exact
+   `bytes_hex` and `sha256`. Runtime/Reko/`ghidra_guess_*` labels are aliases in
+   `aliases`, never the identifier.
+2. **Address mappings are derived, not copied.** The known mapping pitfalls:
+   - runtime segment = link segment + `0x17D`;
+   - `file = link_phys + 0x3400 = runtime_phys + 0x1C30` for the standard case,
+     but per-module variance exists (`00D5`: observed live `0x18C75`, formula
+     predicts `0x18C81`);
+   - Reko pseudo-segment labels have per-module correction (`-0x800` family);
+     `Reko_linear + 0x1D00` is not uniform;
+   - DS-relative runtime data for `DS=0x3858`: `file = DS*16 + off + 0x1C30 =
+     0x3A1B0 + off` (verified for the table fixtures here).
+   Always locate routines by prologue **byte signature** and record the observed
+   bytes; never trust label arithmetic alone.
+3. **Data semantics need writer/reader proof.** A table fixture pins bytes; its
+   `description` must only state meanings verified by all writer/reader sites
+   and, where relevant, live state. Otherwise mark it inferred/open in docs.
+4. **Runtime fixtures are referenced, not fabricated.** Put local evidence under
+   `/mnt/data/opencode/...` (or another local path), record `local_path`,
+   `required: false`, size/SHA-256 and what it witnesses. Tracked required
+   fixtures (like the replay corpus) use `required: true`.
+5. **Changing a fixture is a truth event.** Re-run
+   `python3 tools/verify_fixture.py`, update canonical docs, wiki and megamemory
+   in the same turn (Documentation Priority Rule in `AGENTS.md`).
+
+## Golden temporal runtime fixtures (local evidence)
+
+| Fixture | Witness |
+|---|---|
+| `tools/playtest/corpus/shots-v1.json` (tracked, required) | 209-record combat replay corpus; `combat_diff.py` 209/209 |
+| `/mnt/data/opencode/ui-window/live_descriptors.bin` (optional) | live `1E56` window/menu descriptor table, ids 0–8 + menu1 |
+| `/mnt/data/opencode/viewport-live/mode13_palette.json` (optional) | mode-13h DAC palette proof, 64000/64000 recombination |
+| `/mnt/data/opencode/viewport-live/mode13_shot2.png` (optional) | live mode-13h world-map screenshot reference |
+
+New golden runtime captures should be listed here and in the manifest, with the
+exact save/boot state, input sequence and observed address values in
+`docs/WIP.md` or the owning canonical doc.
