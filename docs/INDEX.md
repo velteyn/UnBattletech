@@ -9,7 +9,7 @@ should summarise and link here rather than restate.
 |-----|---------|
 | [`../README.md`](../README.md) | Project intro, build & run, repo layout |
 | [`../AGENTS.md`](../AGENTS.md) | Agent/ops manual: build, run, tool CLIs, gotchas, rules |
-| [`WIP.md`](WIP.md) | **Work in progress** — open gaps + next actions (living doc, update each session) |
+| [`WIP.md`](WIP.md) | **Work in progress** — live open gaps + next actions (update each session; older sessions archived in [`archive/WIP-2026-12.md`](archive/WIP-2026-12.md)) |
 | [`context.md`](context.md) | Master overview + what's known / unknown |
 | [`SOURCES.md`](SOURCES.md) | Sources & evidence policy — what each source (binary, manual, walkthroughs, personal playtesting, sibling games) is authoritative for, and how a claim becomes *verified* |
 | [`techniques.md`](techniques.md) | Cross-cutting RE + verification techniques (bytes-over-labels, live traps, BDA injection, implant staging, determinism harness, DiD differentials, anti-tautology, subagent ops) |
@@ -47,6 +47,20 @@ should summarise and link here rather than restate.
 | Playtest harness (drive the original via MCP) | [`../tools/playtest/bt.py`](../tools/playtest/bt.py) |
 | Open theories / unverified discoveries | [`UNVERIFIED_DISCOVERIES.md`](UNVERIFIED_DISCOVERIES.md) |
 | Gameplay walkthroughs (reference) | [`walkthrough/`](walkthrough/) |
+
+## Canonical ownership (consolidated 2026-12-17)
+
+- **Mech 125-byte layout** lives once in [`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d);
+  `formats/file-formats.md` links to it.
+- **Live open items** live in [`WIP.md`](WIP.md); history before 2026-12-17 is verbatim in
+  [`archive/WIP-2026-12.md`](archive/WIP-2026-12.md).
+- **Status** is owned by [`../btech-c/README.md`](../btech-c/README.md) (ring table) and
+  [`../README.md`](../README.md) §2 (summary); `AGENTS.md` owns ops rules only.
+- **Combat** stays one canonical document ([`combat-system.md`](combat-system.md)) — external
+  section citations are pervasive.
+- **Economy** (ComStar transactions, new-game credit init, allowance) is canonical in
+  [`economy.md`](economy.md); story docs link there.
+- **World-map entrances / deep-water** are canonical in [`world-map.md`](world-map.md) §3 and §7b.
 
 ## Consolidation notes (2026-09-28) — misplacement pass
 

@@ -54,14 +54,11 @@ Acceptance gates recorded for Ring 5c (2026-12-16): clean `make clean && make` (
 the verified 209-record combat corpus; implements the Ring 5c combat model and the BLD
 interpreter library.
 
-**Open items (tracked in [`btech-c/README.md`](btech-c/README.md) and [`docs/WIP.md`](docs/WIP.md)):**
-- Ring 4 BLD library is not yet wired into the full interactive game loop.
-- AI targeting (C2), wrap-up detail (A6/A7), per-round sequencing (outer 12-pass /
-  subphase model), `round_count` pass-counter semantics, crit presentation side effects.
-  (MaxStructure, crit/structure handler, heat generation + full `wLoc06` dissipation,
-  target-derived TN/tail scratch, and A4 scratch-only audit are done; live watchpoint
-  confirmation of tail/heat scratch values remains optional.)
-- End-to-end story/shop/save round-trip playthrough validation; Ring 6 sound.
+**Open items** are tracked in [`btech-c/README.md`](btech-c/README.md) (ring status + gates) and
+[`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Headline blockers: the Ring 4 BLD
+library is not yet wired into the interactive loop, the Ring 5c detail items (AI C2, wrap-up A6/A7,
+per-round sequencing, `round_count` semantics, crit presentation, unverified struct offsets),
+end-to-end validation, and Ring 6 sound.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
 

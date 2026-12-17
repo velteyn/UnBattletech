@@ -1,22 +1,15 @@
 # Agent Instructions — BattleTech CHI Rebuild
 
-> **Phase 6 — Spice86 sync** (updated 2026-10-13): The emulator stack builds against upstream Spice86 `master`, now at **`28a877fc`** (was `cf595c3d`). No API breaks — `BattleTechCHI` + `UNBATTLETECH` rebuild clean with 0 errors. Upstream removed `ILoggerService` in favour of `Microsoft.Extensions.Logging.ILogger` and bumped ModelContextProtocol to `2.2.0` — AIATTEMPT was ported accordingly. The MCP transport fix (`UseUrls()` bind + `StartAsync()` keep-alive + custom GET `/mcp/` SSE `endpoint`) was **merged upstream as PR #2246** (`cf595c3d`), so the local `spice86-mcp-fix` branch is now redundant. The A:/B: game-data mount lives in `BattleTechMcpTools/BattleTechOverrideSupplier.cs`. Port is 8086. AIATTEMPT rebuilds clean against the new master (exclude recovered `reko/**/*.cs` from compilation — it targets the old API).
-> Next priorities: random-encounter hunt for the combat live-trace (micros + T3 seed data); Godot stock-market UI on top of the live-verified holdings/table model (`docs/economy.md`) — NOT the old 0x2A/0x2B attribution (wrong, see below).
+> **Current status / next actions:** [`README.md`](README.md) §2 (state) and [`docs/WIP.md`](docs/WIP.md) (live open items). This file owns operational rules, build/run commands, and tool references.
+>
+> **Spice86 pin:** the emulator stack builds directly against the local Spice86 checkout (`/home/velteyn/projects/Spice86`, upstream `master`; checkout HEAD `b3ab5911`, 2026-11-19 — earlier verified `e1193c29`). Keep the checkout pristine; integration details, logging/MCP changes and the A:/B: mount are in the **Spice86** section below.
 
-## ▶ Current status — pick up here (2026-09-29)
+## ▶ Working tree & provenance
 
 **Canonical working tree: this repo (`Reversing/AIATTEMPT`).** Companion trees were consolidated
 away 2026-10-13 (`UNBATTLETECH`, `UNBATTLETECHPROVA`, `GHIDRAMCP`, `BTECH_IDA` deleted after
 harvesting uniques into `game/` + `original/` + `tools/bld/` + `docs/archive/`); remaining
 siblings (`ELIMAN`, `GAMETOOLS`, `Jhora`, `BATTLETECH_CHI`) are unrelated — leave alone.
-
-**Last work — C3 closed:** the combat **post-fire message path** (`1000:521D` → `1000:5847`) is fully
-enumerated in [`docs/combat-system.md`](docs/combat-system.md) **§25.5** — the three fixed messages
-(miss `DS:0x3EDE` "Missed!", hit `DS:0x3EE7` "Hit!", kill `DS:0x41FC` "Killed him!"), the 11-arg
-call, the weapon-class cue dispatch (`0000:30BF`→`1000:9352`), the kill/dummy FX, and the stage advance.
-
-**Next:** **C5** (weapon-**definition** table reader) + **C10** (Kick damage / Inferno), then **C11/U1**
-(80 px combat-panel animation; status screen / "Scan Unit"). Full living list: [`docs/WIP.md`](docs/WIP.md).
 
 **Imported from the obsolete clone (2026-09-29):** `tools/pack/exepack.exe` (original EXE
 packer/unpacker) and `reko/gencode/prototype-overrides/{MyOverrideSupplier,GeneratedOverridesManual}.cs`
@@ -280,9 +273,12 @@ CITADEL, ENDMECH, WINSCENE). `SelectBldForTile()` in GameLoop.cs picks:
 Flags `StateArray[0x52]` / `[0x53]` are set by story BLD scripts during
 gameplay (cache found, mech obtained). Tune during playtesting.
 
-## Phase 5 — ANM Animation System (2026-06-16)
+## Phase 5 — ANM Animation System (Godot side; canonical format in `docs/formats/anm-format.md`)
 
-ANM files (O0.ANM–O16.ANM) are 88×88 pixel EGA animations used in the game's **left panel** (80px info area). They were fully extracted as PNG spritesheets via XOR-delta RLE decompression.
+ANM files (`O0.ANM`–`O21.ANM`, 22 files) are 88×88 pixel EGA animations used as a generic
+left-panel resource. Canonical header/RLE details, verified frame counts and the `play_anm`
+trigger map are in [`docs/formats/anm-format.md`](docs/formats/anm-format.md); the Godot
+`BldAnmMap` building→ANM table was an unverified guess and is removed.
 
 ### Key Files
 
@@ -296,44 +292,8 @@ ANM files (O0.ANM–O16.ANM) are 88×88 pixel EGA animations used in the game's 
 | `Scripts/Core/GameLoop.cs` (modified) | Creates `ViewportManager`, assigns views to regions, calls `SetLayout()` in `_OnGameModeChanged()` |
 | `Scripts/Maps/RleDecompressor.cs` (modified) | `DecompressAnimation()` — XOR-delta RLE decompressor, buffer 0x0F20 (3872 bytes) → nibble-to-pixel → 88×88. Fixed from stub Format01 |
 
-### Building-to-ANM Mapping (BldAnmMap)
-
-> **⚠️ Caveat (2026-09-29):** the **Frames** column below is an unverified guess and disagrees with the
-> now-verified ANM decoder (see `docs/formats/anm-format.md`, routine `1000:AC12`): the real counts are
-> O0=19, O1=15, O2=30, O3=13, O4=14, O5=9, O6=32, O7=7, O8=4, O9=13, O10=6, O11=7, O12=12, O13=4,
-> O14=10, O15=7, O16=8. Also, the BLD→ANM assignment itself is a guess — ANMs are a **generic
-> animation resource** reused across contexts (see `docs/combat-system.md` §28.1), not a fixed
-> building→animation map.
-
-Initial mapping (tune during playtesting — based on frame counts and expected content):
-
-| BLD | ANM | Frames | Notes |
-|-----|-----|--------|-------|
-| GARAGE, WEAPON, WEAPON2, ARMOR, ARENA, REPAIR | O0 | 19 | Shop/garage — most common, 19-frame idle |
-| ENDMECH | O1 | 6 | Phoenix Hawk LAM reveal |
-| COMSTAR | O2 | 17 | ComStar station |
-| TRAINING | O3 | 11 | Training center intro |
-| LOUNGE, THEATER, PARTY | O4 | 15 | Social/interior scenes |
-| BARRACKS, BARRACK2 | O5 | 7 | Barracks |
-| MAYOR | O6 | 16 | Mayor's house |
-| CITADEL, ENTRANCE | O7 | 19 | Citadel hub / Star League entrance |
-| INSTRUCT | O8 | 11 | Father's note / lock system |
-| WINSCENE | O9 | 30 | Endgame victory |
-| HOSPITAL | O10 | 56 | Hospital (most frames — complex idle) |
-| FROB, HUT | O11 | 12 | Dr. Tellhim's hut / puzzle gauntlet |
-| FINDIT | O12 | 20 | Cache island search |
-| JAIL | O13 | 2 | Jail (2-frame loop) |
-| CLOTHES | O14 | 12 | Clothes shop |
-| (unmapped) | O15 | 9 | Unused |
-| (extra) | O16 | 20 | Beyond game table (O0–O15 only) |
-
-### ANM Format Summary
-
-- Header: 51 bytes (0x00–0x32). `byte[0x32] = 0x01` means active file.
-- Data: offset 0x33, XOR-delta RLE compressed.
-- Frame size: 88×88 pixels = 7744 pixels = 3872 nibble-encoded bytes (0x0F20).
-- RLE: positive byte = N literal bytes; negative byte = repeat 1 byte -N times; 0x00 + WORD LE = extended repeat.
-- XOR-delta: decompressed byte is `output[i] ^= data` (frame accumulates deltas).
+> The Godot-side mapping is intentionally not restated here — ANMs are generic clips, not a
+> fixed building→animation map (see [`docs/formats/anm-format.md`](docs/formats/anm-format.md)).
 
 ### Viewport System — Original Architecture vs Rebuild
 
@@ -374,9 +334,7 @@ Initial mapping (tune during playtesting — based on frame counts and expected 
 Narrow layout (BuildingName): LeftPanel=16×200, Viewport=16,0 304×192, BottomBar=0,192 320×8. BorderPanel/CombatHUD hidden.
 ### Known Mapping Gaps
 
-- O15 (9 frames) has no BLD mapping — may be unused/unreferenced in game.
-- O16 (20 frames) is structurally valid but outside game's 16-file range.
-- ANM file for specific mech/character interactions in combat not yet mapped.
+- Canonical ANM trigger coverage and remaining live-only items: [`docs/formats/anm-format.md`](docs/formats/anm-format.md).
 - Cursor-hover **building-name** display IS wired (`GameLoop.DispatchCursorMove()` → `PositionInteractionTable`). Cursor-hover **ANM playback** is NOT — `DispatchCursorMove()` looks up `AnimationDispatchTable` but the match body is a no-op stub (`GameLoop.cs:574-580`); ANM currently only plays on building entry.
 
 ### Stats Screen — Full-Screen Overlay (NOT a viewport layout)
@@ -563,7 +521,7 @@ Spice86 is an open-source x86 emulator that emulates the original game and gener
 
 ### Current Integration (2026-09-27)
 
-AIATTEMPT (`UNBATTLETECH.csproj` / `BattleTechMcpTools.csproj`) builds **directly against the Spice86 source tree** at `../../Spice86` (= `/home/velteyn/projects/Spice86`; not a NuGet package). Keep that checkout on upstream `master` — currently **`e1193c29`** (2026-11-05; 22 commits ahead of `28a877fc`, rebuilds clean with 0 errors).
+AIATTEMPT (`UNBATTLETECH.csproj` / `BattleTechMcpTools.csproj`) builds **directly against the Spice86 source tree** at `../../Spice86` (= `/home/velteyn/projects/Spice86`; not a NuGet package). Keep that checkout on upstream `master` — checkout HEAD **`b3ab5911`** (2026-11-19; earlier verified `e1193c29`, 2026-11-05).
 
 - **Logging**: upstream removed `Spice86.Shared.Interfaces.ILoggerService` in favour of `Microsoft.Extensions.Logging.ILogger` (PR #2309). `IOverrideSupplier.GenerateFunctionInformations` now takes `ILogger`; `BattleTechMcpTools` was ported accordingly.
 - **MCP packages**: `ModelContextProtocol.Core` / `.AspNetCore` are pinned to `2.2.0` to match `Spice86.Core`.
