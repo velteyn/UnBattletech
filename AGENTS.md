@@ -15,16 +15,42 @@ siblings (`ELIMAN`, `GAMETOOLS`, `Jhora`, `BATTLETECH_CHI`) are unrelated — le
 packer/unpacker) and `reko/gencode/prototype-overrides/{MyOverrideSupplier,GeneratedOverridesManual}.cs`
 (the "register one function at a time" prototype; excluded from compilation via `reko/**/*.cs`).
 
-## ⚠️ Documentation Priority Rule
+## ⚠️ Documentation Priority Rule (binding — every discovery)
 
-**Documentation correctness has priority over implementation.** When you discover new information that contradicts existing docs:
+**Documentation correctness has priority over implementation.** This applies to **every** new
+verified fact (not only contradictions) and to **every** open/closed status change.
 
-1. Immediately search **all `.md` files** (`grep -rn` across `docs/`, `AGENTS.md`, `README.md`) for the incorrect claim.
-2. Fix every occurrence before writing implementation code.
-3. Commit doc fixes as a separate commit with message prefix `docs:`.
-4. Also **update the GitHub wiki** pages that humans read — clone `git@github.com:velteyn/UnBattletech.wiki.git`, update relevant pages, commit and push. The wiki has `Home.md`, `Rebuild-Progress.md`, `Combat-System.md` (and any others found).
+When a discovery is made (live read, static decode, experiment, or correction):
 
-Do not implement new features if they are based on incorrect documentation assumptions — fix the docs first, then reassess the implementation plan.
+1. **Canonical doc first** — write the exact result (formula, offsets, bytes, strings, conditions,
+   what is inferred vs verified vs open) in the canonical owner doc listed in
+   [`docs/INDEX.md`](docs/INDEX.md) `Canonical ownership` (e.g. `docs/economy.md` for economy,
+   `docs/combat-system.md` for combat, `docs/formats/memory-map.md` for addresses). Other docs
+   link to it instead of duplicating detail.
+2. **Fix every occurrence before implementation** — `grep -rn` across `docs/`, `README.md`,
+   `AGENTS.md`, `btech-c/*.md` and the wiki clone for the old claim and old summary. Correct them
+   or turn them into pointers. Include stale **"Open questions"/"Remaining"/"Still open" lists and
+   status tables**: a closed item must not survive as open anywhere, and a settled mechanism must
+   not be reduced to a vague one-liner.
+3. **Update the live ledger** — `docs/WIP.md` open items + Settled facts, deduplicated and linking
+   canonical detail. Commit doc fixes as separate commits with message prefix `docs:`.
+4. **Update the GitHub wiki and push** — `git clone https://github.com/velteyn/UnBattletech.wiki.git`
+   (HTTPS works on this host; SSH host-key verification fails). Update relevant pages (`Home.md`,
+   `Open-Questions.md`, `Combat-System.md`, `Main-Loop.md`, `Rebuild-Progress.md`, …), grep the
+   wiki clone for the old claim, commit and push.
+5. **Update the knowledge graph (megamemory)** — search first (`megamemory:understand`); update the
+   existing concept or create one with the specific formula/offsets/strings, file refs, why and
+   edges. Confirm with `megamemory:list_roots`. Do this in the same turn as the discovery — do not
+   defer memory/wiki sync to session end.
+6. **Verify** — re-grep repo + wiki clone for the old claim, run `git diff --check`, and read back
+   the updated concept. Only then report the discovery.
+
+**Definition of done for a discovery:** canonical doc updated · duplicates/pointers fixed ·
+WIP/status/open lists accurate · wiki committed+pushed · megamemory readback verified ·
+`docs:` commit(s) on main. If any surface still carries the old summary, the discovery is not done.
+
+Do not implement new features if they are based on incorrect documentation assumptions — fix the
+docs first, then reassess the implementation plan.
 
 ## Build & Run
 
