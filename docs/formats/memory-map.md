@@ -778,13 +778,13 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `0800:186F` | fn0800_186F — Movement dispatch |
 | `0800:191B` | fn0800_191B — Cursor snap |
 | `0800:19DD` | fn0800_19DD — RNG-based attribute/2D6 generation |
-| `0800:3D40` | fn0800_3D40 — Stat/inventory screen (SPACE menu option 6) |
-| `0800:3FAE` | fn0800_3FAE — Stat screen rendering (8-phase) |
+| `0800:3D40` | fn0800_3D40 — World-map overhead/status overview (SPACE menu Show Overhead Map): sets [014C]=1, runs 3FAE + key loop, exit 3×3 unit-cell refresh (2DA8), restores cursor; no BTSTATS load |
+| `0800:3FAE` | fn0800_3FAE — Overhead overview renderer: clear 1FBE, 3 bands×5 strips (104E/1F04), 3×3 map-cell blocks from DS:0x170 descriptors + 0A38/0A46/0A54/0A62, 24×40 fog-gated stamp pass via 275C, black bottom 8 rows + hint text 09F7/0A16, blink cursor; no BTSTATS load |
 | `0800:3BD0` | fn0800_3BD0 — Settings menu (SPACE menu option 1; was mislabeled Party/equip). Options: movement rate→`[0x15A]`, combat speed→`[0x15E]`, sound toggle `[0x15C]`, outtakes→`D35B`, quit. See `engine/input-navigation.md` §SPACE menu |
-| `0800:378D` | fn0800_378D — Tech/repair (SPACE menu option 2) |
-| `0800:32B3` | fn0800_32B3 — Enter building (SPACE menu option 4) |
-| `0800:35D3` | fn0800_35D3 — Stock market (SPACE menu option 5) |
-| `0800:4D57` | fn0800_4D57 — Special dispatch (SPACE menu option 7) |
+| `0800:378D` | fn0800_378D — Inspect Character (roster/status) (SPACE menu item; was mislabeled Tech/repair) |
+| `0800:32B3` | fn0800_32B3 — Load Game (SPACE menu item; was mislabeled Enter building) |
+| `0800:35D3` | fn0800_35D3 — Save Game (SPACE menu item; was mislabeled Stock market) |
+| `0800:4D57` | fn0800_4D57 — Allocate men in 'Mechs (SPACE menu item; was mislabeled Special dispatch) |
 | `0800:4CAC` | fn0800_4CAC — Cleanup |
 | `0800:45C2` | fn0800_45C2 — w4FBA read-only sub-function |
 | `0800:50C8` | fn0800_50C8 — Outer loop, initializes w4FBA to mode 0 |

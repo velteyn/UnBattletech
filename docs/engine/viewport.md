@@ -805,15 +805,17 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 |--------|--------|--------|
 | Entry (world map) | SPACE menu option 7 ("Show Overhead Map") → `fn0800_3D40` (sole Reko caller: `0800:2C50` table entry `0800:2D8B`; was mislabeled "stats/inventory") | `formats/memory-map.md` (`0800:3D40`), `reko/segments/UNBTECH_0800.asm` |
 | Entry (combat) | Combat menu Scan Unit → `fn183B_2591` → `fn0DAB_1467` (its only Reko caller, `183B:2704`) → `fn0DAB_1AFE` detail | `reko/segments/UNBTECH_183B.asm:4118`, `:4286`, `UNBTECH_0DAB.asm:2345,3067` |
-| Mode | Own loop/direct rendering; `w014A` is the main-loop **world-render gate** (`!=0` renders map, `==0` runs BLD/text; see `main-loop.md`) — not a suspend flag | [`main-loop.md`](main-loop.md) |
+| Mode | View A sets `[014C]=1` (own modal/draw loop) and clears 0 at exit; `w014A` is not written by these views (main-loop world-render gate; see `main-loop.md`). View B is a menu/own-loop browser via `1E56:0B5E` | `0800:3D40` / `0DAB:1467` |
 | Background | `BTSTATS.CMP` 320×200, loaded + drawn by the **detail view only** (load sites below) | `formats/file-formats.md` (BTSTATS listed) |
-| Data | world-map overview: 3-column unit cells via `fn0800_2DA8`; detail view: field table below | this section |
-| Portrait | anim tick in detail view tail (`w4FBA`→`ds:0x1348/0x1358`, frames `0x1378/0x137C`) | `fn0DAB_1AFE` tail |
-| Input | its own loop: **arrow keys** cycle the selected unit, **SPACE** exits; on exit `w014A = 0` and viewport+cursor redraw | AGENTS |
+| Data | View A: 24×40 8×8 map-cell stamp grid + 3×3 map-cell block per strip; exit-path 3×3 unit refresh via `fn0800_2DA8`; View B: detail field table below | this section |
+| Palette / timer | View B every 16 loop passes loads palette table `ds:0x1348` (or `0x1358` on `w4FBA==3`) via `1F3D:0525` and updates `0x134C`/`0x1360` from `0x1378`/`0x137C`; waits 1 tick via `1F3D:0006` per pass | `fn0DAB_1AFE` tail |
+| Input | View A: `1F3D:0259`→`1E56:0D1D`; **SPACE (0x20) exits**; arrows move saved cursor with clamped deltas (`B8/B7/B9` Y−0x2000 if Y≥0x2000; `B0/AF/B1` Y+0x2000 if Y<0xE000; `B5/B9/B1` X−0x200 if X≥0x300; `B3/B7/AF` X+0x200 if X<0xD00). View B: `1467` pages slots via menu `0B5E`; `1AFE` waits any key `1F3D:0259`; exit clears `[014C]=0`, redraws 3×3 cells+`1314/18EF/051B/06C3` | `0800:3D40`, `0DAB:1467/1AFE` |
 | Rebuild | `BattleTechCHI/Scripts/UI/StatsScreen.cs` (full-screen `Control`) | `rebuild/progress.md` |
 
-> **Coverage:** the *screen* is described at a high level (above + AGENTS.md) but the
-> **field-level/layout decode is still incomplete** (U1). What *is* now decoded:
+> **Coverage (U1 closed 2026-12-17):** the remaining layout/data-table audit completed:
+> exact View A/B geometry, fields, colours, draw order and load chain below; only external
+> data-table bytes (0A38/0A46/0A54/0A62, 0x170 descriptors, 131C/1332, 1306, fog bitmask
+> semantics) remain open. What is decoded:
 >
 > **`fn0800_3D40` control flow** (`reko/segments/UNBTECH_0800.asm:7300`): saves the cursor
 > (`0x538C:0xA44B` / `0x538E:0xA44D`), optionally calls the location graphics `135D:0327`,
@@ -832,31 +834,56 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 > `Move / Clear Moves / Use Weapon / Computer / Scan Unit / Next Unit / Flee / Begin Fight`.
 > Tracked as **U1** in [`../WIP.md`](../WIP.md).
 >
-#### View A — world-map overview (`fn0800_3D40` → `0800:3FAE`)
+#### View A — world-map overhead (`fn0800_3D40` → `0800:3FAE`) — verified 2026-12-17
 
-`0800:3FAE` draws (no CMP load anywhere in it):
+`fn0800_3D40` (`0800:7300`):
+- allocates 0x12 stack, sets **`[014C]=1`** (`0800:7306`), saves cursor twice
+  (`bp-4/6` live, `bp-A/E` originals), optionally calls `135D:0327` when
+  `[538A]:D346≠0`; loops `3FAE → 1E56:0D1D(key normalize) → key handling`.
+- **Exit path:** restores saved cursor; if `D346==0` refreshes a **3×3 unit-cell
+  block**: cell index `bp-2 = (cursorX|cursorY)>>8`, `207F:104E(bp-2)`, `bp-2−=0x11`,
+  for `row/col=0..2` if `[53D0:si+0x30]≠0` call **`2DA8(cellByte, 3*row+col)`**;
+  clears `[53CEh+9F3h]` ×3 to FF, calls `1DA8`. Then `1314(cursor)`, `18EF`, `051B`,
+  `1F3D:06C3`, `4CAC(1)`, `1E56:0388`, `[014C]=0`, optional `135D:0327`.
 
-1. **Cursor-derived tile window**: X nibble clamped `0..0x0B` (12), Y clamped `0..0xD0`;
-   fog index `[bp-0x32] = Y*8+X`.
-2. **Combat branch** (`D346!=0`, at `3FAE+0x129`): copies `0x1080` bytes `53FA:0x101D` →
-   `53C6:0x644B`, fills `0x3C0` bytes at `53C6:0x244B` with (`D34E-0x30`), blits `0x150`.
-3. **Map branch**: 3 bands (`[bp-0x2E]=0,0x10,0x20`) × 5 tiles (`[bp-0x2A]<5`) via
-   `207F:104E` lookup + `207F:1F04`/`17C5` blits.
-4. **Unit cells**: `[bp-0x04]=0..2` (**3 columns**); rows walk unit bytes `53D0:[si+0x30]`
-   (`si=[bp-0x0A]+[bp-0x3A]`, `si<0x100`); per unit, footprint/stride come from the
-   `DS:0x0A38/0x0A46/0x0A54/0x0A62` tables indexed by (unit_id−1), cell drawn by the shared
-   `fn0800_2DA8(unit_id, 3*col+row)`. ⚠️ Role correction (2026-10-13, Ghidra `FUN_1000_2da8`
-   + Reko `fn0800_2DA8` agree): **2DA8 is encounter-unit refresh/setup, not a cell-pixel
-   routine** — it redraws the unit-table texts (`207F:3B68/3BB6/3B22`), applies the
-   `param_2` mode (`0xB` = one-shot gfx init via `w3988` + `w4FBC=1`; `0xE` = combat flag
-   `D346=1`), and — only when `[0x14C]==0` — (re)spawns all 8 unit slots (`0x1A` bytes each:
-   RNG type via `287F:0BC0&7`, coords from the `0x4564/0x4596` tables mirrored to combat
-   X/Y `0x4024/0x4056`, status `0xFF`, `0x10`). The 3-column dims above are read by `3FAE`
-   itself. Called from 4 sites (`0800:4185/4240/6347/7514`), incl. the arrow-key handler
-   `0800:218F` (unit refresh on cursor move) and `3FAE`.
-5. **24×40 fog-gated tile pass** (`[bp-0x04]<0x18 × [bp-0x3A]<0x28`): tile `< 0x90` and fog
-   bit (`es:[0xCB0C]`, shifting mask `[bp-0x1A]`) required, blit via `207F:275C`.
-6. Restores cursor, waits for a key (`1F3D:0259` + `0800:2A2B`), returns the scancode in `AX`.
+`fn0800_3FAE` (`0800:7576`) — **no BTSTATS.CMP load/reference anywhere**:
+1. **Clear/setup**: `207F:1FBE` clears A000/B800 per adapter; `[bp-18]=0x90`
+   (filler for staging bytes `<0x90`); cursor origin clamped:
+   `colBase = clamp(((A44B&0x0F00)>>8)−2, 0, 0x0B)`,
+   `rowBase = clamp(((A44D&0xF000)>>8)−0x10, 0, 0xD0)`,
+   fog base `[bp-32h] = rowBase*8 + colBase`. No video-mode/palette change.
+2. **Combat/star-map branch (`D346≠0`)**: copies 0x1080 bytes
+   `[53FA:101D]→[53C6:644B]`, fills 0x3C0 bytes at `[53C6:244B]` with
+   `D34E−0x30`, calls `207F:1F04(0x150)`, then joins the 24×40 pass.
+3. **Map strips**: 3 bands `[bp-2E]=0,0x10,0x20` × 5 strips `[bp-2A]=0..4`.
+   Each sets `A44B=colBase<<8`, `A44D=(rowBase+band)<<8`, calls
+   `207F:104E(colBase | rowBase+band)` (8×8 pattern builders → 0x564..0x764 →
+   `1886`), copies one 8×8 cell into staging via **`207F:1F04(0x14*band+8*strip)`**
+   (`DS:664h` → `DS:244Bh+arg`, 8 rows ×8 B stride 0x20, transform ≥0x90 copy,
+   0x10→0x40, ≥0x20→−0x10, OR DS:424h), then advances A44B via
+   `or low,0x7F; 17C5`.
+   Inside each strip: a **3×3 map-cell block** from table `53D0:si+0x30` where
+   `si=(colBase+strip)|((rowBase+band)<<8)−0x11`; for each nonzero cell,
+   descriptor `DS:0x170+4*(3*row+col)`, `v=cellByte−1`, offsets
+   `xOff=DS:0A38[v]`, `yOff=DS:0A46[v]`, `width=DS:0A54[v]`, `height=DS:0A62[v]`,
+   and the image is copied into staging at `desc+yOff*8+xOff` for
+   `height` rows × `width` bytes. Centre cell also prints a label
+   (`3B68/3BB6/3B22`→`3092:12`, `28CC`, `2913`, `33D0/3580/3336` file reads).
+4. **24×40 fog-gated tile pass** (`row=0..0x17`, `col=0..0x27`; 320×192 px):
+   tile = `[53C6:244B + 0x28*row + col]`; mask starts `0x80`, `sar` per
+   column, reload `0x80` and increment fog index every 8 columns; fog byte =
+   `[538A:bp-32h+0xCB0C]`; row advance `+0x0B` (5 consumed + 11 = 16-byte/128-bit
+   row stride). Visible tiles: `<0x90` → `45C2`→`1F51` expand 32 B into
+   `246C:642B` then `275C(642B,246C,col,row)`; `≥0x90` → source
+   `[53FC:4588]+tile*0x20` seg `[53FC:458A]` stamped by `275C`.
+   `275C` mode 2 stamps each 8×8 cell at byte col `col`, char row `row*0x140`.
+5. **Bottom row + hint**: black rect `1F3D:01FB(0,0xC0,0x13F,0xC7,0)` (rows
+   0xC0–0xC7); then `1F3D:00D5(str,x=0,y=0x18,fg=0F,bg=0)` with string `09F7` if
+   `D346==0 && D310≠0`, else `0A16`.
+6. **Cursor blink/input**: draws 2×2 rect at
+   `x=((A44B>>8 &0x0F)−colBase)*64 + ((A44B&0x7F)>>1)`,
+   `y=((A44D>>12 &0x0F)−rowBase)*4 + ((A44D&0x7F)>>1)` (clamped x≤0x13E,y≤0xBF),
+   colour `RNG&0x0F`, redrawn until key; returns scancode in AX.
 
 #### `BTSTATS.CMP` load sites (both: `1F3D:063B` file→`3092:00A0`, then `w4FBC=0`, `207F:00D1(3056:0)`, `1F3D:049D` blit to `246C:244B`)
 
@@ -866,6 +893,7 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 | `fn1467_08A8` | `ds:0x27E6` (file `0x3C996`; sits inside training narrative text but is NUL-terminated, so valid as a filename) | `fn0FDC_0008` (BLD building-entry loader, `0FDC:0077`) | same `es:[4594]` flag |
 
 (`1F3D:063B` = asset file loader: also used e.g. in `fn0800_4621` with `ds:0x0A9A` → `246C:244B`.)
+`1AFE` chain when `[5454:4594]==0`: set load-once flag, `0800:28CC(1)`, `063B(ds:1272→3092:00A0)`; then `[5456:4FBCh]=0`, `207F:00D1(0,3056)` (no-op unless tB764==0), `1F3D:049D(3092:A0→246C:244B)`. Adapter 2: `0260(244B→A800)` then `245C(0,A800,0,A000,0,0,0x28,0xC8)` full-screen; other adapters: `1F3D:0086(0xC8,0x28,0,0,246C:244B)`. `1AFE` begins `1E56:0281(4)`, `1E56:0388`; ends with `1F3D:0259` (any key).
 
 #### View B — detail browser (`fn0DAB_1467` → `fn0DAB_1AFE`): field layout
 
@@ -878,19 +906,20 @@ unit-title call; mech-range units (`4..0xF`) additionally get `ds:0x1189` (`Deta
 
 | Screen row/area | Content | Code |
 |-----------------|---------|------|
-| Header block | `ds:0x127E` = `Type :/Tons :/Pilot:/Rider:` + `Armament   Loc` | `1F3D:00D5(0,0x0F,0,0,ds:0x127E)` at `1C0D` |
+| Header block | `ds:0x127E` = `Type :/Tons :/Pilot:/Rider:` + `Armament Loc` at **(x=0,y=0,fg=0F,bg=0)** | `1F3D:00D5` at `1C0D` |
+| Field positions | header (0,0); unit name (6,0) fg0E; Tons (6,1) fg0E; Pilot (6,2) fg2; Rider (6,3) fg3 (`slot<4`); Unknown (6,2) fg2 (`slot≥4`) | `1AFE` fields |
 | Unit name | formatted from story slot `3092:(0xC724+unit*0x7D)` | `207F:3B68` at `1C34`, drawn from `3092:0x12` |
 | Tons | byte `[C734]` (= slot `+0x10`, tonnage — cf. Kick `tonnage÷5` from `+0x10`) | `207F:3BB6` value arg at `1C4D` |
 | Pilot (unit<4) | roster name via `[C79D]*0x11+0xC614` → far ptr `[1CA/1CC]` | `1CCD` |
 | Rider (unit<4) | roster name via `[C79E]`; `0xFF` → `ds:0x12AA` (`None`) | `1D2B`/`1D5D` |
 | Pilot/Rider (unit≥4) | `ds:0x12AF` (`Unknown`) | `1D71` |
-| 3 skill bars | `fn0DAB_1858(0x25,row,width,value)` — widths 3/2/2, values negated from `[C799]/[C79A]/[C79B]` (`-(v-3)`, `-(v-2)`, `-(v-2)`) | `1D85`… (Ghidra-confirmed 2026-10-13) |
-| Armament count | `[C74A]` + count of props `0x33..0x55` equal `0x22`, via `1858` at (0x0A,6,0x22) | `1E28`–`1E4B` |
-| Armament rows (from row 6) | props `0x33..0x55`, `val&0x7F` in `0x10..0x20` only (same encoding as AI targeting §3); bit 7 set → dim colour; weapon name from seg `0x3EDB:0x2EC7+val*0x11` | `1E6B`–`1F83` |
+| 3 skill bars | `fn0DAB_1858(x=0x25, y=0/1/2, count=3/2/2, fill=-(C799-3)/-(C79A-2)/-(C79B-2))` = cell units; `1858` lights cells **from fill onward** colour4 else 2 (3×3 px cells at 8x+2..+4, 8y+3..+5, 5/row) | `1D85`…; verified 2026-12-17 |
+| Armament bar | `1858(x=0x22, y=6, count=0x0A, fill=C74A + count(prop 0x33..0x55 ==0x22))` — 10 cells, 5/row | `1E28`–`1E4B`; verified |
+| Armament rows (from y=6) | name x=0, loc x=0x0B, y increments per listed prop; props `0x33..0x55`, `val&0x7F` in `0x10..0x20` only; fg 0E (1 CGA), prop high bit → `bp-1A=8`/dim; weapon name `3EDB:2EC7+val*0x11` | `1E6B`–`1F83` |
 | Loc column | prop-index bands → `ds:0x12BF` LA (`0x33..0x39`), `0x12C2` LT (`0x3A..0x40`), `0x12C5` RA (`0x41..0x47`), `0x12C8` RT (`0x48..0x4E`), `0x12CB` LL (`0x4F..0x50`), `0x12CE` RL (`0x51..0x52`), `0x12D1` CT (`0x53..0x54`), `0x12D4` H (`0x55`) — chosen by `>0x39/>0x40/>0x47/>0x4E/>0x50/>0x52/>0x54` tests on the prop index, **not** read from story slots (bar values live at `+0x11..+0x1B`, aux at `+0x1C..+0x23`, next row) | Ghidra `1AFE` + strings file `0x3BC6F`… (corrected 2026-10-13) |
-| Actuator block | header `ds:0x12D6` (`Actuators`), labels `ds:0x12E0` (`Left Leg/Right Leg/Left Arm/Right Arm`, rows `0x14..0x17`); per row: low nibble of `[C748]/[C749]` vs `0xF`/`0`, high nibble vs `[C78D]/[C78E]` (Ghidra-confirmed structure). Outcome mapping (resolved 2026-10-13, `UNBTECH_0DAB.asm:3085` + rows `1F86–21AA` — the "enum" was position args + far-string pointers set at entry: `[bp-0x0C/0x0A]=ds:0x1265`, `[bp-0x32/0x30]=ds:0x1269`, `[bp-8/0x-6]=ds:0x126D`): nibble `0xF`/at-max → `ds:0x1265` **" OK"** (`0x0F`); `0` → `ds:0x126D` **"Gone"** (dim); else → `ds:0x1269` **"Hit"** (`0x0F`). Same bytes feed the §3.1 Kick rule | `1F86`–`21AA` (closed 2026-10-13) |
-| 11 location bars | `fn0DAB_174C(x, y, vb, va)` ×11 (`local_26`=0..0x0A): `vb` = story `+0x11+i` (CURRENT armour — **all 11 mapped amount-exact**, isolated rounds, buffed base 15: `+0x11`=Left Arm, `+0x12`=Left Torso, `+0x13`=Left Leg, `+0x14`=Head, `+0x15`=Center Torso, `+0x16`=Right Arm, `+0x17`=Right Torso, `+0x18`=Right Leg, `+0x19`=Left Rear Torso, `+0x1A`=Rear Center Torso, `+0x1B`=Right Rear Torso; cross-mech consistent (Jason + Rex), `12C7` CX = damage (`0005` MedLaser / `0002` MG / `0000` clean miss; `19FE` seen once on a miss), SI varies per weapon instance), `va` = story `+0x1C+i` (`i<8`; `SI=0` → `va=0` for bars 8–10, offsets table `ds:0x1306` = words `1C..23,0,0,0`); positions `ds:0x131C`/`0x1332` (11 words each). Fill height = `vb−1` px absolute (not a fraction); second rect iff `va≠0`. Probe-verified live 2026-11-07 (`PROBE 174C` args == story bytes twice, fresh GAME5). Story slots base **`0xC724`** (names/units verified: `2A0F:C724` = unit-name print source; `+0x10` = tonnage 50/25/20t) — the `aC744` Reko symbol is the ARRAY NAME, not the base; WIP "C744-rel" offsets are `+0x20` high (their `+0x36` = `+0x56` here) | Ghidra `1AFE` loop (resolved 2026-10-13); arg semantics + base + full 11-location order closed live 2026-11-07 |
-| Heat bar | `es:[unit+0x6E]` signed-clamped `0..0x1E`, via `174C(0x100,0xB7,0x1E−heat,heat)` | Ghidra-confirmed 2026-10-13 |
+| Actuator block | header `ds:0x12D6` at (0,0x13), labels `ds:0x12E0` at (0,0x14), condition rows x=0x0A y=0x14..0x17 fg 0F/dim (`Left Leg/Right Leg/Left Arm/Right Arm`); per row: low nibble of `[C748]/[C749]` vs `0xF`/`0`, high nibble vs `[C78D]/[C78E]` (Ghidra-confirmed structure). Outcome mapping (resolved 2026-10-13, `UNBTECH_0DAB.asm:3085` + rows `1F86–21AA` — the "enum" was position args + far-string pointers set at entry: `[bp-0x0C/0x0A]=ds:0x1265`, `[bp-0x32/0x30]=ds:0x1269`, `[bp-8/0x-6]=ds:0x126D`): nibble `0xF`/at-max → `ds:0x1265` **" OK"** (`0x0F`); `0` → `ds:0x126D` **"Gone"** (dim); else → `ds:0x1269` **"Hit"** (`0x0F`). Same bytes feed the §3.1 Kick rule | `1F86`–`21AA` (closed 2026-10-13) |
+| 11 location bars | `fn0DAB_174C(x=ds:131C[i], y=ds:1332[i], armor=C735+slot*0x7D+i, aux=story[+0x1C+i] if 1306[i]≠0 else 0)` (signature `174C(x,y,armor,aux)`; **corrected 2026-12-17**): bottom rect height `aux` colour 4 (CGA 2) iff aux≠0, then upper rect height `armor` colour 2 (CGA 1) iff armor≠0, stacked without gap; heights are exact arg values (not `vb−1`). Bars map `+0x11..+0x1B` = LA/LT/LL/Head/CT/RA/RT/RL/LRT/RCT/RRT (amount-exact live 2026-11-07); positions `ds:131C`/`1332` 11 words; aux table `ds:1306` = `1C..23,0,0,0`; story base `0xC724` (tonnage slot+0x10) | verified code 0DAB:174C + live 2026-11-07 |
+| Heat bar | `174C(x=0x100, y=0xB7, armor=0x1E−heat, aux=heat)`; `heat` = signed clamp 0..0x1E of `[5458:slot+0x6E]`; heat colour 4 blinks (per 174C y=0xB7 special timer at 1218/121A/121C) | verified code 2026-12-17 |
 | Palette | `w4FBA==3 ? ds:0x1358 : ds:0x1348` (MCGA vs others) passes a 16-byte colour table to **`1F3D:0525`**, which loads the 16-colour palette per adapter (EGA `022A` attribute writes, Tandy `2B45`, MCGA `207F:0FEE` DAC INT 10h AX=1010h) — not an animation tick; animation counters are in the `0x134C/0x1360` chain around `2281`–`22BD` | `2281`–`22BD` |
 
 > **Note (corrected 2026-11-07 — base was `0xC724`, bar args resolved live):** the
