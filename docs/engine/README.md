@@ -103,6 +103,10 @@ more reliable than reverse-engineering each game's quirks in isolation.
   runtime** (alloca/stdio/heap/32-bit shift/kbhit/retrace) with Westwood planar renderer/text
   code (`0313`, format-02 RLE `2368`, `01D7`/`022A`, `1E56` window/text); full loader/input
   are not shared (Mines of Titan packs resources into `DISK*.DAT`).
+- **Window/menu UI engine (pass 8, 2026-12-17):** `1E56` descriptor table
+  `[56DE]=0x29D8` (16-byte window/menu records; live table captured), `0281/0388/0004/01E7/
+  03F5/07CB/0A3B/0AE5/0B5E/0D1D`, `1543:0CDE` numeric editor; SPACE menu is 7 rows fresh and
+  **8 rows with party (Allocate inserted; Load always present)**.
 - **Engine-map pass 4 (2026-12-17):** full non-game function map established: MS C startup
   `207F:2D82–2E3B`, argv parser `207F:3000`, stdio `33D0/3580/366A/…`, heap `38FD/3874/38E2/3A5E/3ACC`,
   32-bit math `3EC4`/`3D6C`, retrace `0B40`, key `0B8A`, sound `1FC5:0002`/`204B`; **no EMS/XMS/mouse**;

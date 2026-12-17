@@ -102,9 +102,9 @@ rendering/text segment **207F**:
 | 74 | `fn207F_3B22` | renderer |
 | 60 | `fn207F_3874` | renderer |
 | 58 | `fn207F_01D7` | renderer |
-| 55 | `fn1E56_01E7` | text renderer (seg `1E56`) |
+| 55 | `fn1E56_01E7` | window 9-patch **shape-run stamper** (seg `1E56`) — stamps frame cells |
 | 55 | `fn207F_3B68` | renderer |
-| 53 | `fn1E56_0A3B` | text renderer (seg `1E56`) |
+| 53 | `fn1E56_0A3B` | 8×8 cell copy (planar `0313` on adapter2; word copies otherwise) |
 | 52 | `fn207F_022A` | renderer |
 | 52 | `fn207F_3E2E` | renderer |
 | 50 | `fn207F_371E` | MS C stdio/string helper in the `33D0` cluster (exact role open) |

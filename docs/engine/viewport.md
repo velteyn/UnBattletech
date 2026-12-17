@@ -805,6 +805,77 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
   `[398E]≠0`, and restores cursor. Live peaceful map has all 64 entries zero
   (descriptor table populated regardless).
 
+### Window/menu UI engine (`1E56`, live-verified 2026-12-17)
+
+**Descriptor table.** `[56DE]` is a segment selector; live `[56DE] = 0x29D8` (same as
+`[53E4]`/`[53E6]`). Window records are 16 bytes at `id<<4`; `1E56:0281(id)` copies them to
+the live window variables, first saving current fg/bg/cursorX/cursorY back into the
+previous descriptor when `[4FA2]!=0`:
+
+| Rec off | Live var | Meaning |
+|---|---|---|
+| +0 | `[56D0]:39A0` | left X (char col) |
+| +2 | `[56D2]:39A4` | top Y (char row) |
+| +4 | `[56D6]:3990` | width in chars |
+| +6 | `[56D8]:393A` | height in rows |
+| +8 | `[56DC]:37FE` | foreground colour |
+| +0A | `[56E0]:377E` | background colour |
+| +0C | `[56E2]:3748` | text cursor X |
+| +0E | `[56E4]:374E` | text cursor Y |
+
+Live table contents (`/mnt/data/opencode/ui-window/live_descriptors.bin`; each row =
+`x,y,w×h,fg/bg,cursorX,cursorY`): id0 `0,0,40×25,0F/0,0,0`; id1 `14,13,25×7,0F/0,17,7`
+(fresh SPACE menu; party variant `14,12,25×8`); id2 `1,1,38×23,0F/0,0,0`; id3
+`1,13,11×11,0F/0,10,10`; id4 `1,1,11×11`; id5 `10,1,29×16`; id6 `14,1,25×23,0F/0,6,18`;
+id7 `14,10,25×5`; id8 `0,0,16×25`. Menu records start at `[56DE]:0x90 + id*0x10`;
+menu1 @0xA0: `+2=0 (Yoff), +4=0x19 (highlight width), +6=7 (rows; party 8), +8=0 (sel),
++0xC=0x0F (colour)`.
+
+- **`1E56:0004(id)` — 9-patch frame**: id indexes far-pointer table `[4FA4]/[4FA6]`; each
+  shape array is words of cell indices (`0xFFFF` wrap) ×32 = byte offset into page
+  `[56D4]:4066/4068`; corners stamped via `207F:275C` at `(leftX−1,topY−1)`,
+  `(leftX+width,topY−1)`, `(leftX−1,topY+height)`, `(leftX+width,topY+height)`; edges run
+  through `1E56:01E7`.
+- **`1E56:01E7(shapeOff,shapeSeg,startIdx,x,y,count,dir)`** — shape-run stamper: stamps
+  `count` cells advancing x if dir≠0 else y, cycling shape array and skipping `0xFFFF`;
+  returns next index. (Not a list/text renderer.)
+- **`1E56:0388`** — window clear/fill with background `[56E0]:377E` via `1F3D:01FB` from
+  `(leftX*8,topY*8)` to `((leftX+width)*8−1,(topY+height)*8−1)`, then zeroes text cursor
+  `[56E2]:3748` and `[56E4]:374E`.
+- **`1E56:03F5(strOff,strSeg)`** — control-code text interpreter: byte0x0D newline/flush,
+  0x02 flush then **next byte→bg**, 0x06 flush then **next byte→fg**, 0x09 flush then next
+  byte→cursor X (wrap to 0/re-read if ≥width), 0x13 pad to column operand, 0x20 word wrap,
+  0x00 end, bit7 = mask byte to 7 bits and set stop-after-this-char flag (not inversion),
+  other chars append/wrap; buffers `[bp-5E]`/`[bp-32]`.
+- **`1E56:07CB(str,seg,linefeed)`** — flush line: pads with spaces to window width, draws
+  via `1F3D:00D5(leftX+curX,topY+curY,fg,bg)`, advances or line-feeds; if `curY≥height`
+  scrolls the window up one 8-px text row with `207F:245C` (A000→A000 adapter 2,
+  A000 0xA00→A000 adapter 3, B800→B800 adapters 0/1), clears bottom row via `01FB`, then
+  draws at bottom.
+- **`1E56:0AE5(srcOff,srcSeg,x,y,count)`** — allocates `count*32` bytes via
+  `1F3D:05BC` heap and copies `count` 8×8 cells via `1E56:0A3B` (advancing x, wrap 40→y++);
+  returns far pointer in DX:AX. `0A3B` cell copy: adapter 2 uses `207F:0313` (8 rows ×4
+  plane bytes); others use word copies with strides 0x28/0x50 and source offsets
+  `0x140*y+2*x` / `0x500*y+4*x` (adapter-3 formula inferred, untested).
+- **`1E56:0B5E(menuId)`** — highlight-bar menu: loads menu record, wraps selection, draws
+  bar via `207F:2B87(x=leftX, y=windowTop+recordYoff+sel, width=record+4, colour=record+0xC)`;
+  reads keys `1F3D:0259`→`0D1D`; Up `0xFFB8`/Down `0xFFB0` move/wrap; Enter/Space confirm;
+  ESC ignored (unreachable restore); returns selection. Strings/rows are printed by the
+  caller with `03F5` before calling 0B5E.
+- **`1E56:0D1D(key)`** — navigation normalizer: `W/w/8` Up, `X/x/2/backtick` Down,
+  `A/a/4` Left, `D/d/6/0x0C` Right, `Q/q/7/\` Home, `Z/z/1` End, `E/e/9` PgUp,
+  `C/c/3` PgDn; existing negative arrow codes pass through; other keys (incl. S/P) unchanged.
+- **`1543:0CDE`** — numeric line editor on `[5574]:0x12`: clears edit row (`01FB`), shows
+  buffer via `03F5`, raw `0259` keys; digits append until length 7, ESC resets to "0",
+  backspace truncates, Enter finishes; returns 32-bit value DX:AX (multiply-add via `3E2E`);
+  fg colour 2 (1 on adapter 0), restored 0x0F on exit.
+
+**SPACE-menu row resolution:** fresh/no-party = 7 rows (Return, Change, Inspect, Heal, Load,
+Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 row count
+7→8, window top 0x0D→0x0C and height 7→8 and prints Allocate chunk `0x0543` too, yielding
+**8 rows with both Allocate and Load** (suspend/live proof in
+`docs/engine/input-navigation.md` §SPACE menu).
+
 ### Stats / status screen — two views, not one (`fn0800_3D40` + `fn0DAB_1467`/`1AFE`)
 
 > **Correction (2026-10-13, U1):** earlier docs described a single `fn0800_3D40` screen drawing
@@ -963,12 +1034,12 @@ Combat menu dispatch `fn183B_14C3` (`183B:14C3`, called from combat setup `fn183
   Unit/Next Unit/Flee/Begin Fight`), `es:[00C6]=0x0A`. Enemy/other (`≥4`): menu `ds:0x3ABC`
   (8 items `Move/Clear Moves/Use Weapon/Computer/Scan Unit/Next Unit/Flee/Begin Fight`),
   `es:[00C6]=8`. Selection via `1E56:0B5E(3)` → `[bp-0x0C]`.
-  `0B5E` convention (verified 2026-10-13, Ghidra `FUN_2656_0b5e` at REA `0x270CA`, file
-  `0x1A4CA`): `u16 menu(id)` — `id*0x10` descriptor (fields `+0x92/+0x94/+0x96/+0x98/+0x9C`
-  via ES); ↑/↓ arrive as **−scan** (`−0x48`/`−0x50`), adjust highlight ±1 with 0-based
-  wraparound and redraw; **Enter (`0x0D`)/Space (`0x20`) confirm** (records selection at
-  `[menu+0x98]`, returns index); **ESC (`0x1B`) cancels** (no record). Handler-map pairing
-  below is by position = the returned 0-based index.
+  `0B5E` convention (updated 2026-12-17; see "Window/menu UI engine" below): `u16 menu(id)`
+  record at `[56DE]:0x90 + id*0x10` (+2 row Y offset, +4 highlight width, +6 row count,
+  +8 selection, +0xC highlight colour). Up `0xFFB8`/Down `0xFFB0` adjust selection with
+  0-based wraparound; **Enter (`0x0D`)/Space (`0x20`) confirm** and write selection at
+  record+8; **ESC (`0x1B`) is ignored** (the restore branch is unreachable). Handler-map
+  pairing below is by position = the returned 0-based index.
 - Handler map: player `{0,1,2}→fn183B_1C1F` (Walk/Run/Jump move), `3→fn1543_0004` (Use Weapons),
   `4→fn183B_2231` (Kick), `5→fn1631_03AB(1,unit)` if `es:[0090]==0` (Computer),
   **`6→fn183B_2591` (Scan Unit)**; enemy `{0}→1C1F` (Move), `1→clear 0x30 bytes at 0x32C6`

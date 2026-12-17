@@ -81,8 +81,10 @@ Layer 3: fn1CD3_0004 (1CD3:0004)
 
 Layer 4: fn1E56_03F5 (1E56:03F5)
   Text renderer. Formats text with word-wrapping, line breaks, margins.
-  Handles special characters: 0x0D=CR, 0x02/0x06=soft break, 0x20=space,
-  0x09=indent, 0x13=padding. BIT7 flag for inverted text.
+  Handles control codes: 0x0D=newline/flush; 0x02 flush then next byte→background;
+  0x06 flush then next byte→foreground; 0x09 flush then next byte→cursor X; 0x13 pad
+  to column operand; 0x20 word-wrap/space; 0x00 end; bit7 masks to 7-bit char and sets
+  stop-after-this-character (not inversion). See viewport.md "Window/menu UI engine".
 ```
 
 ### Execution Flow

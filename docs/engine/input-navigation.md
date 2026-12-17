@@ -10,7 +10,11 @@ Despite the old docs' WASD/`QWEA...` tables, the game moves with the **arrow key
 against **negated** scancodes (`0xB8`, `0xB0`, `0xB5`, `0xB3` = −0x48/−0x50/−0x4B/−0x4D), i.e. the
 BIOS getkey wrapper returns negative scancodes for extended keys. Home/End/PgUp/PgDn are handled too.
 
-This is an old DOS game — **WASD was not used**. In the MCP harness use `bt.py`'s `up/down/left/right`.
+The **arrow keys are primary**. Correction 2026-12-17: `1E56:0D1D` also normalizes letter/numpad
+aliases to the same navigation codes — `W/w/8` Up, `X/x/2/`` ` `` Down, `A/a/4` Left, `D/d/6/0x0C`
+Right, `Q/q/7/\` Home, `Z/z/1` End, `E/e/9` PgUp, `C/c/3` PgDn (`S` is not mapped). The old
+"WASD was not used" note was true only for the raw arrow scan; the normalizer accepts them.
+In the MCP harness use `bt.py`'s `up/down/left/right`.
 
 ## Building entry = stepped unit-vs-table match (decoded 2026-12-13)
 
@@ -49,10 +53,12 @@ training-center entrance. Other buildings: Weapons, Armor, Lounge, Mechit-Lube.
 
 *(moved from `story/story-system.md` §17.12)*
 
-- **`tA44B`** (segment `0x569E` offset `+0x0131`): cursor X. Low byte = pixel column (0–39 in 8px
+- **`0x1DE9:0xA44B`** (render data segment): cursor X. Low byte = pixel column (0–39 in 8px
   character units), high byte = sub-pixel / grid flags.
-- **`tA44D`** (offset `+0x012F`): cursor Y. Same format.
-- **Page flip**: `fn1E56_021D()` resets the cursor after page transitions.
+- **`0x1DE9:0xA44D`**: cursor Y. Same format. (The old `0x569E:+0x131` location was wrong:
+  `[0x569E]` holds `0x2A0F`, not a cursor struct.)
+- **Cursor reset on window select**: `1E56:0388` zeroes text cursor `[56E2]:3748`/`[56E4]:374E`;
+  **`fn1E56_021D` does not exist** (0x021D is inside `01E7` shape stamper).
 - **Coordinate packing** (used in combat targeting): X = `(val & 0xF00) >> 1 | (val & 0x7F)`,
   Y = `(val & 0xF000) >> 5 | (val & 0x7F)`; masks `0xF7F`/`0xF07F` for grid/sub-pixel precision.
 
@@ -60,18 +66,21 @@ training-center entrance. Other buildings: Weapons, Armor, Lounge, Mechit-Lube.
 
 *(moved from `story/story-system.md` §17.12; corrected 2026-12-17)*
 
-`207F:0B8A` issues BIOS INT 16h and returns extended keys as **negated** `-AH` (so arrows are
-negative values). `1F3D:0259` calls `0B8A`, buffers keys at `[56F4]:39F8`, remaps `0x68→0x48`,
-waits retrace ticks via `1F3D:0006` (0x1E after 0x48, 1 otherwise) and calls `207F:3BDC`
-(kbhit, INT 21h AH=0Bh). It does **not** invoke movement handlers itself; the loop /
-`0800:218F` dispatches them. Effective key table (handler layer in `0800`):
+`207F:0B8A` issues BIOS INT 16h and returns extended keys as negated `-AH`
+(Up `0xFFB8`, Down `0xFFB0`, Left `0xFFB5`, Right `0xFFB3`; Home `0xFFB9`, End `0xFFB1`,
+PgUp `0xFFB7`, PgDn `0xFFAF`). `1F3D:0259` either reads `0B8A` directly (and stores into the
+ring at `[56F6]:0xA0` / index `[56F4]:39F8`) or returns queued bytes when `[56F0]:3938 != 0`;
+it remaps `0x68` ('h') → `0x48` ('H'), treats **`0x48` as ASCII 'H'** (re-read or wait 0x1E
+retrace ticks — NOT the Up arrow), waits 1 tick via `1F3D:0006` for other keys, and calls
+`207F:3BDC` (kbhit/console status, INT 21h AH=0Bh). It does **not** invoke movement handlers.
+`1E56:0D1D` normalizes keys (see alias list above) and `0800:218F` dispatches movement.
 
-| Key | Code | Handler |
-|-----|------|---------|
-| Up/Home/PgUp | `~0x47/48/49` | `fn207F_158C()` — cursor up/world scroll |
-| Down/End/PgDn | `~0x4F/50/4E` | `fn207F_163B()` — cursor down/world scroll |
-| Left | `~0x4C` | `fn207F_16E3()` — cursor left |
-| Right | `~0x4D` | `fn207F_17C5()` — cursor right |
+| Normalized key | Code | Handler effect |
+|----------------|------|----------------|
+| Up/Home/PgUp | `0xFFB8/FFB9/FFB7` | `fn207F_158C()` etc — cursor up/world scroll |
+| Down/End/PgDn | `0xFFB0/FFB1/FFAF` | `fn207F_163B()` etc — cursor down/world scroll |
+| Left | `0xFFB5` | `fn207F_16E3()` — cursor left |
+| Right | `0xFFB3` | `fn207F_17C5()` — cursor right |
 | Space | `0x20` | `fn0800_2C50()` — action/select menu |
 | Enter | `0x0D` | Confirms selection |
 
@@ -87,9 +96,25 @@ beneath the cursor via `fn207F_1DA8()`.
 
 SPACE opens `fn0800_2C50`, dispatching `1E56:0B5E` menu results. The on-screen menu (verified visually 2026-11-05, 8 rows with party) is: 0 Return to game (exit), 1 Change game settings → `3BD0`, 2 Allocate men in 'Mechs → `4D57` (body unread, slot-inferred), 3 Inspect Character → `378D` (roster/status incl. Mapper Yes/No line and traitor tell), 4 Heal Characters → `1431:000A(0)` (field heal, free), 5 Load Game → `32B3` (shows "Load Game:\rOne..." at `DS:0x5C7`), 6 Save Game → `35D3` (shows "Save Game:\rOne..." at `DS:0x673`; save-fail + map-room-refusal), 7 Show Overhead Map → `3D40` (map strips + unit overview). **Corrects the old E2 mapping** (2 as tech, 4 as enter-building, 5 as stock, 6 as stats, 7 as special): ComStar stock buy runs through `fn1CD3` case `0x07` (COMSTAR `F5 07` → 1-cr/unit bulk buy; sell is `F5 08`, display `F5 06` — NOT a mode). Without party members the menu shrinks to 7 rows (Allocate row dropped).
 
-> Update 2026-12-14 (corrected same evening): BOTH menu variants observed live and BOTH show exactly 7 rows with 1:1 highlight tracking and mod-7 wrap: fresh boot (story slots empty) = Return/Change/Inspect/Heal/**Load**/Save/Show (Load at index 4, selects first try → slot menu → GAME5 loads); GAME5-loaded (party) = Return/Change/**Allocate**/Inspect/Heal/Save/Show (NO Load row). So the wLoc06 gate swaps Allocate↔Load rather than adding an 8th row; Nov-5's "8 rows" is unreproduced (likely miscounted) — treat the 8-row menu as nonexistent. The 0x051F string table holds all 8 strings (verified live, incl. a "SAVE GAME!" corruption probe proving the display reads it — table restored byte-perfect after), but the display/decode path only ever presents 7; the exact row-suppression mechanism is still open. **Re-rig recipe (verified end-to-end): fresh boot → adapter 3 → drive 3 → spaces → SPACE → Load → Five → GAME5 map (57cr, Jason/Rex/Russ at tile (10,26), WPs re-armed on slot0).** Earlier bar/index desync reports coincided with the corrupted table bytes and unverified menu state; with a clean table the highlight tracked 1:1 across a full wrap cycle.
+> **RESOLVED 2026-12-17 (static + live): party gate INSERTS Allocate (7→8 rows); Load is always present.**
+> The old 2026-12-14 note ("both variants show 7 rows; swaps Allocate↔Load") was wrong.
+> `fn0800_2C50` starts with window-1 descriptor `[53E4]:12=0x0D`, `:16=7` and menu-1 row count
+> `[53E6]:A6=7`; if any story slot 0–3 has `[0x2A0F:0xC724+i*0x7D] != 0xFF`, it increments
+> `[53E6]:A6` to 8, decrements window top `[53E4]:12` to 0x0C and increments window height
+> `[53E4]:16` to 8. Live: `[53E4]=[53E6]=[56DE]=0x29D8`; fresh menu descriptors `0D/07/07`;
+> after setting `0x2A0F:0xC724=0x00` in RAM (slot 0 occupied) the menu showed **8 rows**:
+> Return / Change / **Allocate** / Inspect / Heal / **Load** / Save / Show, descriptors
+> `0C/08/08` (artifact `/mnt/data/opencode/viewport-live/live_party_menu.png`; fresh 7-row
+> `live_s2.png`). `0x051F` is four string chunks: `0x051F` 2 rows (Return/Change), `0x0543`
+> Allocate (printed only when party flag set), `0x055B` 4 rows (Inspect/Heal/Load/Save),
+> `0x0592` Show. So fresh (no party) = 7 rows (Load at result 4); party = 8 rows (Load at
+> result 5, Allocate at 2). **Re-rig recipe:** fresh boot → adapter 3 → drive 3 → spaces →
+> SPACE → Load → Five → GAME5 map (57cr, Jason/Rex/Russ). `1E56:0B5E(1)` only draws/handles
+> the highlight bar (menu record at `[56DE]:0x90+id*0x10`: +2 y-offset, +4 highlight width,
+> +6 row count, +8 selection, +0xC colour; Up `0xFFB8`/Down `0xFFB0` wrap; confirm 0x0D/0x20;
+> ESC 0x1B is ignored — the ESC restore branch is unreachable). See Viewport doc
+> "Window/menu UI engine" for full 1E56 details.
 
-> **Open (2026-12-13): the Load row was NOT observed on any Dec-12/13 boot.** Fresh boots, GAME5-loaded map, `bD310` 0/1, TrainingComplete set, story-slot staged — all show 7 rows (Return/Change/Allocate/Inspect/Heal/Save/Show) with no Load and no scrolling, so SPACE→Load is currently unavailable and GAME5 cannot be re-loaded this way. Static decode (`UNBTECH_0800.c:2754-2869`) shows Load = `32B3` at result index 4 (7-row) / 5 (8-row) behind a gate on story slots 0–3 (`[0x538A]:0xC724+i*0x7D != 0xFF` → `wLoc06_445`), but occupying slot 0 live did NOT reveal the row — the 8th-row condition from Nov-5 is unreproduced (possibly a different mode/map/state). The 8-row E2 mapping above stands as Nov-5-verified; do not assume Load is reachable. See WIP 2026-12-13.
 `fn0800_3BD0` prints `DS:0x896` (settings list) with a dynamic sound line (`"Turn Sound
 O"` + `"ff"` if `[0x15C]≠0` else `"n"` → Off/On), plus `DS:0x8CE` (outtakes/quit/cancel),
 then menu `0x21`:

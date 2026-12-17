@@ -47,7 +47,8 @@ Layer 3: fn1CD3_0004 (1CD3:0004)
 
 Layer 4: fn1E56_03F5 (1E56:03F5)
   Text renderer. Formats literal (decrypted) text with word-wrapping, margins.
-  Special chars: 0x0D=CR, 0x02/0x06=soft break, 0x20=space, 0x09=indent.
+  Control codes: 0x0D newline/flush; 0x02/0x06 flush then next byte→bg/fg;
+  0x09 flush then next byte→cursorX; 0x13 pad-to-column; 0x20 word wrap; bit7 mask+stop.
 ```
 
 ### 17.3 BLD Opcode Dispatch (fn0FDC_01C0)

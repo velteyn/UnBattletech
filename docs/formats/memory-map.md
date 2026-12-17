@@ -326,6 +326,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x56F8` | 2 | `t56F8` | Combat data |
 | `0x56FA` | 2 | `t56FA` | Combat data |
 | `0x56FC` | 2 | `ptr56FC` | Runtime descriptor-table writer selector for `1F3D:070A` (`+0x39FA + id*4` far ptr); reader is `[0x539E]` (live 0x2A0F); identity live-unverified |
+| `0x56DE` | 2 | `t56DE` | **Window/menu descriptor table selector** (live `0x29D8`; same as `[53E4]`/`[53E6]`). Window records 16B at `id*16`: +0 x, +2 y, +4 width, +6 height, +8 fg, +A bg, +C cursorX, +E cursorY. Menu records at `0x90+id*16`: +2 Yoff, +4 highlight width, +6 row count, +8 selection, +0xC colour. Live table `/mnt/data/opencode/ui-window/live_descriptors.bin` |
 | `0x56FE` | 2 | `t56FE` | Combat data |
 | `0x5700` | 2 | `t5700` | Combat data |
 | `0x5702` | 2 | `t5702` | Combat data |
@@ -736,13 +737,17 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `0FDC:1A26` | fn0FDC_1A26 — Dispatch target |
 | `1CD3:0004` | fn1CD3_0004 — Room/building interaction dispatcher (47-case switch, 0x01-0x2F) |
 | `1CD3:17C6` | fn1CD3_17C6 — BLD processing (building text) |
-| `1E56:03F5` | fn1E56_03F5 — Text renderer, cipher text decoder, word-wrapping |
-| `1E56:0388` | fn1E56_0388 — Font/display params, text cleanup |
-| `1E56:0281` | fn1E56_0281 — Set font |
-| `1E56:0004` | fn1E56_0004 — Draw sprite |
-| `1E56:0B5E` | fn1E56_0B5E — Computed GOTO dispatcher |
-| `1E56:0D1D` | fn1E56_0D1D — Scancode remapper (WASD→arrows, numpad→diagonals) |
-| `1E56:021D` | fn1E56_021D — Page flip, reset cursor position |
+| `1E56:03F5` | fn1E56_03F5 — Control-code text interpreter (0x0D newline; 0x02 flush+next bg; 0x06 flush+next fg; 0x09 flush+next cursorX; 0x13 pad-to-column; 0x20 wrap; bit7 mask+terminate; 44-byte line/word buffers) |
+| `1E56:0388` | fn1E56_0388 — Window clear/fill bg via `1F3D:01FB` then cursorX/cursorY=0 |
+| `1E56:0281` | fn1E56_0281 — Load window descriptor from `[56DE]:id*16` (saves live fg/bg/cursor to prior descriptor if [4FA2]!=0) |
+| `1E56:0004` | fn1E56_0004 — 9-patch window frame: corners via `275C`, edges via `01E7`, shapes from `[4FA4]/[4FA6]` |
+| `1E56:01E7` | fn1E56_01E7 — Shape-run stamper `(shapeOff,shapeSeg,startIdx,x,y,count,dir)` cycling cells/0xFFFF |
+| `1E56:07CB` | fn1E56_07CB — Line flush/scroll: pad+draw via `00D5`, scroll window rows via `245C` when curY≥height |
+| `1E56:0A3B` | fn1E56_0A3B — Copy one 8×8 cell from frame page (adapter2 `0313` planar; others stride 0x28/0x50 word copies) |
+| `1E56:0AE5` | fn1E56_0AE5 — Allocate count*32 heap via `05BC`, copy cells via `0A3B`, return far ptr DX:AX |
+| `1E56:0B5E` | fn1E56_0B5E — Highlight-bar menu (record `[56DE]:0x90+id*16`; Up/Down wrap, Enter/Space confirm, ESC ignored; returns selection) |
+| `1E56:0D1D` | fn1E56_0D1D — Navigation key normalizer (W/w/8 Up, X/x/2/` Down, A/a/4 Left, D/d/6/0x0C Right, Q/q/7/\ Home, Z/z/1 End, E/e/9 PgUp, C/c/3 PgDn; arrows pass through) |
+| — | `fn1E56_021D` does **not** exist (0x021D is inside 01E7; cursor reset is 0388) |
 | `11B8:0D58` | fn11B8_0D58 — Room handler dispatcher |
 | `11B8:0002` | fn11B8_0002 — Viewport/tile display |
 | `11B8:080A` | fn11B8_080A — Building name/text overlay |
@@ -765,7 +770,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `1F3D:00D5` | fn1F3D_00D5 — Display helper |
 | `0800:0000` | fn0800_0000 — Main game loop (6-phase) |
 | `0800:051B` | fn0800_051B — Main unit processing (5-phase) |
-| `0800:2C50` | fn0800_2C50 — SPACE menu handler (7 options) |
+| `0800:2C50` | fn0800_2C50 — SPACE menu handler: 7 rows fresh (Return/Change/Inspect/Heal/Load/Save/Show); party story slot 0–3 non-FF inserts Allocate → 8 rows (window/menu geometry incremented; Load present in both) |
 | `0800:218F` | fn0800_218F — Arrow key handler |
 | `0800:240B` | fn0800_240B — Tile animation page swap |
 | `0800:24C2` | fn0800_24C2 — Next animation frame |
