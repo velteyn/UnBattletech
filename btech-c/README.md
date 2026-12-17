@@ -47,8 +47,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       crit salvage, scrap credits; `v13_wrap_up`). **A6 kill cleanup
       ported** (`battle_kill_cleanup`: status/marker, 0x3800 table scan,
       story byte0 save/clear, flags, owned-unit unlink; `v14_kill_cleanup`).
-      OPEN: AI targeting (C2), per-round sequencing, `round_count` pass
-      semantics, A6 room/dummy `E48E` micro-branch. (MaxStructure loaded; `0FAE:11AB` crit
+      **12-pass sequencing engine ported** (`battle_run_round_staged`:
+      12 outer passes × 24 units × 12 stages over `target_table` with
+      0x80 consume, stage-0xB kick/skip, `combat_active` 0x14A guard,
+      heat once; `v15_sequence`; legacy `battle_run_round` maps orders to
+      stage 0). OPEN: AI targeting (C2), 0x3800 producer / first-pass fog
+      loop / tile loop / BP-120 round_count / 17BB epilogue, A6 room/dummy
+      `E48E` micro-branch. (MaxStructure loaded; `0FAE:11AB` crit
       handler ported; heat generation + full `wLoc06` dissipation modeled;
       TN/tail scratch derive from target `heat_vis`/`heat_range`; A4 halve
       static audit = scratch-only; presentation/flag side effects and live

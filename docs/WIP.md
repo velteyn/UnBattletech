@@ -2,6 +2,8 @@
 
 > **Living document.** Update on every work session so nothing is lost across network/session
 
+**Session 2026-12-17 (Ring 5c per-round 12-pass sequencing engine ported):** `battle_run_round_staged` now implements `1465:000C` outer 12 passes × 24 units × stage scan 0..0xB over `BattleState.target_table[24][12]` (`0x3800`): plan filled at call start, cells consume with bit `0x80`, dead/invalid target cell set `0xFF` and scan continues same pass, one action per unit/pass, stage 0xB mech kick/skip (actuators +0x24/+0x25 bit3 both -> weapon 0x20 else cell 0xFF), guard `combat_active` (`0x14A`) checks per pass and skips heat epilogue when 0, heat dissipation once after all 12 passes; legacy `battle_run_round` builds a stage-0-only plan (preserves all existing single-shot/move vectors); `v15_sequence` tests 2-stage cross-pass firing, dead-target continuation, stage-11 kick/skip, guard, and all-12-stage consumption. Open: `0x3800` producer/AI C2, first per-pass unit/fog loop (100E-11D3), tile-update loop (0F03-0FF3), `BP-120`/`round_count` pass-counter semantics, `17BB` epilogue. Gates: build clean, selftest 10 OK, combat_diff 209/209.
+
 **Session 2026-12-17 (Ring 5c A6 kill cleanup ported):** `battle_kill_cleanup` implements `0EC0:0A35` (full listing 0EC0:0A35-0C71; docs §7.14.6): status `alive=0`, marker `393C=1`, `0x3800` target table 24×12 scan (cells == slot -> 0xFF), `idx=slot` (or slot-8 if >=12) -> save `story_byte0` to `wreck_type[16]` (0x323E), story byte0/occupied=0xFF, flags 4586/3986=0; party idx<4 primary/secondary story+0x79/+0x7A unit slots -> aC614[unit][0x0C]=8, owned_status[8]=1, owned_x/y copies (secondary x+1, low-byte bit7 -> +0x80); death_anim_type (0x37FE)=0x0F; then text (omitted); `battle_mark_kill_if_stripped` now routes through it; adds `target_table[24][12]`, `wreck_type[16]`, `owned_status/x/y[8]`, flags to BattleState, story_byte0/79/7A to BattleUnit; selftest `v14_kill_cleanup`. Note: old 'fog→0' attribution was wrong — fog clear is separate `0000:EAEE`/`0DE4:0D7E` path; room/dummy E48E branches + `0EC0:0C72` body remain open. Gates: build clean, selftest 10 OK, combat_diff 209/209.
 
 **Session 2026-12-17 (Ring 5c A7 wrap-up ported):** `battle_wrap_up` now implements `0728:0002`/`0DAB:0002` (full body in `reko/segments/UNBTECH_0DAB.asm`; 6-section doc §25.6.13): C614 records 0–7 max-Tech scan (signed `+0x09`), armor pool from enemy slots 12–15 marked `[0x393C]`, descending loc `0x1B..0x11` min-need repair, structure pool/repair only if max Tech >=4 (`0x23..0x1C`), Tech>=2 party `0xA2→0x22` via `183B:273D` probe (story+0x7B==0xC8 or structure nonzero), Tech>=3 high-bit clear bounded by enemy crit-item counts `0x10..0x20`, scrap `(holder * Σ((RNG&0x7F)+90))` added to credits `D370:D372` (holder index 0 skips; count not a Tech2 gate). C: `BattleUnit.occupied/marker_393c/story_7b`, `BattleState.credits`, kill marker subset in `battle_mark_kill_if_stripped`, `battle_wrap_up(...,rng)`, selftest `v13_wrap_up`; loop v6 test updated (no-wreck battle keeps damage). Gates: build clean, selftest 10 OK, combat_diff 209/209. A6 full kill cleanup remains open.
@@ -24,9 +26,10 @@
   [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
   (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
   different routine, and fog clear is the separate `0000:EAEE`/`0DE4:0D7E` path.
-- **Per-round sequencing** — original `1465:000C` runs 12 outer passes × 24 unit slots × 12 stages
-  (`[0x14A]` guard), heat dissipation once after all passes; C `battle_run_round` is still a single
-  sweep. `round_count`/`ptrArg04` pass-counter semantics remain open.
+- **Per-round sequencing** — 12-pass × 24-unit × 12-stage engine ported (`battle_run_round_staged`,
+  `v15_sequence`; legacy `battle_run_round` maps each order to stage 0). Micro-open: `0x3800`
+  producer / AI targeting C2, first per-pass unit/fog loop (`100E-11D3`), tile-update loop
+  (`0F03-0FF3`), `BP-120`/`round_count` pass-counter semantics, epilogue `17BB`.
 - **Crit presentation side effects** — `"\rCritical!"` / `0x4586` notification flag omitted in C.
 - **Struct offsets unverified** — ammo (`+0x27/+0x6B` in code vs docs `+0x29/+0x6F`/`+0x28/+0x7A`),
   heat sinks, walk/jump MP; see [`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d).
@@ -84,6 +87,9 @@
   [`combat-system.md`](combat-system.md) §24.
 - Crit handler `0FAE:11AB` message is `"\rCritical!"`, `0x4586` is a notification flag (not ammo
   explosion) — [`combat-system.md`](combat-system.md) §7.14.1.
+- Per-round sequencing (`1465:000C` outer 12 passes × 24 units × 12 stages) implemented in `btech-c`
+  `battle_run_round_staged` (`target_table` 0x3800 `0x80` consume, stage 0xB kick/skip, `combat_active`
+  0x14A guard, heat once); legacy `battle_run_round` wrapper stage-0 only — [`combat-system.md`](combat-system.md) §25.1.
 - A6 kill cleanup (`0EC0:0A35`) implemented in `btech-c` `battle_kill_cleanup`: status/marker, 0x3800
   target-table scan, story byte0 save/clear, flags, party owned-unit unlink/pos, anim type —
   [`combat-system.md`](combat-system.md) §7.14.6.

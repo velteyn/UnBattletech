@@ -39,11 +39,11 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **Damage slot-advance** | `[0x11..0x18] → +0xB`; else internal jump table | `CMP arg,0x11 / 0x18 → ADD AX,0xB` (`1000:0B3D`) ✓ |
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
-**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, per-round 12-pass sequencing,
-`round_count` semantics, crit presentation, unverified ammo/heat-sink/walk offsets; A6 room/dummy
-`E48E`/`0EC0:0C72` micro-open) — see [`WIP.md`](WIP.md). A7 wrap-up (`battle_wrap_up`) and A6
-kill cleanup (`battle_kill_cleanup`) are ported; differential gates: `btech-c` `combat_diff.py`
-209/209.
+**Still open (2026-12-17):** Ring 5c detail items (AI targeting C2, per-round sequencing micro-items:
+`0x3800` producer/first-pass fog loop/tile loop/`BP-120` `round_count` semantics/epilogue,
+crit presentation, unverified ammo/heat-sink/walk offsets; A6 room/dummy `E48E`/`0EC0:0C72`
+micro-open) — see [`WIP.md`](WIP.md). A7 wrap-up, A6 kill cleanup and the 12-pass sequencing
+engine are ported; differential gates: `btech-c` `combat_diff.py` 209/209.
 
 ---
 
@@ -2898,9 +2898,15 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 
 > **Corrected:** `[BP-0x42]` is the **per-unit attack sub-phase** (12 stages), **not** a round
 > counter; the outer counter is `[BP-0x4]` (12 passes), and the unit index is `[BP-0x28]`.
-> **End of round** = heat dissipation (§24.2) once after all 12 outer passes. The meaning of the
-> outer pass and the `[0x3800]` producer remain open; the C `battle_run_round` is currently a
-> single per-round sweep (a known divergence).
+> **End of round** = heat dissipation (§24.2) once after all 12 outer passes.
+> **C port (2026-12-17):** `battle_run_round_staged` implements the 12-pass × 24-unit × 12-stage
+> scan over the `target_table[24][12]` (`0x3800`) cells (bit `0x80` consumed, dead-target cell
+> `0xFF` skip + continue scan, one action per unit/pass, stage `0xB` mech kick/skip via actuator
+> bit 3, `combat_active` = `[0x14A]` pass+epilogue guard, heat once after passes);
+> `battle_run_round` is a legacy wrapper placing each per-unit order at stage 0 so single-shot
+> scripted vectors are unchanged. **Open:** `0x3800` producer/AI targeting C2, first per-pass
+> unit/fog loop (`100E-11D3`), tile-update loop (`0F03-0FF3`), `BP-120`/`round_count` semantics,
+> epilogue `17BB`/`0FAE:0C63` details.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.
