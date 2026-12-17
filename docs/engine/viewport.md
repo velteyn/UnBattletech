@@ -52,6 +52,12 @@ are selected through VGA registers. The "odd/even 0x2000 bank" arithmetic in
 the low-level routines is a *row-addressing* step within a plane, not a
 separate plane pointer.
 
+For non-2 render modes (`tB764` 0/1/3), composition is **not** in VRAM pages:
+`18EF` fills the render-segment RAM staging plane at `1DE9:244B` (4-bpp
+nibble-packed 160 B/row for mode 3), and the adapter commit (`1D3A`/`1CB8`)
+converts it to the output adapter format. `AC00` 4-plane composition is the
+`tB764==2` (EGA/VGA 16-color) path only.
+
 **Screen geometry.** 320×200, 40 bytes/row (8 px/byte). The map composition
 uses columns **13..39** = 27 bytes = 216 px (`x=104..319`; `18EF` starts
 `DI=0x0D`, draws 13 tiles × 2 bytes; commit `06C3` passes `srcX=0x0D`,
@@ -68,8 +74,8 @@ sets 1/0 around the CGA title path. Live EGA session: `w4FBA=2`, `tB764=2`.
 - **`2` (current EGA/VGA 320×200×16)**: 0x28×0xC8 limit, 4-plane latch copy
   (`GC=0x0105` = **write mode 1** — data `0x01`; the earlier doc label
   "write mode 2" was wrong);
-- other (`3`): 320-byte-row linear copy (0x140 width, `rep movsw`), consistent
-  with 320×200 8-bit.
+- other (`3`, MCGA/mode 13h): 320-byte-row linear copy (0x140 width, `rep movsw`)
+  from the render-segment staging buffer; see live mode-13h path below.
 
 **Live adapter matrix (fresh Spice86 boots, 2026-12-17; script/artifacts
 `/mnt/data/opencode/viewport-live/adapter_matrix.py` + `adapter_matrix.json`):**
@@ -80,8 +86,31 @@ sets 1/0 around the CGA title path. Live EGA session: `w4FBA=2`, `tB764=2`.
 - prompt key 3 → `w4FBA=2`, `tB764=2`, mode **0x0D** (EGA 320×200 16-color; title
   captured, planes/model verified above);
 - prompt key 4 → `w4FBA=3`, `tB764=3`, mode **0x13** (VGA 320×200 256-color).
+
 So `tB764` tracks the boot adapter after title setup; the old "2=VGA text" label
 was wrong — value 2 is the 16-color EGA/VGA planar path.
+
+**Live MCGA/mode-13h path (`w4FBA=3`, `tB764=3`, verified 2026-12-17 on the world
+map; artifacts `mode13_shot2.png`, `mode13_fb.bin`, `mode13_staging.bin`,
+`mode13_palette.json`):**
+- `18EF` takes the **non-VGA branch**: `ES=DS=render seg 0x1DE9`, `DI=0x247F`
+  (`244B+0x34`), default strides `A452=8`, `A454=0x994`, `A456=0x494`; painters
+  `1BFC/1B94/1B1A` read source segment `[0270]` and compose a **4-bpp nibble-packed
+  160 B/row × 200 = 32000 B staging image** into render-seg `244B..A3CB`.
+- `06C3` (adapter 3) calls **`207F:1D3A`**: source `DS=render seg`, `SI=244B+0x34`,
+  destination `ES=A000` mode-13h linear, `DI=0x68` (104), 200 rows; consumes
+  108 source bytes/row (216 px) and expands every nibble to one mode-13h byte:
+  `lodsw; dh=ah; ah=al; and ax,0x0FF0; stosw` twice → for source bytes `L,H`,
+  outputs bytes `[L&0xF0, L&0x0F, H&0xF0, H&0x0F]`; `DI+=0x68` after each 216-byte
+  row returns to next row x=104. Source row advance = 108 consumed + 52 pad = 160.
+- Live palette (DAC 0..63): entries `0x00..0x0F` are the 16 EGA colours,
+  `0x10..0x1F` a grayscale ramp, and `0x20,0x30..0xF0` duplicate entries
+  `0x02,0x03..0x0F` (`0x10` black like `0x01`), so the nibble-expansion bytes
+  resolve to the intended colours. Reconstructing the 64000-byte linear frame
+  with palette `round(v*255/63)` matches the MCP screenshot **64000/64000**.
+- Left 104 px are left untouched by `1D3A` (drawn by separate panel/overlay
+  paths); `A000` mode-13h framebuffer values in the map region include both
+  nibble forms, and later sprite/text overlays are drawn on top.
 
 **Blitter (`207F:24D7`, via `245C`).** `245C(srcOff,srcSeg,dstOff,dstSeg,x,y,w,h)`
 stores the 8 args into `B78A..B79C` (scaling x/y/w/h by mode: mode2 ×1, mode0
