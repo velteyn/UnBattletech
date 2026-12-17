@@ -226,27 +226,6 @@ Binary save format structure:
 
 ## Mech Data Format
 
-125 bytes per 'Mech, stride 0x7D:
-
-> **Offset correction (live-verified 2026-12-17):** `MaxArmour` = **`+0x56..+0x60`** and
-> `MaxStructure` = **`+0x61..+0x68`** (wrap-up `0728:013E`/`020A` reads max at record `0x45+loc`);
-> rows below showing `+0x58`/`+0x63` and the critical-slot range are stale. Remaining field
-> offsets are under audit — treat ammo/heat/walk/jump/actuator rows as unverified.
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| +0x00 | 16 | Name | ASCIIZ, null-padded |
-| +0x10 | 1 | Tonnage | uint8 |
-| +0x11 | 11 | CurrentArmour[11] | Per location |
-| +0x1C | 8 | CurrentStructure[8] | Per location |
-| +0x24 | 4 | CurrentActuators[4] | Per location |
-| +0x28 | 1 | EngineHeatSinks | Count (offset unverified) |
-| +0x29 | 10 | CurrentAmmo[10] | Ammo bins (offset unverified) |
-| +0x33 | 1 | WalkMove | Walk MP (offset unverified) |
-| +0x34 | 1 | JumpMove | Jump MP (offset unverified) |
-| +0x35-0x55 | - | Criticals / equipment slot data (layout not re-audited) | Slot damage tracking |
-| +0x56 | 11 | MaxArmour[11] | Template maximums (**live-verified `+0x56..+0x60`**) |
-| +0x61 | 8 | MaxStructure[8] | Template maximums (**live-verified `+0x61..+0x68`**) |
-| +0x6B | 4 | MaxActuators[4] | Template maximums (offset unverified) |
-| +0x6F | 10 | MaxAmmo[10] | Template maximums (offset unverified) |
-| +0x79 | 4 | Unknown[4] | Padding |
+The 125-byte ('Mech, stride `0x7D`) record layout is canonical in
+[`formats/memory-map.md`](memory-map.md#mech-data-format-125-bytes-each-stride-07d) — do not duplicate
+its offset table here.

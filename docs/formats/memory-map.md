@@ -477,38 +477,31 @@ The save file binary (no extension) has this layout:
 
 ### Mech Data Format (125 bytes each, stride 0x7D)
 
-> **Offset correction (live-verified 2026-12-17, GAME5 slots + wrap-up `0728:013E`/`020A`):**
-> `CurrentArmour` = **`+0x11..+0x1B`** and `CurrentStructure` = **`+0x1C..+0x23`**;
-> `MaxArmour` = **`+0x56..+0x60`** and `MaxStructure` = **`+0x61..+0x68`** (wrap-up reads the
-> max byte at record `0x45+loc`). The stale `+0x58`/`+0x63` rows below, the overlapping
-> critical-slot rows, and the §11 `+0x63`/`+0x6E` table are wrong. The remaining field offsets
-> (ammo, heat sinks, walk/jump, actuators beyond `+0x24`) are still under audit — treat as
-> unverified.
+> **Canonical layout (live-verified 2026-12-17 against GAME5 slots, wrap-up `0728:013E`/`020A`,
+> and the `0FAE:11AB` crit bands).** Only the rows below are verified; `+0x28..+0x32` and
+> `+0x69..+0x7C` are not re-audited yet (old rows that claimed `EngineHeatSinks`/`CurrentAmmo`/
+> `WalkMove`/`JumpMove`, `MaxActuators`/`MaxAmmo`, and the `+0x35..+0x57` critical layout were
+> inconsistent with live bytes and have been removed).
 
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| +0x00 | 16 | Name | Mech name (ASCIIZ, null-padded) |
-| +0x10 | 1 | Tonnage | Tonnage (uint8) |
-| +0x11 | 11 | CurrentArmour[11] | Current armour by location |
-| +0x1C | 8 | CurrentStructure[8] | Current internal structure |
-| +0x24 | 4 | CurrentActuators[4] | Current actuator status |
-| +0x28 | 1 | EngineHeatSinks | Heat sink count |
-| +0x29 | 10 | CurrentAmmo[10] | Current ammo bins (decremented in combat) |
-| +0x33 | 1 | WalkMove | Walk MP |
-| +0x34 | 1 | JumpMove | Jump MP |
-| +0x35 | 7 | Critical_L_Arm[7] | Left arm criticals |
-| +0x3C | 7 | Critical_L_Torso[7] | Left torso criticals |
-| +0x43 | 7 | Critical_R_Arm[7] | Right arm criticals |
-| +0x4A | 7 | Critical_R_Torso[7] | Right torso criticals |
-| +0x51 | 2 | Critical_L_Leg[2] | Left leg criticals |
-| +0x53 | 2 | Critical_R_Leg[2] | Right leg criticals |
-| +0x55 | 2 | Critical_C_Torso[2] | Center torso criticals |
-| +0x57 | 1 | Critical_Head | Head criticals |
-| +0x56 | 11 | MaxArmour[11] | Maximum armour (template; **live-verified `+0x56..+0x60`**) |
-| +0x61 | 8 | MaxStructure[8] | Maximum structure (template; **live-verified `+0x61..+0x68`**) |
-| +0x6B | 4 | MaxActuators[4] | Maximum actuators (template; offset unverified) |
-| +0x6F | 10 | MaxAmmo[10] | Maximum ammo (template; offset unverified) |
-| +0x79 | 4 | Unknown[4] | Unknown/padding |
+| Offset | Size | Field | Verification |
+|--------|------|-------|--------------|
+| +0x00 | 16 | Name (ASCIIZ, null-padded) | live/current |
+| +0x10 | 1 | Tonnage | live/current |
+| +0x11 | 11 | CurrentArmour[11] | live-verified (`+0x11..+0x1B`) |
+| +0x1C | 8 | CurrentStructure[8] | live-verified (`+0x1C..+0x23`) |
+| +0x24 | 4 | CurrentActuators[4] | `+0x24`/`+0x25` nibbles verified by crit handler; `+0x26` read by heat `wLoc06`; `+0x27` unverified |
+| +0x28 | 11 | engine/ammo/movement fields | **not re-audited** (contested legacy offsets) |
+| +0x33 | 7 | crit/equipment band for structure loc `0x1C` | verified via `0FAE:11AB` band table (`+0x33..+0x39`) |
+| +0x3A | 7 | crit/equipment band for loc `0x1D` | verified (`+0x3A..+0x40`) |
+| +0x41 | 7 | crit/equipment band for loc `0x21` | verified (`+0x41..+0x47`) |
+| +0x48 | 7 | crit/equipment band for loc `0x22` | verified (`+0x48..+0x4E`) |
+| +0x4F | 2 | crit/equipment band for loc `0x1E` | verified (`+0x4F..+0x50`) |
+| +0x51 | 2 | crit/equipment band for loc `0x23` | verified (`+0x51..+0x52`) |
+| +0x53 | 2 | crit/equipment band for loc `0x20` | verified (`+0x53..+0x54`) |
+| +0x55 | 1 | crit/equipment band for loc `0x1F` | verified (`+0x55`) |
+| +0x56 | 11 | MaxArmour[11] | live-verified (`+0x56..+0x60`; wrap-up reads `0x45+loc`) |
+| +0x61 | 8 | MaxStructure[8] | live-verified (`+0x61..+0x68`; wrap-up reads `0x45+loc`) |
+| +0x69 | 20 | remaining max/aux fields | **not re-audited**; `+0x75..+0x78` used by crit handler/heat aux (source partly open) |
 
 ## Reko Code Sub-Segments (within segment 0x0000)
 
@@ -1199,21 +1192,8 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 
 ### Mech Data Layout (125 bytes, within story slot array)
 
-> **Offset correction (live-verified 2026-12-17):** `CurrentArmour` is `+0x11..+0x1B`,
-> `CurrentStructure` `+0x1C..+0x23`, `MaxArmour` `+0x56..+0x60`, `MaxStructure`
-> `+0x61..+0x68` (see the Mech Data Format table above; the old `+0x0F/+0x10/+0x1B/+0x63/+0x6E`
-> rows in this table were off by one/0x0B and are superseded).
-
-| Offset Range | Field | Type | Size |
-|-------------|-------|------|------|
-| `+0x00` | Name | char[] | 15 |
-| `+0x10` | Tonnage | uint8 | 1 |
-| `+0x11` | CurrentArmour | uint8[] | 11 |
-| `+0x1C` | CurrentStructure | uint8[] | 8 |
-| `+0x24` | CurrentActuators | uint8[] | 4 |
-| `+0x56` | MaxArmour | uint8[] | 11 |
-| `+0x61` | MaxStructure | uint8[] | 8 |
-| `+0x69` | MaxActuators/MaxAmmo/Unknown — **layout not re-audited** | — | 0x14 |
+> **Moved to the single canonical table:** see [Mech Data Format](#mech-data-format-125-bytes-each-stride-07d)
+> above. Do not duplicate the layout here.
 
 ---
 
