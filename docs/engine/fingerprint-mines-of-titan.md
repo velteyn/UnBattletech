@@ -90,7 +90,7 @@ rendering/text segment **207F**:
 | 160 | `fn207F_3D6C` | renderer caller of `fn207F_3EC4` |
 | 145 | `fn1F3D_031C` | border/config — calls `fn207F_05D0` (writes seg-`246C` config `t0220/t0234`) |
 | 106 | `fn207F_38FD` | **MS C heap allocator/free-list** (`[bx+2]` block scan, 0x3874/38E2/3A5E helpers) |
-| 103 | `fn207F_3356` | text/char-render cluster |
+| 103 | `fn207F_3356` | MS C stdio helper (`fclose`/close family in the `32F5/3308/3356` cluster; exact split open) |
 | 100 | `fn207F_3BDC` | **kbhit / console status helper** (INT 21h AH=0Bh; `[5366]` path), not renderer |
 | 98 | `fn207F_0313` | **VGA write-mode-2 blitter** (confirmed) |
 | 95 | `fn207F_3E62` | renderer |
@@ -107,7 +107,7 @@ rendering/text segment **207F**:
 | 53 | `fn1E56_0A3B` | text renderer (seg `1E56`) |
 | 52 | `fn207F_022A` | renderer |
 | 52 | `fn207F_3E2E` | renderer |
-| 50 | `fn207F_371E` | text/char-render cluster |
+| 50 | `fn207F_371E` | MS C stdio/string helper in the `33D0` cluster (exact role open) |
 | 49 | `fn207F_0B40` | **vertical-retrace wait** (`in al,3DAh` bit 3; arg 1 = only wait end, else start+end) |
 
 **Interpretation (corrected 2026-12-17)**: the 25 shared functions are a mix of
