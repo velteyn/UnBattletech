@@ -54,13 +54,16 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
-  (see [`engine/viewport.md`](engine/viewport.md)). Remaining: `w4FBC` gameplay meaning,
-  `w3988`/`w37FE`, stats/combat exact layouts.
+  (see [`engine/viewport.md`](engine/viewport.md)). Remaining: `w4FBC` exact gameplay meaning
+  and stats/combat exact layouts (`w3988`/`w37FE` resolved 2026-12-17).
 - B7 save round-trip verification; B9 sound/music format; B11 design-intent archaeology.
-- **Viewport/engine open**: live adapter matrix (answers 1-4) verifying `tB764` branches;
-  `1C83` per-tile call count; `0377`/`28EB`/`0800:2A93` object-layer semantics and table
-  population; `275C` full sub-modes; `A400`/`A800` repopulation writers; complete
-  subsystem A–H engine spec and remaining shared-function map.
+- **Viewport/engine open**: complete `183B:27C9` call-site/arg semantics and per-scene
+  contents of descriptor table `[539E]+39FA`; exact stats/combat screen layouts; complete
+  subsystem A–H engine spec and remaining shared-function map. (Resolved 2026-12-17:
+  adapter matrix keys 1/3/4 → modes 0x04/0x0D/0x13; key2 Tandy = BIOS mode 0x09,
+  unsupported by Spice86; `1C83` count = 13 side calls/18EF, 182 tile calls total;
+  `275C` 8×8 cell stamper all 4 adapter modes; `A400`/`A800` writers; `w37FE` text colour;
+  `w3988` tile/location load state; object layer producer 183B:27C9.)
 - Economy: see [`economy.md`](economy.md) §Open questions — threshold writer (`50 → 3000`),
   `D378` dip, growth timestamp, historical −6/+6 per-keystroke isolation, finance block `D55D`,
   `D390` source tables / rows 3–7 / refresh, `fn0DAB_094B` credit-add, save↔DS mapping. (ComStar
