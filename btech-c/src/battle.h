@@ -38,6 +38,7 @@
 #define BATTLE_DEFAULT_STRUCTURE 10 /* staged default structure per location */
 #define BATTLE_DEFAULT_TONNAGE 20   /* staged default tonnage (kick pool = /5) */
 #define BATTLE_TARGET_STAGES 12     /* 0x3800 table: 24 units x 12 stages */
+#define BATTLE_ORDER_BYTES 48       /* 0x32C6 order-queue row: 12 x4-byte entries */
 #define BATTLE_OWNED_UNITS 8        /* aC614 owned-unit records (0..7) */
 
 /* Mirrors CombatPhase (Godot CombatTypes.cs): Init/UnitLoop/Movement /
@@ -93,6 +94,7 @@ typedef struct {
     u8 max_structure[BATTLE_STRUCT]; /* MaxStructure[8], story +0x61..+0x68 */
     u8 actuators[4];       /* story +0x24..+0x27 (crit handler nibbles +0x24/+0x25) */
     u8 crit_slots[35];     /* story +0x33..+0x55 crit/equipment bands (bit 0x80 = marked) */
+    u8 ammo_stage[BATTLE_TARGET_STAGES]; /* story +0x27+stage ammo/weapon gate (10A2); 0 = stage invalid */
     u8 crit_aux[4];        /* story +0x75..+0x78 crit-handler counters/flags */
     u8 tonnage;            /* story +0x10; kick damage pool = tonnage / 5 */
     int x, y;              /* map tile (staged by caller) */
@@ -191,6 +193,10 @@ typedef struct {
 typedef struct {
     BattleUnit units[BATTLE_UNITS];
     u8 path_steps[BATTLE_UNITS][BATTLE_PATH_ROW];
+    /* 0x32C6 per-slot order queue: 24 slots x 12 x4-byte entries
+     * {mode, ((y>>8)&0xF)<<4|((x>>8)&0xF), x&0x7F, y&0x7F}; init all 0xFF
+     * in 183B:000A (entry0 mode 0xFF=stationary, 0=Walk, 1=Run, 2=Jump). */
+    u8 order_queue[BATTLE_UNITS][BATTLE_TARGET_STAGES][4];
     /* Path A infantry/pilot records: 16 records x 0x11, mirroring the
      * runtime array at ES:0xC614 (armor +0x0E, health +0x0F). Index map:
      * combat slots 4-11 -> records 0-7; slots >=16 -> records 8-15
@@ -257,8 +263,34 @@ int battle_infantry_record_index(int slot);
  * encounter staging around 0728:0F10+ (C1 open). */
 void battle_setup_story(BattleState *b, const u8 *story, size_t stride);
 
-/* Nearest alive enemy unit slot, or -1. Manhattan distance. */
+/* Nearest alive enemy unit slot, or -1. Manhattan distance (legacy
+ * scripted-round helper). */
 int battle_nearest_enemy(const BattleState *b, int slot);
+
+/* 1631:0BB5 octile distance: max(|dx|,|dy|) + min(|dx|,|dy|)/2. */
+int battle_distance_octile(int x1, int y1, int x2, int y2);
+
+/* 1631:03AB target selection: slot-class paired (party mech 0-3 -> 12-15;
+ * party infantry 4-11 -> 16-23; enemy mech 12-15 -> 0-3; enemy infantry
+ * 16-23 -> 4-11), nearest living candidate by battle_distance_octile with
+ * strict '<' (first wins ties). Returns slot or -1. */
+int battle_ai_select_target(const BattleState *b, int slot);
+
+/* 1631:10A2 weapon-stage picker: scan crit_slots (story +0x33..+0x55) for
+ * raw&0x7F in 0x10..0x20, count matches; on match==stage return (raw-1)
+ * with bit7 preserved if ammo_stage[stage] != 0, else 0xFF. */
+u8 battle_ai_pick_weapon(const BattleState *b, int slot, int stage);
+
+/* Ring 5d-a 1631:03AB producer for one unit: clears row, selects target,
+ * writes order_queue entry0 (mode Run=1 if mech heat==0 else Walk=0;
+ * packed target coords), fills target_table (mechs: stages 0..9 where
+ * pick_weapon != 0xFF + stage11; stage10 stays 0xFF; infantry: stage0
+ * only). Mech heat>=0x1E: target row all 0xFF and order byte0=0xFF
+ * (original 0B46). Dead/no-target: rows stay 0xFF. */
+void battle_ai_plan_unit(BattleState *b, int slot);
+
+/* Call battle_ai_plan_unit for all 24 slots (clears dead rows to 0xFF). */
+void battle_ai_plan_all(BattleState *b);
 
 /* One 8-dir sign step toward (tx,ty). SIMPLIFIED (no pathfinding, no
  * collision, no path-step writes — original approach/collision open, C2). */

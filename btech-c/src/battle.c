@@ -55,6 +55,7 @@ void battle_init(BattleState *b)
         b->units[i].story_7a = 0xFF;
     }
     memset(b->target_table, 0xFF, sizeof b->target_table);
+    memset(b->order_queue, 0xFF, sizeof b->order_queue);
     memset(b->path_steps, 0x02, sizeof b->path_steps); /* 183B:000A path sentinel */
     b->combat_active = 1;
     b->phase = BATTLE_INIT;
@@ -86,6 +87,7 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     memset(u->actuators, 0, sizeof u->actuators);
     memset(u->crit_slots, 0, sizeof u->crit_slots);
     memset(u->crit_aux, 0, sizeof u->crit_aux);
+    memset(u->ammo_stage, 0xFF, sizeof u->ammo_stage); /* harness default: all stages valid */
     u->tonnage = BATTLE_DEFAULT_TONNAGE;
     u->x = x;
     u->y = y;
@@ -160,6 +162,7 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         memcpy(u->actuators, sl + 0x24, 4);
         memcpy(u->crit_slots, sl + 0x33, 35);
         memcpy(u->crit_aux, sl + 0x75, 4);
+        memcpy(u->ammo_stage, sl + 0x27, BATTLE_TARGET_STAGES);
         u->tonnage = sl[0x10];
         u->x = 0;
         u->y = 0;
@@ -186,6 +189,137 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         u->story_7a = sl[0x7A];
         }
     b->phase = BATTLE_INIT;
+}
+
+int battle_distance_octile(int x1, int y1, int x2, int y2)
+{
+    int dx = x1 - x2;
+    int dy = y1 - y2;
+    if (dx < 0)
+        dx = -dx;
+    if (dy < 0)
+        dy = -dy;
+    if (dx > dy)
+        return dx + (dy >> 1);
+    return dy + (dx >> 1);
+}
+
+int battle_ai_select_target(const BattleState *b, int slot)
+{
+    int lo, hi, i, best = -1, bestd = 0;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS || !b->units[slot].alive)
+        return -1;
+    /* Target-class pairing from 1631:03AB scan setup (mapped slot + bp-36):
+     * mechs scan the 4 opposing mechs; infantry scan the 8 opposing
+     * infantry. Slots are paired by class, not by side field. */
+    if (slot < 4) {
+        lo = 12; hi = 15;
+    } else if (slot < 12) {
+        lo = 16; hi = 23;
+    } else if (slot < 16) {
+        lo = 0; hi = 3;
+    } else {
+        lo = 4; hi = 11;
+    }
+    for (i = lo; i <= hi; i++) {
+        const BattleUnit *t = &b->units[i];
+        int d;
+        if (!t->alive)
+            continue;
+        d = battle_distance_octile(b->units[slot].x, b->units[slot].y,
+                                   t->x, t->y);
+        if (best < 0 || d < bestd) {
+            best = i;
+            bestd = d;
+        }
+    }
+    return best;
+}
+
+u8 battle_ai_pick_weapon(const BattleState *b, int slot, int stage)
+{
+    const BattleUnit *u;
+    int i, count = 0;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS || stage < 0 ||
+        stage >= BATTLE_TARGET_STAGES)
+        return 0xFF;
+    u = &b->units[slot];
+    for (i = 0; i < 35; i++) {
+        u8 raw = u->crit_slots[i];
+        u8 low = (u8)(raw & 0x7F);
+        if (low < 0x10 || low > 0x20)
+            continue;
+        if (count == stage) {
+            if (u->ammo_stage[stage] == 0)
+                return 0xFF;
+            return (u8)(raw - 1); /* DI-1; bit7 preserved (10A2) */
+        }
+        count++;
+    }
+    return 0xFF;
+}
+
+static void battle_order_entry0(BattleState *b, int slot, u8 mode,
+                                 int x, int y)
+{
+    u8 *e = b->order_queue[slot][0];
+    e[0] = mode;
+    e[1] = (u8)((((y >> 8) & 0x0F) << 4) | ((x >> 8) & 0x0F));
+    e[2] = (u8)(x & 0x7F);
+    e[3] = (u8)(y & 0x7F);
+    b->units[slot].move_mode = mode;
+}
+
+void battle_ai_plan_unit(BattleState *b, int slot)
+{
+    BattleUnit *u;
+    int target, is_mech, mode, st;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return;
+    u = &b->units[slot];
+    memset(b->order_queue[slot], 0xFF, sizeof b->order_queue[slot]);
+    memset(b->target_table[slot], 0xFF, sizeof b->target_table[slot]);
+    if (!u->alive)
+        return;
+    target = battle_ai_select_target(b, slot);
+    if (target < 0)
+        return; /* no valid target: rows stay empty; open edge */
+    is_mech = (slot < 4) || (slot >= 12 && slot < 16);
+    if (is_mech) {
+        /* 1631:03AB 0433: Run (1) when mech heat byte is 0, else Walk (0). */
+        mode = (u->heat == 0) ? 1 : 0;
+        battle_order_entry0(b, slot, (u8)mode, b->units[target].x,
+                             b->units[target].y);
+        if (u->heat >= 0x1E) {
+            /* 0B46 heat cap: order byte0 -> FF, all 12 target cells |= 0x80
+             * (already FF from the 0AA0 clear). */
+            b->order_queue[slot][0][0] = 0xFF;
+            u->move_mode = 0xFF;
+            return;
+        }
+        /* 0AA0-0B2E: clear row, then stages 0..9 get the selected target
+         * where 10A2(slot mapped, stage) != 0xFF; stage 10 stays 0xFF;
+         * stage 11 always gets the target. */
+        for (st = 0; st < 10; st++) {
+            if (battle_ai_pick_weapon(b, slot, st) != 0xFF)
+                b->target_table[slot][st] = (u8)target;
+        }
+        b->target_table[slot][11] = (u8)target;
+    } else {
+        /* 090B-0930 infantry branch: Walk order + target_table stage0 only. */
+        battle_order_entry0(b, slot, 0, b->units[target].x,
+                             b->units[target].y);
+        b->target_table[slot][0] = (u8)target;
+    }
+}
+
+void battle_ai_plan_all(BattleState *b)
+{
+    int i;
+    if (!b)
+        return;
+    for (i = 0; i < BATTLE_UNITS; i++)
+        battle_ai_plan_unit(b, i);
 }
 
 int battle_nearest_enemy(const BattleState *b, int slot)
@@ -3124,6 +3258,94 @@ static int battle_selftest_perturb(void)
     return 0;
 }
 
+static int battle_selftest_v16_ai_plan(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20,
+                    10, 10);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    13, 14);
+    battle_add_unit(&b, 13, SIDE_ENEMY, KIND_MECH, "STINGER", ARM20, ARM20,
+                    20, 10);
+    battle_add_unit(&b, 4, SIDE_PARTY, KIND_HUMAN, "INF", ARM20, ARM20,
+                    10, 11);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUM", ARM20, ARM20,
+                    12, 11);
+    /* Octile distance: (10,10)->(13,14) = max(3,4)+min/2 = 5; (20,10)=10. */
+    if (battle_distance_octile(10, 10, 13, 14) != 5)
+        return bbad("v16 octile distance");
+    if (battle_ai_select_target(&b, 0) != 12)
+        return bbad("v16 mech nearest target");
+    if (battle_ai_select_target(&b, 4) != 16)
+        return bbad("v16 infantry class-paired target");
+    /* Stage gating: crit_slots raw 0x11/0x12 -> 10A2 returns raw-1; stage1
+     * ammo gate 0 -> 0xFF; other stages no matching weapon -> 0xFF. */
+    b.units[0].crit_slots[0] = 0x11;
+    b.units[0].crit_slots[1] = 0x12;
+    b.units[0].ammo_stage[0] = 1;
+    b.units[0].ammo_stage[1] = 0;
+    battle_ai_plan_unit(&b, 0);
+    if (b.units[0].move_mode != 1 || b.order_queue[0][0][0] != 1 ||
+        b.order_queue[0][0][1] != 0 || b.order_queue[0][0][2] != 13 ||
+        b.order_queue[0][0][3] != 14)
+        return bbad("v16 mech order entry Run/pack");
+    if (battle_ai_pick_weapon(&b, 0, 0) != 0x10 ||
+        battle_ai_pick_weapon(&b, 0, 1) != 0xFF ||
+        battle_ai_pick_weapon(&b, 0, 12) != 0xFF)
+        return bbad("v16 10A2 stage pick/ammo gate");
+    if (b.target_table[0][0] != 12 || b.target_table[0][1] != 0xFF ||
+        b.target_table[0][2] != 0xFF || b.target_table[0][10] != 0xFF ||
+        b.target_table[0][11] != 12)
+        return bbad("v16 mech target table stages");
+    if (battle_ai_pick_weapon(&b, 0, 0) != 0x10)
+        return bbad("v16 pick stage0 again");
+    /* Weapon bit7: raw 0x91 -> DI-1 = 0x90 (bit7 preserved); target cell
+     * still filled when 10A2 != 0xFF. */
+    b.units[12].crit_slots[0] = 0x91;
+    if (battle_ai_pick_weapon(&b, 12, 0) != 0x90)
+        return bbad("v16 weapon bit7 preserved");
+    battle_ai_plan_unit(&b, 12);
+    if (b.target_table[12][0] != 0 || b.target_table[12][11] != 0)
+        return bbad("v16 enemy mech plan target 0");
+    /* Heat cap (>=0x1E): order byte0 FF, 12 empty target cells. */
+    b.units[0].heat = 0x1F;
+    battle_ai_plan_unit(&b, 0);
+    {
+        int st;
+        if (b.order_queue[0][0][0] != 0xFF || b.units[0].move_mode != 0xFF ||
+            b.order_queue[0][0][2] != 13 || b.order_queue[0][0][3] != 14)
+            return bbad("v16 heat cap order row");
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+            if (b.target_table[0][st] != 0xFF)
+                return bbad("v16 heat cap target row");
+    }
+    /* Hot mech with heat <0x1E uses Walk (0). */
+    b.units[0].heat = 1;
+    battle_ai_plan_unit(&b, 0);
+    if (b.units[0].move_mode != 0 || b.order_queue[0][0][0] != 0)
+        return bbad("v16 hot mech Walk mode");
+    /* Infantry: Walk order + stage0 target only. */
+    battle_ai_plan_unit(&b, 4);
+    if (b.order_queue[4][0][0] != 0 || b.order_queue[4][0][2] != 12 ||
+        b.order_queue[4][0][3] != 11 || b.target_table[4][0] != 16 ||
+        b.target_table[4][1] != 0xFF || b.target_table[4][11] != 0xFF)
+        return bbad("v16 infantry order/stage0");
+    /* Dead target falls to the next; no target leaves rows empty (FF). */
+    b.units[0].heat = 0;
+    b.units[12].alive = 0;
+    if (battle_ai_select_target(&b, 0) != 13)
+        return bbad("v16 skip dead target");
+    b.units[13].alive = 0;
+    battle_ai_plan_unit(&b, 0);
+    if (battle_ai_select_target(&b, 0) != -1 ||
+        b.order_queue[0][0][0] != 0xFF || b.target_table[0][11] != 0xFF)
+        return bbad("v16 no target empty rows");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -3163,6 +3385,8 @@ int selftest_battle(void)
     if (battle_selftest_v14_kill_cleanup())
         return 1;
     if (battle_selftest_v15_sequence())
+        return 1;
+    if (battle_selftest_v16_ai_plan())
         return 1;
     if (battle_selftest_perturb())
         return 1;
