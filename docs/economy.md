@@ -1,8 +1,38 @@
-# Economy & Stock Market (ComStar) — live-verified 2026-10-14
+# Economy & Stock Market (ComStar) — live-verified (consolidated 2026-12-17)
 
-> First end-to-end live validation (Spice86 + PNG screenshots): walked (34,12)→ComStar (51,10),
-> entered, bought 25 DefHes + 5 NasDiv, viewed prospectus, changed settings, exited, re-entered.
+> Canonical economy doc. First live validation 2026-10-14 (walked (34,12)→ComStar (51,10),
+> traded, viewed prospectus); full transaction matrix + growth-tick gate decoded 2026-12-14/15.
 > Memory via game-state segment `0x2A0F` (credits cross-checked with `bt_read_credits`).
+
+## Model at a glance
+
+- **ComStar transactions (live 2026-12-14, fresh boot):** all three stocks — DefHes (`D374`),
+  NasDiv (`D378`), BakPhar (`D37C`) — buy and sell at **1 cr per unit**, with exact
+  credits/holdings conservation (wealth stayed 50 across the whole matrix). No per-share price
+  other than 1 cr was observed. Overbuy clamps 99 → available cash (`You don't have that much,
+  but you invest all that you do have.`); oversell clamps 99 → held (mirrored sell message).
+  Broke-buy and wrong-stock-sell gates; buy picker defaults DefHes (row 0), sell picker defaults
+  NasDiv (row 1). Transaction-screen `C-bill account:` is an entry-cash snapshot (not re-rendered
+  after debit); the left-panel `C-Bills:` is live; `Stock account:` is holdings at screen entry.
+  All three prospectuses exist; `COMSTAR.BLD` drives the market through shop cases
+  `0x06/0x07/0x08/0x0C` with a stock strategy.
+- **Stock holdings/value change tick (the economy block, `0800:037A-0448`):** on `D323` wrap,
+  only while `bD310 == 0` (pre-entry boot/title/load windows), with `wealth >= threshold`
+  (threshold word `D340:D33F`: **50** at new-game init, **3000** in the GAME5 save):
+  for each stock `i=0..2`, `cx = RNG_draw & mask[i]` where masks at `[0x3858:0x2A2]` =
+  `{255, 7, 1}`; if `cx != 0`: `holdings[i] = holdings[i] * 100 / divisor[i]` where divisors at
+  `[0x3858:0x2A8]` = `{96, 90, 48}`; if `cx == 0`: `holdings[i] = holdings[i] * divisor[i] / 110`.
+  BakPhar (`i=2`) additionally `>>= 2` when its high word is nonzero or low word > 18000.
+  Live: NasDiv `16451 → 18278` = exact ×100/90 on GAME5 load-window ticks, credits untouched.
+  The complementary branch for `wealth < threshold` adds the +15 cr allowance instead
+  (new-game credit init = 20; cap 50).
+- **Not a per-share price update:** the `D390` 8×26 B table (`Price/PC/DF1/DF2/Trend/Flag`) is
+  shared scratch seeded by spawn/loader flows (`0800:30E6` RNG loop, the `2DA8` tail,
+  `0FDC:0D49`); it was byte-identical across fresh boots (Price `0x0C20/0x0C45/0x0C0F`, PC
+  `0xC02C/0xC014/0xC06D`, Trend `0x63/0x51/0x35`) and did not move on ComStar entry or trades.
+  The old attribution of F5 cases `0x2A/0x2B` to ComStar stock init/refresh is **wrong**:
+  `0x2A` fires only in THEATER.BLD (position save + scratch seed), `0x2B` only in TRAINING.BLD
+  (entry-0 refresh); neither runs in ComStar. Open questions are listed at the end.
 
 ## Verified live memory map (segment `0x2A0F`)
 
@@ -11,11 +41,11 @@
 | `D370` | u32 | Credits (50 → 25 → 14 → 20 across the session; purchases exact) |
 | `D374` | u32 | **DefHes holdings** (25 after buying 25; buy/sell-tested) |
 | `D378` | u32 | **NasDiv holdings** (5 after buying 5) |
-| `D37C` | u32 | **BakPhar holdings** (0, untested — presumed by symmetry) |
+| `D37C` | u32 | **BakPhar holdings** (tested live 2026-12-14: 0→1→0) |
 | `D390` | 8×26 B | Shared per-slot table (stride `0x1A`): `Price(w+0) / PC(w+2) / DF1(w+4) / DF2(w+6) / Trend(b+8) / Flag(b+9)` + 16 zero bytes. Rows 0–2 = the three stocks; rows 3–7 = scratch/other (e3==e0 copy, e7 has live `FF FF FF FF 01 00` tail) |
 | `D55D` | 12+ B | Finance block: mostly zero; byte +5 = 150 (`0x96`), byte +14 = 146 (`0x92`) — stable, meaning open |
 
-Observed rows 0–2 (stable across 30+ min — **no tick** while inside):
+Observed rows 0–2 (stable across 30+ min — **no tick while inside ComStar**; the growth branch runs only when `bD310==0`, i.e. pre-entry):
 
 | Stock | Price | PC | DF1 | DF2 | Trend | Flag |
 |-------|-------|----|-----|-----|-------|------|
@@ -72,6 +102,47 @@ observed during load-window ticks). Re-verified against a live tick before
 wiring into the rebuild (threshold source `bD33F/bD340` is written once at
 new-game; mid-game writes, if any, are open).
 
+## Stock holdings change tick (`0800:037A-0448`, decoded 2026-12-15)
+
+This is the stock-market movement branch in the same `D323` economy block as the allowance tick.
+Machine-decoded gates (r2 disasm at image `0x329-0x37A`):
+
+- `D323` wraps 0 → 0xFF (DEC each loop pass, never reloaded); at the wrap:
+  - if `bD310 == 0` and `wealth < threshold` → allowance `+15` to `D370` (and credit format via
+    `fn1631:1FDF`).
+  - if `bD310 == 0` and `wealth >= threshold` → growth loop below. If `bD310 != 0` both passes
+    are skipped (single writer `0FDC:1075` sets `bD310=1` on world-map entry, so only
+    pre-entry boot/title/load windows run the block).
+- Wealth = `D370 + D374 + D378 + D37C` (32-bit); threshold = `D340:D33F` (50 at init; 3000 in
+  GAME5). Growth math lives in the main segment `[0x3858]` tables, not `0x2A0F`:
+  - masks at `[0x3858:0x2A2]` (word array, indexed `i*2`): **255 / 7 / 1**;
+  - divisors at `[0x3858:0x2A8]` (word array, indexed `i*2`): **96 (DefHes) / 90 (NasDiv) /
+    48 (BakPhar)** — the "ticker divisors".
+- Per tick, for each stock `i = 0..2` (one RNG draw each):
+  ```
+  cx = RNG_draw() & mask[i]
+  if (cx == 0): holdings[i] = holdings[i] * divisor[i] / 110
+  else:         holdings[i] = holdings[i] * 100 / divisor[i]
+  if (i == 2 && (high_word(holdings[2]) != 0 || low_word(holdings[2]) > 18000)):
+      holdings[2] >>= 2        # 3D6C -> 3EC4, shift count 2
+  ```
+  The multiply/divide wrappers are generic 32-bit math (`207F:3D1C` multiply, `207F:3D44`
+  divide) — not stock-specific.
+- **Live confirmation (2026-12-14, GAME5 save):** walking/loading with untouched credits showed
+  NasDiv `D378 16451 → 18278`, exactly ×100/90 (the NasDiv divisor), i.e. the `cx != 0` path;
+  finance byte `+14` also changed `146 → 0`. On fresh boot the allowance branch ran while
+  wealth was below the 50 threshold (init 20 → 35 → 50); at the 50/50 boundary the allowance is
+  skipped (condition is strict `wealth < threshold`), and the growth branch on zero holdings
+  leaves them zero.
+- **Not the same as the `D390` rows:** this loop mutates the three holdings words `D374/D378/D37C`,
+  not the `D390` table rows (`Price/PC/DF1/DF2/Trend/Flag`). `D390` rows are seeded by
+  spawn/loader flows (`0800:30E6` RNG loop, `2DA8` tail, `0FDC:0D49`). The stock-trade UI charged
+  flat 1 cr/unit in all observed transactions; the `D390` Price field (~3100) is *not* a per-share
+  price on those screens.
+- **Open:** `T 50→3000` progression writer; `D378 14806→13326` mid-session dip (credits untouched;
+  needs controlled battle pre/post reads); exact growth-tick timestamp during loading/ComStar
+  era; whether any pre-entry flow rewrites `D390` rows mid-game.
+
 ## Movement-script consumer (decoded 2026-12-11, `fn0800_24C2`)
 
 Consumes the `0x2A`-saved bytes (`D398/D399`, see Case-code findings): on
@@ -94,52 +165,31 @@ scripted bytes into map movement.
 3. `StockEntry` model (Price/PC/DF1/DF2/Trend/Flag + 16 pad) matches the live 26 B layout,
    but holdings (`D374/D378/D37C`) are not modelled at all — the buy/sell strategy needs them.
 
-## Open / next
+## Open questions
 
-- ~~One-time −6 credits charge (terminal/prospectus fee?) + irregular +6 allowance tick~~ →
-  story-system §17.11 has the +15 rule (wealth < 50, 256-pass countdown). Micro-adjustments
-  resolved 2026-10-14: both **+1s were the operator's own misnavigated sells** (reproduced:
-  unintended Sell-confirm = credits +1 with DefHes −1; isolated sells exact). **−6 and +6 stay
-  unexplained**, one occurrence each inside heavy menu-wandering windows — never under isolation,
-  never while idle-flat (6–10 min). Partial execution 2026-12-14: fresh-boot session with a
-  credit+holdings read after EVERY confirm across a 10-trade matrix (buy/sell/clamp/gates) —
-  wealth conserved at exactly 50 throughout, −6/+6 unobserved. Per-keystroke granularity (the
-  decisive isolation for menu-wandering side effects) is still open. Ruled out: timers,
-  invest-cancel, prospectus, esc, torn reads
-  (doubled reads stable), allowance. No SUB-6/ADD-6 credit path exists in any segment (known fees:
-  4/9/320/12C/C8). Candidates: (a) unseen menu side effect, (b) Spice86 glitch (cannot rule out —
-  but with both +1s explained, no confirmed glitch instance remains). Remaining isolation:
-  fresh-boot session with a credit read after EVERY keystroke (per-keystroke granularity —
-  today's matrix read after every confirm, not every key).
-- **Per-keystroke watch resumed 2026-10-14 (3 clean samples):** from the live ComStar
-  session (credits=22, DefHes=23/NasDiv=5/BakPhar=0, wealth=50 = allowance cap,
-  stock table + finance block byte-identical to the earlier session) sent
-  ESC, Up-arrow (`0x4800`), Space (`0x3920`) — one key per ~4 s window with a
-  credits+holdings+table snapshot after each. **All three: 22→22, holdings
-  23/5/0 unchanged, table + cursor (23,7) + mode-13h screen unchanged.**
-  Keys consumed but ineffectual — parked-screen signature (same as the boot-wall
-  note, but with a loaded game state). No blind key-guessing beyond this: further
-  probes need the screen identified first (text-mode decode or BLD/room state),
-  since Enter/Space/Y on a sell-confirm is exactly the +1 misnavigation path.
-- **Parked screen identified 2026-10-14 (framebuffer PNG via `bt.py png`):**
-  world-map SPACE menu with **Load Game highlighted** + failure dialog
-  *"Load game failed! File Game6 not found. Press a key."* (top-left log showed
-  4× "South" — the party walked south before opening the menu). So the previous
-  session tried the §8 Load-Game route on **slot 6, which has no file**
-  (only GAME1/GAME2 enabled; GAME3..6 `.disabled`). Dismissing the dialog with
-  Space (bt.py BDA-ring path) returned to the world map (Jason panel,
-  C-Bills 22) costing nothing: credits 22, holdings 23/5/0 intact.
-  Tooling note: the 3 earlier MCP key probes (`bt_press_escape`/`bt_inject_key`)
-  showed no screen change while the bt.py pause→BDA-ring→unpause Space worked
-  first try — prefer `bt.py keys` for dialog dismissal.
-- Finance block `D55D` bytes (+5 `150`, +14 `146`) meaning; price/DF source-table identities.
-- Rows 3–7 roles; `0x380A`-style gaps n/a here; economy tick location/timing (B10).
-- Re-entry produced **zero** table diffs — under what condition does `0x2B` (or any refresh) run?
-- **`fn0DAB_094B` credit *addition* anomaly (decoded shape 2026-12-11, role OPEN):**
-  per-unit loop adds `max(2, Σ over counted units after the first of (RNG&0x0F)+3)`
-  to `D370` (**`+=`, not a deduction** — Reko `fn0DAB_094B`). A fee would subtract;
-  this reads like a payout/award path whose trigger condition is not yet mapped.
+- **Threshold progression writer (`50 → 3000`)** — the `D340:D33F` word is written once at
+  new-game init (`0x32`, 50); GAME5 save carries `0x0BB8` (3000) but the scripted writer is unmapped.
+- **`D378` dip** — NasDiv `14806 → 13326` observed mid-session with credits untouched; needs a
+  controlled battle with pre/post holding reads.
+- **ComStar-era growth timestamp** — growth was observed on GAME5 load/pre-entry ticks; exact
+  moment during loading/menu not logged.
+- **Historical −6/+6 anomalies** — one occurrence each inside heavy menu-wandering windows; never
+  under isolation, never idle-flat; both +1s were explained as misnavigated sells. Per-keystroke
+  isolation (fresh-boot read after every key) is still open; no SUB-6/ADD-6 path exists in any
+  segment; candidates are an unseen menu side effect or an emulator glitch.
+- **Finance block `D55D`** — byte `+5 = 150`, `+14 = 146` (stable; `+14` cleared `146 → 0` during
+  the GAME5 growth tick); meaning unknown.
+- **`D390` rows** — identities of the `Price`/`PC`/`DF1`/`DF2` source tables; roles of rows 3–7;
+  whether a mid-game/pre-entry flow can refresh them (0x2A/0x2B are not ComStar; ComStar entry
+  produced zero diffs).
+- **`fn0DAB_094B` credit-addition anomaly** — per-unit loop adds `max(2, Σ over counted units
+  after the first of (RNG&0x0F)+3)` to `D370` (`+=`, not a deduction); trigger/purpose unmapped.
   Do not model as a fee.
+- **Save↔DS layout mapping** — GAME5 holds a real NasDiv portfolio (16451); map save fields to
+  live `D370/D374/D378/D37C/D390/D55D` for round-trip verification.
+- **Rebuild bugs (historical Godot track, frozen):** `0x2A` increments cursorY per iteration
+  (original once after loop) and is misattributed to ComStar; `0x2B` invents a PRNG fluctuation and
+  is misattributed; `StockEntry` holdings (`D374/D378/D37C`) not modelled.
 
 ## Session 2026-12-14 — full transaction matrix on fresh boot (all @1cr, flat in/out)
 
@@ -186,9 +236,8 @@ exactly 50 through the whole matrix (conservation: every credit accounted for).
 - **Tooling caution:** BDA-held keys can auto-repeat (one Down double-stepped
   DefHes→BakPhar past NasDiv); single keys + screenshot verify each step.
 
-Still open: any share price ≠ 1 (never observed — the "market" may be
-flavor-only with flat pricing); allowance tick live fire (wealth never dropped
-below 50 this session); −6/+6 (not observed; conservation held throughout).
+Trade prices observed were flat **1 cr/unit** for all three stocks; the stock-change tick is
+described in **Stock holdings change tick** above. See **Open questions** for what remains.
 
 ## Session 2026-12-14 (ComStar matrix closed: BakPhar + oversell clamp; growth tick)
 
@@ -202,17 +251,9 @@ Fresh boot (init 20 + 2 ticks → settled 50, wealth-capped ⇒ tick-free sessio
   left `C-Bills:` live. `Stock account:` = per-stock holdings at entry.
 - Sell picker defaults NasDiv (row 1), Buy defaults DefHes (row 0) — re-confirmed.
 - Flat in/out: 50/0/0/0. Emulator paused on MAP1 outside ComStar.
-- **Growth tick (GAME5 save, same day):** NasDiv D378 16451 → 18278 walking, untouched
-  credits, finance byte +14 146→0 — exactly ×100/90 (NasDiv ticker divisor), i.e. the
-  stock-growth branch fired at wealth 16508 >> threshold 50. This CONTRADICTS the
-  "skip tickers iff threshold ≤ wealth" gating as the growth gate (loop.c carries a
-  DO-NOT-FIX note; needs a Unicorn re-decode of 0800:029F..0448 with nonzero holdings).
-  Also reframes GAME5: its 16451 NasDiv is a legit mid-game portfolio, not scratch
-  clobbering (D374/D37C stayed 0/0 through two battles + walks).
-  **RESOLVED 2026-12-15 — no contradiction:** the threshold is the full
-  `D340:D33F` WORD and is save-dependent (50 at init, **3000 in the GAME5
-  save**); 16508 ≥ 3000 puts GAME5 on the growth side exactly as observed, and
-  the gates (`bD310 == 0`, machine-proven `JNE` skips) open in pre-entry
-  load windows — i.e. the growth fired during load-sequence ticks, not on the
-  map. loop.c note updated; NO Unicorn run needed (branches unambiguous in
-  machine code — the ambiguity was Reko-level).
+- **Growth tick (GAME5 save, same day):** NasDiv `D378 16451 → 18278`, credits untouched,
+  finance byte `+14 146→0` — exact ×100/90 (NasDiv divisor). Resolved 2026-12-15: the
+  threshold word is save-dependent (50 init, **3000** in GAME5), so `16508 ≥ 3000` is the
+  growth side, and the `bD310 == 0` gate means it fired on load/pre-entry ticks, not on the
+  map. Full formula/gates: **Stock holdings change tick** above. GAME5's 16451 NasDiv is a
+  legitimate mid-game portfolio (D374/D37C stayed 0/0 through battles/walks).

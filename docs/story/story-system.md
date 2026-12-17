@@ -1009,64 +1009,38 @@ HUT.BLD is almost code-free (one `F8`, two `ED`s, two `SET`s) — the quiz is tw
 
 #### Stock Market (COMSTAR)
 
-The stock market simulation handles 3 tickers (DefHes, NasDiv, BakPhar) via a struct array at `DS:0xD390` (stride 0x1A = 26 bytes per stock), accessed via selector at `DS:0x538A` (live-verified holdings/prices: [`economy.md`](../economy.md)):
+Canonical live-verified model: [`economy.md`](../economy.md) — memory map (`D370` credits,
+`D374/D378/D37C` holdings = `aD374[0..2]`, `D390` shared 26-byte-row table, `D55D` finance block),
+ComStar transaction matrix (all three stocks flat **1 cr/unit**; overbuy/oversell clamps; gates;
+stale transaction-screen snapshot), and the economy tick:
 
-```
-StockEntry (26 bytes, stride 0x1A):
-+0x00: wD390  (uint16) — Stock price / primary value
-+0x02: wD392  (uint16) — Price component / secondary value (from 0x45A4)
-+0x04: wD394  (uint16) — First data field (from 0x4564)
-+0x06: wD396  (uint16) — Second data field (from 0x4596)
-+0x08: bD398  (byte)   — Trend/type byte: 0x2A writes 0x77, 0x2B writes 0x70; live stock rows show RNG-seeded trends (economy.md)
-+0x09: bD399  (byte)   — Flag/loop index: 0x2A writes loop index 0-7, 0x2B writes 0xFF
-+0x0A-0x19: (20 bytes) — Unknown/unused padding
-```
+- allowance `+15` to `D370` when `bD310==0` and `wealth < threshold` (`D340:D33F`, 50 at init);
+- stock-holdings change when `bD310==0` and `wealth >= threshold`: `cx = RNG & mask[i]`
+  (`mask = {255,7,1}` at `[0x3858:0x2A2]`); `cx==0 → h*divisor[i]/110`, else `h*100/divisor[i]`
+  (`divisor = {96,90,48}` at `[0x3858:0x2A8]`); BakPhar `>>2` when high word != 0 or low > 18000.
 
-**Economy timer bD323** at `DS:0xD323`: Decremented each game tick. When wrapping 0 → 0xFF, triggers the economy display update in the main loop. This update does NOT modify stock values — it only formats and displays them using generic math utilities. Stock/scratch row seeders are described in [`economy.md`](../economy.md).
-
-**Cases 0x2A/0x2B — corrected 2026-12-14 (live-verified, canonical in [`economy.md`](../economy.md))**:
-these are **not** ComStar stock init/refresh. F5 `0x2A` fires only in **THEATER.BLD** (8-entry
-position save + scratch seed: cursor words to `0x4024`/`0x4056`, `D390`/`D392` seeded from cursor,
-`bD398=0x77`, `bD399=i`, one `cursorY++` after the loop). F5 `0x2B` fires only in **TRAINING.BLD**
-(entry-0 refresh from source tables `[4572]/[45A4]/[4564]/[4596]`, `bD398=0x70`, `bD399=0xFF`).
-COMSTAR.BLD emits shop cases `0x06/0x07/0x08/0x0C` using a stock strategy; its price/trend rows
-live in a shared scratch region seeded by spawn/loader flows (`0800:30E6`, the `2DA8` tail,
-`0FDC:0D49`). The earlier "called from COMSTAR BLD" attribution and the `0x77`/`0x70`
-visit-marker claims were wrong; see `economy.md` for the live-verified holdings/table model.
-
-**Correction**: `fn207F_3D1C`/`3D44`/`3D6C` are **not** stock-specific update functions — they are generic 32-bit math wrappers (`fn207F_3E2E`=multiply, `fn207F_3E62`=divide, `fn207F_3EC4`=shift-right) used during the economy display phase to format numeric values for on-screen rendering.
+F5 `0x2A`/`0x2B` are **not** ComStar stock init/refresh — `0x2A` fires only in THEATER.BLD
+(position save + scratch seed), `0x2B` only in TRAINING.BLD (entry-0 refresh). `COMSTAR.BLD`
+drives the market through shop cases `0x06/0x07/0x08/0x0C`. Open economy questions:
+[`economy.md`](../economy.md) §Open questions.
 
 #### Cadet economy & the day cycle (Pacifica Training Center)
 
-While Jason is a **cadet at the Pacifica Training Center**, time passing earns a **minimal salary /
-allowance**: the account ticks up by **+15 cr**. **Mechanism decoded 2026-10-14**
-(`UNBTECH_0800.asm:296`–`044A`, byte-verified):
+Canonical decoded model: [`economy.md`](../economy.md) (allowance tick, stock-holdings change
+tick, saved threshold, pre-entry gate). Summary:
 
-- **Countdown**: `D323` free-runs `256→0` (DEC each main-loop pass, never reloaded); the economy
-  block fires when it hits 0. (`D329/D320/D321/D322` decrement alongside — same free-counter
-  family; cf. the 3-day-cycle note in `engine/viewport.md`.)
-- **Wealth-cap gate** (this is the "finite" mechanism — not a day count): wealth =
-  `D370+D374+D378+D37C` dword sum (credits + 3 stock holdings); `fn0800_29F5` builds threshold
-  `DX:AX = ([0xD340]<<8)|[0xD33F]` (machine-proven 2026-12-15: `mov al,[D33F];
-  sub ah,ah` + `mov al,[D340]` + `or` — Reko's `SEQ` rendering was noise);
-  **+15 fires iff wealth < threshold** (`ADD [0xD370],15`
-  with carry at `0800:0343`). Threshold is SAVE-DEPENDENT: `32 00` = 50 at
-  new-game init (observed: 35→50 fires once, then stops; 55-wealth never fires),
-  `B8 0B` = 3000 in the GAME5 save (the progression writer is unmapped).
-- **World-map gate** (machine-proven 2026-12-15, `JNE`-skip at image `0x32B` and
-  `0x35C`): BOTH passes are skipped unless `bD310 == 0`. `bD310` has exactly one
-  writer in the image (`0FDC:1075`, =1 on world-map entry), so the economy block
-  runs only PRE-ENTRY (boot/title/load windows) — never on the live map. (The
-  older "arena latch forces the growth path" wording was inverted: `D310≠0`
-  skips everything.)
-- **Stock growth** (same block, `0800:037A` loop over 3 stocks): `cx = RNG &
-  mask[0x2A8+i*2]` (mask table lives in the MAIN segment `0x3858`, not `0x2A0F`);
-  `cx==0` → `holdings×table ÷ 110`, else `holdings×100 ÷ divisor[0x2A8+i*2]`
-  (live divisors DasDiv 96 / NasDiv 90 / BakPhar 48) via the `3D1C` (u32*=) /
-  `3D44` (u32/=) math wrappers, plus a BakPhar clamp path (`3D6C`) if `D37E≠0`
-  or `D37C>18000` (machine-confirmed branch shape; wrapper internals per Reko).
-- Walkthrough corroboration: *"every five minutes or so… fifteen credits"* (≈256 loop passes),
-  *"you may not even be earning any more allowance"* (cap reached).
+- **Allowance:** every `D323` 256-pass wrap, while `bD310 == 0` (pre-entry only; one writer
+  `0FDC:1075` sets 1 on world-map entry), `wealth = D370+D374+D378+D37C`; if `wealth <
+  threshold` (`D340:D33F`; **50** at new-game init, **3000** in GAME5), `+15` to `D370`.
+  New-game init credits = **20** (observed 35 at map entry → 50 cap).
+- **Stock change:** same block, when `wealth >= threshold`: holdings update formula in
+  `economy.md` §Stock holdings change tick (live GAME5 NasDiv ×100/90, credits untouched).
+- No daily reset exists in the tick path: threshold is written at new-game init (progression
+  writer 50→3000 unmapped); "reset next day" = spending drops wealth under the cap so allowance
+  resumes; sleeping at the barracks is BLD story state, not an economy reset.
+
+Walkthrough corroboration: *"every five minutes or so… fifteen credits"* (≈256 loop passes),
+*"you may not even be earning any more allowance"* (cap reached).
 
 To earn more money you must advance the day by **sleeping at the barracks**. Sleeping is **gated**:
 you must first **go to the training center and complete that day's mission** (one mission per day).
@@ -1074,17 +1048,9 @@ So the core early-game loop is:
 
 > training-center mission (1/day) → **sleep at the barracks** → new day → allowance/salary accrues again → repeat
 
-- Allowance tick: **+15 cr** iff wealth < threshold (bytes `D33F/D340`, 50 at
-  init, 3000 in the GAME5 save), every 256 loop passes — but only while
-  `bD310 == 0` (pre world-map entry; single writer `0FDC:1075`).
-- Day advance: **sleep at the barracks**.
-- Sleep gate: **one training-center mission per day** must be completed first.
-- Live anomalies under isolation (2026-10-14, 10-min no-input sampler running): one-time **−6**
-  charge and **+6/+1** micro-ticks — fee source unisolated (no SUB 6 on `D370` in any segment;
-  11B8 fees are 4/9/320/12C/C8).
-
-*(Prior note "exact tick period / stop threshold / mission counter still to be located" is now
-resolved except the mission counter + fee source.)*
+- **Live anomalies:** one-time **−6** charge and **+6/+1** micro-ticks inside heavy
+  menu-wandering windows (never under isolation); both +1s were misnavigated sells; no
+  SUB-6/ADD-6 path found — see `economy.md` §Open questions.
 
 ### 17.12 Player Interface System
 

@@ -32,8 +32,10 @@
 - T3 end-to-end differential validation (the keystone); B2 differential test vs emulator missing.
 - B5 viewport struct / `w4FBC` push–pop; B7 save round-trip verification; B9 sound/music format;
   B11 design-intent archaeology.
-- Economy open: fee/tick isolation, finance block, price source tables, refresh conditions; the
-  threshold writer (`50 → 3000`), `D378` dip and ComStar-era growth timestamp; save↔DS layout mapping.
+- Economy: see [`economy.md`](economy.md) §Open questions — threshold writer (`50 → 3000`),
+  `D378` dip, growth timestamp, historical −6/+6 per-keystroke isolation, finance block `D55D`,
+  `D390` source tables / rows 3–7 / refresh, `fn0DAB_094B` credit-add, save↔DS mapping. (ComStar
+  buy/sell matrix and the stock-holdings change tick are decoded — see `economy.md`.)
 - `replay_corpus.py check` needs the Unicorn venv (build, `--selftest` 10 OK, `combat_diff.py`
   209/209 re-checked 2026-12-17 on `e22cd23`).
 
@@ -79,7 +81,11 @@
 - BLD decrypted text is literal ASCII (no post-decrypt mapping); real typos only `craftmanship`,
   `proprieter` — [`formats/file-formats.md`](formats/file-formats.md).
 - Economy: new-game credit init = 20 (35 at map entry, cap 50); no daily reset gate; ComStar uses
-  shop cases, **not** `0x2A/0x2B` (`0x2A` = THEATER.BLD only, `0x2B` = TRAINING.BLD only) —
+  shop cases, **not** `0x2A/0x2B` (`0x2A` = THEATER.BLD only, `0x2B` = TRAINING.BLD only).
+  ComStar buys/sells all 3 stocks at 1 cr/unit with clamps/gates; **stock-holdings change tick**
+  runs on D323 wrap only pre-entry (`bD310==0`, `wealth>=threshold`): `cx=RNG&mask[i]` (masks
+  255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
+  ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
 - RNG = 3-byte rotate-through-carry, not an LFSR — [`combat-system.md`](combat-system.md) §16.
 - Start-map building entrances (Citadel `(34,10)`, ComStar `(51,10)`) live in
