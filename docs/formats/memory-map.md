@@ -216,7 +216,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x374E` | 2 | `t374E` | Screen data word |
 | `0x3776` | 2 | `t3776` | Screen data word |
 | `0x377E` | 2 | `t377E` | Screen data word |
-| `0x37FE` | 2 | `w37FE` | **Text mode flag** |
+| `0x37FE` | 2 | `w37FE` | **Primary text colour word** (live `0x2A0F:37FE=0x000F`; passed with `0x377E` as colour args to `00D5`→`2127`; 0x0F=normal white, 0x0E=highlight, etc.) — not a text-mode flag |
 | `0x392E` | 2 | `t392E` | Screen data |
 | `0x392F` | 2 | `t392F` | Screen data |
 | `0x3938` | 2 | `t3938` | Segment pointer / screen data |
@@ -234,7 +234,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x39F4` | 2 | `t39F4` | Screen data |
 | `0x39F6` | 2 | `t39F6` | Screen data |
 | `0x39F8` | 2 | `t39F8` | Screen data |
-| `0x3988` | 2 | `w3988` | **Animation guard flag** (guards tile animation page swap) |
+| `0x3988` | 2 | `w3988` | **Tile/location graphics load state** (live map `0x2A0F:3988=0`): nonzero suppresses tile-animation page swap (`0800:240B`); values 1 (map tile-page setup `0800:2E9D`), 2 (`135D:013D` after `0260` expands location page to `A400`), 3 (`135D:06DE` room data load), 0xFFFF; `051B` tests 1/2 for transition repaint |
 | `0x398E` | 2 | `w398E` | World map mech render flag |
 
 ### 7. SEGMENT POINTERS & FUNCTION TABLES (Offset 0x4F00-0x5722)
@@ -556,7 +556,7 @@ The 4 planes are selected via VGA Graphics Controller index 4 (Read Map Select) 
 | `4100 tiles × 128 bytes` | Tile animation buffer (3 pages, page select by `w5800` counter 0-1-2-0) |
 | Source offset formula | `(w5800 << 7) + 0xD582` (54658 decimal; `0800.asm` uses `0D582h`; old `D58A` was a typo) |
 | Copy function | `fn207F_28A8` — 128-byte memcpy |
-| Animation guard | `w3988` flag — when set, animation page swaps are paused |
+| Animation guard | `w3988` (0x2A0F:3988): nonzero skips `240B` swap; 0 cycles `w5800` 0→1→2 and updates 10 tiles from `3092:D582+(w5800<<7)` via table `DS:0x4B0` (`0A9F`→`A400` on adapter 2; `28A8` staging otherwise). Values 1/2/3 set during map/building tile-page loads |
 
 ## Known Combat-Related Memory
 
@@ -1084,8 +1084,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `bD33D` | `0xD33D` | byte | Fog update guard flag |
 | `bD30E` | `0xD30E` | byte | Building entry variant flag |
 | `bD334` | `0xD334` | byte | Post-dispatch flag (case 0x28) |
-| `b37FE` / `w37FE` | — | uint16 | Text mode flag (0x0F after encounter population) |
-| `w37FE` | — | uint16 | Encounter active count |
+| `b37FE` / `w37FE` | — | uint16 | Primary text colour word (default 0x0F; live `0x2A0F:37FE=0x000F`); companion `0x377E` secondary colour. Not a mode flag or encounter count |
 | `t3770` | — | uint16 | Search step range (0x1E = 30) |
 | `w3938` | — | uint16 | Key wait state gate |
 | `t458E`/`t4590` | — | uint16 | Movement offset deltas (LoS stepping output) |
@@ -1113,7 +1112,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `w4FBA` | `0x3858:0x4FBA` | uint16 | Boot adapter index (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — written only at boot; live EGA=2 |
 | `wE484` | — | uint16 | Story action complete flag (set by property 0x20 when cap reached) |
 | `wD55C` | — | uint16 | Text processing break flag |
-| `w3988` | — | uint16 | Animation page swap guard flag |
+| `w3988` | — | uint16 | Tile/location graphics load state (0 normal = animation swap allowed; 1/2/3 load phases; live map 0) |
 | `w5800` | — | uint16 | Animation page counter (0→1→2→0 cycles) |
 | `0x57FE` | — | uint16 | Animation frame counter (wraps at 3) |
 | `wArg06` | — | uint16 | Variable function parameter |
