@@ -144,9 +144,11 @@ and whether we have fully mapped its workflow**.
   vs terrain TN byte; `0FAE:03AB` writes it; selectors 55DC/5654 both live `0x2A0F`).
 - Tandy adapter (key 2) requests BIOS mode 0x09; Spice86 aborts (not runnable here).
   Keys 1/3/4 verified `w4FBA=tB764=0/2/3` with modes 0x04/0x0D/0x13.
-- Remaining data-table bytes (`0A38/0A46/0A54/0A62`, `DS:0x170` descriptors, `131C/1332`,
-  `1306`, visibility mask block/tile semantics (`0x7AD`), `664/424` staging buffers, and `32C6`
-  dual-use order/marker record vs terrain TN byte).
+- Data tables closed 2026-12-17 (exact bytes in `docs/engine/viewport.md`): `0A38/0A46/0A54/0A62`,
+  `0A70`, `0A8A/A92`, `DS:0170` descriptor pointers, `1DE9:424/664` runtime scratch, `1306`/
+  `131C`/`1332` bars, `1348`/`1358` palettes, `1378`/`137C` animation values, `3B06` glyphs,
+  `3B12` masks and `7AD` tile-property path cost. Remaining: `32C6` dual-use order/marker
+  record vs terrain TN byte; live-only message placements; exact `2B87` colour combine.
 - Relationship to later Westwood viewport models (shared core fingerprint; note 25
   TITAN-shared functions mix MS C runtime and Westwood planar/text code).
 

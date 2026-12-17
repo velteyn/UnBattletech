@@ -1080,6 +1080,38 @@ unit-title call; mech-range units (`4..0xF`) additionally get `ds:0x1189` (`Deta
 | Heat bar | `174C(x=0x100, y=0xB7, armor=0x1E−heat, aux=heat)`; `heat` = signed clamp 0..0x1E of `[5458:slot+0x6E]`; heat colour 4 blinks (per 174C y=0xB7 special timer at 1218/121A/121C) | verified code 2026-12-17 |
 | Palette | `w4FBA==3 ? ds:0x1358 : ds:0x1348` (MCGA vs others) passes a 16-byte colour table to **`1F3D:0525`**, which loads the 16-colour palette per adapter (EGA `022A` attribute writes, Tandy `2B45`, MCGA `207F:0FEE` DAC INT 10h AX=1010h) — not an animation tick; animation counters are in the `0x134C/0x1360` chain around `2281`–`22BD` | `2281`–`22BD` |
 
+**Exact data tables (extracted from `UNBTECH.exe` DS file base `0x3A1B0` = runtime `0x3858`;
+verified against live memory 2026-12-17):**
+
+- **View A block tables** (`DS:0A38/0A46/0A54/0A62`, 14 entries each, indexed by map-cell value−1):
+  `0A38` xOff = 14×`0x00`; `0A46` yOff = 14×`0x00`; `0A54` width = `08 08 04 04 04 04 04 04 04 04 08 01 01 00`;
+  `0A62` height = same `08 08 04 04 04 04 04 04 04 04 08 01 01 00`.
+  `DS:0A70` block byte-lengths (13 words, indexed by value−1): `1000 1000 0400 0400 0400 0400 0400 0400 0400 0400 1000 0200 0200`.
+  Label coords `DS:0A8A` = `14 17 17 17 14 10 10 10` (x), `DS:0A92` = `08 08 0C 0F 0F 0F 0C 08` (y).
+- **View A 3×3 descriptor table** (`DS:0170`, nine 4-byte far pointers): records point to
+  segment `0x1C6C` (file) / relocated runtime segment `0x1DE9`, offsets
+  `0564, 05A4, 05E4, 0624, 0664, 06A4, 06E4, 0724, 0764` — nine 64-byte blocks filled at runtime
+  by `207F:104E` (static file bytes are zero).
+- **Render-segment staging scratch** (`1DE9:0424` and `1DE9:0664`, not main DS): both 64-byte
+  blocks, static file zeros, runtime-filled; `207F:1F04` reads the source nibble cell at
+  `1DE9:0664` and OR-mask byte at `1DE9:0424` (values ≥0x90 copy, 0x10→0x40, 0x20..0x8F→−0x10),
+  writing 8 rows ×8 B into `1DE9:244B+arg` with 0x20-byte row stride (live world map: both 64/64
+  nonzero after use).
+- **View B tables:** `DS:1306` 11 words = `001C 001D 001E 001F 0020 0021 0022 0023 0000 0000 0000`
+  (aux byte offsets for bars 0–7). `DS:131C` 11 words = `00F8 00D0 00E0 00C0 00C0 0088 00B0 00A0
+  0110 0120 0130` (X). `DS:1332` 11 words = `0057 0037 0097 001F 0047 0057 0037 0097 0087 008F 0087`
+  (Y). `DS:1348` 16-byte EGA/Tandy palette = `00 00 02 03 04 09 06 07 08 01 0A 0B 0C 0D 0E 0F`.
+  `DS:1358` 32-byte MCGA DAC table = 16 two-byte entries `00 00 00 00 60 04 65 03 20 06 57 03 30 06 55 05
+  44 04 36 02 73 05 77 04 32 07 47 07 72 07 77 07` (`207F:0FEE` splits each entry into 3 six-bit
+  DAC components through the mapping table at `207F:0A459`). `DS:1378` 4 bytes = `06 04 0C 04`;
+  `DS:137C` 4 words = `0630 0620 0732 0620` (cycled into `[134C]`/`[1360]` every 16 passes).
+- **Path tables (combat):** `DS:3B06` 16 bytes =
+  `08 01 02 00 07 00 03 00 06 05 04 00 09 03 0C 06` (glyph char indexed `(dy+1)*4+(dx+1)`);
+  `DS:3B12` 4 bytes = `09 03 0C 06` (tile-property bit masks indexed by `(y&1)*2+(x&1)`).
+  `183B:193B` tile property byte comes from `[5622]:0x7AD + [09ED] + ((y>>1)*24 + ((x-13)>>1))`
+  (not a fog mask): search cost is 1 if order-row byte ==2 or property ≥0x40, else 2 when
+  `property & mask` is set (and 3 when property high nibble ==0x20), else 1.
+
 > **Note (corrected 2026-11-07 — base was `0xC724`, bar args resolved live):** the
 > 11-bar loop reads CURRENT armour at story `+0x11..+0x1B` (upper/colour-2 rect height = armor
 > value) plus an aux byte at `+0x1C..+0x23` (`1706` aux table; bottom/colour-4 rect height =
