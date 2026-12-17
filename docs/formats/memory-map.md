@@ -78,7 +78,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x006A` | 2 | `w006A` | General purpose word |
 | `0x006C` | 2 | `t006C` | General purpose word |
 | `0x009C` | 2 | `t009C` | General purpose word |
-| `0x014A` | 2 | `w014A` | Screen refresh flag (0=no refresh, 1=refresh needed) |
+| `0x014A` | 2 | `w014A` | Main-loop world-render gate (nonzero = run Phase 5 `1314/18EF/051B/06C3`; zero = skip map render and run BLD/text phase; live map=`1`). Not a suspend flag; old value-2 semantics unverified |
 | `0x014E` | 2 | `t014E` | General purpose |
 | `0x0150` | 2 | `t0150` | Skill gate threshold for LoS blocking |
 | `0x0152` | 2 | `w0152` | Exit flag (while `w0152==0`, main loop runs) |
@@ -1108,7 +1108,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `bD331` | `0xD331` | byte | Unit slot index |
 | `bD332` | `0xD332` | byte | Room handler gate |
 | `w0152` | `0x0152` | uint16 | Game loop exit flag (0=running) |
-| `w014A` | `0x014A` | uint16 | Screen refresh needed flag |
+| `w014A` | `0x014A` | uint16 | Main-loop world-render gate (nonzero=render map; zero=BLD/text phase) |
 | `w01A8` | `0x01A8` | uint16 | BLD force processing flag |
 | `w4FBA` | `0x3858:0x4FBA` | uint16 | Boot adapter index (0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA) — written only at boot; live EGA=2 |
 | `wE484` | — | uint16 | Story action complete flag (set by property 0x20 when cap reached) |
@@ -1429,7 +1429,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 |---------|---------|
 | `19EF:2D82` (linear `0x1CC72`) | Entry point of UNBTECH.EXE |
 | `w0152` at offset `0x0152` | Main loop exit guard |
-| `w014A` at offset `0x014A` | Screen refresh flag |
+| `w014A` at offset `0x014A` | Main-loop world-render gate (nonzero=world render) |
 | `fn0800_0000` at `0800:0000` | Main game loop (runs while `w0152==0`) |
 | `fn0800_50C8` | Outer loop initialization |
 

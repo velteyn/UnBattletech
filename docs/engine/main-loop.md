@@ -58,10 +58,16 @@ fn0800_0000(wArg04):
   reconstructs the 320×200 screenshot exactly (64000/64000). Per-frame status of
   `18EF` itself (vs event-driven on cursor/scroll) is open; `28EB`/`1E37`/`1DA8`/`0377`
   stay silent on arrows in adapter-2 mode.
-- **Suspend levels:** `w014A=1` suspends normal refresh (stat/inventory, title,
-  quiz render directly); `w014A=2` suspends everything incl. timers and key
-  dispatch (building transitions; game observed stuck at tile (27,6) with `w014A=2`
-  after consuming building-entry dialog).
+- **Render gate (`w014A`, UI segment `0x3858`):** Phase 5 world-map render runs
+  when `w014A != 0` (verified live 2026-12-17 on the world map: `w014A=1` while
+  `18EF`/`06C3`→`245C`→`24D7` commit runs; AC00 cols 13..39 == A000 cols 13..39 for
+  all 4 planes, 21600/21600 bytes identical). Phase 6 BLD/text runs when
+  `w014A == 0 || w01A8 != 0`. `0800:5094` writes `w014A=1` at new-game/map init;
+  indoor/removal paths clear it to 0 (`1CD3:139A`, `1AE8:1BD7`, `1631:1A9F`). All
+  main-loop tests are zero/nonzero — no branch on value 2 exists in `0800`. The
+  earlier note "`w014A=1` suspends refresh / `w014A=2` suspends all" is contradicted
+  by live map state and code; frozen frames are typically the BIOS key-wait
+  (`tools/spice86-mcp.md` §).
 - **w4FBA is constant** (boot adapter index 0=CGA, 1=Tandy, 2=EGA/VGA, 3=MCGA; only
   boot-chain writes). Dynamic screen changes use `w4FBC` (read only in `1F3D:049D`'s
   CGA decode tail; meaning open), `tB764` render mode, and direct painter/commit calls;

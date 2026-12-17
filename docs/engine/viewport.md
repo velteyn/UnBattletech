@@ -77,8 +77,11 @@ stores the 8 args into `B78A..B79C` (scaling x/y/w/h by mode: mode2 ×1, mode0
 `GC[5]=0x01` (write mode 1), then `rep movsb`: reads of the source VRAM load
 all four latches, writes store them to dest → a 4-plane rectangle copy.
 `1F3D:06C3` calls `245C(0,AC00,0,A000,0x0D,0,0x1B,200)` every frame:
-AC00 cols 13..39 → A000 cols 13..39. `1F3D:0086` calls
-`245C(0,A800,0,A000,x,y,w,h)` for loaded images.
+AC00 cols 13..39 → A000 cols 13..39. **Live proof on the world-map screen
+2026-12-17:** all 4 planes × 200 rows × 27 bytes are byte-identical
+(21600/21600) while `w014A=1`; the whole 320×200 screen matches the MCP
+screenshot 64000/64000 pixels. `1F3D:0086` calls `245C(0,A800,0,A000,x,y,w,h)`
+for loaded images.
 
 **Map composer (`207F:18EF`).** Sets `GC[5]=0x02` (write mode 2) and
 `GC[8]=0x00`; cursor-derived tile-index math (`[09ED]`); 13 columns × 12 rows
@@ -528,11 +531,12 @@ repaint. **Byte-proof:** simultaneous paused dumps show `AC00[0:8K]` cols 13–3
 left-panel strip is separate/static) — the commit is a literal 1:1 copy of the
 composed strip into visible VRAM. **Closed 2026-12-17:** planes 1–3 are present at the same AC00 offset and
 selected through the VGA plane registers; all four planes are copied by the
-mode-2 write-mode-1 latch blit (`GC=0x0105`) and the live plane-select dump
-reconstructs the screenshot exactly (64000/64000). The earlier 5400/5400 byte
-comparison compared only the selected read plane; the commit is nevertheless
-confirmed as a 4-plane copy by the register/latch mechanism and full-plane
-recombination. `B800` remains the CGA-only path (invisible in EGA).
+mode-2 write-mode-1 latch blit (`GC=0x0105`). Live on the world-map screen (with
+`w014A=1`), AC00 cols 13..39 == A000 cols 13..39 across all four planes
+**21600/21600 bytes identical**, and plane-select recombination reconstructs the
+320×200 screenshot **64000/64000**. The earlier 5400/5400 comparison was made
+on a screen where A000 held an overlay; it compared only the selected read plane.
+`B800` remains the CGA-only path (invisible in EGA).
 
 ### Main Game Loop — canonical: [`main-loop.md`](main-loop.md)
 
@@ -644,7 +648,7 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 |--------|--------|--------|
 | Entry (world map) | SPACE menu option 7 ("Show Overhead Map") → `fn0800_3D40` (sole Reko caller: `0800:2C50` table entry `0800:2D8B`; was mislabeled "stats/inventory") | `formats/memory-map.md` (`0800:3D40`), `reko/segments/UNBTECH_0800.asm` |
 | Entry (combat) | Combat menu Scan Unit → `fn183B_2591` → `fn0DAB_1467` (its only Reko caller, `183B:2704`) → `fn0DAB_1AFE` detail | `reko/segments/UNBTECH_183B.asm:4118`, `:4286`, `UNBTECH_0DAB.asm:2345,3067` |
-| Mode | sets `w014A = 1` to **suspend normal refresh**; renders directly | (cf. `w014A` semantics) |
+| Mode | Own loop/direct rendering; `w014A` is the main-loop **world-render gate** (`!=0` renders map, `==0` runs BLD/text; see `main-loop.md`) — not a suspend flag | [`main-loop.md`](main-loop.md) |
 | Background | `BTSTATS.CMP` 320×200, loaded + drawn by the **detail view only** (load sites below) | `formats/file-formats.md` (BTSTATS listed) |
 | Data | world-map overview: 3-column unit cells via `fn0800_2DA8`; detail view: field table below | this section |
 | Portrait | anim tick in detail view tail (`w4FBA`→`ds:0x1348/0x1358`, frames `0x1378/0x137C`) | `fn0DAB_1AFE` tail |
@@ -654,10 +658,11 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 > **Coverage:** the *screen* is described at a high level (above + AGENTS.md) but the
 > **field-level/layout decode is still incomplete** (U1). What *is* now decoded:
 >
-> **`fn0800_3D40` control flow** (`reko/segments/UNBTECH_0800.asm:7300`): sets `w014A=1` (suspend
-> rendering), saves the cursor (`0x538C:0xA44B` / `0x538E:0xA44D`), optionally calls the location
-> graphics `135D:0327`, then runs an input loop via `1E56:0D1D` — **arrows** adjust the saved
-> cursor, **SPACE (0x20)** exits. Drawing is done by `0800:3FAE` (map strips + `2DA8` unit cells
+> **`fn0800_3D40` control flow** (`reko/segments/UNBTECH_0800.asm:7300`): saves the cursor
+> (`0x538C:0xA44B` / `0x538E:0xA44D`), optionally calls the location graphics `135D:0327`,
+> then runs an input loop via `1E56:0D1D` — **arrows** adjust the saved cursor, **SPACE
+> (0x20)** exits. (`w014A` is not written here; verified semantics = main-loop world-render
+> gate, `!=0` renders the map; see `main-loop.md`.) Drawing is done by `0800:3FAE` (map strips + `2DA8` unit cells
 > + 24×40 fog pass — **no BTSTATS load**; View A below). Its **only caller** is the world-map
 > SPACE menu (`0800:2C50` jump table entry `0800:2D8B`).
 >
