@@ -124,9 +124,11 @@ remain open (backlog work order = offline inventory + targeted live save/load ra
   scan/gate), `battle_ai_plan_unit/all` (`03AB` order_queue entry0 mode+packed coords,
   target_table stages 0..9/11, stage 10 FF, heat cap >=0x1E, infantry stage0 only), plus
   `BattleState.order_queue[24][12][4]`, `BattleUnit.ammo_stage[12]`, `v16_ai_plan`; spec
-  §3.3. **Open:** wire producer into an autonomous round executor (consuming `order_queue`
-  + target stages; currently `battle_run_round_staged` takes scripted plans), `03AB`
-  movement destination `1BFE`/range adjust, melee branch `097C`, D333/D331/no-target edge.
+  §3.3. **Wired (2026-12-18):** producer + autonomous round executor (`battle_ai_plan_all_ex`,
+  `battle_run_round_ai`, `battle_run_round_manual`, `battle_run_round_exec` sharing
+  `battle_run_round_exec_core`); `03AB` destination/melee `097C`/D333/D331 done in v21–v23.
+  **Open residual:** executor approximations in `combat-system.md` §3.9 (post-round `09ED`,
+  no-target wrap edge, `16AB` presentation, enemy ammo C363, manual redraw).
 - **A6 kill cleanup** — ported (`battle_kill_cleanup`, `v14_kill_cleanup`, spec
   [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
   (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
@@ -134,9 +136,12 @@ remain open (backlog work order = offline inventory + targeted live save/load ra
 - **Per-round sequencing** — 12-pass × 24-unit × 12-stage engine ported (`battle_run_round_staged`,
   `v15_sequence`; legacy `battle_run_round` maps each order to stage 0; target-table cleanup part
   of `0FAE:0C63` added). `BP-120`/`round_count` semantics resolved: accepted non-zero movement
-  count per slot (0..12), not pass index. Micro-open: `0x3800` producer / AI targeting C2, first
-  movement unit loop (`100E-11D3`), tile-update loop (`0F03-0FF3`), epilogue `17BB`, full
-  `10A2` weapon picker.
+  count per slot (0..12), not pass index. **Port status (2026-12-18):** autonomous executor core
+  `battle_run_round_exec_core` implements the movement loop (`100E-11D3`, simplified occupancy
+  blocker — terrain/tile-cost/16AB-adjacency/`0006` parity residual), the attack stage loop
+  (`0DDD-0F03`), full `10A2` picker (v23), order-queue consume and heat once. **Open residual:**
+  epilogue `17BB` presentation/detail calls and the approximations listed in
+  `combat-system.md` §3.9.
 - **Crit presentation side effects** — `"\rCritical!"` / `0x4586` notification flag omitted in C.
 - **Struct offsets unverified** — ammo (`+0x27/+0x6B` in code vs docs `+0x29/+0x6F`/`+0x28/+0x7A`),
   heat sinks, walk/jump MP; see [`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d).

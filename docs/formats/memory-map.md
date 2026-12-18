@@ -618,7 +618,7 @@ In the combat handler `ghidra_guess_1000_458C_1458C`:
 |-----------------|------|-------------|
 | `ES:[BX+0x92]` | 1 | Player heat pool (accumulated, cleared end-of-round) |
 | `ES:[BX+0x6E]` | 1 | Player heat penalty accumulator (copied from pool, capped at 30) |
-| `ES:[BX+0x8A]` | 1 | Enemy heat pool (accumulated, NEVER cleared) |
+| `ES:[BX+0x8A]` | 1 | Enemy heat pool (accumulated; cleared end-of-round like player pool — verified `0FAE:0C63`, see [`combat-system.md`](combat-system.md) §24.2; old "NEVER cleared" claim superseded 2026-12-17) |
 | `ES:[BX+0x66]` | 1 | Enemy heat penalty accumulator |
 
 ### Per-Unit Story State (inside Eq_107947 struct, stride 0x7D)
