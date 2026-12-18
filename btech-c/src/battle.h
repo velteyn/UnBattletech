@@ -117,6 +117,7 @@ typedef struct {
     u8 action;             /* TN action code (CombatManager ActionCode) */
     u8 skill;              /* TN skill index ([0x5656] via combat.h) */
     u8 display_409a;       /* per-unit byte [0x409A] (16AB attack 0x7E) */
+    u16 anim_ptr;          /* [5640]:1F6 animation stream offset (0x270..0x2EF; seg 0x2965) */
     u8 d55e;               /* per-slot byte [0xD55E] (16AB attack 0) */
     u8 move_mode;         /* order-queue entry0 byte0 ([0x5654]:32C6): 0xFF stationary/no move, 0 Walk, 1 Run, 2 Jump; attacker TN uses sign_extend(byte)+1 = 0/1/2/3; heat wLoc06 uses byte+1 */
     u8 heat;               /* heat penalty byte: [0x6E] party/[0x66] enemy
@@ -289,7 +290,7 @@ typedef struct {
     u8 d333;                  /* [558E]:D333 traitor latch */
     u8 flag_3992;             /* [559E]:3992 ±6 branch output */
     u8 flag_374c;             /* [55A0]:374C ±6 enemy output */
-    u8 weapon_map[BATTLE_UNITS]; /* [55A4]:396C melee/weapon map (FF) */
+    u8 weapon_map[BATTLE_UNITS]; /* [53BE]:396C per-unit direction/facing side-channel (FD stream byte; 03AB melee FF) */
 } BattleState;
 
 /* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),

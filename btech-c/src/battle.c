@@ -56,6 +56,7 @@ void battle_init(BattleState *b)
         /* 183B:000A clears combat positions 4004/4036 to 0xFFFF. */
         b->units[i].x = (int)(u16)0xFFFF;
         b->units[i].y = (int)(u16)0xFFFF;
+        b->units[i].anim_ptr = 0x270; /* stream 0 fallback until first move */
     }
     memset(b->target_table, 0xFF, sizeof b->target_table);
     memset(b->order_queue, 0xFF, sizeof b->order_queue);
@@ -960,6 +961,83 @@ void battle_step_0006(BattleState *b, int slot, u16 tx, u16 ty,
         }
         dir = d;
     }
+}
+
+/* 0800:1732 animation stream scripts (16 x 8 bytes at file 0x2B4F0 =
+ * runtime seg 0x2965 offsets 0x270..0x2EF; pointer table at 0x3858:0x25A
+ * selects stream idx 0..7 for mechs (dir) or 8..15 for infantry (dir+8)).
+ * Ops: 0xFD <val> -> [53BE]:slot+0x396C = val (stored in weapon_map[]);
+ * 0xFE <N> -> rewind stream pointer by N; 0xFF -> back up one; 0x80..0xFC
+ * skipped; non-negative byte returned (caller stores into 409A). */
+static const u8 battle_facing_streams[16][8] = {
+    { 0xFD, 0x00, 0x00, 0x01, 0x02, 0x03, 0xFE, 0x05 },
+    { 0xFD, 0x01, 0x04, 0x05, 0x06, 0x07, 0xFE, 0x05 },
+    { 0xFD, 0x02, 0x06, 0x07, 0x04, 0x05, 0xFE, 0x05 },
+    { 0xFD, 0x03, 0x05, 0x06, 0x07, 0x04, 0xFE, 0x05 },
+    { 0xFD, 0x04, 0x08, 0x09, 0x0A, 0x0B, 0xFE, 0x05 },
+    { 0xFD, 0x05, 0x0C, 0x0D, 0x0E, 0x0F, 0xFE, 0x05 },
+    { 0xFD, 0x06, 0x0F, 0x0C, 0x0D, 0x0E, 0xFE, 0x05 },
+    { 0xFD, 0x07, 0x0E, 0x0F, 0x0C, 0x0D, 0xFE, 0x05 },
+    { 0xFD, 0x00, 0x18, 0x19, 0x1A, 0x1B, 0xFE, 0x05 },
+    { 0xFD, 0x01, 0x14, 0x15, 0x16, 0x17, 0xFE, 0x05 },
+    { 0xFD, 0x02, 0x14, 0x15, 0x16, 0x17, 0xFE, 0x05 },
+    { 0xFD, 0x03, 0x14, 0x15, 0x16, 0x17, 0xFE, 0x05 },
+    { 0xFD, 0x04, 0x10, 0x11, 0x12, 0x13, 0xFE, 0x05 },
+    { 0xFD, 0x05, 0x1C, 0x1D, 0x1E, 0x1F, 0xFE, 0x05 },
+    { 0xFD, 0x06, 0x1C, 0x1D, 0x1E, 0x1F, 0xFE, 0x05 },
+    { 0xFD, 0x07, 0x1C, 0x1D, 0x1E, 0x1F, 0xFE, 0x05 }
+};
+
+static u8 battle_anim_1732(BattleState *b, int slot)
+{
+    const u8 *st = &battle_facing_streams[0][0];
+    u16 ptr = b->units[slot].anim_ptr;
+    int guard = 0;
+    for (;;) {
+        int idx;
+        u8 v;
+        if (ptr < 0x270 || ptr >= 0x270 + 0x80)
+            return 0xFF; /* defensive: original is unbounded */
+        idx = (int)(ptr - 0x270);
+        v = st[idx];
+        ptr++;
+        b->units[slot].anim_ptr = ptr;
+        if (v < 0x80)
+            return v;
+        if (v == 0xFD) { /* -3 */
+            if (ptr < 0x270 || ptr >= 0x270 + 0x80)
+                return 0xFF;
+            b->weapon_map[slot] = st[ptr - 0x270];
+            b->units[slot].anim_ptr = (u16)(ptr + 1);
+            ptr++;
+        } else if (v == 0xFE) { /* -2 */
+            int n;
+            if (ptr < 0x270 || ptr >= 0x270 + 0x80)
+                return 0xFF;
+            n = st[ptr - 0x270];
+            ptr = (u16)(ptr - n);
+            b->units[slot].anim_ptr = ptr;
+        } else if (v == 0xFF) { /* -1 */
+            ptr--;
+            b->units[slot].anim_ptr = ptr;
+        }
+        if (++guard > 64)
+            return 0xFF;
+    }
+}
+
+/* 1AE8:113C step-direction table at 0x3858:2ED1 (signed index dy*4+dx):
+ * N=0,NE=1,E=2,SE=3,S=4,SW=5,W=6,NW=7 (matches 0971 numbering). */
+static int battle_step_direction(int dx, int dy)
+{
+    static const s8 dtab[3][3] = {
+        { 7, 0, 1 },
+        { 6, 0, 2 },
+        { 5, 4, 3 }
+    };
+    if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || (dx == 0 && dy == 0))
+        return -1;
+    return dtab[dy + 1][dx + 1];
 }
 
 /* 207F:13D9 — render one 8x8 block of tile-property bytes into the map
@@ -2661,8 +2739,24 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
             b->cursor_x = saved_cx;
             b->cursor_y = saved_cy;
             u->path_index++; /* [562E]:slot+0x78 */
-            if (dx != 0 || dy != 0)
+            if (dx != 0 || dy != 0) {
+                int dir = battle_step_direction(dx, dy);
                 u->round_count++; /* [bp-78h] accepted non-zero step */
+                /* 1AE8:113C-1191: compare 396C to step dir; if changed choose
+                 * stream idx (mech dir 0..7; infantry dir+8 8..15) and load
+                 * its far pointer; call 1732 -> 409A return, 396C side-fx;
+                 * copy 396C to facing 3920. */
+                if (dir >= 0) {
+                    if ((int)b->weapon_map[i] != dir) {
+                        int sidx = dir;
+                        if (!((i < 4) || (i >= 12 && i < 16)))
+                            sidx += 8;
+                        u->anim_ptr = (u16)(0x270 + 8 * sidx);
+                    }
+                    u->display_409a = battle_anim_1732(b, i);
+                    b->facing[i & 0x7F] = b->weapon_map[i];
+                }
+            }
         }
         /* Attack stage loop (1AE8:0DDD-0F03). */
         for (i = 0; i < BATTLE_UNITS; i++) {
@@ -5710,6 +5804,49 @@ static int battle_selftest_v25_map_window(void)
     return 0;
 }
 
+static int battle_selftest_v26_facing_stream(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    u8 rng[3] = { 0x69, 0x0D, 0x0B };
+    u8 r;
+    int i;
+    battle_init(&b);
+    b.units[0].anim_ptr = 0x270; /* stream 0: fd 00 | 00 01 02 03 fe 05 */
+    b.weapon_map[0] = 0xFF;
+    r = battle_anim_1732(&b, 0);
+    if (r != 0 || b.weapon_map[0] != 0 || b.units[0].anim_ptr != 0x273)
+        return bbad("v26 1732 FD/frame0");
+    if (battle_anim_1732(&b, 0) != 1 ||
+        battle_anim_1732(&b, 0) != 2 ||
+        battle_anim_1732(&b, 0) != 3 ||
+        battle_anim_1732(&b, 0) != 0)
+        return bbad("v26 1732 frame cycle FE rewind");
+    /* executor movement accepted step: dir 3, mech stream 3 (fd 03 05...),
+     * two moves -> facing/396C=3, 409A frames 5 then 6. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x0215, 0xC033);
+    for (i = 0; i < BATTLE_LOCS; i++) {
+        b.units[0].armor[i] = 20;
+        b.units[0].maxarmor[i] = 20;
+    }
+    b.units[0].alive = 1;
+    b.facing[0] = 0xFF;
+    b.weapon_map[0] = 0xFF;
+    b.path_steps[0][0] = 1; b.path_steps[0][1] = 1;
+    b.path_steps[0][2] = 1; b.path_steps[0][3] = 1;
+    if (battle_run_round_exec(&b, rng, combat_weapons) != 0)
+        return bbad("v26 exec no shots");
+    if (b.units[0].path_index != 2 || b.units[0].round_count != 2 ||
+        b.facing[0] != 3 || b.weapon_map[0] != 3 ||
+        b.units[0].display_409a != 6 ||
+        (u16)b.units[0].x != 0x0217 || (u16)b.units[0].y != 0xC035)
+        return bbad("v26 exec facing stream update");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -5769,6 +5906,8 @@ int selftest_battle(void)
     if (battle_selftest_v24_live_round4())
         return 1;
     if (battle_selftest_v25_map_window())
+        return 1;
+    if (battle_selftest_v26_facing_stream())
         return 1;
     if (battle_selftest_perturb())
         return 1;
