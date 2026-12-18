@@ -1308,7 +1308,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 |---------|---------|---------|
 | `0xC724` | `0xC79B - 0x77` | Base of story slot array Eq_107947[0] |
 | `0xC74B` | `0xC724 + 0x27` | Base for player ammo (offset +0x27 in story slot) |
-| `0xC363` | `0xC724 + (0-8) × 125 + 0x27` = `0xC724 - 0x3C1` | Remapped base for enemy mech ammo (slots 4-7) |
+| `0xC363` | `0xC724 + (0-8) × 125 + 0x27` = `0xC724 - 0x3C1` = `0xC74B − 8×0x7D` | Remapped base for enemy mech ammo (slots 4-7 at story `+0x27+stage`; verified 2026-12-18 v27: `add ax,0xC363` at file `0x16500`) |
 | `0xC5D4` | — | Player-infantry burst counter base (combat slots 4-11) |
 
 ---

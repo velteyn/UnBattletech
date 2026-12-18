@@ -64,8 +64,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       streams; live GAME5 capture v2 `ai_diff.py` reports 0 known-open notes.
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
-      micro-branch; post-round `09ED=0xc8`; 03AB no-target wrap; 16AB
-      presentation; enemy ammo `C363`; manual redraw. (MaxStructure loaded;
+      micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension
+      (`bp-2==0x00FF`); 16AB presentation; manual redraw. (v27 verified enemy
+      ammo `C363` alias; v28 no-target slot-0x17 edge; v29 193B cross-row.) (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target
       `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;

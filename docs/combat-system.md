@@ -319,8 +319,13 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   first wins ties). It does **not** scan story properties `0x33..0x55` for target choice;
   that 35-byte crit-band loop is the equipped-weapon entry scan (`0x10..0x20` = weapon
   index+1) used to choose the shortest-band weapon score (`05FC`) and by `10A2`. Exclusions
-  `E48E` (candidate 0x0D) and enemy-side `D333/D331+4` remain micro-open; the no-target
-  wrap edge has a suspicious word compare (`bp-2 == 0x00FF` after init `0xFFFF`).
+  `E48E` (candidate 0x0D) and enemy-side `D333/D331+4` are implemented. **No-target edge
+  (v28):** `bp-12` is initialized to `0x17` and the wrap test is the word compare
+  `bp-2 == 0x00FF` (normally false for the `0xFFFF` sentinel, file `0x11C89` bytes
+  `83 7E FE FF`), so with no candidate the target slot stays `0x17` and LoS/plan continue
+  against slot 0x17 while the bp-2/bp-4 destination sentinel remains `0xFFFF`; C implements
+  this in-model (residual: the exotic path where `bp-2 == 0x00FF` can scan past 0x17
+  unbounded; C still bounds the scan to 2 phases).
 - **Weapon-stage picker (`1631:10A2(slot, stage)`):** scans the `0x33..0x55` crit/equipment
   bytes; for each raw byte with `raw & 0x7F` in `0x10..0x20`, increments match count; on
   `match == stage`, returns `raw - 1` (bit7 preserved) iff `story[slot + 0x27 + stage] != 0`,
@@ -336,11 +341,12 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   `1BFE` LoS (1=clear, 0=blocked); `bp-2C` is the weapon range score (`min(2EE6&0xE0)>>3` for
   mechs, `(2EE6>>5)&7` for infantry). The old "best weapon + step-toward-target loop" summary
   was a partial reading; remaining movement/melee details are in §3.7.
-- **`03AB` status (updated 2026-12-18, v21–v24):** target scan/wrap/exclusions, range
+- **`03AB` status (updated 2026-12-18, v21–v29):** target scan/wrap/exclusions, range
   score, `1BFE` LoS (called before the ±6 branch; map base from `1DF8`), ±6/range-step
-  destinations, `097C` melee, heat cap, target rows and tail `193B` are implemented in
-  `battle_ai_plan_unit`; the round executor (`battle_run_round_exec`) is wired. Still open:
-  no-target edge (`bp-2 == 0x00FF`), D333/D331 edge, and presentation-only branches.
+  destinations, `097C` melee, heat cap, target rows, tail `193B` and the no-target slot-0x17
+  edge are implemented in `battle_ai_plan_unit`; the round executor
+  (`battle_run_round_exec`) is wired. Still open: the exotic wrap extension when
+  `bp-2 == 0x00FF` scans past 0x17 (C bounds to 2 phases) and presentation-only branches.
 - Manual player units get equivalent rows from `1543:0004` (Use-Weapons handler — target
   table ORs `0x80` ×12, writes `0xFF`/target cells, kill-scan clears).
 
@@ -631,13 +637,22 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   centers cursor on unit; computes MP via `battle_mp_budget` (22BC/2474 mapping); scans order
   entries until first FF; facing recompute via `battle_dir8`; `battle_step_0006` with 310A–314A
   tables; trace origin `0x1A/0x0C`; tile lookup `props[base+idx]` with 3B12 masks/XORs and
-  cost 1/2/3; MP floor 0; facing writeback quirk. C caps 12 entries/pairs (original unbounded).
+  cost 1/2/3; MP floor 0; facing writeback quirk. **Cross-row edges (v29):** original order
+  scan has no `0x30` bound and path writes have no `0x18` row bound (file bytes `0x15166` /
+  `0x152BF`), so a full order row reads the next slot's row and step 13 overwrites the next
+  slot's path row; C models both inside the contiguous `order_queue[24][12][4]` /
+  `path_steps[24][24]` arrays and guards at the array end (original would touch following
+  runtime globals with a layout not reproduced by C).
 - **`battle_round_begin(b)`** (1AE8:0034): clears `path_index` and per-call `round_count`
   for all 24 slots at every round start.
 - **`battle_consume_ammo(u, stage)`** (1AE8:0239-0297): mech slots (party 0-3, enemy 12-15),
-  stage < 0xB, decrement `ammo_stage[stage]` unless 0xFF. Party gate byte story +0x27+stage
-  (0xC74B) verified; enemy runtime base 0xC363 struct mapping remains OPEN (C mirrors the
-  staged field).
+  stage < 0xB, decrement `ammo_stage[stage]` unless 0xFF. **Both bases verified statically
+  (v27):** player `add ax,0xC74B` at file `0x164CE` (bytes `05 4B C7`), enemy
+  `add ax,0xC363` at file `0x16500` (bytes `05 63 C3`); because
+  `0xC363 = 0xC74B − 8·0x7D`, enemy slots 12-15 resolve to
+  `0xC724 + (slot−8)·0x7D + 0x27 + stage` = story slots 4-7 at `+0x27+stage`, exactly the
+  staged `ammo_stage[]` field loaded by `battle_setup_story`. Struct-layout offset audit
+  (`+0x27..+0x32` vs actuator/crit listing) remains separate/open in §19.
 - **`battle_fire_shot_exec(...)`** (1AE8:0297-0321): same resolution core as `battle_fire_shot`
   but TN uses the `0F24` range band as base `band*2+4` (kick still `3 + popcounts`), actuator
   bytes +0x24/+0x25 for kick popcounts, and the target unit's accepted-step `round_count` for
@@ -674,15 +689,17 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
   uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
   `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
-- **Open approximations (updated 2026-12-18 v26):** `1BFE` `1314`/`1DF8` map side effects and
+- **Open approximations (updated 2026-12-18 v29):** `1BFE` `1314`/`1DF8` map side effects and
   1AE8 facing animation stream are modeled: `1DF8` `[09ED]` base from cursor; `1314/13D9`
   dynamic 24×24 property-window rebuild (v25; live snapshots 0 diffs; plan paths 576/576);
-  `0800:1732` facing streams (v26; live round facing 3920 + 396C match). Residual live/C
-  deltas are post-round `09ED` (live `0xc8` outside 1DF8), 03AB no-target slot 0x17 wrap edge
-  (C bounds to 2 phases), 16AB presentation/text side effects (`1DAB`, `183B:27C9`, delays)
-  omitted, enemy ammo base `C363` mapping, 0FAE:0C63 enemy-group accepted-count quirk,
-  manual plan presentation redraw. C order-entry packing is
-  `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
+  `0800:1732` facing streams (v26; live round facing 3920 + 396C match). v27 closed the
+  enemy ammo `C363` alias; v28 closed the no-target slot-0x17 edge in-model; v29 closed
+  193B in-array cross-row reads/writes. Residual live/C deltas are post-round `09ED`
+  (live `0xc8` outside 1DF8), the exotic no-target wrap extension when `bp-2 == 0x00FF`
+  (C bounds to 2 phases), 193B access past the last array row (C guards), 16AB
+  presentation/text side effects (`1DAB`, `183B:27C9`, delays) omitted, 0FAE:0C63
+  enemy-group accepted-count quirk (undefined/open), manual plan presentation redraw.
+  C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
 
@@ -867,7 +884,7 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
   weapon_map FF); signed heat cap; mech stages 0..9 via 10A2 + stage 11; infantry stage0
   (+D333/D331 FF overwrite); tail calls 193B. `battle_ai_select_target` wraps to enemy
   infantry for party mechs / party mechs for enemy infantry (C bounds 2 phases; no-target
-  returns -1).
+  returns -1 from the helper, while `battle_ai_plan_unit` applies the v28 slot-0x17 edge).
 - **`battle_range_band`** packed 0BB5 + 0F24 mech sub-tile nudge; **`battle_distance_octile`**
   now unpacks both packed words (`0BB5`).
 - **Weapon table:** live `[5652]:0x2ED8` 33×0x11 records captured; C `combat_weapons` regenerated
@@ -903,8 +920,9 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
   - Live fixture gate: `python3 tools/playtest/ai_diff.py` replays
     `fixtures/runtime/ai_round_game5_v2.json` (full 1DE9 map segment in fixture; plan 576/576
     paths + round 3920/396C + negative control; **0 known-open notes**).
-- **Open (updated 2026-12-18 v26):** post-round `[09ED]` change; 16AB presentation;
-  no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual redraw.
+- **Open (updated 2026-12-18 v29):** post-round `[09ED]` change; 16AB presentation;
+  exotic no-target wrap extension (`bp-2 == 0x00FF`); 193B beyond-array guard; 0C63
+  enemy-group quirk; manual redraw.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
@@ -2442,14 +2460,20 @@ Called twice and summed for 2D6 range 2-12 (function at `ghidra_guess_0000_30DD_
 
 ## 19. AMMO LIFECYCLE & ITEM-TO-UNIT BRIDGE
 
-### Ammo offsets — open audit
+### Ammo offsets — code operands verified; struct layout audit still open
 
-The code operands use `C74B` (= `0xC724 + 0x27`) for player ammo and `C78F` for max ammo
-(`C363` for the enemy-mech base, same `+0x27`-relative shape). That suggests struct offsets
-`+0x27` / `+0x6B`, but the record audit could not reconcile them with the verified actuator
-bytes `+0x24..+0x27` and the crit band starting at `+0x33`; earlier docs listed `+0x29/+0x6F`
-or `+0x28/+0x7A`. **Treat the ammo struct offsets as unverified** until the struct audit closes;
-the code offsets below are what the binary instructions actually address. Canonical layout table:
+The code operands use `C74B` (= `0xC724 + 0x27`) for player ammo and `C78F` for max ammo,
+and `C363` for the enemy-mech base. **Verified statically 2026-12-18 (v27):**
+`1AE8:0239-0297` contains `add ax,0xC74B` (file `0x164CE`, bytes `05 4B C7`) and
+`add ax,0xC363` (file `0x16500`, bytes `05 63 C3`), both after `imul slot,0x7D; add stage`.
+Since `0xC363 = 0xC74B − 8·0x7D`, enemy slots 12-15 address
+`0xC724 + (slot−8)·0x7D + 0x27 + stage` = story slots 4-7 at `+0x27+stage` — exactly the
+ammo bytes in the enemy story records. The record-layout side remains unresolved: code
+operands cover story offsets `+0x27..+0x32`, while the verified actuator bytes are
+`+0x24..+0x27` and the crit band starts at `+0x33`; earlier docs also listed `+0x29/+0x6F`
+or `+0x28/+0x7A`. **Treat the ammo struct-layout mapping as unverified** until a live
+record dump closes it; the code offsets are what the binary instructions actually address.
+Canonical layout table:
 [`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d).
 
 ### Two subsystems: equipment vs ammo

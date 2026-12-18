@@ -65,13 +65,13 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 **Session 2026-12-18 pass 14h (C executor semantics patch + audits integrated):** Integrated all four bulk-evidence audits (live-capture runbook, C executor gap audit, 1BFE/0006 table semantics, manual-plan design). C `btech-c` patch (selftest `v19_executor_semantics`):
 - **G1** `battle_round_begin` clears `path_index` + per-call `round_count` at each round start (1AE8:0034; old persisted across rounds).
 - **G2** per-unit `[0x14A]` combat_active guard in AI attack loop (1AE8:0EDE).
-- **G3** `battle_consume_ammo` mech decrement stage<0xB unless 0xFF (party 0-3 verified 0xC74B+stage; enemy 12-15 base 0xC363 mapping OPEN mirrored on staged field).
+- **G3** `battle_consume_ammo` mech decrement stage<0xB unless 0xFF (party 0-3 verified 0xC74B+stage; enemy 12-15 base 0xC363 alias verified 2026-12-18 v27).
 - **G4/G5/G6** `battle_fire_shot_exec` TN: base = `0F24` band*2+4 (not `a->action`), kick popcounts from actuators +0x24/+0x25, target-move DS:2D1A[target.round_count] via new `combat_target_move_tn`; public `battle_fire_shot` unchanged (legacy action/kb0/skill) so corpus stays 209/209.
 - **G7/G9** signed heat cap `(s8)heat>=0x1E` in executor and 03AB plan; stage 0xA routes through `10A2` picker too.
 - **Docs fixed** (`combat-system.md` §3.6/§3.7/§3.8): Path A/B fork labels (mech targets 0-3/12-15 → 091D/Path B; infantry 4-11/16+ → 0758/Path A); 193B stops at FIRST FF mode (not 12 FF); 193B unpack X=`xlow|(high&0x0F)<<8`, Y=`ylow|(high&0xF0)<<8`; 1BFE/0006 blocked iff `7AD >= 0150`; packed logical bits8-11/12-15; table-328A-32CA fixture note; `310A` signed bytes documented.
 - **1BFE/0006 table audit:** all 10 tables already pinned (no new fixture needed); `315A/315C` are mutable state with unknown init (not pinned as static). 1BFE step mechanics: init map_index=`[09ED]+0x96`, x_parity=1 (odd cursor X → index++ & parity 0), y_parity=cursor Y&1; X advances on parity rollover `+=dx`, Y advances `+=32CA[dir]`; blocked snaps to target and returns 0; dummy E48E!=0 && target==0xD returns 1. 0006: anim toggles 315A countdown 0x1E & 315C^=8; ring order parity0 d,d+1,d-1,…; parity8 reverses; mech recheck ±1; commit E486/E488/3920/458E/4590; no bounds.
 - **Manual-plan design received** (API/fields/v19-style F1-F16 vectors) — not yet implemented.
-- **Open flagged by audit:** 16AB exact adjacency/kill branch; 1BFE LoS model; 193B terrain cost/0006 step; 0F24 packed sub-tile nudge; 03AB destination parity (±6/07EB/1BFE/exclusions/no-target 0x17); manual plan API; enemy ammo base; 0C63 enemy-group accepted-count quirk (G17); 0x3920/0x3994 polarity. C order-entry pack/unpack + queue consume verified faithful.
+- **Open flagged by audit (historical; most closed by v21–v29):** 16AB exact adjacency/kill branch; 1BFE LoS model; 193B terrain cost/0006 step; 0F24 packed sub-tile nudge; 03AB destination parity (±6/07EB/1BFE/exclusions/no-target 0x17 — no-target closed v28); manual plan API; enemy ammo base (closed v27); 0C63 enemy-group accepted-count quirk (G17); 0x3920/0x3994 polarity. C order-entry pack/unpack + queue consume verified faithful.
 
 **Session 2026-12-18 pass 14i (manual plan C API + shared executor core, v20):** Implemented manual player plan writers in `btech-c/src/{battle.h,battle.c}` from verified `183B:1C1F`/`1543:0004`/`07CB`: BattleState fields `order_clear_flag[12]` (`[55E6]:3994`), `picker_cursor` (`[55CA]:2B20` init 0x0C), `plan_source` (`SCRIPTED/AI/MANUAL`); functions `battle_manual_move_prepare`, `battle_manual_move_check` (2=BYPASS/1=EXIT/0=PROCEED), `battle_manual_order_insert` (duplicate +1..+3 suppression, row-full -1 guard, pack + move_mode sync), `battle_manual_attack_prepare`, `battle_manual_attack_list`, `battle_manual_attack_heat_cap` (==0x1E OR 0x80), `battle_manual_attack_stage` (bit7/dead→FF, live &=0x7F), `battle_manual_attack_can_fire`, `battle_picker_step` (cursor wrap/select/cancel/dead skip bounded 12), and `battle_run_round_manual` (round_begin + build paths for non-FF order rows + shared executor core). Refactored `battle_run_round_ai` to call the same static exec core (plan_source=AI; manual=MANUAL). Selftest `v20_manual_plan` covers F1–F16 + manual move/fire/order-consume/ammo-decrement round. Gates: make 0 warnings, --selftest 10 OK, combat_diff 209/209, verify_fixture OK. Docs combat-system §3.11; open: 3994 lifecycle, C756 mapping inferred, row-full reachability, picker all-dead bound, 0F24 nudge, move_mode mirror C-only, presentation redraw.
 
@@ -84,7 +84,7 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 - **Weapon table** regenerated from live `DS:0x2ED8` 33×0x11 capture (names Cudgel..Kick, index32 Kick dmg10).
 - **Tests:** v21_map_los, v22_step_path, v23_planner_dest (live GAME5 v1 slot0/slot1/infantry17/20/22 orders+target rows, ±6 carry 0x0305/0xD005, 0F24 packed vectors, 16AB occupancy/attack); v16/v18/v19 updated for verified full-plan semantics (range score/LoS gating, target placement, wrap to enemy infantry). Gates: make clean, --selftest 10 OK, combat_diff 209/209, verify_fixture OK (new anchor TABLE_0971_DIR16).
 - **Live follow-up capture (local `/mnt/data/opencode/live-capture3/`):** GAME5 `2 Mechs and 6 humans` (slots 0/1 party; enemy mechs 12/13; infantry 16,19-23), per-03AB-call pointer/map segment snapshots and clean pre2exec/post2 at `11B8:088E`; map base `09ED` observed varying (`0x64→0xAC→...→0x39` at exec → `0x7B` post-round). C replay with per-call maps matched all 10 target rows, 9/10 orders, 6/10 paths; remaining diffs traced to 1BFE's `207F:1314/1DF8` map side effects (map snapshot must be taken at 1631:1C49/193B after calls) — open, next live capture. Also verified 2474 call-arg mapping (03AB passes local+bp36; party 4-11 record slot-4, enemy 16-19 record slot-12, 20-23 flat6) and corrected C `battle_mp_budget`/docs.
-- **Open:** 1314/1DF8 viewport/map side effects; 16AB presentation/text/FX; 03AB no-target wrap edge; enemy ammo C363; 0C63 enemy-group count quirk; manual redraw. Docs combat-system §3.8/§3.9/§3.10/§3.12.
+- **Open:** 1314/1DF8 viewport/map side effects; 16AB presentation/text/FX; 03AB no-target wrap edge (closed in-model v28; exotic bp-2==0xFF extension open); enemy ammo C363 (closed v27); 0C63 enemy-group count quirk; manual redraw. Docs combat-system §3.8/§3.9/§3.10/§3.12.
 
 **Session 2026-12-18 pass 14k (live capture v2 + 1DF8/03AB/executor corrections, v24):**
 Captured GAME5 battle vs `4 humans` on Spice86 with breakpoints at `03AB`, `1631:1C49` (inside 1BFE after `1314/1DF8`), `193B`, `1AE8:000C` and its return `0x1240E`; tracked fixture `fixtures/runtime/ai_round_game5_v2.json` (manifest required, FIXTURE OK) and comparator `tools/playtest/ai_diff.py` + `ai_replay.c` (negative control). Raw local capture `/mnt/data/opencode/live-capture4/`.
@@ -100,13 +100,13 @@ Investigated the residual slot16 2-byte path diff in capture v2. Root cause was 
 - **C implementation (v25):** `BattleTileMap` gains `raw[0x3000]` + `raw_len`; `battle_map_rebuild_1314` + `battle_map_13d9` in `battle.c`; called in `battle_los_1bfe` before `battle_map_update_base`/E48E; copies `raw[7AD..FAD]` to `props` (open-map raw_len=0 no-op). `v25_map_window` selftest (direct-copy synthetic grid + no-op default). Fixture `ai_round_game5_v2.json` now stores full `map.segment_hex` (base 1DE9 0x3000) and manifest sha/size updated; `ai_diff.py`/`ai_replay.c` load raw segment; `ai_diff` output now `plan paths OK`, only known-open `facing` animation stream; negative control still rejected.
 - **Targeted fresh live check:** GAME5 forced encounter `2 Mechs and 2 humans`: 2474 calls arg9 (slot17) and arg13 (slot21); 193B MP slot17=3 path 3×(0,-1), slot21=6; 3 03AB enemy plans (12/13/17/21) + 1AE8 stop captured locally (`/tmp/opencode/dbg5*`; not a tracked fixture). Confirms 2474 record/MP behavior for enemy infantry; runtime env stopped/cleaned.
 - Gates: clean make, `--selftest` 10 OK (v24/v25), `combat_diff.py` 209/209, `verify_fixture.py` FIXTURE OK (v2 sha `2bc33fa2…`), `ai_diff.py` AI DIFF OK (1 known-open facing note) + negative control.
-- **Open:** 1AE8 facing animation stream (`396C->3920` via 0800:1732); post-round `[09ED]=0xc8`; 16AB presentation; no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual redraw.
+- **Open:** 1AE8 facing animation stream (`396C->3920` via 0800:1732); post-round `[09ED]=0xc8`; 16AB presentation; residual no-target wrap extension; enemy ammo C363 (closed v27); 0C63 enemy-group quirk; manual redraw.
 
 **Session 2026-12-18 pass 14m (1AE8 facing animation stream ported, v26 — final capture-v2 delta closed):**
 Captured live facing animation data at GAME5 map (`/tmp/opencode/facing_live/`): table `0x3858:0x25A` = 16 far pointers to segment `0x2965` offsets `0x270+8*i`; stream block 128 B (`0x270..0x2EF`) is **static EXE data at file `0x2B4F0`** (verified byte-identical); step-direction table at `0x3858:2ED1` is 11-byte centered table at file `0x3D07C` (`07 00 01 00 06 00 02 00 05 04 03` = dirs N=0..NW=7 for signed index dy*4+dx). `0800:1732` stream ops: `FD <val>` writes `396C[slot]=val` (C `weapon_map`), `FE <N>` rewinds pointer by N (`FF` backs up one, `0x80..0xFC` skipped), non-negative returns as frame byte -> `409A`. 1AE8 accepted nonzero move: dir = table2ED1[dy*4+dx]; if `396C!=dir`, select stream idx dir (mech 0-3/12-15) or dir+8 (inf 4-11/16-23), load pointer; call 1732; store AL to 409A; copy `396C` to `3920[slot]`. Also corrected capture fixture semantics: 3920 facing array is 24 bytes; 396C side-channel 24 bytes at +0x4C; other captured bytes after 0x3938 are unrelated globals (e.g., 395C changed by battle) — comparator now loads/compares only 24-byte facing + 24-byte weapon_map.
 - **C v26:** `battle_facing_streams[16][8]`, `battle_anim_1732`, `battle_step_direction`, per-unit `BattleUnit.anim_ptr`; executor movement accepted block performs dir compare/pointer/1732/409A/facing update; v26 selftest (1732 cycle + two-step SE move frames 5->6, facing/396C=3). Fixture/manifest anchors `FACING_STREAMS_16x8` (file 0x2B4F0 len0x80) and `TABLE_2ED1_STEPDIR` (file 0x3D07C len11) added; fixture `ai_round_game5_v2.json` update sha `04d9c51f…`, size 52989.
 - **ai_diff result:** **AI DIFF OK (plan+round match; 0 known-open notes)** — plan orders/target/paths 576/576/facing/flags/map base, round x/y/st/orders/target/paths/flags/RNG 690d0b->788596/unitrec/story armor/facing 3920/weapon_map 396C all OK; negative control rejects perturbed orders. Gates: clean make (0 warnings), `--selftest` 10 OK (v24/v25/v26), `combat_diff.py` 209/209, `verify_fixture.py` FIXTURE OK (new anchors).
-- **Open:** post-round `[09ED]=0xc8` presentation/refresh; 16AB presentation; no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual redraw.
+- **Open:** post-round `[09ED]=0xc8` presentation/refresh; 16AB presentation; residual no-target wrap extension; 0C63 enemy-group quirk; manual redraw.
 
 **Session 2026-12-18 (backlog audit adjudicated — save size + parser bug verified):** all six
 shipped save files are **3913 bytes = 0x0F49** (byte-checked; not 4096). `GAME5` ==
@@ -132,6 +132,31 @@ default-walk pin, not menu=1/No); INSTRUCT perturbation diverges. Gates green
 (clean make, selftest 10 OK, combat_diff 209/209, ai_diff 0 known-open,
 FIXTURE OK).
 
+**Session 2026-12-18 (Wave2 B: ammo C363 alias + 03AB no-target slot 0x17 + 193B cross-row + ai_diff cleanup; commit c22699d):**
+- **Enemy ammo alias verified statically:** `1AE8:0239-0297` player operand `add ax,0xC74B`
+  at file `0x164CE` (`05 4B C7`), enemy `add ax,0xC363` at file `0x16500` (`05 63 C3`);
+  `0xC363 = 0xC74B − 8·0x7D`, so enemy slots 12-15 map to story slots 4-7 at `+0x27+stage`.
+  C behavior already matched staged `ammo_stage[]`; selftest `v27_ammo_alias`. Struct-layout
+  offset conflict (`+0x27..+0x32` vs actuators/crit band) remains open in §19.
+- **03AB no-target slot 0x17 edge implemented (v28):** verified bytes file `0x11B8E`
+  (`bp-22=4`), `0x11BB1` (`bp-12=0x17`), `0x11C89` (`cmp word [bp-2],0x00FF` bytes
+  `83 7E FE FF`). No target keeps target slot 0x17, LoS/plan read slot 0x17 coords while
+  bp-2/bp-4 destination sentinel stays 0xFFFF; branch score==0/los==0 writes `{mode,FF,7F,7F}`;
+  otherwise 07EB steps `0x7FFF−score` (via shared packed `battle_coord_step`) toward sentinel;
+  target rows write 0x17. Selftest `v28_notarget_edge`; v16 updated. Residual: exotic wrap
+  extension when `bp-2==0x00FF` (C bounds scan to 2 phases).
+- **193B cross-row edges modeled (v29):** verified file `0x15166` order base `0x30*slot`
+  with unbounded running offset (12-entry non-FF row reads next slot row) and file `0x152BF`
+  path write `26 88 87 B4 40` with unbounded bp-12 (step 13 overwrites next slot path row).
+  C models cross-row inside contiguous `order_queue[24][12][4]`/`path_steps[24][24]`, guards
+  at array end (original touches following runtime globals; layout differs). Selftest
+  `v29_193b_edges`.
+- **ai_diff cleanup:** removed dead `round facing(live, known-open)` branch; expected
+  `shots/kills/rng` summary derived from fixture JSON (`post.rng_hex`, alive→dead delta from
+  `st_hex`, `post.shots`/`round.shots`/note `fired N shots`) instead of hard-coded literal;
+  negative control still rejected. Gates: clean make 0 warnings, selftest 10 OK (v16–v29),
+  combat_diff 209/209, ai_diff AI DIFF OK 0 known-open, FIXTURE OK.
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
@@ -144,7 +169,7 @@ FIXTURE OK).
   `battle_run_round_ai`, `battle_run_round_manual`, `battle_run_round_exec` sharing
   `battle_run_round_exec_core`); `03AB` destination/melee `097C`/D333/D331 done in v21–v23.
   **Open residual:** executor approximations in `combat-system.md` §3.9 (post-round `09ED`,
-  no-target wrap edge, `16AB` presentation, enemy ammo C363, manual redraw).
+  residual no-target wrap extension, `16AB` presentation, manual redraw).
 - **A6 kill cleanup** — ported (`battle_kill_cleanup`, `v14_kill_cleanup`, spec
   [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
   (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
