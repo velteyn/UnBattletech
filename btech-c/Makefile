@@ -18,7 +18,10 @@ run: $(BIN)
 selftest: $(BIN)
 	./$(BIN) --selftest
 
+fixture:
+	python3 ../tools/verify_fixture.py
+
 clean:
 	rm -rf $(OBJDIR)
 
-.PHONY: all run selftest clean
+.PHONY: all run selftest fixture clean

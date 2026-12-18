@@ -315,7 +315,7 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
 - **Target selection (slot-class paired):** `03AB` scans only the opposing class:
   party mechs (0-3) → slots 12-15; party infantry (4-11) → 16-23; enemy mechs (12-15) →
   0-3; enemy infantry (16-23) → 4-11. It skips slots whose `[0x406A]` word is 0 and picks
-  the nearest by `1631:0BB5` octile distance `max(|dx|,|dy|) + min(|dx|,|dy|)/2` (strict `<`,
+  the nearest by `1631:0BB5` distance `(max(|dx|,|dy|) >> 1) + min(|dx|,|dy|)` (strict `<`,
   first wins ties). It does **not** scan story properties `0x33..0x55` for target choice;
   that 35-byte crit-band loop is the equipped-weapon entry scan (`0x10..0x20` = weapon
   index+1) used to choose the shortest-band weapon score (`05FC`) and by `10A2`. Exclusions
@@ -365,7 +365,7 @@ boundary/arena exit (`[bp-0x38]==2`, needs `3772≠0`) → `13E2` displays the *
 **Enemy rout — two infantry paths** (`fn183B_000A`, `0D0E–0EF6`; field battles only:
 `[bp+6]==0`, `es:[374C]` armed — set in `03AB` for units `≥0x10`, consumed at `0DB7`):
 - **Straggler rout** (`0DB7–0E83`): for each alive infantry slot `0x10–0x17`, distance =
-  `1631:0BB5` (Chebyshev-ish `max(|dx|,|dy|)+min/2` on unpacked nibble coords, cursor→target
+  `1631:0BB5` (`(max(|dx|,|dy|)>>1)+min(|dx|,|dy|)` on unpacked coords; NOT max+min/2; cursor→target
   from stage-0 cell `[55DA]:0xC·slot+0x3800`); **distance > `0x19` (25) ⇒ slot killed**
   (`406A=0`, coords `0xFFFF`), `[bp-0x40]=1` → `0x38BC`
   `Some of the enemy humans have fled!` (`0E89`). Caveat: a `0xFF` stage-0 cell reads garbage
@@ -458,7 +458,8 @@ After 12 passes: `1631:0C63(&[bp-78h])` heat dissipation once.
 `C748/C749` both bit3 then weapon 0x20 else weapon 0x80 + cell `0xB` set `0xFF`; other stages
 `10A2(mapped slot, stage)` → `[bp-48]` (mapped slot = slot<4 ? slot : slot-8; `0xFF` → cell
 `0xFF`, next stage). `weapon & 0x80` → skip stage. Dead target (`406A[target*2]==0`) → cell
-`0xFF`, next. `1631:0F24(weapon,target)` returns band/result; `>=3` → skip. `0971` direction →
+`0xFF`, next. `1631:0F24(target_slot, weapon_idx)` returns range band (0 short / 1 medium /
+2 long / 3 out of range; not threat class); `>=3` → skip. `0971` direction →
 `[bp-58]`; restore cursor via `17BB`; `1631:1BFE` LoS == 0 → skip. Target class 4-11/≥16 →
 Path A (`091D`), else Path B (`0758`) firing resolution. On completion calls `12C7`
 presentation, sets stage cell `|=0x80`, sets `[bp-42]=0xC` (exit stage loop), clears
@@ -494,7 +495,7 @@ kick/skip, `combat_active` guard, and heat once. Remaining helpers in flight: `1
 restores slot before writes. Candidate ranges: party mech 0-3→12-15; party infantry 4-11→
 16-23; enemy mech 12-15→0-3; enemy infantry 16-23→4-11. Distance `0BB5(cand x,cand y)` is
 measured from cursor `A44B/A44D` (which `03AB` first centers on the attacker via `17BB`) as
-octile max+min/2; strict `<` → first wins ties. Per-candidate exclusions: inactive `406A==0`;
+`(max(|dx|,|dy|)>>1)+min(|dx|,|dy|)` (NOT max+min/2); strict `<` → first wins ties. Per-candidate exclusions: inactive `406A==0`;
 `E48E!=0 && cand==0x0D`; enemy attacker only `D333!=0 && (s8)D331+4==cand`.
 **No-target edge:** initial `bp-2/bp-4=0xFFFF`, `bp-12=0x17`; wrap check is word compare
 `bp-2 == 0x00FF` (not FFFF), so normally false and `bp-12` stays 0x17; then LoS/plan run
@@ -539,6 +540,47 @@ reads heat `[5598]:[slot+0x6E]` for slot<0xC else `[slot+0x66]`; if ≥0x1E sign
 bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 preserved) iff
 `story[+0x27+stage]!=0` else 0xFF. `1BFE` uses external 0971, tables/DS bases, `1314`/`1DF8`
 effects open.
+
+##### §3.8 Executor helper predicates (`16AB`, `0F24`, `0006`, MP budgets, 193B edges) verified 2026-12-18
+
+- **`1631:16AB(slot, dx, dy, flag)`** — movement-step blocker, NOT a target selector. `dx`/`dy`
+  args are dead (never read). Returns `1` if any non-self unit occupies or is adjacent to the
+  cursor (infantry path scans slots 4-11/16-23; mech slots 0-3/12-15 use `191B` + packed X/Y
+  same-Y distance <2/3 etc); returns `0` when clear. `flag!=0` enables the attack branch:
+  clears `406A`, `C623`, `C614=FF`, `D55E`, sets `409A=0x7E`, prints name/text, and sets
+  `014A=0` for record <2. No `393C`/`3994` writes; unit positions only read; cursor temp
+  write/restore. `1AE8:1037` treats return 0 as accepted movement.
+- **`1631:0F24(target_slot, weapon_idx)`** — **range band** (not threat class): reads target
+  X/Y (4004/4036), for mech-class target (`<4` or `0xC..0xF`) if `0BB5(ux,uy)>3` nudges local
+  x ±1 toward cursor and y −2 with packed carry fixes; `dist=0BB5(ux,uy)`; `band=3`, if
+  `weapon[2EE7] > dist` → 2; `M=weapon[2EE6]&0x1F`, `S=weapon[2EE6]>>5`, multiply both by 3
+  unless `weapon[2EE4]&0x80` or weapon==0x20; if dist<M →1, if dist<S →0. Returns 0 short /
+  1 medium / 2 long / 3 out-of-range; `1AE8` skips if >=3. Inputs: target pos, cursor, weapon
+  record only (no 0x3800/2D1A).
+- **`1631:0006(slot, tgt_x, tgt_y, cur_x, cur_y, anim)`** — one step chooser. Optional facing
+  animation (`[315A]`/`[315C]`), reads facing `3920[slot&0x7F]`; selects direction via `0971`
+  with turn-lerp (`diff&7<5` → +1 else −1); loops k=7..0 over direction table `310A`, computes
+  candidate X/Y from tables `311A/312A` + carry fixes `313A/314A`, tile index
+  `(ty>>1)*0x18 + ((tx-0x0D)>>1)` with parity adjustments; rejects blocked tile
+  `7AD < 0150`; for mechs rechecks parity-adjusted neighbor; if `slot<0x80` temporarily sets
+  cursor (`A44B/A44D`) and calls `16AB(slot,dx,dy,0)`; blocked and at target sets `[558C]:0D57E=1`;
+  on success stores candidate into `E486/E488`, facing `3920`, and advances
+  `[557C]:458E = dx`, `[557A]:4590 = dy` (read via `[561C]/[561E]`). No return contract (AX
+  happens to be dy); no map-extent bounds check.
+- **`183B:22BC(slot, mode)`** — mech MP: clears `4592`/`377C`; base `C755[0x7D*slot]`; mode 2
+  (Jump) uses `C756`; else actuator bytes `C748/C749`: neither bit8 → mp=1 + flag, not both →
+  mp>>=1 + bit0; per clear bits 4/2/1 subtract 1 each with floor 1 while flag; subtract
+  `heat[slot+6E]/5` (store in `4592`); mode1 adds 50% + bit0; heat==0x1E → 0; clamp ≥0; no
+  upper clamp. Mode 0=Walk,1=Run,2=Jump.
+- **`183B:2474(slot)`** — infantry MP: base 6; if `slot>=0xC` flat 6 (then clamp 8); else
+  subtract 4, `mp=(3*C616[slot*0x11])>>2`, floor 3, halve if `C621[slot*0x11]>1`, cap 8.
+  No `-8` slot mapping; slots≥0xC never indexed into record.
+- **`183B:193B` edges:** **no 0x30 bound** on order-row scan (exits via FF mode count or MP<=0;
+  a 12-entry non-FF row + MP>12 reads next slot's row); accepted-step write to `40B4` at
+  `slot*0x18+offset` is also unbounded (step 13 overwrites next slot's row); `[3920]` is loaded
+  at entry and written back at exit on non-FF finish, potentially clobbering `0006`'s facing
+  update if `[55E4]` aliases `[5578]` (runtime alias unresolved). 193B does not initialize
+  `[561A]:3770`; callers run 22BC/2474 immediately before it. `[3994]`/`[3920]` semantics open.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 

@@ -928,10 +928,11 @@ Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 
   encounter-position generator); returns nonzero iff an active extended slot `12–23` exists.
 - **Messages/presentation:** `0FAE:1DAB(ptr)` checks `DS:[2E38]!=0` then `1E56:03F5(ptr)`
   (the windowed control-text formatter). `0FAE:03AB` clears the `0x30`-byte order row at
-  `32C6`, computes budget (`22BC`/`2474`), scans nearest target (`0BB5` octile distance
-  `max+min/2`, `0F24` threat class 0–3), writes direction/packed cursor coords to
-  `32C6..C9`, calls `193B`, optionally `1774(slot,1)`; `0FAE:16AB` target selector scans
-  slots 4..0x0C; `0FAE:1057` prints message in window 4 + waits key `0259`; `0FAE:1FDF`
+  `32C6`, computes budget (`22BC`/`2474`), scans nearest target (`0BB5` distance
+  `(max(|dx|,|dy|)>>1)+min(|dx|,|dy|)`, strict `<`), `0F24` range band 0 short/1 medium/2 long/3 out,
+  writes direction/packed cursor coords to `32C6..C9`, calls `193B`, optionally `1774(slot,1)`;
+  `0FAE:16AB` is the movement-step occupancy/adjacency blocker (returns 1 blocked; flag1 may kill
+  blockers), not a target selector; `0FAE:1057` prints message in window 4 + waits key `0259`; `0FAE:1FDF`
   prints window 3 message; `0FAE:1EA2` facing lookup; `0FAE:1F09` centers camera;
   `0FAE:1F73` sprite blit (`28EB` for non-adapter-2, `0377` for adapter 2).
 - **Post-fire presentation (`1AE8:12C7`/`1E46`):** `12C7` draws unit→target line via
