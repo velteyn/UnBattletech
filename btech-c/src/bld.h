@@ -72,6 +72,16 @@ typedef struct {
     char seg[BLD_TEXT_CAP];
     size_t seg_len;
     u8 mode;                /* current narrative mode (BldMode) */
+    /* Resumable replay state (bld_run_yield / bld_resume). bld_run resets
+     * these and never yields; it leaves them at their final values.
+     * ip = current absolute bytecode position (offset from BLD_BASE). */
+    unsigned ip;
+    u8 input_pending;       /* F6/F9 reached, callback not yet consumed */
+    u8 halt_pending;        /* FF flushed/traced; next resume returns HALT_FF */
+    u8 resumable_active;    /* between bld_run_yield and terminal status */
+    u8 yield_op;            /* opcode byte that caused the last yield */
+    size_t yield_text_off;  /* slice in text appended by the last text yield */
+    size_t yield_text_len;  /* flushed segment + '\n' (0 on input yield) */
 } BldState;
 
 /* Narrative modes (game-domain markers; recorded as MODE switches).
@@ -94,11 +104,21 @@ typedef enum {
     BLD_ERR_OOB = 4,        /* absolute jump target outside the image */
     BLD_ERR_STEPS = 5,      /* step cap hit (infinite-loop guard) */
     BLD_ERR_OVERFLOW = 6,   /* text/trace buffer full */
-    BLD_HALT_LOOP = 7       /* revisited an interactive site (F9/F6) with an
+    BLD_HALT_LOOP = 7,      /* revisited an interactive site (F9/F6) with an
                              * identical machine snapshot under deterministic
                              * staged inputs: the original would be waiting
                              * for a keypress that never comes (documented
                              * open exit, not a failure) */
+    BLD_YIELD_TEXT = 8,     /* resumable replay flushed a text segment:
+                             * text[yield_text_off .. +yield_text_len) is the
+                             * flushed segment plus its trailing '\n' (same
+                             * bytes one-shot appends to text); ip is already
+                             * past F2/FB/FC/F5/FF (FF has halt_pending set,
+                             * so the next bld_resume returns BLD_HALT_FF).
+                             * F5 already recorded its OP/HOOK trace lines. */
+    BLD_YIELD_INPUT = 9     /* resumable replay reached F6/F9 at ip before
+                             * consuming the callback; trace is unchanged and
+                             * the callback runs on the next bld_resume. */
 } BldStatus;
 
 /* Loader decrypt, in place from BLD_BASE (bound BLD_CRYPT_LEN, clamped).
@@ -125,6 +145,21 @@ void bld_state_reset(BldState *st);
  * bounds-checked (OOB -> BLD_ERR_OOB); step_cap <= 0 means no cap.
  * Original: fn0FDC_01C0. */
 BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap);
+
+/* HARNESS resumable replay (same decrypted image / BldState layout):
+ * bld_run_yield starts from ip=0 like bld_run (resets ip, mode, seg_len,
+ * pending flags and the interactive-loop guard; leaves text/trace/state
+ * append semantics to the caller, who should start from bld_state_reset),
+ * then runs until the next yield or terminal status. bld_resume continues an
+ * active session from st->ip; it returns BLD_ERR_NULL if no session is
+ * active. step_cap is per-call, <=0 means no cap; hitting it is the same
+ * terminal BLD_ERR_STEPS as one-shot. Concatenating every
+ * text[yield_text_off .. yield_text_off + yield_text_len) in yield order
+ * equals the one-shot text stream, and the accumulated trace is byte-identical
+ * to one-shot for the same staged inputs. */
+BldStatus bld_run_yield(const u8 *img, size_t len, BldState *st,
+                        int step_cap);
+BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
 
 /* HARNESS: FNV-1a/32 fingerprint (same construction as r2_fnv/s_fnv). */
 u32 bld_fnv(const u8 *d, size_t n);

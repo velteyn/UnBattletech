@@ -359,29 +359,29 @@ static int tr_op(BldState *st, unsigned ip, u8 op)
         tr_c(st, ' ') && tr_s(st, S_OPS[op - 0xE4u]);
 }
 
-BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
+/* Shared interpreter core. resumable=0 is the one-shot bld_run walk;
+ * resumable=1 enables yields at flush boundaries and interactive sites.
+ * The caller validates img/len and initializes/resets session fields. */
+static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
+                          int step_cap, int resumable)
 {
     unsigned end;   /* max valid _ip (== len - base) */
-    unsigned ip = 0;
+    unsigned ip = st->ip;
     int steps = 0;
-    if (!img || !st)
-        return BLD_ERR_NULL;
-    if (len <= (size_t)BLD_BASE) {
-        tr_err(st, "empty");
-        return BLD_ERR_TRUNC;
-    }
     end = (unsigned)(len - (size_t)BLD_BASE);
-    st->seg_len = 0;
-    st->mode = (u8)BLD_MODE_THIRD;
-    loop_reset();
 
     for (;;) {
         u8 b;
+        if (resumable && st->halt_pending) {
+            st->halt_pending = 0;
+            return BLD_HALT_FF;
+        }
         if (step_cap > 0 && steps >= step_cap) {
             tr_err(st, "steps");
             return BLD_ERR_STEPS;
         }
         steps++;
+        st->ip = ip;
         if (ip >= end) {
             if (!tr_s(st, "HALT END\n"))
                 return BLD_ERR_OVERFLOW;
@@ -710,9 +710,20 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
             break;
         }
         case 0xF2u: { /* ROOM_DESCRIPTION: render (flush) accumulated text. */
-            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+            size_t old_text;
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            old_text = st->text_len;
+            if (!flush_seg(st))
                 return BLD_ERR_OVERFLOW;
             ip += 1u;
+            if (resumable) {
+                st->ip = ip;
+                st->yield_op = b;
+                st->yield_text_off = old_text;
+                st->yield_text_len = st->text_len - old_text;
+                return BLD_YIELD_TEXT;
+            }
             break;
         }
         case 0xF3u: { /* SHOP_INTERACTION: WORD at base+ip+2+(s8)state*2. */
@@ -761,27 +772,52 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
         }
         case 0xF5u: { /* SHOP_DISPATCH: record case, continue (NEXT order). */
             u8 c;
+            size_t old_text;
             if (!have(len, ip, 2u)) {
                 tr_err(st, "f5-trunc");
                 return BLD_ERR_TRUNC;
             }
             c = rd8(img, ip + 1u);
+            old_text = st->text_len;
             if (!flush_seg(st) || !tr_op(st, ip, b) ||
                 !tr_s(st, " case=") || !tr_u8h(st, c) ||
                 !tr_c(st, '\n') || !tr_s(st, "HOOK F5 case=") ||
                 !tr_u8h(st, c) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             ip += 2u;
+            if (resumable) {
+                st->ip = ip;
+                st->yield_op = b;
+                st->yield_text_off = old_text;
+                st->yield_text_len = st->text_len - old_text;
+                return BLD_YIELD_TEXT;
+            }
             break;
         }
         case 0xF6u: { /* CHECK_CONDITION: Yes/No prompt; jump on Yes. */
             u16 tgt;
             int ans, taken;
-            if (loop_seen(ip, st)) {
-                if (!tr_s(st, "HALT LOOP at=") || !tr_u16h(st, (u16)ip) ||
-                    !tr_s(st, " op=F6\n"))
-                    return BLD_ERR_OVERFLOW;
-                return BLD_HALT_LOOP;
+            if (resumable && st->input_pending) {
+                st->input_pending = 0;   /* loop_seen already recorded */
+            } else {
+                if (loop_seen(ip, st)) {
+                    if (!tr_s(st, "HALT LOOP at=") ||
+                        !tr_u16h(st, (u16)ip) || !tr_s(st, " op=F6\n"))
+                        return BLD_ERR_OVERFLOW;
+                    return BLD_HALT_LOOP;
+                }
+                if (resumable) {
+                    if (!have(len, ip, 3u)) {
+                        tr_err(st, "f6-trunc");
+                        return BLD_ERR_TRUNC;
+                    }
+                    st->ip = ip;
+                    st->input_pending = 1;
+                    st->yield_op = b;
+                    st->yield_text_off = st->text_len;
+                    st->yield_text_len = 0;
+                    return BLD_YIELD_INPUT;
+                }
             }
             if (!have(len, ip, 3u)) {
                 tr_err(st, "f6-trunc");
@@ -854,11 +890,27 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
             int idx;
             s32 t;
             u16 tgt;
-            if (loop_seen(ip, st)) {
-                if (!tr_s(st, "HALT LOOP at=") || !tr_u16h(st, (u16)ip) ||
-                    !tr_s(st, " op=F9\n"))
-                    return BLD_ERR_OVERFLOW;
-                return BLD_HALT_LOOP;
+            if (resumable && st->input_pending) {
+                st->input_pending = 0;   /* loop_seen already recorded */
+            } else {
+                if (loop_seen(ip, st)) {
+                    if (!tr_s(st, "HALT LOOP at=") ||
+                        !tr_u16h(st, (u16)ip) || !tr_s(st, " op=F9\n"))
+                        return BLD_ERR_OVERFLOW;
+                    return BLD_HALT_LOOP;
+                }
+                if (resumable) {
+                    if (!have(len, ip, 2u)) {
+                        tr_err(st, "f9-trunc");
+                        return BLD_ERR_TRUNC;
+                    }
+                    st->ip = ip;
+                    st->input_pending = 1;
+                    st->yield_op = b;
+                    st->yield_text_off = st->text_len;
+                    st->yield_text_len = 0;
+                    return BLD_YIELD_INPUT;
+                }
             }
             if (!have(len, ip, 2u)) {
                 tr_err(st, "f9-trunc");
@@ -903,15 +955,37 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
             break;
         }
         case 0xFBu: { /* ADVANCE_INPUT: flush, continue (no wait headless). */
-            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+            size_t old_text;
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            old_text = st->text_len;
+            if (!flush_seg(st))
                 return BLD_ERR_OVERFLOW;
             ip += 1u;
+            if (resumable) {
+                st->ip = ip;
+                st->yield_op = b;
+                st->yield_text_off = old_text;
+                st->yield_text_len = st->text_len - old_text;
+                return BLD_YIELD_TEXT;
+            }
             break;
         }
         case 0xFCu: { /* RENDER_TEXT: flush accumulated text. */
-            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+            size_t old_text;
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            old_text = st->text_len;
+            if (!flush_seg(st))
                 return BLD_ERR_OVERFLOW;
             ip += 1u;
+            if (resumable) {
+                st->ip = ip;
+                st->yield_op = b;
+                st->yield_text_off = old_text;
+                st->yield_text_len = st->text_len - old_text;
+                return BLD_YIELD_TEXT;
+            }
             break;
         }
         case 0xFDu: { /* SET_FONT2: no-op. */
@@ -934,10 +1008,23 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
             break;
         }
         case 0xFFu: { /* STOP_INTERPRETER: flush, halt normally. */
-            if (!tr_op(st, ip, b) || !tr_c(st, '\n') || !flush_seg(st))
+            size_t old_text;
+            if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
+                return BLD_ERR_OVERFLOW;
+            old_text = st->text_len;
+            if (!flush_seg(st))
                 return BLD_ERR_OVERFLOW;
             if (!tr_s(st, "HALT FF\n"))
                 return BLD_ERR_OVERFLOW;
+            ip += 1u;
+            st->ip = ip;
+            if (resumable) {
+                st->halt_pending = 1;
+                st->yield_op = b;
+                st->yield_text_off = old_text;
+                st->yield_text_len = st->text_len - old_text;
+                return BLD_YIELD_TEXT;
+            }
             return BLD_HALT_FF;
         }
         default:
@@ -945,4 +1032,68 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
             return BLD_ERR_TRUNC;
         }
     }
+}
+
+static BldStatus res_finish(BldState *st, BldStatus s)
+{
+    if (s != BLD_YIELD_TEXT && s != BLD_YIELD_INPUT)
+        st->resumable_active = 0;
+    return s;
+}
+
+BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
+{
+    if (!img || !st)
+        return BLD_ERR_NULL;
+    if (len <= (size_t)BLD_BASE) {
+        tr_err(st, "empty");
+        return BLD_ERR_TRUNC;
+    }
+    st->ip = 0;
+    st->seg_len = 0;
+    st->mode = (u8)BLD_MODE_THIRD;
+    st->input_pending = 0;
+    st->halt_pending = 0;
+    st->resumable_active = 0;
+    st->yield_op = 0;
+    st->yield_text_off = st->text_len;
+    st->yield_text_len = 0;
+    loop_reset();
+    return bld_exec(img, len, st, step_cap, 0);
+}
+
+BldStatus bld_run_yield(const u8 *img, size_t len, BldState *st,
+                        int step_cap)
+{
+    if (!img || !st)
+        return BLD_ERR_NULL;
+    if (len <= (size_t)BLD_BASE) {
+        tr_err(st, "empty");
+        return BLD_ERR_TRUNC;
+    }
+    st->ip = 0;
+    st->seg_len = 0;
+    st->mode = (u8)BLD_MODE_THIRD;
+    st->input_pending = 0;
+    st->halt_pending = 0;
+    st->resumable_active = 1;
+    st->yield_op = 0;
+    st->yield_text_off = st->text_len;
+    st->yield_text_len = 0;
+    loop_reset();
+    return res_finish(st, bld_exec(img, len, st, step_cap, 1));
+}
+
+BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap)
+{
+    if (!img || !st)
+        return BLD_ERR_NULL;
+    if (!st->resumable_active)
+        return BLD_ERR_NULL;
+    if (len <= (size_t)BLD_BASE) {
+        tr_err(st, "empty");
+        st->resumable_active = 0;
+        return BLD_ERR_TRUNC;
+    }
+    return res_finish(st, bld_exec(img, len, st, step_cap, 1));
 }

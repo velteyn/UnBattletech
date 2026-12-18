@@ -1578,6 +1578,8 @@ static const char *bld_stname(BldStatus s)
     case BLD_ERR_STEPS: return "ERR_STEPS";
     case BLD_ERR_OVERFLOW: return "ERR_OVERFLOW";
     case BLD_HALT_LOOP: return "HALT_LOOP";
+    case BLD_YIELD_TEXT: return "YIELD_TEXT";
+    case BLD_YIELD_INPUT: return "YIELD_INPUT";
     }
     return "?";
 }
@@ -1593,6 +1595,65 @@ static int bld_answer_no(void *ctx)
 {
     (void)ctx;
     return 0;
+}
+
+/* HARNESS counting twins: prove F6/F9 callbacks are not consumed on the
+ * BLD_YIELD_INPUT return, only on the following bld_resume. */
+typedef struct {
+    int menu_calls;
+    int yesno_calls;
+} BldCbCounts;
+
+static int bld_menu_1_count(void *ctx, u8 menu_id)
+{
+    BldCbCounts *c = (BldCbCounts *)ctx;
+    (void)menu_id;
+    c->menu_calls++;
+    return 1;
+}
+
+static int bld_answer_no_count(void *ctx)
+{
+    BldCbCounts *c = (BldCbCounts *)ctx;
+    c->yesno_calls++;
+    return 0;
+}
+
+static BldState bld_res_st;
+static char bld_yieldbuf[BLD_TEXT_CAP];
+
+/* HARNESS: drive a resumable replay to a terminal status, collecting every
+ * yielded text slice in order. Returns the terminal status. */
+static BldStatus bld_resume_walk(const u8 *img, size_t len, BldState *st,
+                                 int step_cap, char *yielded,
+                                 size_t *yielded_len, int *yield_count)
+{
+    BldStatus s;
+    int guard = 0;
+    *yielded_len = 0;
+    if (yield_count)
+        *yield_count = 0;
+    s = bld_run_yield(img, len, st, step_cap);
+    while (s == BLD_YIELD_TEXT || s == BLD_YIELD_INPUT) {
+        if (guard++ >= 100000)
+            return BLD_ERR_STEPS;
+        if (s == BLD_YIELD_TEXT) {
+            size_t off = st->yield_text_off;
+            size_t n = st->yield_text_len;
+            if (off > st->text_len || n > st->text_len - off ||
+                *yielded_len + n > BLD_TEXT_CAP)
+                return BLD_ERR_OVERFLOW;
+            if (n > 0)
+                memcpy(yielded + *yielded_len, st->text + off, n);
+            *yielded_len += n;
+        } else if (st->yield_text_len != 0) {
+            return BLD_ERR_OVERFLOW;
+        }
+        if (yield_count)
+            (*yield_count)++;
+        s = bld_resume(img, len, st, step_cap);
+    }
+    return s;
 }
 
 /* HARNESS: bounded substring search inside a byte buffer. */
@@ -1740,6 +1801,86 @@ static int selftest_bld(void)
         }
     }
 
+    /* Resumable equivalence: BARRACKS (linear text + F2/FB/FD/FC/FF).
+     * Decrypt once, then run one-shot and both resumed walks on the same
+     * DECRYPTED image (never decrypt twice). */
+    n = bld_load("BARRACKS");
+    if (check(n != 0, "bld: resume load")) return 1;
+    bld_decrypt(bld_filebuf, n);
+    bld_state_reset(&bld_st);
+    if (check(bld_run(bld_filebuf, n, &bld_st, 100000) == BLD_HALT_FF,
+              "bld: resume base halt")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) ==
+              0x64233b9au, "bld: resume base text fnv")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) ==
+              0xbed6fbc6u, "bld: resume base trace fnv")) return 1;
+    {
+        int pass;
+        static const int CAPS[2] = { 100000, 4096 };
+        for (pass = 0; pass < 2; pass++) {
+            BldStatus s;
+            size_t ylen;
+            int nyields = 0;
+            bld_state_reset(&bld_res_st);
+            if (check(bld_resume(bld_filebuf, n, &bld_res_st, CAPS[pass]) ==
+                      BLD_ERR_NULL, "bld: resume inactive guard")) return 1;
+            s = bld_resume_walk(bld_filebuf, n, &bld_res_st, CAPS[pass],
+                                bld_yieldbuf, &ylen, &nyields);
+            if (check(s == BLD_HALT_FF, "bld: resume halt")) {
+                fprintf(stderr,
+                        "selftest: bld: BARRACKS resumed cap %d got %s\n",
+                        CAPS[pass], bld_stname(s));
+                return 1;
+            }
+            if (check(nyields > 0, "bld: resume yielded")) return 1;
+            if (check(ylen == bld_res_st.text_len &&
+                      memcmp(bld_yieldbuf, bld_res_st.text, ylen) == 0,
+                      "bld: resume yielded concat == text")) return 1;
+            if (check(ylen == bld_st.text_len &&
+                      memcmp(bld_yieldbuf, bld_st.text, ylen) == 0,
+                      "bld: resume text == one-shot")) return 1;
+            if (check(bld_fnv((const u8 *)bld_yieldbuf, ylen) ==
+                      0x64233b9au, "bld: resume text fnv")) return 1;
+            if (check(bld_res_st.trace_len == bld_st.trace_len &&
+                      memcmp(bld_res_st.trace, bld_st.trace,
+                             bld_st.trace_len) == 0,
+                      "bld: resume trace bytes == one-shot")) return 1;
+            if (check(bld_fnv((const u8 *)bld_res_st.trace,
+                              bld_res_st.trace_len) == 0xbed6fbc6u,
+                      "bld: resume trace fnv")) return 1;
+            if (check(bld_trace_has(&bld_res_st, "HALT FF"),
+                      "bld: resume HALT FF trace")) return 1;
+        }
+    }
+
+    /* HARNESS phase_bld page path: unstaged is a no-op; staged BARRACKS
+     * advances one resume page per phase_bld call to the same output. */
+    loop_unstage_bld();
+    phase_bld();
+    if (check(!loop_bld_active() && loop_bld_state() == NULL,
+              "bld: phase_bld unstaged noop")) return 1;
+    if (check(loop_stage_bld(bld_filebuf, n, 100000) == 1,
+              "bld: phase_bld stage")) return 1;
+    {
+        int frames = 0;
+        while (loop_bld_active() && frames < 100000) {
+            phase_bld();
+            frames++;
+        }
+        if (check(!loop_bld_active(), "bld: phase_bld terminal")) return 1;
+        if (check(loop_bld_status() == BLD_HALT_FF,
+                  "bld: phase_bld halt ff")) return 1;
+        {
+            const BldState *ps = loop_bld_state();
+            if (check(ps != NULL, "bld: phase_bld state")) return 1;
+            if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                      0x64233b9au, "bld: phase_bld text fnv")) return 1;
+            if (check(bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                      0xbed6fbc6u, "bld: phase_bld trace fnv")) return 1;
+        }
+    }
+    loop_unstage_bld();
+
     /* Double-map regression: COMSTAR's walked text must read as the clean
      * English the live screenshots show ("equipment", "Talk to others" —
      * the latter carries word-internal 0x6B 'k', which the old table
@@ -1786,6 +1927,36 @@ static int selftest_bld(void)
     if (check(bld_trace_has(&bld_st, "`odes onto it"),
               "bld: twin altered decode")) return 1;
 
+    /* Resumed twin on the same decrypted perturbed copy: both one-shot and
+     * resumed FNVs differ from the pinned originals and match each other. */
+    {
+        BldStatus s;
+        size_t ylen;
+        int nyields = 0;
+        bld_state_reset(&bld_res_st);
+        s = bld_resume_walk(bld_copybuf, n, &bld_res_st, 100000,
+                            bld_yieldbuf, &ylen, &nyields);
+        if (check(s == BLD_HALT_FF, "bld: twin resume halt")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.text,
+                          bld_res_st.text_len) != 0x6ed38f4cu &&
+                  bld_fnv((const u8 *)bld_res_st.trace,
+                          bld_res_st.trace_len) != 0xec7dd2b4u,
+                  "bld: twin resume fnvs change")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.text,
+                          bld_res_st.text_len) ==
+                  bld_fnv((const u8 *)bld_st.text, bld_st.text_len),
+                  "bld: twin resume text fnv == one-shot")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.trace,
+                          bld_res_st.trace_len) ==
+                  bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len),
+                  "bld: twin resume trace fnv == one-shot")) return 1;
+        if (check(ylen == bld_res_st.text_len &&
+                  memcmp(bld_yieldbuf, bld_res_st.text, ylen) == 0,
+                  "bld: twin resume yielded concat")) return 1;
+        if (check(bld_trace_has(&bld_res_st, "`odes onto it"),
+                  "bld: twin resume altered decode")) return 1;
+    }
+
     /* Perturbation twin B: stage menu index 1 + answer No on FROB.
      * The trace must diverge exactly at the first F9 (idx=1 reads past the
      * single-entry table) and take the No edge at the first F6. */
@@ -1803,6 +1974,120 @@ static int selftest_bld(void)
     if (check(bld_trace_has(&bld_st, "answer=0") &&
               bld_trace_has(&bld_st, "taken=0"),
               "bld: twinB No edge")) return 1;
+
+    /* Resumable FROB (menu=1/answer=No) on the same decrypted image:
+     * callbacks defer to bld_resume and the trace stays byte-equivalent. */
+    {
+        BldCbCounts counts;
+        BldStatus s;
+        size_t ylen = 0;
+        int saw_f9 = 0, saw_f6 = 0, guard = 0;
+        memset(&counts, 0, sizeof counts);
+        bld_state_reset(&bld_res_st);
+        bld_res_st.menu_cb = bld_menu_1_count;
+        bld_res_st.yesno_cb = bld_answer_no_count;
+        bld_res_st.cb_ctx = &counts;
+        s = bld_run_yield(bld_filebuf, n, &bld_res_st, 100000);
+        while (s == BLD_YIELD_TEXT || s == BLD_YIELD_INPUT) {
+            if (guard++ >= 100000) {
+                fprintf(stderr, "selftest: bld: FROB resume guard\n");
+                return 1;
+            }
+            if (s == BLD_YIELD_TEXT) {
+                size_t off = bld_res_st.yield_text_off;
+                size_t len2 = bld_res_st.yield_text_len;
+                if (check(off <= bld_res_st.text_len &&
+                          len2 <= bld_res_st.text_len - off &&
+                          ylen + len2 <= sizeof bld_yieldbuf,
+                          "bld: FROB yield slice")) return 1;
+                if (len2 > 0)
+                    memcpy(bld_yieldbuf + ylen, bld_res_st.text + off,
+                           len2);
+                ylen += len2;
+            } else {
+                if (check(bld_res_st.yield_text_len == 0,
+                          "bld: FROB input yield len0")) return 1;
+                if (bld_res_st.yield_op == 0xF9u) {
+                    if (check(bld_res_st.ip == 0x0217u,
+                              "bld: FROB F9 yield ip")) return 1;
+                    if (check(counts.menu_calls == saw_f9,
+                              "bld: FROB F9 callback deferred")) return 1;
+                    saw_f9++;
+                } else if (bld_res_st.yield_op == 0xF6u) {
+                    if (check(counts.yesno_calls == saw_f6,
+                              "bld: FROB F6 callback deferred")) return 1;
+                    saw_f6++;
+                } else {
+                    fprintf(stderr,
+                            "selftest: bld: FROB yield op %02x\n",
+                            bld_res_st.yield_op);
+                    return 1;
+                }
+            }
+            s = bld_resume(bld_filebuf, n, &bld_res_st, 100000);
+        }
+        /* FROB's menu=1/No walk revisits an interactive site with an
+         * identical snapshot, so both one-shot and resumable record the
+         * HALT_LOOP open exit. Its trace diverges from the default-walk
+         * FILES pin 0x1ae3e501 exactly as the existing twin-B test requires
+         * (actual menu=1/No trace FNV 0xedaf2107), and tracks one-shot
+         * byte-for-byte including the F9 idx=1 line. */
+        if (check(s == BLD_HALT_LOOP, "bld: FROB resume halt")) {
+            fprintf(stderr, "selftest: bld: FROB resumed got %s\n",
+                    bld_stname(s));
+            return 1;
+        }
+        if (check(saw_f9 == 1 && saw_f6 == 1,
+                  "bld: FROB input yields")) return 1;
+        if (check(counts.menu_calls == saw_f9 &&
+                  counts.yesno_calls == saw_f6,
+                  "bld: FROB callbacks consumed on resume")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.trace,
+                          bld_res_st.trace_len) == 0xedaf2107u,
+                  "bld: FROB resume twin trace fnv")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.trace,
+                          bld_res_st.trace_len) != 0x1ae3e501u,
+                  "bld: FROB resume diverges from default pin")) return 1;
+        if (check(bld_trace_has(&bld_res_st,
+                                "OP 0217 F9 menu=24 idx=1"),
+                  "bld: FROB resume F9 divergence")) return 1;
+        if (check(bld_trace_has(&bld_res_st, "answer=0") &&
+                  bld_trace_has(&bld_res_st, "taken=0"),
+                  "bld: FROB resume No edge")) return 1;
+        if (check(bld_res_st.text_len == bld_st.text_len &&
+                  memcmp(bld_res_st.text, bld_st.text,
+                         bld_st.text_len) == 0,
+                  "bld: FROB resume text == one-shot")) return 1;
+        if (check(bld_res_st.trace_len == bld_st.trace_len &&
+                  memcmp(bld_res_st.trace, bld_st.trace,
+                         bld_st.trace_len) == 0,
+                  "bld: FROB resume trace == one-shot")) return 1;
+        if (check(ylen == bld_res_st.text_len &&
+                  memcmp(bld_yieldbuf, bld_res_st.text, ylen) == 0,
+                  "bld: FROB resume yielded concat")) return 1;
+    }
+
+    /* FROB default walk (menu index 0 / Yes): resumable trace matches the
+     * FILES pin 0x1ae3e501 and the text pin 0x6303edee. */
+    {
+        BldStatus s;
+        size_t ylen;
+        int nyields = 0;
+        bld_state_reset(&bld_res_st);
+        s = bld_resume_walk(bld_filebuf, n, &bld_res_st, 100000,
+                            bld_yieldbuf, &ylen, &nyields);
+        if (check(s == BLD_HALT_FF, "bld: FROB default resume halt"))
+            return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.text,
+                          bld_res_st.text_len) == 0x6303edeeu,
+                  "bld: FROB default resume text fnv")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.trace,
+                          bld_res_st.trace_len) == 0x1ae3e501u,
+                  "bld: FROB default resume trace fnv")) return 1;
+        if (check(ylen == bld_res_st.text_len &&
+                  memcmp(bld_yieldbuf, bld_res_st.text, ylen) == 0,
+                  "bld: FROB default resume yielded concat")) return 1;
+    }
 
     /* Taken-path twin: stage state[0x10]=1 on ARENA so F7 jumps (taken=1
      * ->0127) instead of skipping; both FNVs must move. */
@@ -1848,6 +2133,33 @@ static int selftest_bld(void)
         bld_state_reset(&bld_st);
         s = bld_run(bld_filebuf, n, &bld_st, 10);
         if (check(s == BLD_ERR_STEPS, "bld: steps guard")) return 1;
+    }
+
+    /* Resumable edge guards: NULL image, inactive resume, and a per-call
+     * step cap that lands before any yield must match one-shot exactly. */
+    {
+        static u8 tiny2[BLD_BASE + 2];
+        BldStatus s1, s2;
+        bld_state_reset(&bld_res_st);
+        if (check(bld_run_yield(NULL, 0, &bld_res_st, 100) ==
+                  BLD_ERR_NULL, "bld: resume null guard")) return 1;
+        if (check(bld_resume(NULL, 0, &bld_res_st, 100) ==
+                  BLD_ERR_NULL, "bld: resume null img")) return 1;
+        memset(tiny2, 0, sizeof tiny2);
+        tiny2[BLD_BASE] = 'A';
+        tiny2[BLD_BASE + 1] = 0xF2u;
+        bld_state_reset(&bld_st);
+        s1 = bld_run(tiny2, sizeof tiny2, &bld_st, 1);
+        bld_state_reset(&bld_res_st);
+        s2 = bld_run_yield(tiny2, sizeof tiny2, &bld_res_st, 1);
+        if (check(s1 == BLD_ERR_STEPS && s2 == BLD_ERR_STEPS,
+                  "bld: resume step cap guard")) return 1;
+        if (check(bld_st.trace_len == bld_res_st.trace_len &&
+                  memcmp(bld_st.trace, bld_res_st.trace,
+                         bld_st.trace_len) == 0,
+                  "bld: resume step cap trace equal")) return 1;
+        if (check(bld_resume(tiny2, sizeof tiny2, &bld_res_st, 100) ==
+                  BLD_ERR_NULL, "bld: resume terminal inactive")) return 1;
     }
     return 0;
 }

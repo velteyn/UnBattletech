@@ -6,6 +6,7 @@
 
 #include "types.h"
 #include "battle.h"
+#include "bld.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -32,8 +33,28 @@ void phase_render(void);
 
 /* Building/story layer: dispatcher text + room continuation.
  * Original: fn1CD3_17C6, fn1E56_03F5, fn1E56_0388, fn0800_1A13/4DC7
- * (runs when w014A == 0 || w01A8 != 0). */
+ * (runs when w014A == 0 || w01A8 != 0).
+ * HARNESS-only slice: when a BLD session is staged (loop_stage_bld), each
+ * call advances the resumable interpreter to its next yield/terminal status
+ * (one page boundary per frame). No renderer/input bridge is invented: the
+ * staged session uses BldState default callbacks and the caller audits the
+ * yielded text/trace via loop_bld_state(). With nothing staged this is a
+ * no-op, so normal startup behavior is unchanged. */
 void phase_bld(void);
+
+/* HARNESS staging for phase_bld (not ported behavior): copy a DECRYPTED BLD
+ * image (caller decrypts once via bld_decrypt), reset a fresh BldState, and
+ * arm a resumable replay. step_cap is passed to bld_run_yield/bld_resume.
+ * Returns 1 when staged; NULL or len==0 clears the session (returns 0).
+ * len > 32768 is rejected (returns 0, prior session cleared). */
+int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap);
+void loop_unstage_bld(void);
+/* Audit after phase_bld calls: active while staged and not terminal;
+ * status is only meaningful after the first phase_bld call (BLD_ERR_NULL
+ * before that); state is NULL when unstaged. */
+int loop_bld_active(void);
+BldStatus loop_bld_status(void);
+const BldState *loop_bld_state(void);
 
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll

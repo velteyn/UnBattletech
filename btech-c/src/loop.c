@@ -217,9 +217,75 @@ void phase_render(void)
 
 /* Building/story layer: dispatcher text + room continuation.
  * Original: fn1CD3_17C6(); fn1E56_03F5(text_id, ds); fn1E56_0388();
- * fn0800_1A13(1); continue ? fn0800_4DC7 : w0152 = 1. Ring 4. */
+ * fn0800_1A13(1); continue ? fn0800_4DC7 : w0152 = 1. Ring 4.
+ * HARNESS-only resumable page path: advances a staged BLD session one
+ * yield/terminal step per call; no-op when nothing is staged. */
+#define LOOP_BLD_CAP 32768u
+static u8 s_bld_img[LOOP_BLD_CAP];
+static size_t s_bld_len;
+static int s_bld_step_cap;
+static BldState s_bld_state;
+static BldStatus s_bld_status = BLD_ERR_NULL;
+static int s_bld_active;
+static int s_bld_started;
+static int s_bld_done;
+
+int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
+{
+    if (!decrypted_img || len == 0 || len > sizeof s_bld_img) {
+        loop_unstage_bld();
+        return 0;
+    }
+    memcpy(s_bld_img, decrypted_img, len);
+    s_bld_len = len;
+    s_bld_step_cap = step_cap;
+    bld_state_reset(&s_bld_state);
+    s_bld_status = BLD_ERR_NULL;   /* no page advanced yet */
+    s_bld_active = 1;
+    s_bld_started = 0;
+    s_bld_done = 0;
+    return 1;
+}
+
+void loop_unstage_bld(void)
+{
+    s_bld_active = 0;
+    s_bld_started = 0;
+    s_bld_done = 0;
+    s_bld_len = 0;
+    s_bld_status = BLD_ERR_NULL;
+    bld_state_reset(&s_bld_state);
+}
+
+int loop_bld_active(void)
+{
+    return s_bld_active && !s_bld_done;
+}
+
+BldStatus loop_bld_status(void)
+{
+    return s_bld_status;
+}
+
+const BldState *loop_bld_state(void)
+{
+    return s_bld_active ? &s_bld_state : NULL;
+}
+
 void phase_bld(void)
 {
+    if (!s_bld_active || s_bld_done)
+        return;
+    if (!s_bld_started) {
+        s_bld_status = bld_run_yield(s_bld_img, s_bld_len, &s_bld_state,
+                                     s_bld_step_cap);
+        s_bld_started = 1;
+    } else {
+        s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
+                                  s_bld_step_cap);
+    }
+    if (s_bld_status != BLD_YIELD_TEXT && s_bld_status != BLD_YIELD_INPUT)
+        s_bld_done = 1;
 }
 
 /* HARNESS staging for phase_combat (not ported behavior). Persists until
