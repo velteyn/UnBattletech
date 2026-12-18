@@ -88,6 +88,8 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     memset(u->crit_slots, 0, sizeof u->crit_slots);
     memset(u->crit_aux, 0, sizeof u->crit_aux);
     memset(u->ammo_stage, 0xFF, sizeof u->ammo_stage); /* harness default: all stages valid */
+    u->path_index = 0;
+    u->equipped_weapon = 0x10;
     u->walk_mp = 4;
     u->jump_mp = 0;
     u->inf_move_mp = 4;
@@ -167,6 +169,8 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         memcpy(u->crit_slots, sl + 0x33, 35);
         memcpy(u->crit_aux, sl + 0x75, 4);
         memcpy(u->ammo_stage, sl + 0x27, BATTLE_TARGET_STAGES);
+        u->path_index = 0;
+        u->equipped_weapon = 0x10;
         u->walk_mp = sl[0x31]; /* C755 */
         u->jump_mp = sl[0x32]; /* C756 */
         u->inf_move_mp = 4;
@@ -341,7 +345,7 @@ void battle_order_queue_consume(BattleState *b)
         u8 hi, xlo, ylo;
         if (e[0] == 0xFF)
             continue;
-        hi = (u8)((((u->y >> 8) & 0x0F) << 4) | ((u->x >> 8) & 0x0F));
+        hi = (u8)((((u->y >> 12) & 0x0F) << 4) | ((u->x >> 8) & 0x0F));
         xlo = (u8)(u->x & 0x7F);
         ylo = (u8)(u->y & 0x7F);
         if (e[1] != hi || e[2] != xlo || e[3] != ylo)
@@ -351,6 +355,47 @@ void battle_order_queue_consume(BattleState *b)
         memmove(&b->order_queue[row][0][0], &b->order_queue[row][1][0],
                 44);
         b->order_queue[row][11][0] = 0xFF;
+    }
+}
+
+void battle_build_path(BattleState *b, int slot)
+{
+    BattleUnit *u;
+    int idx = 0, ent, px, py, mp;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return;
+    memset(b->path_steps[slot], 0x02, BATTLE_PATH_ROW);
+    u = &b->units[slot];
+    if (!u->alive)
+        return;
+    if (b->order_queue[slot][0][0] == 0xFF)
+        return; /* no move order */
+    mp = battle_mp_budget(b, slot, u->move_mode == 0xFF ? 0 :
+                          (int)u->move_mode);
+    if (mp <= 0)
+        return;
+    px = u->x;
+    py = u->y;
+    for (ent = 0; ent < BATTLE_TARGET_STAGES && idx < 12; ent++) {
+        const u8 *e = b->order_queue[slot][ent];
+        int tx, ty, dx, dy;
+        if (e[0] == 0xFF)
+            break;
+        /* 193B unpack: byte1 high nibble = Y bits12-15, low nibble = X bits8-11. */
+        tx = (int)e[2] | (((int)e[1] & 0x0F) << 8);
+        ty = (int)e[3] | (((int)e[1] & 0xF0) << 8);
+        dx = (tx > px) - (tx < px);
+        dy = (ty > py) - (ty < py);
+        while ((px != tx || py != ty) && mp > 0 && idx < 12) {
+            b->path_steps[slot][idx * 2] = (u8)(s8)dx;
+            b->path_steps[slot][idx * 2 + 1] = (u8)(s8)dy;
+            px += dx;
+            py += dy;
+            idx++;
+            mp -= 1; /* 193B tile cost 1/2/3 terrain model OPEN */
+        }
+        if (idx >= 12 || mp <= 0)
+            break;
     }
 }
 
@@ -414,7 +459,7 @@ static void battle_order_entry0(BattleState *b, int slot, u8 mode,
 {
     u8 *e = b->order_queue[slot][0];
     e[0] = mode;
-    e[1] = (u8)((((y >> 8) & 0x0F) << 4) | ((x >> 8) & 0x0F));
+    e[1] = (u8)((((y >> 12) & 0x0F) << 4) | ((x >> 8) & 0x0F));
     e[2] = (u8)(x & 0x7F);
     e[3] = (u8)(y & 0x7F);
     b->units[slot].move_mode = mode;
@@ -1513,6 +1558,114 @@ int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
         plan[i][0] = orders[i];
     }
     return battle_run_round_staged(b, plan, rng, weapons);
+}
+
+int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
+{
+    int pass, i, st, shots = 0;
+    if (!b || !weapons || !rng)
+        return 0;
+    b->phase = BATTLE_UNIT_LOOP;
+    for (i = 0; i < BATTLE_UNITS; i++)
+        b->units[i].path_index = 0;
+    battle_ai_plan_all(b);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        battle_build_path(b, i);
+
+    for (pass = 0; pass < 12; pass++) {
+        if (!b->combat_active)
+            continue;
+        /* Movement loop (1AE8:100E-11D3), simplified occupancy blocker:
+         * terrain/tile-cost/16AB adjacency and 0006 parity are OPEN. */
+        for (i = 0; i < BATTLE_UNITS; i++) {
+            BattleUnit *u = &b->units[i];
+            u8 dx, dy;
+            int j, nx, ny, blocked = 0;
+            if (!u->alive || u->fled || u->path_index >= 12)
+                continue;
+            dx = b->path_steps[i][u->path_index * 2];
+            dy = b->path_steps[i][u->path_index * 2 + 1];
+            if (dx == 0x02 || dy == 0x02 || (dx == 0 && dy == 0))
+                continue;
+            nx = u->x + (int)(s8)dx;
+            ny = u->y + (int)(s8)dy;
+            for (j = 0; j < BATTLE_UNITS; j++) {
+                if (j == i || !b->units[j].alive || b->units[j].fled)
+                    continue;
+                if (b->units[j].x == nx && b->units[j].y == ny) {
+                    blocked = 1;
+                    break;
+                }
+            }
+            if (blocked)
+                continue;
+            u->x = nx;
+            u->y = ny;
+            u->path_index++; /* [562E]:slot+0x78 */
+            if (dx != 0 || dy != 0)
+                u->round_count++; /* [bp-78h] accepted non-zero step */
+        }
+        /* Attack stage loop (1AE8:0DDD-0F03). */
+        for (i = 0; i < BATTLE_UNITS; i++) {
+            BattleUnit *u = &b->units[i];
+            if (!u->alive || u->fled)
+                continue;
+            b->current_unit = i;
+            for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+                u8 cell = b->target_table[i][st];
+                int t = (int)cell;
+                int widx;
+                if ((i < 4 || (i >= 12 && i < 16)) && u->heat >= 0x1E)
+                    t = 0xFFFF;
+                if (t & 0x80)
+                    continue;
+                if (t < 0 || t >= BATTLE_UNITS) {
+                    b->target_table[i][st] = 0xFF;
+                    continue;
+                }
+                if (!b->units[t].alive) {
+                    b->target_table[i][st] = 0xFF;
+                    continue;
+                }
+                if (battle_is_mech_slot(i)) {
+                    if (st == 0x0B) {
+                        if (!((u->actuators[0] & 0x08) &&
+                              (u->actuators[1] & 0x08))) {
+                            b->target_table[i][st] = 0xFF;
+                            continue;
+                        }
+                        widx = 0x20;
+                    } else if (st < 10) {
+                        widx = battle_ai_pick_weapon(b, i, st);
+                        if (widx == 0xFF) {
+                            b->target_table[i][st] = 0xFF;
+                            continue;
+                        }
+                    } else {
+                        continue; /* stage 0xA stays empty */
+                    }
+                } else {
+                    widx = (int)u->equipped_weapon;
+                }
+                if (widx & 0x80)
+                    continue;
+                if (battle_range_band(b, i, t, widx, weapons) >= 3)
+                    continue; /* range band >=3 skips stage, cell unchanged */
+                /* 1631:1BFE LoS is OPEN/not modeled yet: treated as clear. */
+                battle_fire_shot(b, i, t, widx, rng, weapons);
+                shots++;
+                b->target_table[i][st] = (u8)(cell | 0x80);
+                break; /* one action per unit per pass */
+            }
+        }
+        battle_order_queue_consume(b);
+    }
+    if (b->combat_active) {
+        b->phase = BATTLE_HEAT;
+        battle_dissipate_heat(b);
+    }
+    b->phase = BATTLE_COMPLETE;
+    return shots;
 }
 
 /* --- HARNESS below: in-code self-test vectors (not ported behavior) --- */
@@ -3559,6 +3712,20 @@ static int battle_selftest_v17_executor_helpers(void)
     b.units[16].inf_move_mp = 8;
     if (battle_mp_budget(&b, 16, 0) != 6)
         return bbad("v17 enemy inf flat6");
+    /* Order entry high-nibble packing: Xhi bits 8-11 at low nibble of byte1,
+     * Yhi bits 12-15 at high nibble (193B unpack). */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0x245, 0x3067);
+    battle_ai_plan_unit(&b, 0);
+    if (b.order_queue[0][0][1] != 0x32 ||
+        b.order_queue[0][0][2] != 0x45 || b.order_queue[0][0][3] != 0x67)
+        return bbad("v17 order entry high-nibble packing");
+    b.units[0].x = 0x245; b.units[0].y = 0x3067;
+    battle_order_queue_consume(&b);
+    if (b.order_queue[0][0][0] != 0xFF)
+        return bbad("v17 order queue consume high-nibble match");
     /* 0F24 range band (Med Laser index 0x0F: short 6/med 9/long 12; target
      * slot 4 is infantry class so no mech-target sub-tile nudge). */
     b.units[0].x = 0; b.units[0].y = 0;
@@ -3593,6 +3760,47 @@ static int battle_selftest_v17_executor_helpers(void)
         return bbad("v17 order queue shift/pop");
     if (b.order_queue[12][0][0] != 1)
         return bbad("v17 order queue rows>=12 untouched");
+    return 0;
+}
+
+static int battle_selftest_v18_ai_round(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    u8 rng[3] = { 4, 3, 2 };
+    int shots;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 4, 0);
+    b.units[0].crit_slots[0] = 0x10; /* raw -> weapon idx 0x0F MedLaser */
+    b.units[0].ammo_stage[0] = 1;
+    b.units[0].walk_mp = 4;
+    b.units[0].actuators[0] = 0x07; /* bits 4/2/1 set, bit8 clear -> MP1, no kick */
+    b.units[0].actuators[1] = 0x07;
+    b.units[12].walk_mp = 4;
+    b.units[12].actuators[0] = 0;
+    b.units[12].actuators[1] = 0;
+    battle_ai_plan_all(&b);
+    if (b.target_table[0][0] != 12 || b.target_table[0][11] != 12 ||
+        b.target_table[12][11] != 0)
+        return bbad("v18 AI plan target rows");
+    battle_build_path(&b, 0);
+    if ((s8)b.path_steps[0][0] != 1 || b.path_steps[0][1] != 0 ||
+        b.path_steps[0][2] != 0x02)
+        return bbad("v18 AI path build (MP1 step)");
+    shots = battle_run_round_ai(&b, rng, combat_weapons);
+    if (shots < 1)
+        return bbad("v18 AI round fired");
+    /* End-of-round 0FAE:0C63 cleanup clears the 0x80 consume mark (alive
+     * target remains 12; dead target would become FF). */
+    if (b.target_table[0][0] != 12)
+        return bbad("v18 stage cell cleanup");
+    if (b.units[0].x != 1 || b.units[0].y != 0 ||
+        b.units[0].round_count != 1 || b.units[0].path_index != 1)
+        return bbad("v18 movement/path cursor");
+    if (b.target_table[0][11] != 0xFF)
+        return bbad("v18 stage11 kick skip actuator bit8");
     return 0;
 }
 
@@ -3639,6 +3847,8 @@ int selftest_battle(void)
     if (battle_selftest_v16_ai_plan())
         return 1;
     if (battle_selftest_v17_executor_helpers())
+        return 1;
+    if (battle_selftest_v18_ai_round())
         return 1;
     if (battle_selftest_perturb())
         return 1;

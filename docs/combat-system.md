@@ -307,7 +307,7 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   `32DE`/`351E` = byte +0x18 of those rows). `03AB` first clears the slot row to FF, computes
   the movement mode (`0x1A`): for mech slots `1` = **Run** when the mech heat byte is 0, else
   `0` = **Walk**; infantry gets `0` Walk. Entry0 is written with the packed destination coords
-  `high = ((Y>>8)&0xF)<<4 | ((X>>8)&0xF)`, `xlow = X&0x7F`, `ylow = Y&0x7F`; player manual
+  `high = ((Y>>12)&0xF)<<4 | ((X>>8)&0xF)`, `xlow = X&0x7F`, `ylow = Y&0x7F`; player manual
   orders use the same 4-byte entry layout in `183B:1C1F(slot, sel)` with `sel` 0=Walk,
   1=Run, 2=Jump (Jump requires `C756 != 0`). `183B:193B` scans entries to build movement
   path-step rows; `1AE8:0F08` matches destination coords and shifts the row left
@@ -513,7 +513,7 @@ against slot 0x17. Wrap path can extend past 0x17 (no end re-check). Reachabilit
   `weapon idx = C5DB[slot*0x11]` (C597 if slot≥0x10), score `(2EE6[idx]>>5)&7`.
 - `1BFE(slot,target,targetX,targetY)` returns 1=clear, 0=blocked. **Branch `0797`:** if
   bp-2C==0 → `07A3`; else if 1BFE!=0 (clear) → `07EB`; else (blocked) → `07A3`.
-- `07A3`: writes entry0 `{bp-1A, hi=((y>>8)&0xF)|(((x>>12)&0xF)<<4), x&0x7F, y&0x7F}` directly
+- `07A3`: writes entry0 `{bp-1A, hi=((y>>12)&0xF)<<4|((x>>8)&0xF), x&0x7F, y&0x7F}` directly
   from bp-2/bp-4 (target coords or ±6-adjusted dest).
 - `07EB`: if octile distance `bp-0A <= bp-2C` → no write (entry0 remains FF); else set
   bp-1E/26 = cursor, per-axis step sx/sy ∈{-1,0,+1} from **unsigned** word compare of packed
@@ -581,6 +581,32 @@ effects open.
   at entry and written back at exit on non-FF finish, potentially clobbering `0006`'s facing
   update if `[55E4]` aliases `[5578]` (runtime alias unresolved). 193B does not initialize
   `[561A]:3770`; callers run 22BC/2474 immediately before it. `[3994]`/`[3920]` semantics open.
+
+##### §3.9 Ring 5d-b C autonomous executor (implemented 2026-12-18; open simplifications)
+
+- **`battle_build_path(b, slot)`** (193B structure): clears `path_steps[slot]` to 0x02; if
+  `order_queue[slot][0][0]!=0xFF`, gets `battle_mp_budget(b,slot,move_mode)` and walks
+  `order_queue` entries to unpacked target coords
+  (`tx=e[2]|((e[1]&0x0F)<<8)`, `ty=e[3]|((e[1]&0xF0)<<8)`), appending signed dx,dy pairs up to
+  12 or MP exhausted. **Open/simplified:** tile 7AD/`t0150` cost 1/2/3, `0006` parity step
+  selection/tables 310A–314A, unbounded original row overflow (C clamps 12).
+- **`battle_run_round_ai(b,rng,weapons)`**: resets per-slot path cursor, `battle_ai_plan_all`,
+  builds paths; 12 passes with `[0x14A]` guard; movement loop consumes pair at
+  `path_index` (skip 02/00), occupancy-only blocker, updates x/y, increments `path_index` and
+  `round_count` on non-zero step; attack loop per slot/stage reads `target_table`, heat cap
+  override (party mech<4 / enemy mech 12-15 heat>=0x1E), skips bit0x80, dead target→cell FF,
+  10A2 weapon pick stages 0..9 (FF→cell FF), stage 0xA skip, stage 0xB kick actuator bit3 else
+  cell FF, infantry equipped weapon staged, range band `>=3` skip stage (cell unchanged),
+  LoS treated clear (**OPEN**, 1BFE not modeled), `battle_fire_shot`, cell `|=0x80`, break
+  one action/unit/pass; after attack loop `battle_order_queue_consume` (rows 0..0xB); after
+  12 passes `battle_dissipate_heat` (which clears 0x80 marks per 0FAE:0C63).
+- **`v18_ai_round`** selftest covers plan → path → one-step move → fire/consume → cleanup
+  (target cell returns to live slot after 0x80 clear). Scripted `battle_run_round_staged`
+  remains unchanged for the 209-record combat corpus.
+- **Open approximations:** 16AB exact adjacency/kill branch, 1BFE LoS, 0F24 mech sub-tile
+  nudge, 03AB destination parity (±6/range-step/exclusions/no-target slot 0x17), bit7 special
+  weapon routing, tile/LoS map model for 0006/193B, manual plan executor; C order-entry pack
+  fixed to `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 

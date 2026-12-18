@@ -95,6 +95,8 @@ typedef struct {
     u8 actuators[4];       /* story +0x24..+0x27 (crit handler nibbles +0x24/+0x25) */
     u8 crit_slots[35];     /* story +0x33..+0x55 crit/equipment bands (bit 0x80 = marked) */
     u8 ammo_stage[BATTLE_TARGET_STAGES]; /* story +0x27+stage ammo/weapon gate (10A2); 0 = stage invalid */
+    u8 path_index;         /* per-slot path step cursor [562E]:slot+0x78 (0..12) */
+    u8 equipped_weapon;    /* infantry equipped weapon idx (C5DB/C597); staged, default 0x10 */
     u8 walk_mp;            /* mech story +0x31 (C755) base walk MP; staged */
     u8 jump_mp;            /* mech story +0x32 (C756) jump MP; 0 = no jump */
     u8 inf_move_mp;        /* aC614 record byte +2 (C616) for 2474 infantry MP; staged */
@@ -198,7 +200,7 @@ typedef struct {
     BattleUnit units[BATTLE_UNITS];
     u8 path_steps[BATTLE_UNITS][BATTLE_PATH_ROW];
     /* 0x32C6 per-slot order queue: 24 slots x 12 x4-byte entries
-     * {mode, ((y>>8)&0xF)<<4|((x>>8)&0xF), x&0x7F, y&0x7F}; init all 0xFF
+     * {mode, ((y>>12)&0xF)<<4|((x>>8)&0xF), x&0x7F, y&0x7F}; init all 0xFF
      * in 183B:000A (entry0 mode 0xFF=stationary, 0=Walk, 1=Run, 2=Jump). */
     u8 order_queue[BATTLE_UNITS][BATTLE_TARGET_STAGES][4];
     /* Path A infantry/pilot records: 16 records x 0x11, mirroring the
@@ -298,6 +300,18 @@ int battle_range_band(const BattleState *b, int attacker_slot, int target_slot,
  * packed coords match the unit's current X/Y shift entries 1..11 left
  * (44 bytes) and set entry11 byte0 to FF. */
 void battle_order_queue_consume(BattleState *b);
+
+/* 183B:193B path builder (simplified terrain/LoS OPEN): clears 40B4 row
+ * to 02, consumes order_queue entries toward packed target coords within
+ * battle_mp_budget, writes up to 12 signed (dx,dy) pairs into path_steps. */
+void battle_build_path(BattleState *b, int slot);
+
+/* Ring 5d-b autonomous round: battle_ai_plan_all + battle_build_path, then
+ * 12 passes of movement (consume path_steps pairs via occupancy check),
+ * 0x3800 stage firing (heat cap, 10A2 picker, stage-B kick, range band),
+ * order-queue consume, and heat dissipation once. LoS 1BFE and terrain/
+ * 0006/0F24 sub-tile nudge are still OPEN/simplified (see docs §3.9). */
+int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons);
 
 /* 1631:10A2 weapon-stage picker: scan crit_slots (story +0x33..+0x55) for
  * raw&0x7F in 0x10..0x20, count matches; on match==stage return (raw-1)
