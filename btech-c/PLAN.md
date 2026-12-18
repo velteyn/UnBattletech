@@ -13,8 +13,8 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 ## 0. State of the union
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
-[`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-17,
-`e22cd23`): clean `make`, `--selftest` 10 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+[`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
+`4179684`): clean `make`, `--selftest` 11 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -100,9 +100,11 @@ live runs where stateful, corpus records always):
   jump tables + all 26 files replayed headless with text-output compare.
   **Status 2026-12-18:** core done (26 reconstructed files pinned; resumable
   `bld_run_yield`/`bld_resume`, harness-staged `phase_bld` in v26-era commits).
-  Still open: text rendering `03F5/07CB` (Wave3 worktree), real loader/menu
-  input/F5 dispatcher, ED unit array, F9 table length, ERR_OOB slack, shared
-  RNG bridge. Unlocks scripted everything (menus, shops, story).
+  Text-window library `1E56:03F5/07CB/0281/0388` landed (font.c/.h, commit
+  4179684; selftest 11 OK) but loop renderer bridge still pending. Still open:
+  loop renderer bridge, real loader/menu input/F5 dispatcher, ED unit array,
+  F9 table length, ERR_OOB slack, shared RNG bridge. Unlocks scripted
+  everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.

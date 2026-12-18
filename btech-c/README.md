@@ -30,6 +30,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
       is a no-op — real loader/rendering/menu-input/F5 dispatcher still open.
+      **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
+      `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
+      with BARRACKS yield integration selftest (11 OK); loop renderer bridge
+      still pending.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,

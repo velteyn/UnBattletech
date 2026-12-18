@@ -179,7 +179,7 @@ FIXTURE OK).
 - **Wave3 BLD audit received:** recommended next slice = render `BLD_YIELD_TEXT` via
   `1E56:03F5/07CB` + `0281/0388` (font primitives exist; no byte-exact original layout
   vector); protocol hardening ED unit array/F9 table length/ERR_OOB slack; loader+RNG
-  bridge. Stale comments in bld.h/bld.c/loop.h noted.
+  bridge. Stale comments in bld.h/bld.c/loop.h noted (bld.h/bld.c comments fixed in main).
 - **Gates after fix:** make clean, selftest 10 OK, combat_diff 209/209, ai_diff OK, FIXTURE OK.
 
 **Session 2026-12-18 (Path B hitloc row + pilot skill/heat fix v30; full-loop rounds 1–2 exact):**
@@ -199,6 +199,25 @@ FIXTURE OK).
 - **Gates:** clean make, selftest 10 OK (v30), combat_diff 209/209, ai_diff OK, FIXTURE OK.
 - **Wave3 BLD text-engine builder launched** in worktree `wave3-bld-text` (font/text window
   `03F5/07CB/0281/0388` + BARRACKS yield selftests).
+
+**Session 2026-12-18 (Wave3 BLD text-window library landed; commit 4179684):**
+- **Library:** `btech-c/src/font.h/.c` adds `TextWindow` + `text_window_load` (1E56:0281,
+  16-byte descriptor: X/Y/W/H/fg/bg/curX/curY), `text_window_clear` (0388 bg fill +
+  cursor reset), `text_03f5` (1E56:03F5 controls 0x0D, 0x02, 0x06, 0x09, 0x13, 0x20,
+  0x00, bit7 stop; returns consumed count) and `text_07cb` (1E56:07CB draw/pad/advance/
+  linefeed/scroll with 8-px window scroll + bottom clear), drawing to chunky `g_fb` via
+  `font_blit8_chunky`/`font_table` (single framebuffer; no adapter switch). Inferred
+  simplifications documented in code: no `[4FA2]` descriptor save-back, const line API,
+  CBW operand sign-extension simplified (live ≤0x7F), bounds/truncation safety.
+- **Selftest:** `selftest_text_window()` in `main.c` (11th OK line; all 10 existing intact)
+  covers descriptor/clear, all 03F5 controls, 07CB advance/linefeed/wrap/scroll, and
+  BARRACKS yield integration (strip trailing harness `\n`, consume all `BLD_YIELD_TEXT`
+  slices, preserve text/trace FNV pins `0x64233b9a`/`0xbed6fbc6`).
+- **Still open:** loop renderer bridge from `phase_bld` yields to `text_03f5/07cb`; real
+  BLD loader; F6/F9 menu/input bridge; F5 dispatcher; ED unit array; F9 table length;
+  ERR_OOB slack; shared RNG bridge.
+- **Gates:** clean make 0 warnings, `--selftest` 11 OK, combat_diff 209/209, ai_diff OK,
+  FIXTURE OK.
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 
