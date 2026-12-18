@@ -246,6 +246,106 @@
       "sha256": "6a03e86ab54be37547cc85f7377d83de60d5ba920626d41d40f3a6d333045571",
       "description": "Combat path parity masks indexed (y&1)*2+(x&1)",
       "doc": "docs/engine/viewport.md path tables"
+    },
+    {
+      "id": "DS_310A_0006_turn",
+      "ds_offset": "0x310a",
+      "file_offset": "0x3d2ba",
+      "length": 16,
+      "bytes_hex": "07fa05fc03fe0100f906fb04fd02ff00",
+      "sha256": "42da2f1ae609f2ab2930387a4830d650b46a857f84bd98bad52dc6ecf2a557c6",
+      "description": "0006 turn-offset table (16 signed bytes; first 8 = parity0 +7..0, next 8 = parity8 -7..0)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_311A_0006_dx",
+      "ds_offset": "0x311a",
+      "file_offset": "0x3d2ca",
+      "length": 16,
+      "bytes_hex": "00000100010001000000ffffffffffff",
+      "sha256": "b829d92687b7ab07e3d91ebe5db905b2fb5fbc0360d02ca59bb629435d71d3c0",
+      "description": "0006 direction X deltas (8 int16: 0,1,1,1,0,-1,-1,-1)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_312A_0006_dy",
+      "ds_offset": "0x312a",
+      "file_offset": "0x3d2da",
+      "length": 16,
+      "bytes_hex": "ffffffff00000100010001000000ffff",
+      "sha256": "969207e215e3b0aa02df1d9b70ceaf51d2df4a789b4afa60e6424557b87ff853",
+      "description": "0006 direction Y deltas (8 int16: -1,-1,0,1,1,1,0,-1)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_313A_0006_xcarry",
+      "ds_offset": "0x313a",
+      "file_offset": "0x3d2ea",
+      "length": 16,
+      "bytes_hex": "0000800080008000000080ff80ff80ff",
+      "sha256": "076c889bc05cfd4ebfc2031f017df6353bcaab8e4c8200d69a5c366f68793a30",
+      "description": "0006 X packed carry fixes (8 words: 0,128,128,128,0,-128,-128,-128)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_314A_0006_ycarry",
+      "ds_offset": "0x314a",
+      "file_offset": "0x3d2fa",
+      "length": 16,
+      "bytes_hex": "80f080f00000800f800f800f000080f0",
+      "sha256": "8ac265f2824ba3d677a57928b0c53de20d70e80970c1c8a736a44c91bbeef473",
+      "description": "0006 Y packed carry fixes (8 words: -3968,-3968,0,3968,3968,3968,0,-3968)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_328A_1BFE_dx",
+      "ds_offset": "0x328a",
+      "file_offset": "0x3d43a",
+      "length": 16,
+      "bytes_hex": "00000100010001000000ffffffffffff",
+      "sha256": "b829d92687b7ab07e3d91ebe5db905b2fb5fbc0360d02ca59bb629435d71d3c0",
+      "description": "1BFE LoS direction X deltas (same bytes as 311A)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_329A_1BFE_dy",
+      "ds_offset": "0x329a",
+      "file_offset": "0x3d44a",
+      "length": 16,
+      "bytes_hex": "ffffffff00000100010001000000ffff",
+      "sha256": "969207e215e3b0aa02df1d9b70ceaf51d2df4a789b4afa60e6424557b87ff853",
+      "description": "1BFE LoS direction Y deltas (same bytes as 312A)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_32AA_1BFE_xcarry",
+      "ds_offset": "0x32aa",
+      "file_offset": "0x3d45a",
+      "length": 16,
+      "bytes_hex": "0000800080008000000080ff80ff80ff",
+      "sha256": "076c889bc05cfd4ebfc2031f017df6353bcaab8e4c8200d69a5c366f68793a30",
+      "description": "1BFE LoS X carry fixes (same bytes as 313A)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_32BA_1BFE_ycarry",
+      "ds_offset": "0x32ba",
+      "file_offset": "0x3d46a",
+      "length": 16,
+      "bytes_hex": "80f080f00000800f800f800f000080f0",
+      "sha256": "8ac265f2824ba3d677a57928b0c53de20d70e80970c1c8a736a44c91bbeef473",
+      "description": "1BFE LoS Y carry fixes (same bytes as 314A)",
+      "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_32CA_1BFE_rowstep",
+      "ds_offset": "0x32ca",
+      "file_offset": "0x3d47a",
+      "length": 16,
+      "bytes_hex": "e8ffe8ff00001800180018000000e8ff",
+      "sha256": "7671f41812f6a16837652ef87fc41dc5d0e664e2e616a088c88a01e60f16c085",
+      "description": "1BFE LoS Y-parity tile-row index delta (8 words: -24,-24,0,24,24,24,0,-24)",
+      "doc": "docs/combat-system.md \u00a73.8"
     }
   ],
   "golden_runtime_fixtures": [
