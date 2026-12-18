@@ -405,6 +405,15 @@
       "size": 33826,
       "description": "Live Spice86 GAME5 battle capture: 03AB plan + 1AE8:000C round execution pre/post state (orders, targets, paths, unit X/Y/status, RNG; rounds 1-2)",
       "doc": "docs/combat-system.md \u00a73.10"
+    },
+    {
+      "id": "ai_round_game5_v2",
+      "local_path": "fixtures/runtime/ai_round_game5_v2.json",
+      "required": true,
+      "sha256": "bfd4650a6ea82bd476aec5b5683937016e53e071e5b0e87ffd1f7d12fa579c58",
+      "size": 28140,
+      "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, map props/base trace, 1BFE/193B/03AB/1AE8 breakpoint snapshot bases, RNG 690d0b->788596; ai_diff plan+round with negative control (known-open: slot16 path pair, facing animation stream)",
+      "doc": "docs/combat-system.md \u00a73.10 capture v2 / \u00a73.12"
     }
   ]
 }

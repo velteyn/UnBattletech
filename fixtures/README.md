@@ -73,6 +73,7 @@ Binary is **gitignored** under `original/`; the manifest pins its identity:
 | `/mnt/data/opencode/viewport-live/mode13_palette.json` (optional) | mode-13h DAC palette proof, 64000/64000 recombination |
 | `/mnt/data/opencode/viewport-live/mode13_shot2.png` (optional) | live mode-13h world-map screenshot reference |
 | `fixtures/runtime/ai_round_game5_v1.json` (tracked, required) | live GAME5 battle: 03AB plan + round 1/2 pre/post tables, unit coords, RNG, breakpoint trace |
+| `fixtures/runtime/ai_round_game5_v2.json` (tracked, required) | live GAME5 4-humans battle: base/plan/round state, map props + 1DF8 [09ED] base trace (`1C49`), round LoS bases, RNG 690d0b->788596; gate `tools/playtest/ai_diff.py` (plan+round+negative control; known-open slot16 path pair, facing animation stream) |
 
 New golden runtime captures should be listed here and in the manifest, with the
 exact save/boot state, input sequence and observed address values in
