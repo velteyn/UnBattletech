@@ -523,7 +523,7 @@ static int tw_append(char *dst, size_t *dlen, const char *src, size_t slen)
     return 1;
 }
 
-int text_03f5(TextWindow *w, const u8 *str)
+static int text_03f5_impl(TextWindow *w, const u8 *str, size_t len, int bounded)
 {
     char chunk[TEXT_WINDOW_LINE_CAP];
     char line[TEXT_WINDOW_LINE_CAP];
@@ -549,7 +549,7 @@ int text_03f5(TextWindow *w, const u8 *str)
         u8 c;
         if (stop)
             break;
-        if (str[pos] == 0)
+        if (bounded ? (pos >= len || str[pos] == 0) : (str[pos] == 0))
             break;
         c = str[pos++];
         /* 1E56:0428: bit7 -> clear bit, set stop-after-this-char. */
@@ -603,7 +603,7 @@ int text_03f5(TextWindow *w, const u8 *str)
             }
             chunk_len = 0; chunk[0] = '\0';
             line_col = w->cur_x;
-            if (str[pos] == 0)
+            if (bounded ? (pos >= len) : (str[pos] == 0))
                 break; /* malformed truncated control (safe stop) */
             op = str[pos++];
             if (is_bg) {
@@ -628,7 +628,7 @@ int text_03f5(TextWindow *w, const u8 *str)
              * entirely (pending chunk stays); else pad spaces to target,
              * append chunk to line and advance anchor by its length. */
             u16 target;
-            if (str[pos] == 0)
+            if (bounded ? (pos >= len) : (str[pos] == 0))
                 break; /* malformed truncated control (safe stop) */
             target = (u16)str[pos++];
             if (w->cur_x < target) {
@@ -674,8 +674,13 @@ int text_03f5(TextWindow *w, const u8 *str)
                 line_col = 0;
                 memcpy(line, chunk, chunk_len + 1);
                 line_len = chunk_len;
-                while (str[pos] == 0x20u)
-                    pos++;
+                if (bounded) {
+                    while (pos < len && str[pos] == 0x20u)
+                        pos++;
+                } else {
+                    while (str[pos] == 0x20u)
+                        pos++;
+                }
                 line_col = (u16)(line_col + chunk_len);
                 chunk_len = 0; chunk[0] = '\0';
             }
@@ -726,4 +731,333 @@ int text_03f5(TextWindow *w, const u8 *str)
         }
     }
     return (int)pos;
+}
+
+int text_03f5(TextWindow *w, const u8 *str)
+{
+    if (!w || !str)
+        return -1;
+    return text_03f5_impl(w, str, 0u, 0);
+}
+
+int text_03f5_len(TextWindow *w, const u8 *str, size_t len)
+{
+    if (!w || !str || len == 0u)
+        return -1;
+    return text_03f5_impl(w, str, len, 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* Menu / Yes-No input engine (1E56:0B5E, 0800:1A13, 1E56:0D1D).       */
+/* See font.h for verified provenance and the planar->chunky note.     */
+/* ------------------------------------------------------------------ */
+
+/* Verified 0800:1A13 prompt control strings from UNBTECH.exe:
+ * DS:0x3EE = file 0x3A59E (default Yes highlighted, arg != 0):
+ *   \r \x06\x00 \x02\x0E "Yes" \x06\x0F \x02\x00 " No" \0
+ * DS:0x3FE = file 0x3A5AE (default No highlighted, arg == 0):
+ *   \r \x02\x00 "Yes " \x06\x00 \x02\x0E "No" \x06\x0F \x02\x00 \0   */
+const u8 text_yesno_prompt_yes[16] = {
+    0x0Du, 0x06u, 0x00u, 0x02u, 0x0Eu, 'Y', 'e', 's',
+    0x06u, 0x0Fu, 0x02u, 0x00u, ' ', 'N', 'o', 0x00u
+};
+const u8 text_yesno_prompt_no[18] = {
+    0x0Du, 0x02u, 0x00u, 'Y', 'e', 's', ' ',
+    0x06u, 0x00u, 0x02u, 0x0Eu, 'N', 'o',
+    0x06u, 0x0Fu, 0x02u, 0x00u, 0x00u
+};
+
+int text_menu_read(const TextWindowTable *t, u16 menu_id,
+                   TextMenuRecord *out)
+{
+    const u8 *rec;
+    if (!t || !out || menu_id >= TEXT_MENU_RECORD_COUNT)
+        return 0;
+    rec = t->records + (size_t)TEXT_MENU_BASE +
+          (size_t)menu_id * (size_t)TEXT_MENU_RECORD_SIZE;
+    out->id = menu_id;
+    out->y_off = tw_rd16(rec + TEXT_MENU_FIELD_YOFF);
+    out->width = tw_rd16(rec + TEXT_MENU_FIELD_WIDTH);
+    out->rows = tw_rd16(rec + TEXT_MENU_FIELD_ROWS);
+    out->selection = tw_rd16(rec + TEXT_MENU_FIELD_SEL);
+    out->colour = (u8)(tw_rd16(rec + TEXT_MENU_FIELD_COLOR) & 0xFFu);
+    return 1;
+}
+
+/* 207F:2B87 adapter-2 equivalent: XOR the highlight cell rectangle with the
+ * record colour plane mask. In EGA planars GC3=0x18 selects XOR and write
+ * mode 2 replicates the colour bits per plane, so a pixel's 4-bit colour
+ * index toggles by (colour & 0x0F). The chunky framebuffer does the same
+ * XOR directly over the clipped 8-pixel-high text row. */
+void text_menu_draw_bar(const TextWindow *w, const TextMenuRecord *rec,
+                        u16 selection)
+{
+    u32 x0, y0, x1, y1, x, y;
+    u8 mask;
+    if (!w || !rec)
+        return;
+    mask = (u8)(rec->colour & 0x0Fu);
+    if (rec->width == 0u)
+        return;
+    x0 = (u32)w->left_x * 8u;
+    y0 = ((u32)w->top_y + (u32)rec->y_off + (u32)selection) * 8u;
+    x1 = x0 + (u32)rec->width * 8u;
+    y1 = y0 + 8u;
+    if (x0 >= SCREEN_W || y0 >= SCREEN_H || x0 >= x1)
+        return;
+    if (x1 > SCREEN_W)
+        x1 = SCREEN_W;
+    if (y1 > SCREEN_H)
+        y1 = SCREEN_H;
+    for (y = y0; y < y1; y++) {
+        for (x = x0; x < x1; x++)
+            g_fb[(size_t)y * SCREEN_W + (size_t)x] ^= mask;
+    }
+}
+
+int text_key_canonical(int key)
+{
+    if (key < 0)
+        return (int)(u16)(s16)key;
+    if (key >= 0x80 && key <= 0xFF)
+        return key | 0xFF00;   /* GameKey arrow/function codes */
+    return key & 0xFFFF;
+}
+
+/* 1E56:0D1D switch tree, decoded from reko UNBTECH_1E56.asm and the
+ * original switch table at file 0x1A793 (a..} 29 words). */
+int text_key_normalize(int key)
+{
+    u16 k = (u16)key;
+    switch (k) {
+    /* Existing extended/arrow words pass through (0xFF0C is the original
+     * odd right-arrow alias checked at 0D42). */
+    case 0xFFAFu: return 0xFFAF; /* PgDn */
+    case 0xFFB0u: return 0xFFB0; /* Down */
+    case 0xFFB1u: return 0xFFB1; /* End */
+    case 0xFFB3u: return 0xFFB3; /* Right */
+    case 0xFFB5u: return 0xFFB5; /* Left */
+    case 0xFFB7u: return 0xFFB7; /* PgUp */
+    case 0xFFB8u: return 0xFFB8; /* Up */
+    case 0xFFB9u: return 0xFFB9; /* Home */
+    case 0xFF0Cu: return 0xFFB3; /* Right */
+    /* Upper/lower/digit/backtick/backslash aliases (0D1D). */
+    case 'A': case 'a': case '4': case '|':
+        return 0xFFB5; /* Left */
+    case 'C': case 'c': case '3':
+        return 0xFFAF; /* PgDn */
+    case 'D': case 'd': case '6': case 0x0C:
+        return 0xFFB3; /* Right */
+    case 'E': case 'e': case '9':
+        return 0xFFB7; /* PgUp */
+    case 'Q': case 'q': case '7': case '\\':
+        return 0xFFB9; /* Home */
+    case 'W': case 'w': case '8':
+        return 0xFFB8; /* Up */
+    case 'X': case 'x': case '2': case '`':
+        return 0xFFB0; /* Down */
+    case 'Z': case 'z': case '1':
+        return 0xFFB1; /* End */
+    default:
+        return (int)k;
+    }
+}
+
+static void tw_menu_store_sel(TextWindowTable *t, u16 menu_id, u16 sel)
+{
+    u8 *rec = t->records + (size_t)TEXT_MENU_BASE +
+              (size_t)menu_id * (size_t)TEXT_MENU_RECORD_SIZE;
+    tw_wr16(rec + TEXT_MENU_FIELD_SEL, sel);
+}
+
+int text_menu_begin(TextWindowTable *t, const TextWindow *w, u16 menu_id,
+                    TextMenuState *st)
+{
+    TextMenuRecord rec;
+    u16 sel;
+    if (!st)
+        return 0;
+    memset(st, 0, sizeof *st);
+    if (!t || !w || !text_menu_read(t, menu_id, &rec))
+        return 0;
+    sel = rec.selection;
+    if (rec.rows == 0u || sel >= rec.rows) {
+        sel = 0u;
+        /* 1E56:0B9B/0BBA writes the reset selection back to record+8. */
+        tw_menu_store_sel(t, menu_id, sel);
+    }
+    rec.selection = sel;
+    st->active = 1;
+    st->confirmed = 0;
+    st->menu_id = menu_id;
+    st->rec = rec;
+    st->selection = sel;
+    st->returned = 0;
+    st->have_returned = 0;
+    st->open_count = 1u;
+    text_menu_draw_bar(w, &st->rec, sel);
+    st->bar_count = 1u;
+    return 1;
+}
+
+int text_menu_step(TextWindowTable *t, const TextWindow *w, TextMenuState *st,
+                   int key)
+{
+    int k;
+    u16 old_sel, new_sel;
+    if (!t || !w || !st || !st->active)
+        return -1;
+    k = text_key_normalize(text_key_canonical(key));
+    st->last_key = k;
+    st->key_count++;
+    if (k == 0x0D || k == 0x20) {
+        /* Enter/Space confirm; 0CFA writes the current selection to +8
+         * (the ESC 0x1B restore branch is unreachable because 0B5E never
+         * exits on ESC). */
+        tw_menu_store_sel(t, st->menu_id, st->selection);
+        st->rec.selection = st->selection;
+        st->returned = st->selection;
+        st->have_returned = 1;
+        st->confirmed = 1;
+        st->active = 0;
+        st->confirm_count++;
+        return 1;
+    }
+    if (k == 0xFFB8 || k == 0xFFB0) {
+        old_sel = st->selection;
+        /* 0C4F draws the old bar (XOR erase) before changing selection. */
+        text_menu_draw_bar(w, &st->rec, old_sel);
+        st->bar_count++;
+        new_sel = old_sel;
+        if (st->rec.rows == 0u) {
+            new_sel = 0u;   /* safety: original wraps rows 0 -> 0xFFFF */
+        } else if (k == 0xFFB8) { /* Up */
+            new_sel = (old_sel == 0u) ? (u16)(st->rec.rows - 1u)
+                                      : (u16)(old_sel - 1u);
+        } else {                  /* Down */
+            new_sel = (old_sel + 1u >= st->rec.rows) ? 0u
+                                                     : (u16)(old_sel + 1u);
+        }
+        st->selection = new_sel;
+        st->rec.selection = new_sel;
+        st->move_count++;
+        /* 0CC2 draws the new bar (XOR highlight). */
+        text_menu_draw_bar(w, &st->rec, new_sel);
+        st->bar_count++;
+        return 0;
+    }
+    /* Other keys (including ESC 0x1B, Left/Right, letters in menu context)
+     * are ignored with no redraw; 0C4C jumps back to the key loop. */
+    st->ignored_count++;
+    return 0;
+}
+
+int text_menu_run(TextWindowTable *t, const TextWindow *w, u16 menu_id,
+                  TextKeySource src, void *ctx, int *out_selected)
+{
+    TextMenuState st;
+    if (!src || !text_menu_begin(t, w, menu_id, &st))
+        return -1;
+    for (;;) {
+        int key = src(ctx);
+        int r;
+        if (key < 0)
+            return 0;   /* source dry; blocking wrapper state is local */
+        r = text_menu_step(t, w, &st, key);
+        if (r < 0)
+            return -1;
+        if (r == 1) {
+            if (out_selected)
+                *out_selected = (int)st.returned;
+            return 1;
+        }
+    }
+}
+
+static void tyn_render(TextWindow *w, int answer, TextYesNoState *st)
+{
+    if (w && w->width != 0u && w->height != 0u) {
+        if (answer)
+            (void)text_03f5_len(w, text_yesno_prompt_yes,
+                               sizeof text_yesno_prompt_yes);
+        else
+            (void)text_03f5_len(w, text_yesno_prompt_no,
+                               sizeof text_yesno_prompt_no);
+    }
+    if (st)
+        st->redraw_count++;
+}
+
+int text_yesno_begin(TextWindow *w, int default_yes, TextYesNoState *st)
+{
+    if (!w || !st)
+        return 0;
+    memset(st, 0, sizeof *st);
+    st->active = 1;
+    st->default_yes = default_yes ? 1 : 0;
+    st->answer = st->default_yes;
+    st->returned = -1;
+    st->have_returned = 0;
+    st->saved_fg = (u16)w->fg;
+    tyn_render(w, st->answer, st);
+    return 1;
+}
+
+int text_yesno_step(TextWindow *w, TextYesNoState *st, int key)
+{
+    int k, done = 0;
+    if (!w || !st || !st->active)
+        return -1;
+    k = text_key_normalize(text_key_canonical(key));
+    st->last_key = k;
+    st->key_count++;
+    /* 0800:1A13 key dispatch after 0D1D normalization. */
+    if (k == 'Y' || k == 'y') {
+        st->answer = 1;
+        done = 1;
+    } else if (k == 'N' || k == 'n') {
+        st->answer = 0;
+        done = 1;
+    } else if (k == 0x0D || k == 0x20) {
+        done = 1;          /* confirm current/default answer */
+    } else if (k == 0xFFB5) {
+        st->answer = 1;    /* Left selects Yes (stays in loop) */
+    } else if (k == 0xFFB3) {
+        st->answer = 0;    /* Right selects No (stays in loop) */
+    }
+    /* 1A98: decrement window cursorY as a word then redraw the prompt with
+     * the current answer (even on the confirming key). */
+    w->cur_y = (u16)(w->cur_y - 1u);
+    tyn_render(w, st->answer, st);
+    if (done) {
+        w->fg = (u8)st->saved_fg;   /* 1AEB restores saved fg only */
+        st->returned = st->answer;
+        st->have_returned = 1;
+        st->active = 0;
+        st->confirm_count++;
+        return 1;
+    }
+    return 0;
+}
+
+int text_yesno_run(TextWindow *w, int default_yes, TextKeySource src,
+                   void *ctx, int *out_answer)
+{
+    TextYesNoState st;
+    if (!src || !text_yesno_begin(w, default_yes, &st))
+        return -1;
+    for (;;) {
+        int key = src(ctx);
+        int r;
+        if (key < 0)
+            return 0;
+        r = text_yesno_step(w, &st, key);
+        if (r < 0)
+            return -1;
+        if (r == 1) {
+            if (out_answer)
+                *out_answer = st.returned;
+            return 1;
+        }
+    }
 }

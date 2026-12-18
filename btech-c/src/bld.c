@@ -947,6 +947,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                     st->ip = ip;
                     st->input_pending = 1;
                     st->yield_op = b;
+                    st->yield_input_arg = 1u; /* F6 calls 0800:1A13(1) */
                     st->yield_text_off = st->text_len;
                     st->yield_text_len = 0;
                     return BLD_YIELD_INPUT;
@@ -1047,6 +1048,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                     st->ip = ip;
                     st->input_pending = 1;
                     st->yield_op = b;
+                    st->yield_input_arg = (u16)rd8(img, ip + 1u);
                     st->yield_text_off = st->text_len;
                     st->yield_text_len = 0;
                     return BLD_YIELD_INPUT;
@@ -1224,6 +1226,7 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap)
     st->halt_pending = 0;
     st->resumable_active = 0;
     st->yield_op = 0;
+    st->yield_input_arg = 0;
     st->yield_text_off = st->text_len;
     st->yield_text_len = 0;
     loop_reset();
@@ -1246,6 +1249,7 @@ BldStatus bld_run_yield(const u8 *img, size_t len, BldState *st,
     st->halt_pending = 0;
     st->resumable_active = 1;
     st->yield_op = 0;
+    st->yield_input_arg = 0;
     st->yield_text_off = st->text_len;
     st->yield_text_len = 0;
     loop_reset();

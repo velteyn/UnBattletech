@@ -73,6 +73,77 @@ const TextWindow *loop_bld_window(void);
 int loop_bld_last_frame_id(void);
 unsigned loop_bld_event_count(BldEventKind kind);
 
+/* --- BLD interactive input bridge (HARNESS staging of verified 1E56/0800
+ * menu, Yes/No and wait-key behavior) ---
+ * Default interactive mode is OFF: phase_bld keeps the legacy auto-resume
+ * stream (F9 menu callback default index 0, F6 default Yes, F2/FB legacy
+ * yields) so all existing selftests and 26 FNV pins are unchanged.
+ * When interactive mode is ON:
+ *  - F9 (BLD_YIELD_INPUT, yield_op 0xF9) draws the 207F:2B87 XOR highlight
+ *    bar via the static TextWindowTable menu record and pauses (no callback
+ *    consumed, BLD ip not advanced) until queued keys confirm via Enter/
+ *    Space; Up/Down wraparound toggles the bar per 1E56:0B5E, then BLD
+ *    resumes with the chosen index supplied through BldState.menu_cb.
+ *  - F6 (BLD_YIELD_INPUT) renders the verified 0800:1A13 Yes/No prompt in
+ *    the current window and pauses until Y/y, N/n, Left/Right + Enter/Space
+ *    confirms; BLD resumes with the answer through BldState.yesno_cb.
+ *  - F2/FB BLD_EV_WAIT events are audited. At an FB wait-key yield, one
+ *    queued key is consumed immediately if present; otherwise the bridge
+ *    pauses in LOOP_BLD_PAUSE_WAIT_KEY for one phase call. On the next
+ *    phase_bld call a supplied key is consumed and BLD resumes; with an
+ *    empty queue the wait is auto-acknowledged (documented headless
+ *    simplification: legacy bld.c FB yield has already advanced ip, and
+ *    this never hangs default/non-interactive or bounded callers).
+ * Keys pushed with loop_bld_input_push() are staged scancodes/GameKey
+ * values: ASCII unchanged, C GameKey codes 0x80..0xFF sign-extended to the
+ * original 16-bit words (e.g. KEY_DOWN=0xB0 -> 0xFFB0), negative original
+ * codes accepted. Queue clear does not reset audit counters; stage/unstage
+ * reset both queue and audit state. */
+void loop_bld_set_interactive(int on);
+int loop_bld_interactive(void);
+int loop_bld_input_push(int key);
+size_t loop_bld_input_keys(const int *keys, size_t n);
+void loop_bld_input_clear(void);
+size_t loop_bld_input_pending(void);
+
+typedef enum {
+    LOOP_BLD_INPUT_EVENT_MENU_OPEN = 0,        /* F9 highlight menu shown */
+    LOOP_BLD_INPUT_EVENT_MENU_KEY,             /* any key consumed by menu */
+    LOOP_BLD_INPUT_EVENT_MENU_MOVE,            /* Up/Down selection change */
+    LOOP_BLD_INPUT_EVENT_MENU_CONFIRM,         /* Enter/Space confirmed */
+    LOOP_BLD_INPUT_EVENT_YESNO_OPEN,           /* F6 prompt shown */
+    LOOP_BLD_INPUT_EVENT_YESNO_KEY,            /* any key consumed by prompt */
+    LOOP_BLD_INPUT_EVENT_YESNO_CONFIRM,        /* prompt confirmed */
+    LOOP_BLD_INPUT_EVENT_WAIT_DELAY,           /* F2 event seen */
+    LOOP_BLD_INPUT_EVENT_WAIT_KEY,             /* FB event seen */
+    LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED,    /* FB consumed staged key */
+    LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO,        /* FB auto-acked (no key) */
+    LOOP_BLD_INPUT_EVENT_COUNT
+} LoopBldInputEvent;
+
+typedef enum {
+    LOOP_BLD_PAUSE_NONE = 0,
+    LOOP_BLD_PAUSE_MENU,      /* awaiting F9 menu keys */
+    LOOP_BLD_PAUSE_YESNO,     /* awaiting F6 Yes/No keys */
+    LOOP_BLD_PAUSE_WAIT_KEY   /* FB wait-key paused (one phase; key/auto) */
+} LoopBldPauseKind;
+
+/* Audit getters (values reset on stage/unstage; most recent values persist
+ * after terminal until unstage, -1 when never observed). */
+LoopBldPauseKind loop_bld_pause_kind(void);
+int loop_bld_awaiting_input(void);
+int loop_bld_last_menu_id(void);
+int loop_bld_current_selection(void);
+int loop_bld_menu_selection(void);          /* alias current_selection */
+int loop_bld_last_menu_returned(void);
+int loop_bld_last_returned(void);           /* alias last_menu_returned */
+int loop_bld_last_yesno_default(void);
+int loop_bld_last_yesno_answer(void);
+unsigned loop_bld_input_event_count(LoopBldInputEvent ev);
+int loop_bld_last_input_event(void);
+const TextMenuState *loop_bld_menu_state(void);
+const TextYesNoState *loop_bld_yesno_state(void);
+
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll
  * 0800:0287..02B5 raises). When set: builds a BattleState via

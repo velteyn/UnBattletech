@@ -240,6 +240,112 @@ static int s_bld_last_frame_id = -1;
 static unsigned s_bld_ev_counts[BLD_EV_KIND_COUNT];
 static char s_bld_textbuf[LOOP_BLD_CAP + 1u];
 
+/* Interactive BLD input bridge state (HARNESS wiring of verified 1E56:0B5E,
+ * 0800:1A13, 1F3D:0259 wait behavior; see loop.h). */
+#define LOOP_BLD_INPUT_CAP 256u
+static int s_bld_interactive;
+static LoopBldPauseKind s_bld_pause;
+static int s_bld_in_keys[LOOP_BLD_INPUT_CAP];
+static unsigned s_bld_in_head;
+static unsigned s_bld_in_tail;
+static unsigned s_bld_in_count;
+static TextMenuState s_bld_menu;
+static TextYesNoState s_bld_yesno;
+static struct {
+    int menu_ready;
+    int menu_answer;
+    int yesno_ready;
+    int yesno_answer;
+    unsigned menu_calls;
+    unsigned yesno_calls;
+} s_bld_cb;
+static unsigned s_bld_in_ev_counts[LOOP_BLD_INPUT_EVENT_COUNT];
+static int s_bld_last_input_event = -1;
+static int s_bld_last_menu_id = -1;
+static int s_bld_menu_selection = -1;
+static int s_bld_menu_returned = -1;
+static int s_bld_yesno_default = -1;
+static int s_bld_yesno_answer = -1;
+
+static void bld_input_event(LoopBldInputEvent ev)
+{
+    if ((unsigned)ev >= (unsigned)LOOP_BLD_INPUT_EVENT_COUNT)
+        return;
+    s_bld_in_ev_counts[(unsigned)ev]++;
+    s_bld_last_input_event = (int)ev;
+}
+
+static void bld_input_queue_reset(void)
+{
+    s_bld_in_head = 0u;
+    s_bld_in_tail = 0u;
+    s_bld_in_count = 0u;
+}
+
+static int bld_input_pop(int *out)
+{
+    if (s_bld_in_count == 0u)
+        return 0;
+    if (out)
+        *out = s_bld_in_keys[s_bld_in_head];
+    s_bld_in_head = (s_bld_in_head + 1u) % LOOP_BLD_INPUT_CAP;
+    s_bld_in_count--;
+    return 1;
+}
+
+static void bld_bridge_input_reset(void)
+{
+    unsigned i;
+    s_bld_pause = LOOP_BLD_PAUSE_NONE;
+    bld_input_queue_reset();
+    memset(&s_bld_menu, 0, sizeof s_bld_menu);
+    memset(&s_bld_yesno, 0, sizeof s_bld_yesno);
+    memset(&s_bld_cb, 0, sizeof s_bld_cb);
+    for (i = 0; i < (unsigned)LOOP_BLD_INPUT_EVENT_COUNT; i++)
+        s_bld_in_ev_counts[i] = 0u;
+    s_bld_last_input_event = -1;
+    s_bld_last_menu_id = -1;
+    s_bld_menu_selection = -1;
+    s_bld_menu_returned = -1;
+    s_bld_yesno_default = -1;
+    s_bld_yesno_answer = -1;
+}
+
+static int bld_loop_menu_cb(void *ctx, u8 menu_id)
+{
+    (void)menu_id;
+    if (!ctx || ctx != (void *)&s_bld_cb || !s_bld_interactive ||
+        !s_bld_cb.menu_ready)
+        return 0;
+    s_bld_cb.menu_calls++;
+    s_bld_cb.menu_ready = 0;
+    return s_bld_cb.menu_answer;
+}
+
+static int bld_loop_yesno_cb(void *ctx)
+{
+    if (!ctx || !s_bld_interactive)
+        return 1;
+    if (ctx != (void *)&s_bld_cb || !s_bld_cb.yesno_ready)
+        return 1;
+    s_bld_cb.yesno_calls++;
+    s_bld_cb.yesno_ready = 0;
+    return s_bld_cb.yesno_answer;
+}
+
+static void bld_bridge_set_callbacks(void)
+{
+    if (s_bld_interactive) {
+        s_bld_state.menu_cb = bld_loop_menu_cb;
+        s_bld_state.yesno_cb = bld_loop_yesno_cb;
+        s_bld_state.cb_ctx = &s_bld_cb;
+    } else {
+        s_bld_state.menu_cb = NULL;
+        s_bld_state.yesno_cb = NULL;
+        s_bld_state.cb_ctx = NULL;
+    }
+}
+
 static void bld_bridge_reset(void)
 {
     unsigned i;
@@ -249,6 +355,7 @@ static void bld_bridge_reset(void)
     s_bld_textbuf[0] = '\0';
     for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
         s_bld_ev_counts[i] = 0;
+    bld_bridge_input_reset();
 }
 
 static void bld_event_bridge(void *ctx, const BldEvent *ev)
@@ -288,7 +395,13 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
         s_bld_last_frame_id = (int)(s16)ev->arg0;
         break;
     case BLD_EV_WAIT:
-        /* F2 wait delay (1F3D:086A) / FB wait key (1F3D:0259): audit only. */
+        /* F2 wait delay (1F3D:086A) / FB wait key (1F3D:0259): audit the
+         * WAIT event kind. Interactive FB key consumption happens when the
+         * resumable yield is observed in phase_bld (legacy mode ignores). */
+        if (ev->op == 0xF2u)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_DELAY);
+        else if (ev->op == 0xFBu)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY);
         break;
     case BLD_EV_DISPATCH:
         /* F5 synchronous 1CD3:0004(case): dispatcher body not ported. */
@@ -317,6 +430,7 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
     bld_bridge_reset();
     s_bld_state.event_sink = bld_event_bridge;
     s_bld_state.event_ctx = NULL;
+    bld_bridge_set_callbacks();
     s_bld_status = BLD_ERR_NULL;   /* no page advanced yet */
     s_bld_active = 1;
     s_bld_started = 0;
@@ -329,6 +443,7 @@ void loop_unstage_bld(void)
     s_bld_active = 0;
     s_bld_started = 0;
     s_bld_done = 0;
+    s_bld_interactive = 0;
     s_bld_len = 0;
     s_bld_status = BLD_ERR_NULL;
     bld_state_reset(&s_bld_state);
@@ -367,10 +482,303 @@ unsigned loop_bld_event_count(BldEventKind kind)
     return s_bld_ev_counts[(unsigned)kind];
 }
 
+static int bld_bridge_enter_pause(void);
+static int bld_bridge_process_pause(void);
+static void bld_bridge_after_status(void);
+
+void loop_bld_set_interactive(int on)
+{
+    int want = on ? 1 : 0;
+    s_bld_interactive = want;
+    if (!s_bld_active)
+        return;
+    bld_bridge_set_callbacks();
+    if (want) {
+        /* If a legacy call already stopped at an unconsumed F9/F6 yield,
+         * enter the interactive prompt now without touching the callback. */
+        if (s_bld_status == BLD_YIELD_INPUT &&
+            s_bld_pause == LOOP_BLD_PAUSE_NONE && !s_bld_done)
+            (void)bld_bridge_enter_pause();
+    } else {
+        s_bld_pause = LOOP_BLD_PAUSE_NONE;
+        s_bld_cb.menu_ready = 0;
+        s_bld_cb.yesno_ready = 0;
+        s_bld_menu.active = 0;
+        s_bld_yesno.active = 0;
+    }
+}
+
+int loop_bld_interactive(void)
+{
+    return s_bld_interactive;
+}
+
+int loop_bld_input_push(int key)
+{
+    int k;
+    if (s_bld_in_count >= LOOP_BLD_INPUT_CAP)
+        return 0;
+    k = text_key_canonical(key);
+    s_bld_in_keys[s_bld_in_tail] = k;
+    s_bld_in_tail = (s_bld_in_tail + 1u) % LOOP_BLD_INPUT_CAP;
+    s_bld_in_count++;
+    return 1;
+}
+
+size_t loop_bld_input_keys(const int *keys, size_t n)
+{
+    size_t i, pushed = 0;
+    if (!keys)
+        return 0;
+    for (i = 0; i < n; i++) {
+        if (!loop_bld_input_push(keys[i]))
+            break;
+        pushed++;
+    }
+    return pushed;
+}
+
+void loop_bld_input_clear(void)
+{
+    bld_input_queue_reset();
+}
+
+size_t loop_bld_input_pending(void)
+{
+    return (size_t)s_bld_in_count;
+}
+
+LoopBldPauseKind loop_bld_pause_kind(void)
+{
+    return s_bld_active ? s_bld_pause : LOOP_BLD_PAUSE_NONE;
+}
+
+int loop_bld_awaiting_input(void)
+{
+    return s_bld_active && !s_bld_done &&
+           s_bld_pause != LOOP_BLD_PAUSE_NONE;
+}
+
+int loop_bld_last_menu_id(void)
+{
+    return s_bld_active ? s_bld_last_menu_id : -1;
+}
+
+int loop_bld_current_selection(void)
+{
+    return s_bld_active ? s_bld_menu_selection : -1;
+}
+
+int loop_bld_menu_selection(void)
+{
+    return loop_bld_current_selection();
+}
+
+int loop_bld_last_menu_returned(void)
+{
+    return s_bld_active ? s_bld_menu_returned : -1;
+}
+
+int loop_bld_last_returned(void)
+{
+    return loop_bld_last_menu_returned();
+}
+
+int loop_bld_last_yesno_default(void)
+{
+    return s_bld_active ? s_bld_yesno_default : -1;
+}
+
+int loop_bld_last_yesno_answer(void)
+{
+    return s_bld_active ? s_bld_yesno_answer : -1;
+}
+
+unsigned loop_bld_input_event_count(LoopBldInputEvent ev)
+{
+    if ((unsigned)ev >= (unsigned)LOOP_BLD_INPUT_EVENT_COUNT)
+        return 0;
+    return s_bld_in_ev_counts[(unsigned)ev];
+}
+
+int loop_bld_last_input_event(void)
+{
+    return s_bld_last_input_event;
+}
+
+const TextMenuState *loop_bld_menu_state(void)
+{
+    return s_bld_active ? &s_bld_menu : NULL;
+}
+
+const TextYesNoState *loop_bld_yesno_state(void)
+{
+    return s_bld_active ? &s_bld_yesno : NULL;
+}
+
+/* Enter the interactive pause for an F9/F6 BLD_YIELD_INPUT without running
+ * the interpreter callback. Returns 1 when paused waiting keys, 0 when not
+ * an interactive site (or invalid menu id answered 0 immediately). */
+static int bld_bridge_enter_pause(void)
+{
+    if (!s_bld_interactive || !s_bld_active || s_bld_done ||
+        s_bld_status != BLD_YIELD_INPUT ||
+        s_bld_pause != LOOP_BLD_PAUSE_NONE)
+        return 0;
+    if (s_bld_state.yield_op == 0xF9u) {
+        u16 id = (u16)(s_bld_state.yield_input_arg & 0xFFu);
+        s_bld_last_menu_id = (int)id;
+        s_bld_menu_selection = 0;
+        s_bld_menu_returned = -1;
+        if (text_menu_begin(&s_bld_table, &s_bld_window, id,
+                            &s_bld_menu) == 1) {
+            s_bld_pause = LOOP_BLD_PAUSE_MENU;
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_OPEN);
+            return 1;
+        }
+        /* Safety for a record id outside the static 0x90..0x31F menu area:
+         * the original would index adjacent memory; answer index 0 through
+         * the callback on the next resume without pausing. */
+        s_bld_menu_selection = 0;
+        s_bld_menu_returned = 0;
+        s_bld_cb.menu_answer = 0;
+        s_bld_cb.menu_ready = 1;
+        return 0;
+    }
+    if (s_bld_state.yield_op == 0xF6u) {
+        int def = s_bld_state.yield_input_arg ? 1 : 0;
+        s_bld_yesno_default = def;
+        s_bld_yesno_answer = -1;
+        if (text_yesno_begin(&s_bld_window, def, &s_bld_yesno) == 1) {
+            s_bld_pause = LOOP_BLD_PAUSE_YESNO;
+            bld_input_event(LOOP_BLD_INPUT_EVENT_YESNO_OPEN);
+            return 1;
+        }
+        s_bld_cb.yesno_answer = def;
+        s_bld_cb.yesno_ready = 1;
+        return 0;
+    }
+    return 0;
+}
+
+/* Consume queued keys for the active pause. Returns 1 when the callback
+ * answer is ready (pause cleared), 0 while still waiting for keys. */
+static int bld_bridge_process_pause(void)
+{
+    if (s_bld_pause == LOOP_BLD_PAUSE_WAIT_KEY) {
+        int key;
+        if (bld_input_pop(&key))
+            bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED);
+        else
+            bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO);
+        s_bld_pause = LOOP_BLD_PAUSE_NONE;
+        return 1;
+    }
+    if (s_bld_pause == LOOP_BLD_PAUSE_MENU) {
+        while (s_bld_pause == LOOP_BLD_PAUSE_MENU && s_bld_in_count > 0u) {
+            int key, r;
+            unsigned prev_keys = s_bld_menu.key_count;
+            unsigned prev_moves = s_bld_menu.move_count;
+            unsigned prev_conf = s_bld_menu.confirm_count;
+            (void)bld_input_pop(&key);
+            r = text_menu_step(&s_bld_table, &s_bld_window, &s_bld_menu,
+                               key);
+            if (s_bld_menu.key_count > prev_keys)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_KEY);
+            if (s_bld_menu.move_count > prev_moves)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_MOVE);
+            if (s_bld_menu.confirm_count > prev_conf)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_CONFIRM);
+            if (r < 0) {
+                s_bld_menu_returned = 0;
+                s_bld_cb.menu_answer = 0;
+                s_bld_cb.menu_ready = 1;
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                break;
+            }
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            if (r == 1) {
+                s_bld_menu_returned = (int)s_bld_menu.returned;
+                s_bld_cb.menu_answer = (int)s_bld_menu.returned;
+                s_bld_cb.menu_ready = 1;
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                break;
+            }
+        }
+        return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
+    if (s_bld_pause == LOOP_BLD_PAUSE_YESNO) {
+        while (s_bld_pause == LOOP_BLD_PAUSE_YESNO && s_bld_in_count > 0u) {
+            int key, r;
+            unsigned prev_keys = s_bld_yesno.key_count;
+            unsigned prev_conf = s_bld_yesno.confirm_count;
+            (void)bld_input_pop(&key);
+            r = text_yesno_step(&s_bld_window, &s_bld_yesno, key);
+            if (s_bld_yesno.key_count > prev_keys)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_YESNO_KEY);
+            if (s_bld_yesno.confirm_count > prev_conf)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_YESNO_CONFIRM);
+            if (r < 0) {
+                int def = s_bld_yesno_default < 0 ? 1
+                                                  : s_bld_yesno_default;
+                s_bld_yesno_answer = def;
+                s_bld_cb.yesno_answer = def;
+                s_bld_cb.yesno_ready = 1;
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                break;
+            }
+            if (r == 1) {
+                s_bld_yesno_answer = (int)s_bld_yesno.returned;
+                s_bld_cb.yesno_answer = (int)s_bld_yesno.returned;
+                s_bld_cb.yesno_ready = 1;
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                break;
+            }
+        }
+        return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
+    return 1;
+}
+
+static void bld_bridge_after_status(void)
+{
+    if (!s_bld_active)
+        return;
+    if (s_bld_status == BLD_YIELD_INPUT) {
+        if (s_bld_interactive && s_bld_pause == LOOP_BLD_PAUSE_NONE)
+            (void)bld_bridge_enter_pause();
+        return;
+    }
+    if (s_bld_status == BLD_YIELD_TEXT) {
+        if (s_bld_interactive && s_bld_state.yield_op == 0xFBu) {
+            int key;
+            /* 1F3D:0259 wait-key: consume one staged key if supplied,
+             * otherwise pause for one phase (LOOP_BLD_PAUSE_WAIT_KEY); the
+             * next phase call consumes a late key or auto-acknowledges so a
+             * bounded headless walk never hangs (WAIT_KEY_AUTO). */
+            if (bld_input_pop(&key))
+                bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED);
+            else
+                s_bld_pause = LOOP_BLD_PAUSE_WAIT_KEY;
+        }
+        return;
+    }
+    s_bld_done = 1;
+}
+
 void phase_bld(void)
 {
     if (!s_bld_active || s_bld_done)
         return;
+    if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
+        if (!bld_bridge_process_pause())
+            return;   /* still waiting for keys; callback/ip untouched */
+        s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
+                                  s_bld_step_cap);
+        bld_bridge_after_status();
+        return;
+    }
     if (!s_bld_started) {
         s_bld_status = bld_run_yield(s_bld_img, s_bld_len, &s_bld_state,
                                      s_bld_step_cap);
@@ -379,8 +787,7 @@ void phase_bld(void)
         s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
                                   s_bld_step_cap);
     }
-    if (s_bld_status != BLD_YIELD_TEXT && s_bld_status != BLD_YIELD_INPUT)
-        s_bld_done = 1;
+    bld_bridge_after_status();
 }
 
 /* HARNESS staging for phase_combat (not ported behavior). Persists until

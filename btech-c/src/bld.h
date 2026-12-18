@@ -156,6 +156,10 @@ typedef struct {
     u8 halt_pending;        /* FF flushed/traced; next resume returns HALT_FF */
     u8 resumable_active;    /* between bld_run_yield and terminal status */
     u8 yield_op;            /* opcode byte that caused the last yield */
+    u16 yield_input_arg;    /* input-site operand captured at a resumable
+                             * F9/F6 yield: F9 menu id byte (cbw low byte,
+                             * 0..255); F6 = 1 (verified 0800:1A13(1)
+                             * default-Yes argument). 0 otherwise. */
     size_t yield_text_off;  /* slice in text appended by the last text yield */
     size_t yield_text_len;  /* flushed segment + '\n' (0 on input yield) */
     /* Verified render event sink (NULL = disabled). Zeroed by

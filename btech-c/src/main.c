@@ -64,6 +64,7 @@ static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
+static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -244,6 +245,8 @@ static int selftest(void)
     printf("selftest: OK (ring4a: BLD interpreter core green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
+    if (selftest_bld_input() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD interactive menu/yesno/wait input bridge green)\n");
     if (selftest_scene() != 0) return 1;
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (g_selftest_skipped)
@@ -3425,6 +3428,832 @@ static int selftest_text_window(void)
               loop_bld_last_frame_id() == -1 &&
               loop_bld_event_count(BLD_EV_TEXT) == 0u,
               "text: barracks bridge unstage reset")) return 1;
+    return 0;
+}
+
+/* --- Phase B BLD interactive input bridge selftests (HARNESS tests of
+ * verified 1E56:0B5E menu / 0800:1A13 Yes-No / F2+FB waits). Synthetic
+ * glyph table: space all-zero, other glyphs 0x80 row (leftmost pixel fg,
+ * other 7 pixels bg) so cell background pixels are directly observable. */
+typedef struct {
+    int keys[8];
+    int n;
+    int i;
+} BiKeySrc;
+
+static int bi_key_src(void *ctx)
+{
+    BiKeySrc *s = (BiKeySrc *)ctx;
+    if (!s || s->i >= s->n)
+        return -1;
+    return s->keys[s->i++];
+}
+
+static void bi_synth_font(void)
+{
+    static u8 f[FONT_TABLE_SIZE];
+    unsigned g, r;
+    memset(f, 0, sizeof f);
+    for (g = 0; g < FONT_GLYPHS; g++) {
+        if (g == 0x20u)
+            continue;
+        for (r = 0; r < FONT_GLYPH_SIZE; r++)
+            f[g * FONT_GLYPH_SIZE + r] = 0x80u;
+    }
+    font_table_set(f);
+}
+
+static int selftest_bld_input(void)
+{
+    static u8 menu_img[BLD_BASE + 40u];
+    static u8 f6_img[BLD_BASE + 24u];
+    static u8 wait_img[BLD_BASE + 24u];
+    static u8 bld_in_file[32768];
+    static u8 bld_in_stage[32768];
+    static const u8 MENU_STREAM[35] = {
+        0xFEu, 0x06u, 0xFDu, 0xFCu,
+        0x0Du, 0x0Du, 'R', 'o', 'w', '0', 0x0Du, 'R', 'o', 'w', '1', 0x00u,
+        0xF9u, 0x06u, 0x16u, 0x00u, 0x1Du, 0x00u, /* entries ->22,29 */
+        0xFCu, 'Z', 'E', 'R', 'O', 0x00u, 0xFFu,
+        0xFCu, 'O', 'N', 'E', 0x00u, 0xFFu
+    };
+    static const u8 F6_STREAM[18] = {
+        0xFEu, 0x06u, 0xFDu, 0xFCu, 'Q', '?', 0x00u,
+        0xF6u, 0x0Eu, 0x00u, /* Yes target = 14 */
+        0xFCu, 'N', 0x00u, 0xFFu,
+        0xFCu, 'Y', 0x00u, 0xFFu
+    };
+    static const u8 WAIT_STREAM[18] = {
+        0xFEu, 0x06u, 0xFDu, 0xFCu, 'W', 'a', 'i', 't', 0x00u,
+        0xF2u, 0xFBu, 0xFCu, 'D', 'o', 'n', 'e', 0x00u, 0xFFu
+    };
+    TextWindowTable twt;
+    TextWindow w;
+    TextMenuState ms;
+    TextYesNoState yn;
+    TextMenuRecord mrec;
+    int guard;
+    size_t n, staged;
+
+    bi_synth_font();
+
+    /* --- Static descriptor table menu records + 0D1D normalizer. --- */
+    text_descriptors_defaults(&twt);
+    {
+        u8 rec[TEXT_WINDOW_RECORD_SIZE];
+        tw_test_record(rec, 14, 15, 25, 9, 0x0F, 0x00, 0, 0);
+        if (check(text_window_select(&twt, &w, 1u) == 1 &&
+                  w.left_x == 14 && w.top_y == 15 &&
+                  w.width == 25 && w.height == 9,
+                  "input: menu window id1")) return 1;
+        if (check(text_menu_read(&twt, 1u, &mrec) == 1 &&
+                  mrec.y_off == 0u && mrec.width == 25u &&
+                  mrec.rows == 8u && mrec.selection == 0u &&
+                  mrec.colour == 0x0Eu,
+                  "input: static menu1 record")) return 1;
+        if (check(text_menu_read(&twt, 0x13u, &mrec) == 1 &&
+                  mrec.y_off == 6u && mrec.width == 25u &&
+                  mrec.rows == 3u && mrec.selection == 0u &&
+                  mrec.colour == 0x0Eu,
+                  "input: static menu19 record")) return 1;
+        if (check(text_menu_read(&twt, 41u, &mrec) == 0 &&
+                  text_menu_read(NULL, 1u, &mrec) == 0 &&
+                  text_menu_read(&twt, 1u, NULL) == 0,
+                  "input: menu record guards")) return 1;
+        if (check(text_key_normalize('W') == 0xFFB8 &&
+                  text_key_normalize('w') == 0xFFB8 &&
+                  text_key_normalize('8') == 0xFFB8 &&
+                  text_key_normalize(0xFFB8) == 0xFFB8 &&
+                  text_key_normalize('X') == 0xFFB0 &&
+                  text_key_normalize('x') == 0xFFB0 &&
+                  text_key_normalize('2') == 0xFFB0 &&
+                  text_key_normalize('`') == 0xFFB0 &&
+                  text_key_normalize('A') == 0xFFB5 &&
+                  text_key_normalize('a') == 0xFFB5 &&
+                  text_key_normalize('4') == 0xFFB5 &&
+                  text_key_normalize('D') == 0xFFB3 &&
+                  text_key_normalize('d') == 0xFFB3 &&
+                  text_key_normalize('6') == 0xFFB3 &&
+                  text_key_normalize(0x0C) == 0xFFB3 &&
+                  text_key_normalize('Q') == 0xFFB9 &&
+                  text_key_normalize('q') == 0xFFB9 &&
+                  text_key_normalize('7') == 0xFFB9 &&
+                  text_key_normalize('\\') == 0xFFB9 &&
+                  text_key_normalize('Z') == 0xFFB1 &&
+                  text_key_normalize('z') == 0xFFB1 &&
+                  text_key_normalize('1') == 0xFFB1 &&
+                  text_key_normalize('E') == 0xFFB7 &&
+                  text_key_normalize('e') == 0xFFB7 &&
+                  text_key_normalize('9') == 0xFFB7 &&
+                  text_key_normalize('C') == 0xFFAF &&
+                  text_key_normalize('c') == 0xFFAF &&
+                  text_key_normalize('3') == 0xFFAF &&
+                  text_key_normalize('|') == 0xFFB5 &&
+                  text_key_normalize(0x1B) == 0x1B &&
+                  text_key_normalize('S') == 'S' &&
+                  text_key_normalize('s') == 's' &&
+                  text_key_normalize('h') == 'h' &&
+                  text_key_canonical(KEY_UP) == 0xFFB8 &&
+                  text_key_canonical(-72) == 0xFFB8,
+                  "input: 0D1D key aliases")) return 1;
+    }
+
+    /* --- 0B5E highlight menu engine: static menu1 bar geometry/colour,
+     * wrap, erase/redraw, confirm write-back, clamp, custom record fields. */
+    render_clear(0x00);
+    if (check(text_menu_begin(&twt, &w, 1u, &ms) == 1 &&
+              ms.active && ms.selection == 0u &&
+              text_menu_read(&twt, 1u, &mrec) == 1 &&
+              mrec.selection == 0u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x0Eu &&
+              tw_test_px(&w, 24, 0, 7, 7) == 0x0Eu &&
+              g_fb[(size_t)(15u * 8u) * SCREEN_W + 14u * 8u - 1u] == 0u &&
+              g_fb[(size_t)(15u * 8u + 8u) * SCREEN_W + 14u * 8u] == 0u,
+              "input: menu1 begin bar")) return 1;
+    if (check(text_menu_step(&twt, &w, &ms, KEY_DOWN) == 0 &&
+              ms.selection == 1u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x00u &&
+              tw_test_px(&w, 0, 1, 0, 0) == 0x0Eu &&
+              text_menu_read(&twt, 1u, &mrec) == 1 &&
+              mrec.selection == 0u,
+              "input: menu1 down")) return 1;
+    if (check(text_menu_step(&twt, &w, &ms, KEY_UP) == 0 &&
+              ms.selection == 0u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x0Eu &&
+              tw_test_px(&w, 0, 1, 0, 0) == 0x00u,
+              "input: menu1 up")) return 1;
+    if (check(text_menu_step(&twt, &w, &ms, KEY_UP) == 0 &&
+              ms.selection == 7u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x00u &&
+              tw_test_px(&w, 0, 7, 0, 0) == 0x0Eu,
+              "input: menu1 up wrap")) return 1;
+    if (check(text_menu_step(&twt, &w, &ms, KEY_DOWN) == 0 &&
+              ms.selection == 0u &&
+              tw_test_px(&w, 0, 7, 0, 0) == 0x00u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x0Eu,
+              "input: menu1 down wrap")) return 1;
+    if (check(text_menu_step(&twt, &w, &ms, 0x1B) == 0 &&
+              ms.active && ms.selection == 0u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x0Eu,
+              "input: menu1 ESC ignored")) return 1;
+    if (check(text_menu_step(&twt, &w, &ms, KEY_DOWN) == 0 &&
+              text_menu_step(&twt, &w, &ms, KEY_ENTER) == 1 &&
+              !ms.active && ms.returned == 1u && ms.confirmed &&
+              text_menu_read(&twt, 1u, &mrec) == 1 &&
+              mrec.selection == 1u,
+              "input: menu1 confirm writeback")) return 1;
+    render_clear(0x00);
+    if (check(text_menu_begin(&twt, &w, 1u, &ms) == 1 &&
+              ms.selection == 1u &&
+              tw_test_px(&w, 0, 0, 0, 0) == 0x00u &&
+              tw_test_px(&w, 0, 1, 0, 0) == 0x0Eu,
+              "input: menu1 persisted selection")) return 1;
+    /* Begin clamp: stored selection >= rows resets record+8 to 0. */
+    {
+        u8 *r1 = twt.records + TEXT_MENU_BASE + 1u * TEXT_MENU_RECORD_SIZE;
+        tw_test_put16(r1 + TEXT_MENU_FIELD_SEL, 99u);
+        render_clear(0x00);
+        if (check(text_menu_begin(&twt, &w, 1u, &ms) == 1 &&
+                  ms.selection == 0u &&
+                  tw_test_get16(r1 + TEXT_MENU_FIELD_SEL) == 0u &&
+                  tw_test_px(&w, 0, 0, 0, 0) == 0x0Eu,
+                  "input: menu begin clamps selection")) return 1;
+    }
+    /* Custom staged record: record fields (+2/+4/+6/+8/+C) drive bar
+     * geometry/colour, not hardcoded defaults. */
+    {
+        static TextWindowTable ct;
+        TextWindow cw;
+        u8 staged_rec[TEXT_DESC_TABLE_LEN];
+        memcpy(staged_rec, twt.records, sizeof staged_rec);
+        {
+            u8 *r2 = staged_rec + TEXT_MENU_BASE +
+                     2u * TEXT_MENU_RECORD_SIZE;
+            tw_test_put16(r2 + 2u, 1u);   /* yoff */
+            tw_test_put16(r2 + 4u, 5u);   /* width */
+            tw_test_put16(r2 + 6u, 3u);   /* rows */
+            tw_test_put16(r2 + 8u, 1u);   /* selection */
+            tw_test_put16(r2 + 0x0Cu, 5u); /* colour */
+        }
+        if (check(text_descriptors_stage(&ct, staged_rec,
+                                         sizeof staged_rec) == 1,
+                  "input: custom desc stage")) return 1;
+        cw.left_x = 2; cw.top_y = 3; cw.width = 10; cw.height = 5;
+        cw.fg = 0x0F; cw.bg = 0x00; cw.cur_x = 0; cw.cur_y = 0;
+        render_clear(0x00);
+        if (check(text_menu_begin(&ct, &cw, 2u, &ms) == 1 &&
+                  ms.selection == 1u &&
+                  tw_test_px(&cw, 0, 2, 0, 0) == 0x05u &&
+                  tw_test_px(&cw, 4, 2, 0, 0) == 0x05u &&
+                  tw_test_px(&cw, 5, 2, 0, 0) == 0x00u &&
+                  tw_test_px(&cw, 0, 1, 0, 0) == 0x00u &&
+                  tw_test_px(&cw, 0, 3, 0, 0) == 0x00u,
+                  "input: menu record fields/colour")) return 1;
+    }
+    /* 0B5E key-source wrapper. */
+    {
+        BiKeySrc ks;
+        int out = -1;
+        text_descriptors_defaults(&twt);
+        text_window_select(&twt, &w, 1u);
+        render_clear(0x00);
+        ks.keys[0] = 'x'; ks.keys[1] = KEY_ENTER; ks.keys[2] = 0;
+        ks.n = 2; ks.i = 0;
+        if (check(text_menu_run(&twt, &w, 1u, bi_key_src, &ks, &out) == 1 &&
+                  out == 1 && ks.i == 2,
+                  "input: menu run key source")) return 1;
+    }
+
+    /* --- 0800:1A13 Yes/No prompt engine. --- */
+    {
+        static const u8 YES_BYTES[16] = {
+            0x0Du,0x06u,0x00u,0x02u,0x0Eu,'Y','e','s',
+            0x06u,0x0Fu,0x02u,0x00u,' ','N','o',0x00u
+        };
+        static const u8 NO_BYTES[18] = {
+            0x0Du,0x02u,0x00u,'Y','e','s',' ',
+            0x06u,0x00u,0x02u,0x0Eu,'N','o',
+            0x06u,0x0Fu,0x02u,0x00u,0x00u
+        };
+        if (check(memcmp(text_yesno_prompt_yes, YES_BYTES, 16) == 0 &&
+                  memcmp(text_yesno_prompt_no, NO_BYTES, 18) == 0,
+                  "input: 1A13 prompt strings")) return 1;
+        render_clear(0x05);
+        w.left_x = 2; w.top_y = 3; w.width = 20; w.height = 6;
+        w.fg = 0x0A; w.bg = 0x00; w.cur_x = 0; w.cur_y = 0;
+        text_window_clear(&w);
+        if (check(text_yesno_begin(&w, 1, &yn) == 1 &&
+                  yn.active && yn.answer == 1 && yn.default_yes == 1 &&
+                  yn.saved_fg == 0x0Au && w.fg == 0x0Fu &&
+                  tw_test_px(&w, 0, 1, 0, 0) == 0x00u &&
+                  tw_test_px(&w, 0, 1, 1, 0) == 0x0Eu &&
+                  tw_test_px(&w, 1, 1, 1, 0) == 0x0Eu &&
+                  tw_test_px(&w, 4, 1, 0, 0) == 0x0Fu &&
+                  tw_test_px(&w, 4, 1, 1, 0) == 0x00u,
+                  "input: yesno default-yes prompt pixels")) return 1;
+        if (check(text_yesno_step(&w, &yn, 'N') == 1 &&
+                  !yn.active && yn.returned == 0 &&
+                  w.fg == 0x0Au &&
+                  tw_test_px(&w, 0, 1, 0, 0) == 0x0Fu &&
+                  tw_test_px(&w, 0, 1, 1, 0) == 0x00u &&
+                  tw_test_px(&w, 4, 1, 0, 0) == 0x00u &&
+                  tw_test_px(&w, 4, 1, 1, 0) == 0x0Eu,
+                  "input: yesno N redraw/restore")) return 1;
+        /* Default-No prompt highlights No; Space confirms No; y overrides. */
+        render_clear(0x05);
+        w.fg = 0x0A; w.bg = 0; w.cur_x = 0; w.cur_y = 0;
+        text_window_clear(&w);
+        if (check(text_yesno_begin(&w, 0, &yn) == 1 &&
+                  yn.answer == 0 &&
+                  tw_test_px(&w, 0, 1, 1, 0) == 0x00u &&
+                  tw_test_px(&w, 4, 1, 1, 0) == 0x0Eu &&
+                  text_yesno_step(&w, &yn, KEY_SPACE) == 1 &&
+                  yn.returned == 0,
+                  "input: yesno default-no space")) return 1;
+        render_clear(0x05);
+        w.fg = 0x0F; w.bg = 0; w.cur_x = 0; w.cur_y = 0;
+        text_window_clear(&w);
+        if (check(text_yesno_begin(&w, 0, &yn) == 1 &&
+                  text_yesno_step(&w, &yn, 'y') == 1 &&
+                  yn.returned == 1,
+                  "input: yesno y override")) return 1;
+        render_clear(0x05);
+        w.fg = 0x0F; w.bg = 0; w.cur_x = 0; w.cur_y = 0;
+        text_window_clear(&w);
+        if (check(text_yesno_begin(&w, 1, &yn) == 1 &&
+                  text_yesno_step(&w, &yn, KEY_RIGHT) == 0 &&
+                  yn.active && yn.answer == 0 &&
+                  text_yesno_step(&w, &yn, KEY_ENTER) == 1 &&
+                  yn.returned == 0,
+                  "input: yesno right+enter")) return 1;
+        render_clear(0x05);
+        w.fg = 0x0F; w.bg = 0; w.cur_x = 0; w.cur_y = 0;
+        text_window_clear(&w);
+        if (check(text_yesno_begin(&w, 0, &yn) == 1 &&
+                  text_yesno_step(&w, &yn, KEY_LEFT) == 0 &&
+                  yn.active && yn.answer == 1 &&
+                  text_yesno_step(&w, &yn, KEY_ENTER) == 1 &&
+                  yn.returned == 1,
+                  "input: yesno left+enter")) return 1;
+        {
+            BiKeySrc ks;
+            int out = -1;
+            render_clear(0x05);
+            w.fg = 0x0F; w.bg = 0; w.cur_x = 0; w.cur_y = 0;
+            text_window_clear(&w);
+            ks.keys[0] = 'N'; ks.keys[1] = 0;
+            ks.n = 1; ks.i = 0;
+            if (check(text_yesno_run(&w, 1, bi_key_src, &ks, &out) == 1 &&
+                      out == 0,
+                      "input: yesno run key source")) return 1;
+        }
+    }
+
+    /* --- Loop bridge synthetic F9 menu stream: FC rows + F9 menu6
+     * (yoff2/width25/rows2/colour0E), Down/Down/Up wrap, pause/no-input,
+     * bar updates in g_fb, Enter selects index1 -> target 0x1D "ONE". --- */
+    memset(menu_img, 0, sizeof menu_img);
+    memcpy(menu_img + BLD_BASE, MENU_STREAM, sizeof MENU_STREAM);
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(menu_img, BLD_BASE + sizeof MENU_STREAM,
+                             100000) == 1,
+              "input: synthetic menu stage")) return 1;
+    loop_bld_set_interactive(1);
+    if (check(loop_bld_interactive() == 1, "input: interactive on"))
+        return 1;
+    /* Queue API guards. */
+    loop_bld_input_clear();
+    if (check(loop_bld_input_pending() == 0u &&
+              loop_bld_input_push(KEY_UP) == 1 &&
+              loop_bld_input_pending() == 1u &&
+              loop_bld_input_keys(NULL, 3) == 0u,
+              "input: queue push guard")) return 1;
+    loop_bld_input_clear();
+    guard = 0;
+    while (loop_bld_active() &&
+           loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+           guard++ < 20)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        const TextWindow *bw = loop_bld_window();
+        if (check(loop_bld_awaiting_input() &&
+                  loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                  loop_bld_status() == BLD_YIELD_INPUT &&
+                  ps != NULL && ps->ip == 16u && ps->yield_op == 0xF9u &&
+                  ps->yield_input_arg == 6u && ps->input_pending == 1u &&
+                  loop_bld_last_menu_id() == 6 &&
+                  loop_bld_current_selection() == 0 &&
+                  loop_bld_last_menu_returned() == -1 &&
+                  bw != NULL && bw->left_x == 14 && bw->top_y == 1 &&
+                  bw->width == 25 && bw->height == 23 &&
+                  tw_test_px(bw, 0, 2, 0, 0) == 0x01u &&
+                  tw_test_px(bw, 0, 2, 1, 0) == 0x0Eu &&
+                  tw_test_px(bw, 24, 2, 1, 0) == 0x0Eu &&
+                  tw_test_px(bw, 0, 3, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 3, 1, 0) == 0x00u &&
+                  !bld_trace_has(ps, "F9"),
+                  "input: synthetic F9 pause")) return 1;
+        loop_bld_menu_selection(); /* alias exercised */
+        /* No key: paused call must not consume callback/advance. */
+        phase_bld();
+        if (check(loop_bld_awaiting_input() &&
+                  loop_bld_current_selection() == 0 &&
+                  ps->ip == 16u && ps->input_pending == 1u &&
+                  !bld_trace_has(loop_bld_state(), "F9"),
+                  "input: synthetic F9 no-key pause")) return 1;
+        if (check(loop_bld_input_push(KEY_DOWN) == 1 &&
+                  (phase_bld(), 1) &&
+                  loop_bld_awaiting_input() &&
+                  loop_bld_current_selection() == 1 &&
+                  loop_bld_last_menu_returned() == -1 &&
+                  loop_bld_input_pending() == 0u &&
+                  tw_test_px(bw, 0, 2, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 2, 1, 0) == 0x00u &&
+                  tw_test_px(bw, 0, 3, 0, 0) == 0x01u &&
+                  tw_test_px(bw, 0, 3, 1, 0) == 0x0Eu &&
+                  !bld_trace_has(loop_bld_state(), "F9"),
+                  "input: synthetic F9 down")) return 1;
+        if (check(loop_bld_input_push(KEY_DOWN) == 1 &&
+                  (phase_bld(), 1) &&
+                  loop_bld_current_selection() == 0 &&
+                  tw_test_px(bw, 0, 2, 0, 0) == 0x01u &&
+                  tw_test_px(bw, 0, 3, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 3, 1, 0) == 0x00u,
+                  "input: synthetic F9 down wrap")) return 1;
+        if (check(loop_bld_input_push(KEY_UP) == 1 &&
+                  (phase_bld(), 1) &&
+                  loop_bld_current_selection() == 1 &&
+                  tw_test_px(bw, 0, 2, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 3, 0, 0) == 0x01u,
+                  "input: synthetic F9 up wrap")) return 1;
+        if (check(loop_bld_input_push(KEY_ENTER) == 1 &&
+                  (phase_bld(), 1) &&
+                  !loop_bld_awaiting_input() &&
+                  loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+                  loop_bld_last_menu_returned() == 1 &&
+                  loop_bld_current_selection() == 1 &&
+                  loop_bld_status() == BLD_YIELD_TEXT &&
+                  loop_bld_state()->ip == 30u,
+                  "input: synthetic F9 confirm resume")) return 1;
+    }
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL &&
+                  bld_trace_has(ps, "OP 0010 F9 menu=06 idx=1 ->001D") &&
+                  bld_text_has(ps, "ONE") && !bld_text_has(ps, "ZERO") &&
+                  bld_trace_has(ps, "OP 0022 FF") &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_OPEN) == 1u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_KEY) >= 4u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_MOVE) >= 3u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_CONFIRM) == 1u,
+                  "input: synthetic F9 terminal/trace")) return 1;
+        if (check(loop_bld_menu_state() != NULL &&
+                  loop_bld_menu_state()->returned == 1u &&
+                  loop_bld_menu_state()->rec.colour == 0x0Eu,
+                  "input: menu state audit")) return 1;
+    }
+    /* Legacy (interactive off) default index 0 -> target 0x16 "ZERO". */
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(menu_img, BLD_BASE + sizeof MENU_STREAM,
+                             100000) == 1 &&
+              !loop_bld_interactive(),
+              "input: legacy menu restage")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL &&
+                  bld_trace_has(ps, "OP 0010 F9 menu=06 idx=0 ->0016") &&
+                  bld_text_has(ps, "ZERO") && !bld_text_has(ps, "ONE") &&
+                  loop_bld_last_menu_id() == -1 &&
+                  loop_bld_current_selection() == -1 &&
+                  loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE,
+                  "input: legacy default menu 0")) return 1;
+    }
+    loop_unstage_bld();
+
+    /* --- Loop bridge synthetic F6 Yes/No keys + prompt. --- */
+    memset(f6_img, 0, sizeof f6_img);
+    memcpy(f6_img + BLD_BASE, F6_STREAM, sizeof F6_STREAM);
+    {
+        static const struct {
+            int key;
+            int expect;
+            const char *want;
+            const char *avoid;
+        } F6CASES[6] = {
+            { 'Y', 1, "Y", "N" },
+            { 'y', 1, "Y", "N" },
+            { 'N', 0, "N", "Y" },
+            { 'n', 0, "N", "Y" },
+            { KEY_SPACE, 1, "Y", "N" },
+            { KEY_ENTER, 1, "Y", "N" }
+        };
+        int c;
+        for (c = 0; c < 6; c++) {
+            render_clear(0x00);
+            loop_unstage_bld();
+            if (check(loop_stage_bld(f6_img, BLD_BASE + sizeof F6_STREAM,
+                                     100000) == 1,
+                      "input: F6 stage")) return 1;
+            loop_bld_set_interactive(1);
+            guard = 0;
+            while (loop_bld_active() &&
+                   loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+                   guard++ < 20)
+                phase_bld();
+            {
+                const BldState *ps = loop_bld_state();
+                const TextWindow *bw = loop_bld_window();
+                const TextYesNoState *ys = loop_bld_yesno_state();
+                if (check(loop_bld_awaiting_input() &&
+                          loop_bld_pause_kind() == LOOP_BLD_PAUSE_YESNO &&
+                          loop_bld_status() == BLD_YIELD_INPUT &&
+                          ps != NULL && ps->ip == 7u &&
+                          ps->yield_op == 0xF6u &&
+                          ps->yield_input_arg == 1u &&
+                          ps->input_pending == 1u &&
+                          loop_bld_last_yesno_default() == 1 &&
+                          loop_bld_last_yesno_answer() == -1 &&
+                          ys != NULL && ys->active && ys->answer == 1 &&
+                          bw != NULL &&
+                          tw_test_px(bw, 0, 1, 1, 0) == 0x0Eu &&
+                          tw_test_px(bw, 4, 1, 1, 0) == 0x00u &&
+                          !bld_trace_has(ps, "F6"),
+                          "input: F6 pause/prompt")) return 1;
+                phase_bld(); /* no key remains paused */
+                if (check(loop_bld_awaiting_input() &&
+                          ps->ip == 7u && ps->input_pending == 1u &&
+                          !bld_trace_has(loop_bld_state(), "F6"),
+                          "input: F6 no-key pause")) return 1;
+                if (check(loop_bld_input_push(F6CASES[c].key) == 1 &&
+                          (phase_bld(), 1) &&
+                          !loop_bld_awaiting_input() &&
+                          loop_bld_last_yesno_answer() ==
+                              F6CASES[c].expect &&
+                          loop_bld_status() == BLD_YIELD_TEXT,
+                          "input: F6 confirm resume")) return 1;
+            }
+            guard = 0;
+            while (loop_bld_active() && guard++ < 100)
+                phase_bld();
+            {
+                const BldState *ps = loop_bld_state();
+                if (check(!loop_bld_active() &&
+                          loop_bld_status() == BLD_HALT_FF && ps != NULL &&
+                          bld_trace_has(ps, "OP 0007 F6 answer=") &&
+                          bld_trace_has(ps, F6CASES[c].expect ?
+                              "->000E taken=1" : "->000E taken=0") &&
+                          bld_text_has(ps, F6CASES[c].want) &&
+                          !bld_text_has(ps, F6CASES[c].avoid) &&
+                          loop_bld_input_event_count(
+                              LOOP_BLD_INPUT_EVENT_YESNO_OPEN) == 1u &&
+                          loop_bld_input_event_count(
+                              LOOP_BLD_INPUT_EVENT_YESNO_KEY) == 1u &&
+                          loop_bld_input_event_count(
+                              LOOP_BLD_INPUT_EVENT_YESNO_CONFIRM) == 1u,
+                          "input: F6 terminal/trace")) return 1;
+            }
+        }
+        /* Right selects No then Enter confirms -> No path; two YESNO keys. */
+        render_clear(0x00);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(f6_img, BLD_BASE + sizeof F6_STREAM,
+                                 100000) == 1,
+                  "input: F6 nav stage")) return 1;
+        loop_bld_set_interactive(1);
+        guard = 0;
+        while (loop_bld_active() &&
+               loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+               guard++ < 20)
+            phase_bld();
+        {
+            const int keys[2] = { KEY_RIGHT, KEY_ENTER };
+            if (check(loop_bld_input_keys(keys, 2) == 2u &&
+                      loop_bld_input_pending() == 2u,
+                      "input: F6 keys batch")) return 1;
+        }
+        phase_bld();
+        if (check(!loop_bld_awaiting_input() &&
+                  loop_bld_last_yesno_answer() == 0 &&
+                  loop_bld_status() == BLD_YIELD_TEXT &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_YESNO_KEY) == 2u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_YESNO_CONFIRM) == 1u,
+                  "input: F6 right+enter batch")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 100)
+            phase_bld();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF &&
+                  bld_text_has(loop_bld_state(), "N") &&
+                  !bld_text_has(loop_bld_state(), "Y"),
+                  "input: F6 right+enter result")) return 1;
+    }
+
+    /* --- Loop bridge F2/FB waits (audit WAIT events; FB consumes a key if
+     * present, else headless auto-ack; never hangs). --- */
+    memset(wait_img, 0, sizeof wait_img);
+    memcpy(wait_img + BLD_BASE, WAIT_STREAM, sizeof WAIT_STREAM);
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(wait_img, BLD_BASE + sizeof WAIT_STREAM,
+                             100000) == 1,
+              "input: wait stage")) return 1;
+    loop_bld_set_interactive(1);
+    phase_bld(); /* FE/FD/FC Wait -> TEXT yield */
+    phase_bld(); /* F2 -> WAIT_DELAY + TEXT yield */
+    if (check(loop_bld_status() == BLD_YIELD_TEXT &&
+              loop_bld_state()->yield_op == 0xF2u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_DELAY) == 1u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY) == 0u &&
+              loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE,
+              "input: F2 wait delay")) return 1;
+    if (check(loop_bld_input_push(KEY_SPACE) == 1 &&
+              loop_bld_input_pending() == 1u,
+              "input: FB key queue")) return 1;
+    phase_bld(); /* FB -> WAIT_KEY yield, consumes queued key */
+    if (check(loop_bld_status() == BLD_YIELD_TEXT &&
+              loop_bld_state()->yield_op == 0xFBu &&
+              loop_bld_input_pending() == 0u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY) == 1u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED) == 1u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 0u,
+              "input: FB consumes key")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() &&
+              loop_bld_status() == BLD_HALT_FF &&
+              bld_text_has(loop_bld_state(), "Done"),
+              "input: wait terminal")) return 1;
+    /* FB without queued key: phase pauses in WAIT_KEY for one call, then
+     * the next no-key call auto-acks and completes (bounded, no hang). */
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(wait_img, BLD_BASE + sizeof WAIT_STREAM,
+                             100000) == 1 &&
+              (loop_bld_set_interactive(1), 1),
+              "input: wait auto stage")) return 1;
+    phase_bld(); /* FE/FD/FC Wait */
+    phase_bld(); /* F2 */
+    phase_bld(); /* FB -> WAIT_KEY pause */
+    if (check(loop_bld_awaiting_input() &&
+              loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+              loop_bld_status() == BLD_YIELD_TEXT &&
+              loop_bld_state()->yield_op == 0xFBu &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY) == 1u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 0u,
+              "input: FB pause no-key")) return 1;
+    phase_bld(); /* next phase with empty queue auto-acks and resumes */
+    if (check(!loop_bld_awaiting_input() &&
+              loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED) == 0u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 1u,
+              "input: FB auto-ack next phase")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() &&
+              loop_bld_status() == BLD_HALT_FF && guard < 100 &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_DELAY) == 1u,
+              "input: FB auto-ack no hang")) return 1;
+    /* FB paused with empty queue then key supplied: consumed on next call. */
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(wait_img, BLD_BASE + sizeof WAIT_STREAM,
+                             100000) == 1,
+              "input: wait late-key stage")) return 1;
+    loop_bld_set_interactive(1);
+    phase_bld(); /* FC Wait */
+    phase_bld(); /* F2 */
+    phase_bld(); /* FB -> WAIT_KEY pause */
+    if (check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+              loop_bld_input_pending() == 0u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 0u,
+              "input: FB wait before late key")) return 1;
+    if (check(loop_bld_input_push(KEY_ENTER) == 1 &&
+              (phase_bld(), 1) &&
+              !loop_bld_awaiting_input() &&
+              loop_bld_input_pending() == 0u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED) == 1u &&
+              loop_bld_input_event_count(
+                  LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 0u,
+              "input: FB late key consumed")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() &&
+              loop_bld_status() == BLD_HALT_FF &&
+              bld_text_has(loop_bld_state(), "Done"),
+              "input: FB late key terminal")) return 1;
+    loop_unstage_bld();
+
+    /* --- BARRACKS interactive: opening id6 text + menu 0x13 bar row0,
+     * Down moves bar to row1, Enter selects index1 target 0x94 ("Catch some
+     * Z's" path) and completes; legacy FNV pins unchanged after. --- */
+    n = bld_load("BARRACKS");
+    if (n == 0) {
+        selftest_skip("BLD interactive BARRACKS menu test",
+                      "original/bld/BARRACKS.BLD");
+        return 0;
+    }
+    memcpy(bld_in_file, bld_filebuf, n);
+    staged = bld_load_raw(bld_in_stage, sizeof bld_in_stage,
+                          bld_in_file, n);
+    if (check(staged != 0, "input: BARRACKS stage loader")) return 1;
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(bld_in_stage, staged, 100000) == 1,
+              "input: BARRACKS stage")) return 1;
+    loop_bld_set_interactive(1);
+    guard = 0;
+    while (loop_bld_active() &&
+           loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+           guard++ < 50)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        const TextWindow *bw = loop_bld_window();
+        if (check(loop_bld_awaiting_input() &&
+                  loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                  loop_bld_status() == BLD_YIELD_INPUT &&
+                  ps != NULL && ps->ip == 0x8Cu &&
+                  ps->yield_op == 0xF9u && ps->yield_input_arg == 0x13u &&
+                  ps->input_pending == 1u &&
+                  loop_bld_last_menu_id() == 0x13 &&
+                  loop_bld_current_selection() == 0 &&
+                  loop_bld_last_menu_returned() == -1 &&
+                  bw != NULL && bw->left_x == 14 && bw->top_y == 1 &&
+                  bw->width == 25 && bw->height == 23 &&
+                  bw->fg == 0x0Fu && bw->bg == 0x00u &&
+                  tw_test_px(bw, 0, 0, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 0, 1, 0) == 0x00u &&
+                  tw_test_px(bw, 24, 6, 1, 0) == 0x0Eu &&
+                  tw_test_px(bw, 24, 7, 1, 0) == 0x00u &&
+                  loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 0u &&
+                  !bld_trace_has(ps, "F9") &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_OPEN) == 1u,
+                  "input: BARRACKS F9 pause/bar row0")) return 1;
+        /* No key: remain paused, bar static, callback/trace untouched. */
+        phase_bld();
+        if (check(loop_bld_awaiting_input() &&
+                  ps->ip == 0x8Cu && ps->input_pending == 1u &&
+                  loop_bld_current_selection() == 0 &&
+                  tw_test_px(bw, 24, 6, 1, 0) == 0x0Eu &&
+                  tw_test_px(bw, 24, 7, 1, 0) == 0x00u &&
+                  !bld_trace_has(loop_bld_state(), "F9"),
+                  "input: BARRACKS no-key pause")) return 1;
+        if (check(loop_bld_input_push(KEY_DOWN) == 1 &&
+                  (phase_bld(), 1) &&
+                  loop_bld_awaiting_input() &&
+                  loop_bld_current_selection() == 1 &&
+                  loop_bld_last_menu_returned() == -1 &&
+                  loop_bld_input_pending() == 0u &&
+                  tw_test_px(bw, 24, 6, 1, 0) == 0x00u &&
+                  tw_test_px(bw, 24, 7, 1, 0) == 0x0Eu &&
+                  ps->ip == 0x8Cu &&
+                  !bld_trace_has(loop_bld_state(), "F9"),
+                  "input: BARRACKS Down bar row1")) return 1;
+        if (check(loop_bld_input_push(KEY_ENTER) == 1 &&
+                  (phase_bld(), 1) &&
+                  !loop_bld_awaiting_input() &&
+                  loop_bld_last_menu_returned() == 1 &&
+                  loop_bld_current_selection() == 1 &&
+                  loop_bld_status() == BLD_YIELD_TEXT &&
+                  bld_trace_has(loop_bld_state(),
+                                "OP 008C F9 menu=13 idx=1 ->0094"),
+                  "input: BARRACKS Enter target 0094")) return 1;
+    }
+    guard = 0;
+    while (loop_bld_active() && guard++ < 200)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL &&
+                  bld_trace_has(ps, "OP 008C F9 menu=13 idx=1 ->0094") &&
+                  bld_trace_has(ps, "OP 0132 FB") &&
+                  bld_text_has(ps, "You don't really feel like sleeping") &&
+                  loop_bld_last_menu_returned() == 1 &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_OPEN) == 1u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_MOVE) == 1u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_MENU_CONFIRM) == 1u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_WAIT_DELAY) == 1u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_WAIT_KEY) == 1u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 1u,
+                  "input: BARRACKS completes path 0094")) return 1;
+        if (check(loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 2u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 2u &&
+                  loop_bld_event_count(BLD_EV_WAIT) == 2u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 1u,
+                  "input: BARRACKS event counts")) return 1;
+    }
+    /* Legacy default BARRACKS pins still exactly unchanged. */
+    render_clear(0x00);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(bld_in_stage, staged, 100000) == 1,
+              "input: BARRACKS legacy restage")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 200)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL &&
+                  bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                      0x2889ccb5u &&
+                  bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                      0xcd7c09dfu &&
+                  bld_trace_has(ps, "OP 008C F9 menu=13 idx=0 ->0BA9") &&
+                  loop_bld_last_menu_id() == -1 &&
+                  loop_bld_current_selection() == -1 &&
+                  loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE,
+                  "input: BARRACKS legacy pins unchanged")) return 1;
+    }
+    loop_unstage_bld();
+    loop_bld_set_interactive(0);
+    loop_bld_input_clear();
+    render_clear(0x00);
     return 0;
 }
 

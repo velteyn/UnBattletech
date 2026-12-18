@@ -289,6 +289,15 @@ void text_window_clear(TextWindow *w);
  * value; live descriptors/scripts use 0x00..0x7F values. */
 int text_03f5(TextWindow *w, const u8 *str);
 
+/* Length-bounded 1E56:03F5 variant for byte streams containing embedded 0x00
+ * control operands (e.g. the verified DS:0x3EE/0x3FE Yes/No prompt strings,
+ * where 0x06 0x00 / 0x02 0x00 are valid fg/bg operands, not terminators).
+ * Reads normal chars up to the first 0x00 byte or len, consumes control
+ * operands directly within len (including 0x00), and keeps the same flush
+ * semantics as text_03f5. Returns consumed byte count or -1 on invalid
+ * args/overflow. */
+int text_03f5_len(TextWindow *w, const u8 *str, size_t len);
+
 /* 1E56:07CB line flush/draw primitive (linefeed != 0 means line-feed).
  * - cur_y < height: draw line unpadded at (left_x+cur_x, top_y+cur_y) using
  *   00D5 conventions (0x0D resets col to start, row++; glyphs mask 0x7F),
@@ -305,5 +314,151 @@ int text_03f5(TextWindow *w, const u8 *str);
  * buffer in place; this const API uses an internal display copy and leaves
  * the caller string untouched. Returns 0 on success, -1 on invalid args. */
 int text_07cb(TextWindow *w, const char *line, int linefeed);
+
+/* --- Menu / Yes-No input engine (1E56:0B5E, 0800:1A13, 0D1D) ---
+ * Verified against reko UNBTECH_1E56.asm fn1E56_0B5E/fn1E56_0D1D,
+ * UNBTECH_0800.asm fn0800_1A13 and the original EXE data (DS:0x3EE /
+ * DS:0x3FE prompt control strings, below). The engine drives the same
+ * chunky g_fb as the text-window renderer. Planar->chunky simplification:
+ * fn207F_2B87 on adapter 2 writes each bit-plane under GC5=02 (write mode 2),
+ * GC8=FF (bit mask), GC3=18 (XOR), so a pixel's 4-bit EGA colour index is
+ * XORed with the menu record colour nibble. In the single-plane chunky
+ * framebuffer this is modelled as fb[pixel] ^= (colour & 0x0F) over the
+ * exact cell-pixel rectangle (left_x*8, (top_y+y_off+selection)*8, width*8,
+ * 8 px high). fn2B87's adapter 0/1/3 branches are not separate in C. */
+
+#define TEXT_MENU_BASE       0x90u  /* menu record table starts after 9 windows */
+#define TEXT_MENU_RECORD_SIZE 16u
+#define TEXT_MENU_RECORD_COUNT 41u  /* ids 0..40: 0x90..0x31F; shapes @0x320 */
+#define TEXT_MENU_FIELD_YOFF 2u
+#define TEXT_MENU_FIELD_WIDTH 4u
+#define TEXT_MENU_FIELD_ROWS 6u
+#define TEXT_MENU_FIELD_SEL 8u
+#define TEXT_MENU_FIELD_COLOR 0x0Cu
+
+/* Parsed menu record fields used by 0B5E (+2 yoff, +4 highlight width,
+ * +6 row count, +8 selection, +C colour low byte). */
+typedef struct {
+    u16 id;
+    u16 y_off;
+    u16 width;
+    u16 rows;
+    u16 selection;
+    u8 colour;
+} TextMenuRecord;
+
+/* Read a menu record from t->records at 0x90 + id*16. Returns 1 on success,
+ * 0 for NULL/out-of-range id (safety; original 0B5E has no bounds check). */
+int text_menu_read(const TextWindowTable *t, u16 menu_id,
+                   TextMenuRecord *out);
+
+/* XOR highlight bar at record selection `selection` for the current window
+ * geometry (207F:2B87 adapter-2 equivalent; see note above). Clipped to the
+ * 320x200 screen. */
+void text_menu_draw_bar(const TextWindow *w, const TextMenuRecord *rec,
+                        u16 selection);
+
+/* 0D1D navigation normalizer over the 16-bit original key word. Exact
+ * verified aliases: W/w/8 Up(0xFFB8), X/x/2/` Down(0xFFB0), A/a/4 Left(0xFFB5),
+ * D/d/6/0x0C Right(0xFFB3), Q/q/7/\ Home(0xFFB9), Z/z/1 End(0xFFB1),
+ * E/e/9 PgUp(0xFFB7), C/c/3 PgDn(0xFFAF), plus the original switch-table
+ * quirk '|'->Left; existing arrow words pass through; all else unchanged
+ * (including ESC 0x1B, S/s, H/h). */
+int text_key_normalize(int key);
+
+/* Convert C GameKey positives 0x80..0xFF (e.g. KEY_UP=0xB8) and negative
+ * original codes (-72) into the original 16-bit sign-extended word
+ * (0xFFB8); ASCII/other values pass through masked to 16 bits. */
+int text_key_canonical(int key);
+
+typedef struct {
+    int active;             /* awaiting keys */
+    int confirmed;          /* last session confirmed */
+    u16 menu_id;
+    TextMenuRecord rec;     /* snapshot at begin (selection updated on move) */
+    u16 selection;          /* current selection */
+    u16 returned;           /* selection on confirm */
+    int have_returned;
+    int last_key;           /* normalized 16-bit key of last consumed step */
+    unsigned open_count;    /* session starts */
+    unsigned key_count;     /* keys consumed */
+    unsigned move_count;    /* Up/Down moves (including wraps) */
+    unsigned bar_count;     /* XOR bar toggles drawn (2 per move) */
+    unsigned confirm_count; /* confirms */
+    unsigned ignored_count; /* non-move/non-confirm keys */
+} TextMenuState;
+
+/* Begin 0B5E on menu_id: reads the record from t->records, clamps an
+ * out-of-range stored selection back to 0 (writing record+8 as original
+ * 0B9B does; original demo/replay flags 3938/458C are not modelled), stores
+ * the record snapshot into st and draws the initial highlight bar. The
+ * blocking 0800:2A2B pre-drain is a no-op for staged input. Returns 1 on
+ * success, 0 on invalid args/id (st zeroed). */
+int text_menu_begin(TextWindowTable *t, const TextWindow *w, u16 menu_id,
+                    TextMenuState *st);
+
+/* Feed one raw key to the active 0B5E session. Normalizes via canonical +
+ * 0D1D. Enter(0x0D)/Space(0x20) confirm: writes the chosen selection to
+ * record+8, fills st->returned, clears active and returns 1. Up/Down
+ * (0xFFB8/0xFFB0) XOR-toggle the old bar, adjust with wrap, and XOR-toggle
+ * the new bar (returns 0). Other keys (including ESC 0x1B) are ignored with
+ * no redraw and return 0. Returns -1 on invalid/inactive state. */
+int text_menu_step(TextWindowTable *t, const TextWindow *w, TextMenuState *st,
+                   int key);
+
+/* Key source for blocking helper: returns the next raw key, or <0 when no
+ * key is available. */
+typedef int (*TextKeySource)(void *ctx);
+
+/* Blocking 0B5E wrapper over text_menu_begin/text_menu_step. Returns 1 when
+ * confirmed (stores selection in *out_selected if non-NULL), 0 when the
+ * source returned <0 (session state is local and discarded), -1 on invalid
+ * arguments/state. For pausing/incremental use text_menu_begin/step. */
+int text_menu_run(TextWindowTable *t, const TextWindow *w, u16 menu_id,
+                  TextKeySource src, void *ctx, int *out_selected);
+
+/* Verified 0800:1A13 Yes/No prompt control strings, copied byte-for-byte
+ * from UNBTECH.exe DS:0x3EE (file 0x3A59E, default-Yes highlighted: "Yes"
+ * fg=0 bg=0x0E, " No" fg=0x0F bg=0) and DS:0x3FE (file 0x3A5AE, default-No
+ * highlighted: "Yes " normal, "No" fg=0 bg=0x0E, then fg=0F bg=0). Both
+ * begin with 0x0D and end with NUL. */
+extern const u8 text_yesno_prompt_yes[16];
+extern const u8 text_yesno_prompt_no[18];
+
+typedef struct {
+    int active;
+    int default_yes;      /* 1 from F6 (0800:1A13(1)); direct callers may use 0 */
+    int answer;           /* current/default answer: 1 Yes, 0 No */
+    int returned;         /* final answer once confirmed */
+    int have_returned;
+    u16 saved_fg;         /* [5388]:37FE saved across the prompt */
+    unsigned key_count;
+    unsigned redraw_count;
+    unsigned confirm_count;
+    int last_key;
+} TextYesNoState;
+
+/* Begin 0800:1A13: save window fg, render the default prompt string into the
+ * current window via text_03f5_len (when width/height are valid; the
+ * verified prompt bytes contain embedded 0x00 fg/bg operands, so the
+ * length-bounded variant is required), active=1.
+ * Returns 1 even if the window cannot render (keys still drive the answer),
+ * 0 on NULL w/st. */
+int text_yesno_begin(TextWindow *w, int default_yes, TextYesNoState *st);
+
+/* Feed one raw key: normalizes; Y/y -> Yes, N/n -> No, Left(0xFFB5)->Yes,
+ * Right(0xFFB3)->No (redraw, still waiting), Enter(0x0D)/Space(0x20) ->
+ * confirm current answer. Every key decrements window cur_y (original word
+ * decrement) and redraws the prompt with the current answer; on confirm the
+ * saved fg is restored (original restores only fg; bg remains as set by the
+ * prompt). Returns 1 when confirmed (st->returned/answer set), 0 while
+ * waiting, -1 on invalid/inactive state. */
+int text_yesno_step(TextWindow *w, TextYesNoState *st, int key);
+
+/* Blocking 0800:1A13 wrapper. Returns 1 completed (answer in *out_answer if
+ * non-NULL), 0 when source returned <0 (state local/discarded), -1 invalid.
+ * For pausing/incremental use text_yesno_begin/step. */
+int text_yesno_run(TextWindow *w, int default_yes, TextKeySource src,
+                   void *ctx, int *out_answer);
 
 #endif /* BTECH_FONT_H */
