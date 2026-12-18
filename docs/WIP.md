@@ -237,7 +237,11 @@ FIXTURE OK).
   and `32AE` terrain/cover modifier (infantry 0/2/4, mech 0/8/0x10; DS tables 0x372/0x364/0x39E;
   `D346==0`, `prop<0xF6`, `(prop&mask)!=0`, `(prop&0xF0)<0x30`); dead/offscreen skipped retaining
   stale values (live ev193 validates mech formula). C legacy field names `heat_vis`/`heat_range`
-  kept but documented; 0E4B writer itself remains unported (fixture stages values).
+  kept but documented; **v32 (`6f3f41c`)** implements `battle_present_0e4b` cache helper
+  (`visible`, `heat_vis`/32AE, `heat_range`/3750, `mech_row_above`/45CE, `mech_y_parity`/4554,
+  `d346`; exact DS:364/39E/372 tables normalized rx 0x0B..0x27; live ev193 all 24/24/16/16
+  match; selftest `v32_present_0e4b`). Not yet wired into executor/presentation call sites;
+  sprite queue/324C/327C/painters and C620 cursor-centering remain open.
 - **Result:** full-loop fixture/comparator now strict: plan + all 4 rounds + wrap exact, 0
   known-open notes, 5 negative controls. v31 selftest `v31_post_round_rout`. Gates: make clean, --selftest 11 OK groups (incl. v31), combat_diff 209/209, ai_diff OK, full_loop_diff strict OK, FIXTURE OK.
 - **BLD loader + protocol hardening landed** (`ad43de2`, `b3e6d38`): ED unit array implemented
@@ -269,6 +273,30 @@ FIXTURE OK).
   counts/method; file-formats text decoding; AGENTS tool table). Remaining caveat: F3/F9 inline
   table lengths use scan-ahead heuristic (`LE word < payload length`), exact runtime length depends
   on menu/state.
+
+**Session 2026-12-18 (BLD renderer bridge audit + opcode/descriptor corrections):**
+- **Audit verified original opcode semantics (fixing long-standing labels):** `E4` = sound
+  `0800:19BF/1FC5:0002` (not WRITE_CHAR); `F0` = set text cursor X/Y (`2A0F:3748/374E`, not
+  margins); `F2` = delay `1F3D:0006(0x32)` + `0800:2A2B` wait (no text render/flush); `F5` =
+  synchronous `1CD3:0004(case)`; `FA` = 9-patch window frame `1E56:0004` (not sprite); `FB` =
+  key wait; `FC` = inline `1E56:03F5(base+ip)` + `207F:3B9E` strlen, `ip += strlen+1` (no stream
+  accumulator); `FD` = clear window `0388`; `FE` = select window `0281(id)`; `FF` = exit flag
+  only (outer `0FDC:0008` calls `1CD3:0004(0x0E)`). `F6` width 3, `F7` width 4, `E8` width 4
+  total. C `bld_run`/`bld_run_yield` text/trace/FNV stream is a legacy **harness model** kept
+  for pins/equivalence; verified render path will use a synchronous event sink + `TextWindow`.
+- **Static descriptor table verified:** runtime linear `0x29D80` (selector `[56DE]=0x29D8`,
+  static word `0x285B`+0x17D) = EXE file `0x2B9B0`, len `0x368`: windows id0..8 at `+id*16`,
+  menus at `0x90+id*16` (menu1 rows 8, +C=0x0E highlight colour), shapes at `0x320..0x367`
+  (three 12-word arrays, sentinel **0x00FF**; `[4FA4]` 5 far pointers to `0x350/0x338/0x320`,
+  frame ids 0..4). Live `live_descriptors.bin` is a mutated snapshot (id1 14,13,25×7 cursor
+  17,7; id3 cursor 10,10; id6 cursor 6,18; menu1 rows 7/party 8; scratch), not defaults.
+  BARRACKS `FE 06` selects static id6 `(14,1,25×23)`, not id2.
+- **v32 (`6f3f41c`):** `battle_present_0e4b` cache helper implemented with selftest; live ev193
+  validation all 24/24/16/16 exact; call-site wiring remains open. **Pending implementation:** event sink (`BldEvent`/`BldEventSink`) wired into `TextWindow`
+  table/select/clear/03F5 via loop bridge; FA remains recorded no-op until 0004/01E7/0AE5/275C
+  port; F6/F9 menu/YesNo input remains open. Fixture anchor `TABLE_WINDOW_DESCRIPTORS` added
+  (file `0x2B9B0`, len `0x368`). Docs updated (bld-bytecode, opcode-coverage, story-system,
+  fn1cd3-diff, memory-map, viewport, WIP).
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 
@@ -320,11 +348,12 @@ FIXTURE OK).
   branch clears `[374C]`) and actor-only `396C=FF` clear (`1AE8:1E28-1E34`); enemy planning
   clears `[374C]` (`183B:082F`). Gaps: (a) the 141 live-shot records are checked only for
   internal consistency + RNG reachability, **not** routed through the C shot resolver;
-  (b) `0800:0E4B` renderer for `32AE`/`3750`/`45CE`/`4554` unported (legacy names
-  `heat_vis`/`heat_range` are terrain/cover modifier and raw tile property, not heat;
-  fixture stores/checkpoints values, map refresh UNMODELED); (c) no per-site draw-count
-  ledger for the `1AE8` executor inline path; (d) `PLAN.md` A8 (`1000:521D→5847`) draw
-  count unproven. Next: port 0E4B presentation writes + per-site draw ledger.
+  (b) `0800:0E4B` cache helper `battle_present_0e4b` implemented v32 (`6f3f41c`) but not yet
+  wired into executor/presentation call sites (sprite queue/324C/327C/painters/C620 cursor
+  centering open; legacy names `heat_vis`/`heat_range` are terrain/cover modifier and raw tile
+  property, not heat; fixture stores/checkpoints values, map refresh UNMODELED); (c) no
+  per-site draw-count ledger for the `1AE8` executor inline path; (d) `PLAN.md` A8
+  (`1000:521D→5847`) draw count unproven. Next: wire 0E4B call sites + per-site draw ledger.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail

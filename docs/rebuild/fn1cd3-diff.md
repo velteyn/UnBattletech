@@ -22,7 +22,7 @@ output consistent with existing docs, spot-check before implementing).
 | F8 | absolute target (verified against usage) | absolute `_ip = word` | match |
 | E5/EE | 32-bit `tD370[:tD372]` arithmetic (add uncapped; EE checks high word, zeroes both on underflow) | single-int `Credits` with `Mathf.Max(0, …)` clamp | **32-bit commerce dropped** |
 | F5 return | calls `fn1CD3_0004`, ignores word16 return | consumes `GameMode?`, may `SetMode`+`Finish` | divergence (mode change is rebuild-level) |
-| F2 | `fn1F3D_086A` room render | `FlushText()` only | **dropped render call** |
+| F2 | `fn1F3D_086A` delay 0x32 + key/display wait (not text render/flush) | `FlushText()` only | **divergent harness flush; no original text render** |
 | FC | `fn1E56_03F5` string render + advance past string | flush + wait, no advance | structurally different (rebuild drives text itself) |
 
 ### Case-level (Reko fn1CD3_0004 vs C# Dispatch) — VERIFIED

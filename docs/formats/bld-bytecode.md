@@ -157,7 +157,7 @@ Works as:
 
 | Byte | Signed | Reko Case | Name | Operand | Description |
 |------|--------|-----------|------|---------|-------------|
-| `e4` | -28 | `~0x1B` | WRITE_CHAR | 1 byte | Read byte from buffer, write as character via `fn0800_19BF` |
+| `e4` | -28 | `~0x1B` | PLAY_SOUND | 1 byte | Read byte operand (`cbw`), call `0800:19BF(id)` → `1FC5:0002(id)` iff `[015C]!=0` (sound sequencer), not a text character (`0FDC:0599`). Current C harness still labels E4 WRITE_CHAR and appends operand to text; event sink fix pending. |
 | `e5` | -27 | `~0x1A` | ADD_CREDITS | 2 bytes (LE) | Add signed value to `tD370` (C-Bill credit counter). Uses `fn0FDC_19F6` for sign-extension. Calls `fn1631_1FDF` (state update). |
 | `e6` | -26 | `~0x19` | SET_CURSOR_XY | 2×2 bytes (LE) | Set cursor X (`tA44B`) and Y (`tA44D`). Each is a 2-byte signed value from buffer. Uses `fn0FDC_19F6` for sign-extension. |
 | `e7` | -25 | `65511` | CMP_CURSOR_X | 4 bytes (2×LE) | Read 2-byte comparison value from buffer, compare with `tA44B` (cursor X = menu selection). If equal: read next 2 bytes as LE jump target (absolute offset in BLD data buffer) and jump. If NOT equal: skip 2 bytes (advance past jump target). Used in shop menu option dispatching. Typically preceded by `c0` structural byte. |
@@ -169,22 +169,38 @@ Works as:
 | `ed` | -19 | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (`aC614`, stride `0x11`): skip empties (`C614==0xFF`); compare **signed** `C618[slot·0x11+idx]` (record byte `+4+idx`) against signed `thresh` (`0FDC:041A..0473`, bytes: `mov al,es:[bx+0C618h]; cbw; cmp ax,[bp-4h]; jl` at file `0xb61a`). **Match → jump to LE target; no-match → continue past target** (target is not validated on no-match). Verified sites HUT/HOSPITAL/REPAIR: HOSPITAL `[6,1],[6,3],[4,244],[6,3]`, HUT `[5,4],[6,4]`, REPAIR `[5,3]`; thresholds ≥244 act as disabled checks. C `btech-c` implements 8-slot staging (`bld_units_clear/set/load`, `bld_unit_record`) and signed predicate; `BldInterpreter` rebuild gap (reads only WORD, drops branch) remains a Godot Track-2 note. |
 | `ee` | -18 | `~0x11` | SPEND_CREDITS | 2 bytes (LE) | Read 2-byte signed value. Deduct from `tD370`. If `tD372` (credit high word) < 0 or (=0 and value > tD370), set all to 0. Calls `fn1631_1FDF`. |
 | `ef` | -17 | `~0x10` | CHECK_CREDITS | 2 bytes value + 2-byte LE target (verified vs Reko `case ~0x10`: value word, then 32-bit `tD372:tD370` compare via helper; affordable → jump to target, else +2 skip) | Read 2-byte signed value. Compare 32-bit `tD372:tD370`: `tD372 < 0`, or (`tD372 == 0` and value > `tD370`) → skip the 2-byte target (insufficient funds); else jump to LE target. Rebuild gap (2026-12-11): `BldInterpreter` reads only the value word and never branches (logs FAIL) — same desync class as ED. |
-| `f0` | -16 | `~0x0F` | SET_TEXT_MARGINS | 2 bytes | Read 2 operand bytes. Set `w3748` (left margin) from byte1, `w374E` (right margin) from byte2. |
+| `f0` | -16 | `~0x0F` | SET_TEXT_CURSOR | 2 bytes (`cbw` each) | Read two signed bytes; set text cursor X (`2A0F:3748`) and Y (`2A0F:374E`) (`[5468]/[546A]=2A0F`; `0FDC:0367`). **Not text margins.** |
 | `f1` | -15 | `~0x0E` | ADD_TO_STATE | 2 bytes | Read 2 bytes: byte1=index into state array at `D30C`, byte2=value to add. `state[index] += value`. State array is indexed by byte from `DS:0x545C->bD30C` offset. |
-| `f2` | -14 | `~0x0D` | ROOM_DESCRIPTION | 0 bytes | Call `fn1F3D_086A` to render room description text. |
+| `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: delay `1F3D:0006(0x32)` then `0800:2A2B` key/display wait loop (`1F3D:0259` while kbhit/`[3938]`). **No text render and no text flush** (`0FDC:0337`); current C harness flush/yield is legacy harness behavior. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read 1 byte operand. Call `fn1CD3_0004` with it as the case number. Dispatches to the room interaction handler. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`); no text flush/yield in original (C harness yields at F5). |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
 | `f9` | -7 | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, call `fn1E56_0B5E(menuId)` → selection index. Read WORD at `base + ip + 2 + index*2` (`0FDC:0268..028C`, file `0xb428..0xb457`: call `0B5E` at `0xb436`, word read via `05F7` at `0xb44f`) → new IP (absolute). **Original performs no table-length scan, no `maxEntries` clamp, no bounds check**; scan-ahead is only a rebuild/converter rule. C `btech-c` keeps explicit image bounds only: entry must fit in `[ip+2,end)` else `BLD_ERR_TRUNC` (overflow-safe huge-index guard), target `<= end` else `BLD_ERR_OOB`, and resumable `BLD_YIELD_INPUT` defers callback/table checks. Table-less sites (HOSPITAL@632, WEAPON etc) are not scan-ahead truncation in the original. |
-| `fa` | -6 | `~0x05` | DRAW_SPRITE | 1 byte | Read 1 byte sprite ID. Call `fn1E56_0004(operand)` to draw a sprite. |
-| `fb` | -5 | `~0x04` | ADVANCE_INPUT | 0 bytes | Call `fn1F3D_0259` to advance text input/wait for key. |
-| `fc` | -4 | `~0x03` | RENDER_TEXT | N bytes | **RENDER TEXT**. Calculate string offset from current buffer position. Call `fn1E56_03F5(string_ptr)` to display text with word wrapping. After call, advance past the string (uses `fn207F_3B9E` to get string length). |
-| `fd` | -3 | `~0x02` | SET_FONT2 | 0 bytes | Call `fn1E56_0388` for font/display parameters. |
-| `fe` | -1 | `~0x01` | SET_FONT | 1 byte | Read 1 byte font ID. Call `fn1E56_0281(font_id)` to set font. |
-| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set exit flag to 1. **Stops the interpreter loop.** |
+| `fa` | -6 | `~0x05` | WINDOW_FRAME | 1 byte | Read frame id, call `1E56:0004(id)` = 9-patch window frame (far-pointer table DS:4FA4, shapes at DS:0x29D8 + 0x320/0x338/0x350, 12 words each, sentinel `0x00FF`; ids 0..4). Not a sprite (`0FDC:0252`). |
+| `fb` | -5 | `~0x04` | WAIT_KEY | 0 bytes | Call `1F3D:0259` key read/display sync (`0FDC:024A`); no text flush in original (C harness flush/yield is legacy). |
+| `fc` | -4 | `~0x03` | RENDER_INLINE_TEXT | NUL-terminated string | `ptr=base+ip` (byte after opcode); call `1E56:03F5(ptr)` directly; then `207F:3B9E(ptr)` (bounded strlen) and `ip += strlen+1` (`0FDC:021D`). Inline string bytes are literal ASCII/03F5 controls; original has no stream text accumulator (C harness currently models `<0xE4` bytes as accumulated text and FC as flush). |
+| `fd` | -3 | `~0x02` | CLEAR_WINDOW | 0 bytes | Call `1E56:0388`: fill current window rect with bg and reset text cursor (0,0) (`0FDC:0215`). Not font2/no-op. |
+| `fe` | -1 | `~0x01` | SELECT_WINDOW | 1 byte | Read signed window id (`cbw`), call `1E56:0281(id)`: load 16-byte descriptor from `[56DE]` table (static EXE file `0x2B9B0`), saving live fg/bg/cursorX/Y back to previous descriptor if `[4FA2]!=0` (`0FDC:01FF`). Not font select. |
+| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop (outer `0FDC:0008` then calls `1CD3:0004(0x0E)`; `0FDC:01F7`). No text flush in original (C harness flush/yield is legacy). |
+
+> **Original vs C harness render stream (verified 2026-12-18).** Original `0FDC:01C0` has no
+> text accumulator and no text flush at F2/FB/F5/FF; only `FC` renders inline NUL-terminated
+> text via `1E56:03F5` and advances past it. `FE`/`FD`/`FA`/`F0` are window select/clear/frame/
+> text-cursor ops, `F5` is a synchronous `1CD3:0004` call. `btech-c`'s current `bld_run`/`bld_run_yield`
+> text/trace/FNV/yield stream is a legacy **harness model** (kept for existing pins/equivalence);
+> a synchronous event sink (`BldEvent`/`BldEventSink` in `bld.h`) + `TextWindow` bridge is the
+> verified render path being added. Do not treat harness `BLD_YIELD_TEXT` slices as original
+> `03F5` call boundaries (e.g. BARRACKS emits `FE 06 FD FA 00 FC "You are..."`; original renders
+> that inline string before the F9 input).
+>
+> **Window descriptor table:** static EXE table at file `0x2B9B0` (= runtime linear `0x29D80`,
+> segment `0x29D8` via static `[56DE]` word `0x285B` + relocation `0x17D`), length `0x368`:
+> windows id0..8 at `+id*16`, menus at `0x90+id*16`, shape arrays at `0x320..0x367`. Static
+> values differ from live snapshot `live_descriptors.bin` (which has runtime mutations/scratch).
+> See `docs/engine/viewport.md` Window/menu UI engine and fixture anchor `TABLE_WINDOW_DESCRIPTORS`.
 
 ### Operand Encoding
 
@@ -305,8 +321,8 @@ post-decrypt garbles text. Concretely: `0x6B` is literal `'k'`
 
 | Address | Name | Type | Description |
 |---------|------|------|-------------|
-| `DS:0x3748` | `w3748` | word | Text left margin (set by opcode F0) |
-| `DS:0x374E` | `w374E` | word | Text right margin (set by opcode F0) |
+| `DS:0x3748` | `w3748` | word | Text cursor X (`2A0F:3748`; set by opcode F0, updated by 03F5/07CB) |
+| `DS:0x374E` | `w374E` | word | Text cursor Y (`2A0F:374E`; set by opcode F0, updated by 03F5/07CB) |
 | `DS:0x3938` | `w3938` | word | General state flag |
 | `DS:0x4024` | `a4024` | 8 words | Unit X position saves (case 0x2A) |
 | `DS:0x4056` | `a4056` | 8 words | Unit Y position saves (case 0x2A) |
@@ -359,7 +375,7 @@ post-decrypt garbles text. Concretely: `0x6B` is literal `'k'`
 | `DS:0x5460` | `_5460` | word | BLD file type table base |
 | `DS:0x5464` | `_5464` | word | State flag |
 | `DS:0x5466` | `_5466` | byte | Sub-action flag |
-| `DS:0x5468` | `w3748` | word | Text left margin (also at 0x3748) |
+| `DS:0x5468` | selector | word | `2A0F` segment selector (same as `[546A]`; F0 writes text cursor `3748/374E`) |
 | `DS:0xA44B` | `tA44B` | word | Cursor/unit X coordinate |
 | `DS:0xA44D` | `tA44D` | word | Cursor/unit Y coordinate |
 | `GS:0xD30C` | `bD30C[]` | byte[] | State array base (game-state segment `0x2A0F`; indexed by opcodes F1, F4, F7) |

@@ -212,8 +212,8 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
-| `0x3748` | 2 | `t3748` | Screen data word |
-| `0x374E` | 2 | `t374E` | Screen data word |
+| `0x3748` | 2 | `t3748` | Text cursor X (`2A0F:3748`; set by BLD F0, updated by 03F5/07CB) |
+| `0x374E` | 2 | `t374E` | Text cursor Y (`2A0F:374E`; set by BLD F0, updated by 03F5/07CB) |
 | `0x3776` | 2 | `t3776` | Screen data word |
 | `0x377E` | 2 | `t377E` | Screen data word |
 | `0x37FE` | 2 | `w37FE` | **Primary text colour word** (live `0x2A0F:37FE=0x000F`; passed with `0x377E` as colour args to `00D5`→`2127`; 0x0F=normal white, 0x0E=highlight, etc.) — not a text-mode flag |
@@ -757,8 +757,8 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `1E56:03F5` | fn1E56_03F5 — Control-code text interpreter (0x0D newline; 0x02 flush+next bg; 0x06 flush+next fg; 0x09 flush+next cursorX; 0x13 pad-to-column; 0x20 wrap; bit7 mask+terminate; 44-byte line/word buffers) |
 | `1E56:0388` | fn1E56_0388 — Window clear/fill bg via `1F3D:01FB` then cursorX/cursorY=0 |
 | `1E56:0281` | fn1E56_0281 — Load window descriptor from `[56DE]:id*16` (saves live fg/bg/cursor to prior descriptor if [4FA2]!=0) |
-| `1E56:0004` | fn1E56_0004 — 9-patch window frame: corners via `275C`, edges via `01E7`, shapes from `[4FA4]/[4FA6]` |
-| `1E56:01E7` | fn1E56_01E7 — Shape-run stamper `(shapeOff,shapeSeg,startIdx,x,y,count,dir)` cycling cells/0xFFFF |
+| `1E56:0004` | fn1E56_0004 — 9-patch window frame: corners via `275C`, edges via `01E7`, shapes from `[4FA4]/[4FA6]` (5 far ptrs to 0x29D8 shapes 0x350/0x338/0x320, 12 words each, sentinel `0x00FF`; ids 0..4) |
+| `1E56:01E7` | fn1E56_01E7 — Shape-run stamper `(shapeOff,shapeSeg,startIdx,x,y,count,dir)` cycling cells; sentinel `0x00FF` (not 0xFFFF) |
 | `1E56:07CB` | fn1E56_07CB — Line flush/scroll: pad+draw via `00D5`, scroll window rows via `245C` when curY≥height |
 | `1E56:0A3B` | fn1E56_0A3B — Copy one 8×8 cell from frame page (adapter2 `0313` planar; others stride 0x28/0x50 word copies) |
 | `1E56:0AE5` | fn1E56_0AE5 — Allocate count*32 heap via `05BC`, copy cells via `0A3B`, return far ptr DX:AX |
@@ -779,7 +779,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `1AE8:000C` | fn1AE8_000C — Combat narrative handler |
 | `1F3D:06C3` | fn1F3D_06C3 — Border dispatcher |
 | `1F3D:0259` | fn1F3D_0259 — Blocking key read/ring buffer `[56F4]:39F8`, 0x68→0x48 remap, `0006` tick waits, `207F:3BDC` kbhit; extended-key negation is in `207F:0B8A` |
-| `1F3D:086A` | fn1F3D_086A — Render room description |
+| `1F3D:086A` | fn1F3D_086A — delay `1F3D:0006(0x32)` + `0800:2A2B` key/display wait loop (not room text render; BLD F2) |
 | `1F3D:03EB` | fn1F3D_03EB — Mode-specific rendering param lookup |
 | `1F3D:0006` | fn1F3D_0006 — Software timer decrement |
 | `1F3D:002F` | fn1F3D_002F — Check key pending |

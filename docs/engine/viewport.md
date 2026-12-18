@@ -830,22 +830,39 @@ previous descriptor when `[4FA2]!=0`:
 | +0C | `[56E2]:3748` | text cursor X |
 | +0E | `[56E4]:374E` | text cursor Y |
 
-Live table contents (`/mnt/data/opencode/ui-window/live_descriptors.bin`; each row =
-`x,y,w×h,fg/bg,cursorX,cursorY`): id0 `0,0,40×25,0F/0,0,0`; id1 `14,13,25×7,0F/0,17,7`
-(fresh SPACE menu; party variant `14,12,25×8`); id2 `1,1,38×23,0F/0,0,0`; id3
-`1,13,11×11,0F/0,10,10`; id4 `1,1,11×11`; id5 `10,1,29×16`; id6 `14,1,25×23,0F/0,6,18`;
-id7 `14,10,25×5`; id8 `0,0,16×25`. Menu records start at `[56DE]:0x90 + id*0x10`;
-menu1 @0xA0: `+2=0 (Yoff), +4=0x19 (highlight width), +6=7 (rows; party 8), +8=0 (sel),
-+0xC=0x0F (colour)`.
+**Static descriptor table source (verified 2026-12-18):** runtime linear
+`0x29D80` (segment selector `[56DE]=0x29D8`; static word `0x285B` + relocation `0x17D`)
+= EXE **file offset `0x2B9B0`**, length `0x368` (fixture anchor
+`TABLE_WINDOW_DESCRIPTORS`). Layout: window records `id*16` for ids 0..8 (0x00..0x8F),
+menu records at `0x90 + id*16` (up to 0x31F), three 12-word shape arrays at
+`0x320..0x367`. Static window rows (`x,y,w×h,fg/bg,cursorX,cursorY`):
+id0 `0,0,40×25,0F/0,0,0`; id1 `14,15,25×9,0F/0,0,0`; id2 `1,1,38×23,0F/0,0,0`;
+id3 `1,13,11×11,0F/0,0,0`; id4 `1,1,11×11,0F/0,0,0`; id5 `10,1,29×16,0F/0,0,0`;
+id6 `14,1,25×23,0F/0,0,0`; id7 `14,10,25×5,0F/0,0,0`; id8 `0,0,16×25,0F/0,0,0`.
+Static menu1 @0x90+0x10: `+2=0 (Yoff), +4=0x19 (highlight width), +6=8 (rows), +8=0
+(sel), +0xA=0x0F, +0xC=0x0E (highlight colour)`. The runtime/live snapshot
+`/mnt/data/opencode/ui-window/live_descriptors.bin` has mutations/scratch and must
+not be used as embedded defaults: live id1 became `14,13,25×7` cursor `(17,7)`, live
+id3 cursor `(10,10)`, live id6 cursor `(6,18)`, live SPACE-menu id1 row count 7
+(party gate 8) and extra scratch at 0x380/0x3D0. BARRACKS selects `FE 06` = static
+id6 `(14,1,25×23)`; id2 is not the default.
 
-- **`1E56:0004(id)` — 9-patch frame**: id indexes far-pointer table `[4FA4]/[4FA6]`; each
-  shape array is words of cell indices (`0xFFFF` wrap) ×32 = byte offset into page
-  `[56D4]:4066/4068`; corners stamped via `207F:275C` at `(leftX−1,topY−1)`,
+- **`1E56:0004(id)` — 9-patch frame**: id indexes far-pointer table `[4FA4]/[4FA6]` (five
+  side pointers to `0x29D8` offsets `0x350`/`0x338`/`0x320`; shape arrays 12 words each; frame
+  ids 0..4). Each shape array is cell indices with **`0x00FF` sentinel** (not `0xFFFF`) ×32 =
+  byte offset into heap page `[56D4]:4066/4068` built from decoded `BTBORDER.CMP` via
+  `1E56:0AE5/0A3B`; corners stamped via `207F:275C` at `(leftX−1,topY−1)`,
   `(leftX+width,topY−1)`, `(leftX−1,topY+height)`, `(leftX+width,topY+height)`; edges run
-  through `1E56:01E7`.
+  through `1E56:01E7`. C does not port 0004/01E7/0AE5/275C yet (frame events recorded as
+  documented no-op in BLD render bridge).
 - **`1E56:01E7(shapeOff,shapeSeg,startIdx,x,y,count,dir)`** — shape-run stamper: stamps
-  `count` cells advancing x if dir≠0 else y, cycling shape array and skipping `0xFFFF`;
+  `count` cells advancing x if dir≠0 else y, cycling shape array and skipping `0x00FF`;
   returns next index. (Not a list/text renderer.)
+- **BLD opcode mapping (verified 2026-12-18):** `FE id` → `0281(id)` window select;
+  `FD` → `0388` clear; `FA id` → `0004(id)` frame; `F0 x y` → text cursor X/Y
+  (`2A0F:3748/374E`, not margins); `FC` → inline `03F5(str)` + `strlen+1` advance; `F9` →
+  `0B5E(menu)` menu/highlight; `F2`/`FB` wait/delay; `F5` synchronous `1CD3:0004` dispatch.
+  `F9`/`0B5E` uses menu record `+0xC` colour (menu1 `0x0E`).
 - **`1E56:0388`** — window clear/fill with background `[56E0]:377E` via `1F3D:01FB` from
   `(leftX*8,topY*8)` to `((leftX+width)*8−1,(topY+height)*8−1)`, then zeroes text cursor
   `[56E2]:3748` and `[56E4]:374E`.

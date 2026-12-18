@@ -57,34 +57,34 @@ Opcodes 0xE4-0xFF are handled in a switch at `UNBTECH_0FDC.c:197-535`:
 
 | Opcode | Reko Case | Name | Operand | Description |
 |--------|-----------|------|---------|-------------|
-| `0xE4` | `~0x1B` | WRITE_CHAR | 1 byte | Read byte, write as character via `fn0800_19BF` |
+| `0xE4` | `~0x1B` | PLAY_SOUND | 1 byte | Read byte, call `fn0800_19BF(id)` (sound sequencer; not char) |
 | `0xE5` | `~0x1A` | ADD_CREDITS | 2 bytes LE | Add signed value to `tD370` (C-Bills) |
 | `0xE6` | `~0x19` | SET_CURSOR_XY | 4 bytes LE | Set cursor X (`A44B`) and Y (`A44D`) |
-| `0xE7` | `65511` | CMP_CURSOR_X | 2 bytes LE | Compare with `A44B`. If NOT equal, skip next opcode |
-| `0xE8` | `~0x17` | RNG_CHECK | 1 byte | If `(RNG() & operand) == 0`, skip next opcode |
+| `0xE7` | `65511` | CMP_CURSOR_X | 4 bytes (2×LE) | Compare value with `A44B`; equal → jump target else +4 |
+| `0xE8` | `~0x17` | RNG_CHECK | 3 bytes (mask + LE target) | If `(RNG() & mask) != 0` jump target else +4 |
 | `0xE9` | `~0x16` | CALL_ROOM_HANDLER | 1 byte | Call `fn11B8_0D58(operand)` |
 | `0xEA` | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | If `w3938==0`, call `fn0800_48B7(cond, action)` |
-| `0xEB` | `65515` | CHECK_FLAG_EB | 0 bytes | Skip if `bD451 == 0` |
-| `0xEC` | `65516` | CHECK_FLAG_EC | 0 bytes | Skip if `bD450 == 0` |
+| `0xEB` | `65515` | CHECK_FLAG_EB | 2 bytes LE | If `D451 != 0` jump target, else +3 |
+| `0xEC` | `65516` | CHECK_FLAG_EC | 2 bytes LE | If `D450 != 0` jump target, else +3 |
 | `0xED` | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (stride `0x11`); match if `C618[slot·0x11+idx] ≥ thresh` (record `+4+idx`: 5→Tech, 6→Medical). Match → jump target, else continue. Thresholds ≥244 = NOP. See `formats/bld-bytecode.md` + §17.11j |
 | `0xEE` | `~0x11` | SPEND_CREDITS | 2 bytes LE | Deduct from `tD370` (with zero-floor) |
-| `0xEF` | `~0x10` | CHECK_CREDITS | 2 bytes LE | Skip if insufficient funds |
-| `0xF0` | `~0x0F` | SET_TEXT_MARGINS | 2 bytes | Set left/right text margins |
+| `0xEF` | `~0x10` | CHECK_CREDITS | 2 value + 2 LE target | 32-bit check `tD372:tD370`; affordable → jump, else skip target |
+| `0xF0` | `~0x0F` | SET_TEXT_CURSOR | 2 bytes | Signed bytes → text cursor X (`3748`), Y (`374E`); not margins |
 | `0xF1` | `~0x0E` | ADD_TO_STATE | 2 bytes | `D30C[index] += value` |
-| `0xF2` | `~0x0D` | ROOM_DESCRIPTION | 0 bytes | Call `fn1F3D_086A` to render room description |
+| `0xF2` | `~0x0D` | WAIT_DELAY | 0 bytes | Call `fn1F3D_086A` (delay 0x32 ticks + key/display wait); no text render/flush |
 | `0xF3` | `~0x0C` | SHOP_INTERACTION | 1 byte | Index into `D30C` state array, indirect dispatch |
 | `0xF4` | `~0x0B` | SET_STATE_VALUE | 2 bytes | `D30C[index] = value` |
-| `0xF5` | `~0x0A` | SHOP_DISPATCH | 1 byte | Call `fn1CD3_0004(operand)` — dispatches to room handler |
-| `0xF6` | `~0x09` | CHECK_CONDITION | 0 bytes | Call `fn0800_1A13(1)`, skip if returns 0 |
-| `0xF7` | `~0x08` | STATE_COND_CHECK | 1 byte | Skip if `D30C[index] == 0` |
-| `0xF8` | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value) |
+| `0xF5` | `~0x0A` | SHOP_DISPATCH | 1 byte | Synchronous `fn1CD3_0004(case)` call |
+| `0xF6` | `~0x09` | CHECK_CONDITION | 2 bytes LE target | Yes/No prompt `fn0800_1A13(1)`; jump target on Yes else +3 |
+| `0xF7` | `~0x08` | STATE_COND_CHECK | 1 idx + 2 bytes LE target | If `state[idx] != 0` jump target else +4 |
+| `0xF8` | `~0x07` | JUMP_FORWARD | 2 bytes LE | Absolute jump target |
 | `0xF9` | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, calls `fn1E56_0B5E(menuId)` → returns index, reads WORD at `base + _ip + index*2` as new IP (absolute jump table) |
-| `0xFA` | `~0x05` | DRAW_SPRITE | 1 byte | Draw sprite via `fn1E56_0004(operand)` |
-| `0xFB` | `~0x04` | ADVANCE_INPUT | 0 bytes | Wait for key via `fn1F3D_0259` |
-| `0xFC` | `~0x03` | RENDER_TEXT | N bytes | Display literal (decrypted) text via `fn1E56_03F5`. Advance past string |
-| `0xFD` | `~0x02` | SET_FONT2 | 0 bytes | Call `fn1E56_0388` for font/display params |
-| `0xFE` | `~0x01` | SET_FONT | 1 byte | Call `fn1E56_0281(operand)` to set font |
-| `0xFF` | `~0x00` | EXIT | 0 bytes | Set exit flag, stop interpreter |
+| `0xFA` | `~0x05` | WINDOW_FRAME | 1 byte | Call `fn1E56_0004(id)` 9-patch frame (not sprite) |
+| `0xFB` | `~0x04` | WAIT_KEY | 0 bytes | Call `fn1F3D_0259` key read/display sync; no text flush |
+| `0xFC` | `~0x03` | RENDER_INLINE_TEXT | NUL string | Call `fn1E56_03F5(base+ip)` then advance `ip += strlen+1` |
+| `0xFD` | `~0x02` | CLEAR_WINDOW | 0 bytes | Call `fn1E56_0388` clear window/reset cursor |
+| `0xFE` | `~0x01` | SELECT_WINDOW | 1 byte | Call `fn1E56_0281(id)` load descriptor/save previous |
+| `0xFF` | `~0x00` | EXIT | 0 bytes | Set exit flag only; outer 0FDC:0008 calls 1CD3:0004(0x0E); no text flush |
 
 ### 17.4 fn1CD3_0004 Case Dispatch (47 Cases, 0x01-0x2F)
 

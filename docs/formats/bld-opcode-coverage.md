@@ -26,7 +26,7 @@ Operand sizes verified against Reko `fn0FDC_01C0` (+ r2 machine code); see
 
 | Op | Name | Operand | Seen | #Files | C# `ExecuteOpcode` |
 |----|------|---------|-----:|-------:|--------------------|
-| `0xE4` | WRITE_CHAR | 1 | 33 | 3 | impl |
+| `0xE4` | PLAY_SOUND (was WRITE_CHAR) | 1 | 33 | 3 | impl |
 | `0xE5` | ADD_CREDITS | 2 | 1 | 1 | impl |
 | `0xE6` | SET_CURSOR_XY | 4 | 3 | 1 | impl |
 | `0xE7` | CMP_CURSOR_X | 4 | **0** | **0** | impl |
@@ -38,9 +38,9 @@ Operand sizes verified against Reko `fn0FDC_01C0` (+ r2 machine code); see
 | `0xED` | UNIT_CHECK_LOOP | 4 | 6 | 3 | impl |
 | `0xEE` | SPEND_CREDITS | 2 | 8 | 5 | impl |
 | `0xEF` | CHECK_CREDITS | 4 | 9 | 6 | impl |
-| `0xF0` | SET_TEXT_MARGINS | 2 | 13 | 5 | impl |
+| `0xF0` | SET_TEXT_CURSOR (was MARGINS) | 2 | 13 | 5 | impl |
 | `0xF1` | ADD_TO_STATE | 2 | 5 | 3 | impl |
-| `0xF2` | ROOM_DESCRIPTION | 0 | 200 | 26 | impl (`FlushText`) |
+| `0xF2` | WAIT_DELAY (was ROOM_DESCRIPTION) | 0 | 200 | 26 | impl (`FlushText`) |
 | `0xF3` | SHOP_INTERACTION | 1 | 8 | 4 | impl |
 | `0xF4` | SET_STATE_VALUE | 2 | 74 | 20 | impl |
 | `0xF5` | SHOP_DISPATCH | 1 | 93 | 20 | impl |
@@ -48,11 +48,11 @@ Operand sizes verified against Reko `fn0FDC_01C0` (+ r2 machine code); see
 | `0xF7` | STATE_COND_CHECK | **3** | 88 | 20 | impl |
 | `0xF8` | JUMP_FORWARD | 2 | 167 | 17 | impl |
 | `0xF9` | JUMP_INDEXED | 1 | 28 | 14 | impl |
-| `0xFA` | DRAW_SPRITE | 1 | 31 | 26 | impl |
+| `0xFA` | WINDOW_FRAME (was DRAW_SPRITE) | 1 | 31 | 26 | impl |
 | `0xFB` | ADVANCE_INPUT | 0 | 236 | 26 | impl |
 | `0xFC` | RENDER_TEXT | variable | 426 | 26 | impl |
-| `0xFD` | SET_FONT2 | 0 | 237 | 26 | **no-op** |
-| `0xFE` | SET_FONT | 1 | 39 | 26 | **no-op** |
+| `0xFD` | CLEAR_WINDOW (was SET_FONT2) | 0 | 237 | 26 | **no-op** |
+| `0xFE` | SELECT_WINDOW (was SET_FONT) | 1 | 39 | 26 | **no-op** |
 | `0xFF` | STOP_INTERPRETER | 0 | 78 | 26 | impl |
 
 **Distinct seen: 27 / 28.** Only `0xE7` (CMP_CURSOR_X) was not observed. It is implemented in the

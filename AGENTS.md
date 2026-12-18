@@ -256,6 +256,8 @@ decrypt raw[2:] / parse from payload offset 0 (26/26 byte-identical JSON
 round-trip; `python3 tools/bld/verify_bld_tools.py`). See
 docs/formats/bld-bytecode.md.
 
+**Opcode semantics corrected 2026-12-18:** `E4`=PLAY_SOUND (`0800:19BF`), `F0`=set text cursor X/Y (`3748/374E`, not margins), `F2`=delay/wait, `F5`=synchronous `1CD3:0004` call, `FA`=9-patch window frame (`1E56:0004`, not sprite), `FB`=key wait, `FC`=inline `1E56:03F5(base+ip)` + `strlen+1` advance, `FD`=clear window `0388`, `FE`=select window `0281(id)`, `FF`=exit only. C `bld_run` text/trace/FNV accumulation/yield stream is a legacy HARNESS model (kept for 26 pins/equivalence); verified render path uses event sink + `TextWindow`. Static descriptor table at EXE file `0x2B9B0` len `0x368` (windows id0..8, menus at 0x90+id*16, shapes 0x320..0x367, sentinel `0x00FF`; fixture anchor `TABLE_WINDOW_DESCRIPTORS`); see `docs/engine/viewport.md` Window/menu UI engine.
+
 ### Byte Ranges (AFTER decryption; offsets from payload start = loaded 0xA0 / raw file offset 2)
 
 | Range (offset from base) | Type | Description |
