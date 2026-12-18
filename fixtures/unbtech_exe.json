@@ -74,6 +74,18 @@
         "live_linear": "0x18C75"
       },
       "doc": "docs/techniques.md \u00a71; memory address-mapping-scheme"
+    },
+    {
+      "id": "TABLE_0971_DIR16",
+      "file_offset": "0x1fd00",
+      "length": 16,
+      "bytes_hex": "ff0602ff040503ff000701ffffffffff",
+      "sha256": "6bfee35147b425262703cda1ad5823d72896677b43123362a4f0b0a74ccd5076",
+      "aliases": [
+        "DS:246C:0240 (link) / live 0x1DE9:0x0240"
+      ],
+      "description": "207F:0971 direction table (16 signed bytes): ff 06 02 ff 04 05 03 ff 00 07 01 ff ff ff ff ff; index = comparison-code byte built from packed coord deltas; returns direction 0..7 or -1 (same/none).",
+      "doc": "docs/combat-system.md \u00a73.8 / \u00a73.12"
     }
   ],
   "data_fixtures": [

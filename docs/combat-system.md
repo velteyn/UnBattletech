@@ -551,18 +551,28 @@ effects open.
 
 ##### §3.8 Executor helper predicates (`16AB`, `0F24`, `0006`, MP budgets, 193B edges) verified 2026-12-18
 
-- **`1631:16AB(slot, dx, dy, flag)`** — movement-step blocker, NOT a target selector. `dx`/`dy`
-  args are dead (never read). Returns `1` if any non-self unit occupies or is adjacent to the
-  cursor (infantry path scans slots 4-11/16-23; mech slots 0-3/12-15 use `191B` + packed X/Y
-  same-Y distance <2/3 etc); returns `0` when clear. `flag!=0` enables the attack branch:
-  clears `406A`, `C623`, `C614=FF`, `D55E`, sets `409A=0x7E`, prints name/text, and sets
-  `014A=0` for record <2. No `393C`/`3994` writes; unit positions only read; cursor temp
-  write/restore. `1AE8:1037` treats return 0 as accepted movement.
+- **`1631:16AB(slot, dx, dy, flag)`** — movement-step blocker, NOT a target selector (`dx`/`dy`
+  dead, never read). Class dispatch: mech slots 0-3/12-15 → 1864, infantry 4-11/16-23 → 16D2.
+  *Mech path*: unpack cursor X+1 (`inc`+carry), scan 8 mech slots 0-3/12-15 (alive, self
+  excluded, same Y exact, `abs(unpack(Xunit+1)-unpack(cursorX+1)) < 3`); if none, scan 8
+  same-side infantry slots (4-11 for party mech, 16-23 for enemy mech: alive, same Y,
+  `abs(unpack(cursorX)-unpack(Xunit)) < 2`); if still none and `flag!=0`, attack branch flips
+  group 4↔0x10 and scans opposite infantry slots (alive, same Y, `abs(unpack(cursorX)-
+  unpack(Xunit)) < 2`), killing every match: `406A=0`, `409A=0x7E`, `D55E=0`,
+  `C623[rec]=0`, `C614[rec]=0xFF`, and `014A=0` iff `rec<2` (rec = infantry record index:
+  slot-4 for 4-11, slot-8 for 16-23); branch does not set found/exit and returns 0. *Infantry
+  path*: exact-position occupancy scan slots 4-11 and 16-23 (self excluded, no alive check;
+  dead slots normally have FFFF coords); then scan mech slots 0-3/12-15 (no alive check, same Y,
+  horizontal `tx±1`/exact equal via `191B` packed X compare) → found; no attack branch on this
+  path. Returns `AX=[bp-6]`: 1 blocked / 0 clear. `1AE8:1037` treats return 0 as accepted.
 - **`1631:0F24(target_slot, weapon_idx)`** — **range band** (not threat class): reads target
-  X/Y (4004/4036), for mech-class target (`<4` or `0xC..0xF`) if `0BB5(ux,uy)>3` nudges local
-  x ±1 toward cursor and y −2 with packed carry fixes; `dist=0BB5(ux,uy)`; `band=3`, if
-  `weapon[2EE7] > dist` → 2; `M=weapon[2EE6]&0x1F`, `S=weapon[2EE6]>>5`, multiply both by 3
-  unless `weapon[2EE4]&0x80` or weapon==0x20; if dist<M →1, if dist<S →0. Returns 0 short /
+  packed X/Y (4004/4036) and cursor A44B/A44D; `0BB5` unpacks both (`X=((w&0xF00)>>1)|(w&0x7F)`,
+  `Y=((w&0xF000)>>5)|(w&0x7F)`) then octile `(max>>1)+min`. For mech-class target (`<4` or
+  `0xC..0xF`) with `dist>3`: if cursorX<targetX → targetX-- (`low&0x80` → `&=0xF7F`); then if
+  cursorX>targetX (reloaded) → targetX++ (`low&0x80` → `+=0x80`); if cursorY<targetY →
+  targetY-=2 (`low&0x80` → `&=0xF07F`) (never +2). `dist=0BB5`; `band=3`, if
+  `weapon[+0x0F] > dist` → 2; `M=weapon[+0x0E]&0x1F`, `S=weapon[+0x0E]>>5`, multiply both by 3
+  unless `weapon[+0x0C]&0x80` or weapon==0x20; if dist<M →1, if dist<S →0. Returns 0 short /
   1 medium / 2 long / 3 out-of-range; `1AE8` skips if >=3. Inputs: target pos, cursor, weapon
   record only (no 0x3800/2D1A).
 - **`1631:0006(slot, tgt_x, tgt_y, cur_x, cur_y, anim)`** — one step chooser. Optional facing
@@ -581,25 +591,31 @@ effects open.
   mp>>=1 + bit0; per clear bits 4/2/1 subtract 1 each with floor 1 while flag; subtract
   `heat[slot+6E]/5` (store in `4592`); mode1 adds 50% + bit0; heat==0x1E → 0; clamp ≥0; no
   upper clamp. Mode 0=Walk,1=Run,2=Jump.
-- **`183B:2474(slot)`** — infantry MP: base 6; if `slot>=0xC` flat 6 (then clamp 8); else
-  subtract 4, `mp=(3*C616[slot*0x11])>>2`, floor 3, halve if `C621[slot*0x11]>1`, cap 8.
-  No `-8` slot mapping; slots≥0xC never indexed into record.
-- **`183B:193B` edges:** **no 0x30 bound** on order-row scan (exits via FF mode count or MP<=0;
-  a 12-entry non-FF row + MP>12 reads next slot's row); accepted-step write to `40B4` at
+- **`183B:2474(arg)`** — infantry MP: set 6; if `arg>=0xC` flat 6 (clamp 8); else
+  `arg-=4`, `mp=(3*(s8)C616[arg*0x11])>>2`, floor 3, halve if `(s8)C621[arg*0x11]>1`, cap 8.
+  **Call-arg mapping matters:** 03AB calls `2474(local+bp36)` → party infantry slots 4-11 pass
+  arg 4-11 (record arg-4 = slot-4); enemy infantry slots 16-19 pass arg 8-11 (record
+  arg-4 = slot-12); slots 20-23 pass arg 12-15 → flat 6. 183B:000A pre-loop calls with party
+  slots 4-11. C `battle_mp_budget` mirrors this with staged `inf_move_mp`/`inf_armor`.
+- **`183B:193B` edges:** **no 0x30 bound** on order-row scan (exits on the FIRST FF mode entry,
+  or MP<=0 / cursor==target / 0D57E; a 12-entry non-FF row + MP>12 reads next slot's row);
+  accepted-step write to `40B4` at
   `slot*0x18+offset` is also unbounded (step 13 overwrites next slot's row); `[3920]` is loaded
   at entry and written back at exit on non-FF finish, potentially clobbering `0006`'s facing
-  update if `[55E4]` aliases `[5578]` (runtime alias unresolved). 193B does not initialize
-  `[561A]:3770`; callers run 22BC/2474 immediately before it. `[3994]`/`[3920]` semantics open.
+  update if `[55E4]` aliases `[5578]` (live pointers 55E4=5578=0x2A0F → alias). 193B does not
+  initialize `[561A]:3770`; callers run 22BC/2474 immediately before it. Facing recompute when
+  `slot<0xC && 3994[slot]==0` or entry facing==0xFF calls 0971(step_cursor, target). Trace coords
+  start fixed `(0x1A,0x0C)` and advance by each 458E/4590 step; tile lookup adds `[09ED]` +
+  formula index into `7AD`; cost rules `prop<0x40 && prop&mask` →2, `(prop&0xF0)==0x20` →3,
+  Jump mode skips cost.
 
 ##### §3.9 Ring 5d-b C autonomous executor (implemented 2026-12-18; open simplifications)
 
-- **`battle_build_path(b, slot)`** (193B structure): clears `path_steps[slot]` to 0x02; if
-  `order_queue[slot][0][0]!=0xFF`, gets `battle_mp_budget(b,slot,move_mode)` and walks
-  `order_queue` entries to unpacked target coords (`tx=e[2]|((e[1]&0x0F)<<8)`,
-  `ty=e[3]|((e[1]&0xF0)<<8)`), appending signed dx,dy pairs up to 12 or MP exhausted.
-  **Open/simplified:** tile 7AD/`t0150` gate + cost 1/2/3, `0006` parity step selection/tables
-  310A–314A (tables byte-pinned in fixture; algorithm §3.8), unbounded original row overflow
-  (C clamps 12).
+- **`battle_build_path(b, slot)`** (193B full port, §3.12): clears `path_steps[slot]` to 0x02;
+  centers cursor on unit; computes MP via `battle_mp_budget` (22BC/2474 mapping); scans order
+  entries until first FF; facing recompute via `battle_dir8`; `battle_step_0006` with 310A–314A
+  tables; trace origin `0x1A/0x0C`; tile lookup `props[base+idx]` with 3B12 masks/XORs and
+  cost 1/2/3; MP floor 0; facing writeback quirk. C caps 12 entries/pairs (original unbounded).
 - **`battle_round_begin(b)`** (1AE8:0034): clears `path_index` and per-call `round_count`
   for all 24 slots at every round start.
 - **`battle_consume_ammo(u, stage)`** (1AE8:0239-0297): mech slots (party 0-3, enemy 12-15),
@@ -622,16 +638,92 @@ effects open.
   weapon staged, range band `>=3` skip stage (cell unchanged), ammo decrement then
   `battle_fire_shot_exec`, cell `|=0x80`, one action/unit/pass; order-queue consume rows 0..0xB;
   after 12 passes `battle_dissipate_heat` (clears 0x80 marks per 0FAE:0C63).
-- **`v18_ai_round` / `v19_executor_semantics`** selftests cover plan → path → movement → fire
-  → cleanup, per-call round_count reset, ammo decrement/depletion, exec TN band + 2D1A ladder +
-  kick popcounts, and signed heat-cap edge. Scripted `battle_run_round_staged` unchanged
-  (209/209 corpus).
-- **Open approximations:** 16AB exact adjacency/kill branch, 1BFE LoS (treated clear), 193B
-  terrain/0006 parity step/cost, 0F24 mech sub-tile nudge, 03AB destination parity ±6/07EB/
-  1BFE/exclusions/no-target slot 0x17, manual plan `1C1F`/`1543:0004/07CB` API, bit7 special
-  weapon routing, map tile/LoS model, enemy ammo base mapping, 0FAE:0C63 enemy-group
-  accepted-count quirk. C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`; 193B scan
-  stops at first FF.
+- **`v18_ai_round` / `v19_executor_semantics` / `v20_manual_plan` / `v21_map_los` /
+  `v22_step_path` / `v23_planner_dest`** selftests cover plan/path/movement/fire/cleanup,
+  per-call round_count reset, ammo decrement/depletion, exec TN band + 2D1A ladder + kick
+  popcounts, signed heat-cap edge, manual writers F1–F16, dir8/unpack, 1BFE L1–L7, 0006
+  S1–S4/S8, 193B cost/mask/jump/FF-scan/facing, live GAME5 order/target replay (slot0/1 +
+  infantry ±6), ±6 carry, 0F24 packed nudge, 16AB occupancy/adjacency/attack. Scripted
+  `battle_run_round_staged` unchanged (209/209 corpus).
+- **Full Ring 5d-b planner/executor port (v21–v23):** `battle_dir8` (207F:0971 + directory
+  table file `0x1FD00`), `battle_unpack_x/y`, `battle_map_prop`, `battle_los_1bfe`,
+  `battle_step_0006`; `battle_move_blocker_16ab` exact occupancy/adjacency/attack; `battle_ai_
+  plan_unit` full 03AB destination (range score weapon table raw index, ±6 branch, 07EB
+  range-step, LoS branch, melee 097C, heat cap, target rows, tail path build); `battle_range_
+  band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
+  uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
+  `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
+- **Open approximations:** 1BFE calls `207F:1314/1DF8` before map read — their viewport/map
+  side effects are not modeled; live capture shows `09ED` varies by active unit/phase
+  (`0x64,0xAC,0x32,0x4E,0x36,0x37,0x38,0x39,0x7B`), so map snapshot timing must be captured
+  at 1BFE post-call (`1631:1C49`) / 193B entry; 03AB no-target slot 0x17 wrap edge (C bounds
+  to 2 phases); 16AB presentation/text side effects (`1DAB`, `183B:27C9`, delays) omitted;
+  enemy ammo base `C363` mapping; 0FAE:0C63 enemy-group accepted-count quirk; manual plan
+  presentation redraw. C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
+
+##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
+
+Tracked fixture: `fixtures/runtime/ai_round_game5_v1.json` (manifest required).
+Capture: Spice86 MCP rig, EGA adapter 3 / drive 3, GAME5 slot Five, encounter
+`Attacking force: 3 humans`, manual mode `[0x2A0F:0x0090]=0`, RNG pinned to
+`04 03 02` (readback verified). Units at battle start: party mechs slot 0
+(Chameleon) at `0x0215,0xC03A`, slot 1 (Commando) at `0x0215,0xC040`; enemy
+infantry slots 17/20/22 at `0x0224/0x0225/0x0226,0xC046` (packed words at
+0x2A0F:0x4004/0x4036). Party plans were generated with the Computer command
+(`03AB`); Begin fight called `03AB` for planned units and then `1AE8:000C`.
+
+**Live code addresses** (prologue byte-signature search; this run maps code
+segments `link - 0x683`, verified by `read_memory`; the standard mapping formula
+does not hold for these segments in this rig run): `1631` module base linear
+`0xFAE0` (`0006`=`0xFAE6`, `03AB`=`0xFE8B`, `1BFE`=`0x116DE`), `1AE8` module
+base `0x14650` (`000C`=`0x1465C`), `183B` runtime segment `0x11B8`.
+Breakpoint call trace (round 1/2): `03AB` slot 0 and slot 1 (return
+`0x11B8:0x07CB`), enemy slots 17/20/22 (return `0x11B8:0x14B2`), then
+`1AE8:000C` (return `0x11B8:0x088E`). Round-2 pre-loop re-called `03AB` for
+slots 0, 1 and enemy slot 20 only (slot 17 dead; slot 22's rows stayed stale
+but executor still consumed them).
+
+**Observed plan (round 1 executor entry; RNG unchanged `04 03 02` — planning
+consumes no RNG):**
+- slot 0: target row `11×9, FF, FF, 11`; order `01 c2 20 45` (Run, dest
+  packed `0x0220,0xC045` — range-step `07EB` result, not raw target
+  `0x0224,0xC046`); path 7×(1,1) (MP-limited; target delta 11,11).
+- slot 1: target row `11×3, FF×8, 11`; order `01 c2 1e 49` (dest
+  `0x021E,0xC049`); path 3×(1,1).
+- enemy 17/20/22: target row stage0=`01`; orders `00 c2 2a 4c`, `00 c2 2b 4c`,
+  `00 c2 2c 4c` (Walk, dest cursor+6,6 = `0x022A/2B/2C,0xC04C` — the infantry
+  ±6 branch); paths 2,4,4×(1,1).
+- Story verification (captured after round 1; crit/ammo-gate bytes): slot 0
+  crit `+0x33..0x55` weapon-band bytes (`0x10..0x20`) = 9 values
+  `11,10,10,12,11,10,10,18,18`; ammo gate `story+0x27+9 == 0` blocks stage 9 →
+  row stages 0..8 = target, stage 9/10 = FF, stage 11 = target. Slot 1 weapon
+  bytes = `11,1f,20` (3) → stages 0..2 = target, stage 11 = target.
+
+**Round execution (clean pre/post tables in fixture):**
+- Round 1: slot 0 moved to `0x021C,0xC041` (all 7 pairs), slot 1 to
+  `0x0218,0xC043` (all 3), enemy 17 died, enemies 20/22 moved to
+  `0x0229/0x022A,0xC04A`; RNG `04 03 02 → 40 18 12`. Menu re-entry state
+  already shows post-return refresh (row 0 retargeted to slot 20, path 3 pairs).
+- Round 2 at executor entry (RNG `40 18 12`): slot 0 target row `14`(20)×9,
+  FF,FF,`14`, order `01 c2 23 48`, path 3×(1,1); slot 1 row `14×3, FF×8, 14`,
+  order `01 c2 23 4e`, path 1×(1,1); infantry rows target stage0 `00`, orders
+  `00 c2 2f 50` / `00 c2 30 50`, paths 4×(1,1) each.
+- Round 2 at return `0x11B8:0x088E` (clean executor output, before post-return
+  code): slot 0 → `0x021F,0xC044`, slot 1 → `0x0219,0xC044`, enemy 20 dead
+  (x/y cleared to FFFF), enemy 22 → `0x022E,0xC04E`; RNG `40 18 12 → ba 02 40`;
+  kill cleanup cleared target cells equal to dead slot 20 (rows 0/1 → FF).
+  The fixture carries the full pre/post hex tables and trace.
+
+**Follow-up capture (v3, local `/mnt/data/opencode/live-capture3/`):** GAME5 battle with
+`2 Mechs and 6 humans` (party slots 0/1; enemy mechs 12/13; infantry 16,19-23). Per-03AB-call
+map snapshots (`ptr_table`, `09ED`, full segment `0x1DE9` 0x3000 B) were captured at function
+entry; `09ED` values varied by active unit/phase (`0x64` pre-plan slot0, `0xAC` slot1,
+`0x32/0x4E/0x36/0x37/0x38` enemy calls, `0x39` at 1AE8 entry, `0x7B` after round). C replay
+with per-call snapshots reproduced **all 10 target rows**, **9/10 orders** (slot1 differs:
+LoS blocked at the entry snapshot because `1BFE`'s `1314/1DF8` calls update the viewport/map
+before reading tiles), and **6/10 paths** (diffs trace to the same map-update timing and
+`2474` mapping). Capture the map at `1631:1C49` (after `1314/1DF8`) and at `193B` entry to
+close the remaining LoS/path parity.
 
 ##### §3.11 Manual player plan C API (implemented 2026-12-18; v20 selftest)
 
@@ -672,6 +764,44 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
   (story +0x32 jump_mp inferred), row-full reachability, picker all-dead loop
   bound, `0F24` range/nudge parity, `move_mode` mirror resync is C-only, and
   manual insert/consume presentation redraw.
+
+##### §3.12 Ring 5d-b destination/map/LoS/path C port (implemented 2026-12-18; v21–v23)
+
+- **Map/state model:** `BattleTileMap {props[0x800],len,base,gate}` (props = `[5588]:7AD`
+  window, base = `[5586]:09ED`, gate = `[558A]:0150`, blocked iff `prop >= gate`);
+  `cursor_x/y` (A44B/A44D), `facing[0x80]` (3920), `anim_timer/parity` (315A/315C),
+  `step_cursor_x/y` (E486/E488), `step_dx/dy` (458E/4590), `step_blocked` (0D57E), `move_mp`
+  (3770), `room_active` (E48E), `d331/d333`, `flag_3992/374c`, `weapon_map[24]` (396C);
+  `battle_init` open-map default (all props 0, gate 1).
+- **`battle_dir8` (207F:0971)** exact packed-delta comparator + 16-byte table
+  `ff 06 02 ff 04 05 03 ff 00 07 01 ff ff ff ff ff` pinned as anchor
+  `TABLE_0971_DIR16` (file `0x1FD00`; live `0x1DE9:0x0240`).
+- **`battle_los_1bfe`** (v21): E48E dummy target 0xD early-out; start idx `base+0x96`(+1 odd
+  cursorX, xpar=0); parity/rowstep/carry ray march; blocked snaps to target; no iteration cap.
+- **`battle_step_0006`** (v22): anim countdown/parity; 0971 from E486/E488 to target; turn lerp;
+  k=7..0 cumulative 310A ring; candidate E486/E488 + 311A/312A + carries; trace index from
+  bp+0C/0E; parity using A44B/A44D; mech idx±1 recheck; 16AB temp cursor when slot<0x80;
+  commit E486/E488, facing, 458E/4590; failure zeroes 458E/4590 only.
+- **`battle_move_blocker_16ab`** exact mech/infantry paths and flag attack branch (see §3.8);
+  `battle_build_path` exact 193B order scan/facing/cost/masks/MP; executor movement uses
+  `0800:191B` packed step + 16AB(flag=1).
+- **03AB full producer in `battle_ai_plan_unit`:** target scan with class ranges + one wrap,
+  E48E/d333/d331 exclusions, packed 0BB5; mech range score from raw crit bytes indexing
+  `combat_weapons[raw].b3 & 0xE0` (min>>3), infantry `(b3>>5)&7`; 1BFE call; branch score==0 /
+  LoS blocked → direct 07A3, else 07EB `dist-score` steps with sx/sy carry fixes; ±6 branch for
+  infantry→mech (far-side cursor±6 with carry masks 0xF7F/0xF07F/+0x80/+0xF80, flags 3992/374C);
+  097C melee check (party mech target<0x10 / enemy mech target<4, LoS clear, |unpackX|<=3,
+  |unpackY|<2 → order byte0 FF, facing actor→target, weapon_map FF); signed heat cap; mech
+  stages 0..9 via 10A2 + stage 11; infantry stage0 (+D333/D331 FF overwrite); tail calls 193B.
+  `battle_ai_select_target` wraps to enemy infantry for party mechs / party mechs for enemy
+  infantry (C bounds 2 phases; no-target returns -1).
+- **`battle_range_band`** packed 0BB5 + 0F24 mech sub-tile nudge; **`battle_distance_octile`**
+  now unpacks both packed words (`0BB5`).
+- **Weapon table:** live `[5652]:0x2ED8` 33×0x11 records captured; C `combat_weapons` regenerated
+  from live bytes (names Cudgel..Kick; index 0x20 Kick dmg 10). Range score indexes raw
+  equipment byte 0x10..0x20; 10A2 uses raw-1.
+- **Open:** 1314/1DF8 map-viewport side effects inside 1BFE (see §3.10 v3 note); 16AB
+  presentation; no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual redraw.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
