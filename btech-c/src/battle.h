@@ -217,6 +217,7 @@ typedef struct {
  * bounds check; C's len guard returns 0xFF (blocked) for out-of-range. */
 #define BATTLE_MAP_MAX 0x800
 #define BATTLE_MAP_RAW_MAX 0x3000
+#define BATTLE_MAP_WINDOW 0x240 /* [1DE9]:07AD..09EC tile-prop window (3092:4314 staging buffer len 0x120 words) */
 typedef struct {
     u8 props[BATTLE_MAP_MAX]; /* mirror of raw[7AD..FAD] (live 1DE9 map seg) */
     u16 len;
@@ -308,6 +309,17 @@ typedef struct {
     u8 mech_row_above[16];
     u8 mech_y_parity[16];
     u8 d346;
+    /* 0800:17BB / 1631:1F09 presentation cursor-center selector (C620):
+     * live GAME5 0 (slot 0) -> centers view on slot 0; >=8 clamps to slot 4
+     * (both 1AE8:11F7/12C7 and 1631:1F09 use C620<8 ? C620 : 4). */
+    u8 c620;
+    /* [3858:2E3A] combat graphics/presentation gate (live GAME5 1; 0 skips
+     * the 1AE8 movement/post-shot presentation 0E4B chains). */
+    u8 combat_graphics;
+    /* 3092:4314 staging buffer used by 207F:1ECE around 1314/1F09:
+     * 1ECE(0) saves the 0x240-byte 07AD tile-property window after 1314,
+     * 1ECE(1) restores it before 1F09's 17BB/240B/18EF/0E4B chain. */
+    u8 map_window_save[BATTLE_MAP_WINDOW];
 } BattleState;
 
 /* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),

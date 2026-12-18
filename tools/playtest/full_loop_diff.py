@@ -12,32 +12,26 @@ combat.c and replays the captured base state through:
               03AB/193B sweeps
   wrap-up   : C battle_wrap_up(OUTCOME_VICTORY) -> ev194_0728 / ev195_WRAPRET
 
-Field comparison is per-field (x/y/st/orders/target/paths/flags/facing
-3920/weapon_map 396C/cursor/link45b6 45B6/unitrec/credits/rng/kills and
-active story-slot modeled fields).  All compared fields are **strict exact**
-(no known-open allowances): v31 adds 183B:0EC2 post-round rout RNG draw
-(`battle_post_round_rout`) and 1AE8:1E28 actor-only 396C clear, matching all
-four live rounds and wrap-up RNG/state exactly.
-
-Captured fields NOT gated (C API limitation, reported as INFO/UNMODELED):
-  - 32AE heat_vis / 3750 heat_range: BattleState fields exist and are loaded
-    from base, but battle.c has no writer (writer 0800:0E4B map refresh is
-    unported); live map-refresh values after plan are stored in the fixture
-    but emitted only as UNMODELED info.
-  - 45CE (and 4554): stored raw in fixture; no BattleState field.
-  - Map props/window: base map segment drives replay; only plan map_base is
-    gated (existing ai_diff pattern), live map refresh/presentation writes
-    are outside the C replay API.
+Field comparison is per-field, **strict exact at every checkpoint**
+(plan, each round pre/post, wrap pre/post): x/y/st/orders/target/paths/
+flags/facing 3920/weapon_map 396C/cursor/link45b6 45B6/unitrec/credits/rng/
+kills, active story-slot modeled fields, map_base, and the 0800:0E4B
+render-cache outputs 32AE (heat_vis), 3750 (heat_range), 45CE
+(mech_row_above) and 4554 (mech_y_parity).  v33 wires the verified
+`battle_present_0e4b` cache helper into the 1AE8:11DF movement presentation
+and 1AE8:12C7->1631:1F09 post-shot presentation call sites (cursor centered
+on C620<8?C620:4, 1314 window save/restore via 3092:4314 buffer, 18EF base
+update, 0E4B cache update), so all previous UNMODELED/known-open fields are
+gone. The 4554 fixture field is the 24-byte raw live capture (first 16 bytes
+= 4554[16] array; trailing 8 bytes are adjacent capture data).
 
 Wrap-up C API note: BattleState has no separate wrap-up result object;
 battle_wrap_up(OUTCOME_VICTORY, rng) is compared via resulting BattleState
 fields (active story armor/structure/actuators/ammo/crit/aux/story-links,
 credits, rng, plus carried x/y/st/orders/paths/facing/weapon_map/link45b6/
-unitrec).  Live 0728->WRAPRET restored 6 bytes of story slot1 armor and left
-credits 57 and RNG 6d8047 unchanged; C matches those modeled fields.  True
-open: live extra RNG between EXCRET round4 and 0728 entry (covered by the
-same between-round RNG known-open allowance), and any wrap presentation/UI
-outside BattleState is not modeled.
+unitrec and the 0E4B cache fields).  Live 0728->WRAPRET restored 6 bytes of
+story slot1 armor and left credits 57 and RNG 6d8047 unchanged; C matches
+those modeled fields.
 
 Usage: python3 tools/playtest/full_loop_diff.py [fixture.json]
 Exit 0 only if all gated fields match (including negative controls proving
@@ -68,6 +62,7 @@ STATE_FILE_MAP = {
     "flags_hex": "flags", "cursor_hex": "cursor", "rng_hex": "rng",
     "credits_hex": "credits", "unitrec_hex": "unitrec", "story_hex": "story",
     "45b6_hex": "45b6", "32ae_hex": "32ae", "3750_hex": "3750",
+    "45ce_hex": "45ce", "4554_hex": "4554",
 }
 
 # Strict comparator: no known-open field allowances remain (v31).
@@ -117,7 +112,7 @@ def stage_dir(d, fix):
             wfile(d, "base_%s.bin" % name, hx(base[key]))
     for req in ("story", "unitrec", "x", "y", "st", "orders", "target",
                 "paths", "facing", "flags", "cursor", "rng", "credits",
-                "45b6", "32ae", "3750"):
+                "45b6", "32ae", "3750", "45ce", "4554"):
         if not os.path.isfile(os.path.join(d, "base_%s.bin" % req)):
             raise RuntimeError("fixture base missing staged %s" % req)
     states = {
@@ -173,7 +168,8 @@ def run_case(fix, exe):
                 else:
                     problems.append(ln)
             elif ln.startswith("UNMODELED "):
-                unmodeled.append(ln)
+                # No UNMODELED fields remain in v33; treat any as failure.
+                problems.append(ln)
         return (not problems), problems, notes, unmodeled, raw
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -213,6 +209,31 @@ def negative_controls(fix, exe):
     perturb_hex(bad["wrap_up"]["post"], "45b6_hex", 0)
     cases.append(("wrap_post.45b6", bad))
 
+    # 6. 32AE render-cache (heat_vis) at round1 post perturbed -> must fail
+    bad = copy.deepcopy(fix)
+    perturb_hex(bad["rounds"][0]["post"], "32ae_hex", 12)
+    cases.append(("round1_post.32ae", bad))
+
+    # 7. 3750 render-cache (heat_range) at round4 post perturbed -> must fail
+    bad = copy.deepcopy(fix)
+    perturb_hex(bad["rounds"][3]["post"], "3750_hex", 0)
+    cases.append(("round4_post.3750", bad))
+
+    # 8. 45CE mech_row_above at round2 post perturbed -> must fail
+    bad = copy.deepcopy(fix)
+    perturb_hex(bad["rounds"][1]["post"], "45ce_hex", 0)
+    cases.append(("round2_post.45ce", bad))
+
+    # 9. 4554 mech_y_parity at round3 post perturbed -> must fail
+    bad = copy.deepcopy(fix)
+    perturb_hex(bad["rounds"][2]["post"], "4554_hex", 0)
+    cases.append(("round3_post.4554", bad))
+
+    # 10. map_base at round1 post perturbed -> must fail
+    bad = copy.deepcopy(fix)
+    bad["rounds"][0]["post"]["map_base"] ^= 1
+    cases.append(("round1_post.map_base", bad))
+
     results = []
     for name, bad in cases:
         ok, problems, notes, _, _ = run_case(bad, exe)
@@ -243,13 +264,6 @@ def main(argv):
             # print concise NOTE without duplicating raw line
             note = n.split(" :: ")[0]
             print("NOTE:", note)
-        if unmodeled:
-            print("INFO: %d UNMODELED line(s) above are captured "
-                  "32AE/3750/map_base values not gated (battle.c has no "
-                  "writer for 32AE/3750; 0800:0E4B map refresh unported). "
-                  "45CE/4554 raw fields are stored in fixture only (no "
-                  "BattleState field); map props/window beyond plan map_base "
-                  "are not gated." % len(unmodeled))
         for p in problems:
             print("FAIL:", p)
         neg = negative_controls(fix, exe)

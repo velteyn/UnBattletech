@@ -451,9 +451,9 @@
       "id": "full_loop_game5_v1",
       "local_path": "fixtures/runtime/full_loop_game5_v1.json",
       "required": true,
-      "sha256": "1c1a1459fcce49470f78defd90c696cf4e1d090bd54fce6ad17fbe85c7cc50e3",
-      "size": 126474,
-      "description": "Live Spice86 GAME5 full-loop capture (plan + 4 rounds 1AE8/EXECRET + wrap 0728/WRAPRET, 196 events, raw 32AE/3750/45B6/45CE/3920/396C); full_loop_diff strict exact on plan+4 rounds+wrap (0 known-open notes after v31 post-round rout draw + 396C clear), 5 negative controls",
+      "sha256": "4bccfb903126f42d12d95bab461b6e1ac6a01b7be5c870f7a685921ecd265f0e",
+      "size": 127085,
+      "description": "Live Spice86 GAME5 full-loop capture (plan + 4 rounds 1AE8/EXECRET + wrap 0728/WRAPRET, 196 events, raw 32AE/3750/45B6/45CE/4554/3920/396C); full_loop_diff strict exact on plan+4 rounds+wrap incl 0800:0E4B render caches 32AE/3750/45CE/4554 and map_base at every checkpoint (0 known-open notes, 10 negative controls; 4554_hex from live4 ev*_4554.bin)",
       "doc": "docs/combat-system.md \u00a73.10 / docs/t3-differential.md"
     }
   ]

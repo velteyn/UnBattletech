@@ -69,6 +69,8 @@ void battle_init(BattleState *b)
     memset(b->facing, 0xFF, sizeof b->facing); /* empty 3920 slots */
     b->anim_timer = 0x0064; /* image DS:315A = 64 00 */
     b->anim_parity = 0;     /* image DS:315C = 00 00 */
+    b->c620 = 0;            /* live GAME5: C620=0 (center slot 0) */
+    b->combat_graphics = 1; /* live GAME5: [2E3A]=1 */
     /* Harness-neutral open map default: all props 0 passable with gate=1;
      * callers/tests override map.len/base/gate/props for real tile data. */
     b->map.len = BATTLE_MAP_MAX;
@@ -1243,6 +1245,90 @@ void battle_map_update_base(BattleState *b)
     xt = (((int)((u16)b->cursor_x & 0xFF) >> 1) & 7) + 2;
     yt = (((int)((u16)b->cursor_y & 0xFF) >> 1) & 7) + 2;
     b->map.base = (u16)(xt + yt * 24);
+}
+
+/* --- 1AE8 presentation wiring (0800:0E4B call sites, verified 2026-12-18) ---
+ * Original 17BB centers cursor A44B/A44D on the slot_clamped coordinate:
+ * slot = ([C620] < 8) ? [C620] : 4; coords from ES:[4004+2*slot] /
+ * ES:[4036+2*slot]. Presentation calls the map-rebuild / save-restore /
+ * 0E4B cache chain only; paint/anim/06C3 calls are presentation-only. */
+static int battle_present_center_slot(const BattleState *b)
+{
+    int slot = (int)b->c620;
+    if (slot >= 8)
+        slot = 4;
+    if (slot < 0 || slot >= BATTLE_UNITS)
+        slot = 0;
+    return slot;
+}
+
+/* 207F:1ECE staging buffer copy: mode 0 saves the 0x240-byte 07AD window
+ * to 3092:4314; mode 1 restores it into the map segment (and props mirror). */
+static void battle_present_save_window(BattleState *b)
+{
+    if (b->map.raw_len >= BATTLE_MAP_RAW_MAX)
+        memcpy(b->map_window_save, b->map.raw + 0x7AD, BATTLE_MAP_WINDOW);
+    else
+        memcpy(b->map_window_save, b->map.props, BATTLE_MAP_WINDOW);
+}
+
+static void battle_present_restore_window(BattleState *b)
+{
+    if (b->map.raw_len >= BATTLE_MAP_RAW_MAX)
+        memcpy(b->map.raw + 0x7AD, b->map_window_save, BATTLE_MAP_WINDOW);
+    memcpy(b->map.props, b->map_window_save, BATTLE_MAP_WINDOW);
+}
+
+/* 1AE8:11DF-1286 movement presentation: only when moved_any && [2E3A]!=0.
+ * 17BB center cursor -> 207F:1314 rebuild window -> 1ECE(0) save buffer ->
+ * 240B (presentation-only tile anim) -> 18EF base update -> 0E4B caches ->
+ * 06C3 (paint). */
+static void battle_present_movement(BattleState *b)
+{
+    int slot;
+    u16 saved_x = b->cursor_x, saved_y = b->cursor_y;
+    if (!b || !b->combat_graphics)
+        return;
+    slot = battle_present_center_slot(b);
+    b->cursor_x = (u16)b->units[slot].x;
+    b->cursor_y = (u16)b->units[slot].y;
+    battle_map_rebuild_1314(b); /* 207F:1314 */
+    battle_present_save_window(b); /* 207F:1ECE mode 0 */
+    battle_map_update_base(b); /* 207F:18EF */
+    battle_present_0e4b(b, b->cursor_x, b->cursor_y);
+    b->cursor_x = saved_x;
+    b->cursor_y = saved_y;
+}
+
+/* 1AE8:12C7 post-shot presentation 1631:1F09: 1ECE(1) restore window ->
+ * 17BB center cursor -> 240B -> 18EF base update -> 0E4B caches.  The
+ * original runs before 12C7:1B0C/1E03 target status/coord clearing, so a
+ * killed target is presented at its pre-clear coordinates (its dead slot
+ * then keeps these stale caches). */
+static void battle_present_shot(BattleState *b, int target,
+                                int target_killed, int post_x, int post_y,
+                                u16 pre_x, u16 pre_y)
+{
+    int slot;
+    u16 saved_x = b->cursor_x, saved_y = b->cursor_y;
+    if (!b || !b->combat_graphics)
+        return;
+    if (target_killed && target >= 0 && target < BATTLE_UNITS) {
+        b->units[target].x = (int)pre_x;
+        b->units[target].y = (int)pre_y;
+    }
+    battle_present_restore_window(b); /* 207F:1ECE mode 1 */
+    slot = battle_present_center_slot(b);
+    b->cursor_x = (u16)b->units[slot].x;
+    b->cursor_y = (u16)b->units[slot].y;
+    battle_map_update_base(b); /* 207F:18EF */
+    battle_present_0e4b(b, b->cursor_x, b->cursor_y);
+    if (target_killed && target >= 0 && target < BATTLE_UNITS) {
+        b->units[target].x = post_x;
+        b->units[target].y = post_y;
+    }
+    b->cursor_x = saved_x;
+    b->cursor_y = saved_y;
 }
 
 /* --- 0800:0E4B render-cache tables (raw EXE DS file base 0x3A1B0) ---
@@ -3016,6 +3102,7 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
 {
     int pass, i, st, shots = 0;
     for (pass = 0; pass < 12; pass++) {
+        int moved_any = 0;
         if (!b->combat_active)
             continue;
         /* Movement loop (1AE8:100E-11D3), simplified occupancy blocker:
@@ -3044,6 +3131,9 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                 b->cursor_y = saved_cy;
                 continue;
             }
+            /* 1AE8:10DE sets moved_any [bp-44h]=1 on every accepted step
+             * (before the dx==0&&dy==0 animation skip at 1139). */
+            moved_any = 1;
             u->x = (int)b->cursor_x;
             u->y = (int)b->cursor_y;
             b->cursor_x = saved_cx;
@@ -3068,6 +3158,10 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                 }
             }
         }
+        /* 1AE8:11DF-1286 movement presentation after each pass with any
+         * accepted step while [2E3A]!=0. */
+        if (moved_any)
+            battle_present_movement(b);
         /* Attack stage loop (1AE8:0DDD-0F03). */
         for (i = 0; i < BATTLE_UNITS; i++) {
             BattleUnit *u = &b->units[i];
@@ -3136,14 +3230,28 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                 }
                 /* 1AE8:0239-0297 ammo decrement after LoS/range checks. */
                 battle_consume_ammo(u, st);
-                battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
-                                      (u8)band, b->units[t].round_count);
-                battle_sync_link45b6(b, i, t);
-                /* 1AE8:1E28-1E34: after presentation (gated on
-                 * [3858:2E3A]!=0; live capture had combat graphics enabled)
-                 * clear the actor's 396C direction byte to 0xFF. Target
-                 * 396C and 3920/facing are untouched. */
-                b->weapon_map[i] = 0xFF;
+                {
+                    int active_at_entry = b->combat_active;
+                    int was_alive = b->units[t].alive;
+                    u16 pre_tx = (u16)b->units[t].x;
+                    u16 pre_ty = (u16)b->units[t].y;
+                    int post_x, post_y, killed;
+                    battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
+                                          (u8)band, b->units[t].round_count);
+                    battle_sync_link45b6(b, i, t);
+                    killed = was_alive && !b->units[t].alive;
+                    post_x = b->units[t].x;
+                    post_y = b->units[t].y;
+                    /* 1AE8:0CD3 -> 12C7 post-shot presentation (2E3A!=0,
+                     * 014A was nonzero at 12C7 entry; 1631:1F09 chain). */
+                    if (active_at_entry)
+                        battle_present_shot(b, t, killed, post_x, post_y,
+                                            pre_tx, pre_ty);
+                    /* 1AE8:1E28-1E34: after presentation (gated on
+                     * [3858:2E3A]!=0; live capture had combat graphics
+                     * enabled) clear actor 396C direction to 0xFF. */
+                    b->weapon_map[i] = 0xFF;
+                }
                 shots++;
                 b->target_table[i][st] = (u8)(cell | 0x80);
                 break; /* one action per unit per pass */
@@ -6745,6 +6853,156 @@ static int battle_selftest_v32_present_0e4b(void)
     return 0;
 }
 
+static int battle_selftest_v33_present_wiring(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    u8 rng[3];
+    int i, shots;
+    /* A) Presentation helpers honor the [2E3A] graphics gate. */
+    battle_init(&b);
+    b.map.raw_len = 0;
+    b.map.gate = 0xFF;
+    memset(b.map.props, 0x11, sizeof b.map.props);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x020A, 0xC036);
+    battle_add_unit(&b, 1, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
+                    0x0210, 0xC041);
+    b.combat_graphics = 0;
+    b.cursor_x = 0x1234; b.cursor_y = 0x5678;
+    b.map.base = 0x33;
+    b.visible[0] = 1; b.units[0].heat_range = 0x77;
+    battle_present_movement(&b);
+    battle_present_shot(&b, 1, 0, 0, 0, 0, 0);
+    if (b.map.base != 0x33 || b.cursor_x != 0x1234 ||
+        b.cursor_y != 0x5678 || b.visible[0] != 1 ||
+        b.units[0].heat_range != 0x77 || b.map_window_save[0] != 0)
+        return bbad("v33 gfx gate");
+
+    /* B) Movement presentation: evaluate base on C620<8?C620:4 slot0,
+     * save 0x240-byte window via 1ECE(0), run 0E4B, restore caller cursor. */
+    battle_init(&b);
+    b.map.raw_len = 0;
+    b.map.gate = 0xFF;
+    memset(b.map.props, 0x11, sizeof b.map.props);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x020A, 0xC036);
+    battle_add_unit(&b, 1, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
+                    0x0210, 0xC041);
+    b.cursor_x = 0x1234; b.cursor_y = 0x5678;
+    battle_present_movement(&b);
+    if (b.map.base != 0x7F || b.cursor_x != 0x1234 ||
+        b.cursor_y != 0x5678)
+        return bbad("v33 movement base/cursor");
+    if (!b.visible[0] || !b.visible[1] ||
+        b.units[0].heat_vis != 8 || b.units[0].heat_range != 0x11 ||
+        b.units[1].heat_range != 0x11 ||
+        b.mech_row_above[0] != 0x11 || b.mech_row_above[1] != 0x11 ||
+        b.mech_y_parity[0] != 0 || b.mech_y_parity[1] != 1)
+        return bbad("v33 movement 0E4B cache updates");
+    for (i = 0; i < BATTLE_MAP_WINDOW; i++)
+        if (b.map_window_save[i] != 0x11)
+            return bbad("v33 1ECE(0) window save");
+
+    /* C) C620 >= 8 clamps center slot to 4 (17BB/1F09 4-slot cap). */
+    battle_add_unit(&b, 4, SIDE_PARTY, KIND_HUMAN, "H", ARM20, ARM20,
+                    0x0215, 0xC035);
+    b.c620 = 8;
+    battle_present_movement(&b);
+    if (b.map.base != 0x64)
+        return bbad("v33 C620>=8 clamps center slot 4");
+    b.c620 = 0;
+
+    /* D) Post-shot presentation 1ECE(1) restores 07AD window from buffer,
+     * updates 18EF base from center cursor, writes 32AE/3750/45CE/4554. */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    memset(b.map.raw + 0x7AD, 0x99, BATTLE_MAP_WINDOW);
+    memset(b.map.props, 0x99, sizeof b.map.props);
+    memset(b.map_window_save, 0, sizeof b.map_window_save);
+    b.map_window_save[0x115] = 0x4F;        /* slot0 cell prop */
+    b.map_window_save[0x115 - 0x18] = 0x46; /* slot0 45CE row */
+    b.map_window_save[0x190] = 0x2F;        /* slot1 cell prop class20 lowF */
+    b.map_window_save[0x190 - 0x18] = 0x42; /* slot1 45CE row */
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x020A, 0xC036);
+    battle_add_unit(&b, 1, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
+                    0x0210, 0xC041);
+    b.cursor_x = 0x1111; b.cursor_y = 0x2222;
+    battle_present_shot(&b, 1, 0, 0, 0, 0, 0);
+    if (b.map.base != 0x7F || b.cursor_x != 0x1111 ||
+        b.cursor_y != 0x2222)
+        return bbad("v33 shot base/cursor");
+    if (b.map.raw[0x7AD + 0x115] != 0x4F ||
+        b.map.raw[0x7AD + 0x190] != 0x2F ||
+        b.map.raw[0x7AD + 0x10] != b.map_window_save[0x10] ||
+        b.map.props[0x115] != 0x4F ||
+        b.units[0].heat_vis != 0 || b.units[0].heat_range != 0x4F ||
+        b.mech_row_above[0] != 0x46 || b.mech_y_parity[0] != 0 ||
+        b.units[1].heat_vis != 0x10 || b.units[1].heat_range != 0x2F ||
+        b.mech_row_above[1] != 0x42 || b.mech_y_parity[1] != 1)
+        return bbad("v33 1ECE(1) restore + 0E4B outputs");
+
+    /* E) Killed target presented before 12C7:1E03 coord clear: pre-clear
+     * coords used by 0E4B, post coordinates (FFFF) retained after. */
+    b.units[1].alive = 0;
+    b.units[1].x = 0xFFFF; b.units[1].y = 0xFFFF;
+    b.units[1].heat_vis = 0; b.units[1].heat_range = 0;
+    b.mech_row_above[1] = 0; b.mech_y_parity[1] = 0;
+    battle_present_shot(&b, 1, 1, 0xFFFF, 0xFFFF, 0x0210, 0xC041);
+    if ((u16)b.units[1].x != 0xFFFF || (u16)b.units[1].y != 0xFFFF)
+        return bbad("v33 killed target post coords retained");
+    if (b.units[1].heat_vis != 0x10 || b.units[1].heat_range != 0x2F ||
+        b.mech_row_above[1] != 0x42 || b.mech_y_parity[1] != 1 ||
+        !b.visible[1])
+        return bbad("v33 killed target presented at pre-clear coords");
+
+    /* F) Executor wiring: pass-0 movement -> presentation chain, then shot
+     * -> post-shot presentation chain; graphics 0 suppresses both. */
+    for (i = 0; i < 2; i++) {
+        battle_init(&b);
+        b.map.raw_len = 0;
+        b.map.gate = 0xFF;
+        memset(b.map.props, 0x11, sizeof b.map.props);
+        b.combat_graphics = (u8)(i == 0);
+        battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                        0x0209, 0xC036);
+        battle_add_unit(&b, 1, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
+                        0x0210, 0xC041);
+        b.units[0].crit_slots[0] = 0x11; /* pick stage0 -> widx 0x10 */
+        b.units[0].ammo_stage[0] = 0xFF;
+        b.target_table[0][0] = 1;
+        b.path_steps[0][0] = 1; b.path_steps[0][1] = 0;
+        b.cursor_x = 0x0123; b.cursor_y = 0x0456;
+        rng[0] = 4; rng[1] = 3; rng[2] = 2;
+        shots = battle_run_round_exec(&b, rng, combat_weapons);
+        if (shots != 1 || (u16)b.units[0].x != 0x020A ||
+            (u16)b.units[0].y != 0xC036)
+            return bbad("v33 exec shot/move setup");
+        if (b.cursor_x != 0x0123 || b.cursor_y != 0x0456)
+            return bbad("v33 exec cursor restore");
+        if (i == 0) {
+            if (b.map.base != 0x7F || !b.visible[0] || !b.visible[1] ||
+                b.units[0].heat_range != 0x11 ||
+                b.units[1].heat_range != 0x11 ||
+                b.mech_row_above[0] != 0x11 ||
+                b.mech_row_above[1] != 0x11 ||
+                b.mech_y_parity[0] != 0 || b.mech_y_parity[1] != 1 ||
+                b.map_window_save[0] != 0x11)
+                return bbad("v33 exec presentation wiring");
+        } else {
+            if (b.visible[0] || b.visible[1] ||
+                b.units[0].heat_range != 0 ||
+                b.units[1].heat_range != 0 ||
+                b.mech_row_above[0] != 0 ||
+                b.mech_y_parity[1] != 0 || b.map_window_save[0] != 0)
+                return bbad("v33 exec graphics-off gating");
+        }
+    }
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -6818,6 +7076,8 @@ int selftest_battle(void)
     if (battle_selftest_v31_post_round_rout())
         return 1;
     if (battle_selftest_v32_present_0e4b())
+        return 1;
+    if (battle_selftest_v33_present_wiring())
         return 1;
     if (battle_selftest_perturb())
         return 1;

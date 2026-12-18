@@ -4,23 +4,21 @@
  * captured base through the C library (battle.c + combat.c):
  *   plan over live base slots -> 4 live rounds (1AE8/EXECRET checkpoints) with
  *   between-round planning -> wrap-up 0728/WRAPRET (battle_wrap_up VICTORY).
- * No JSON parser here. Prints flat CHECK / ROUND / UNMODELED lines consumed
- * by full_loop_diff.py.
+ * No JSON parser here. Prints flat CHECK / ROUND lines consumed by
+ * full_loop_diff.py.
  *
- * Compared (gated): x, y, st, orders, target, paths, facing (3920 24 B),
- * weapon_map (396C 24 B; known-open side-channel allowance applied in
- * Python), flags, cursor_xy, unitrec, link45b6 (45B6 fallback 24 B), credits,
- * rng (between-round known-open allowance in Python), kills (derived from
- * live base/post alive slots), active story-slot modeled fields
+ * Compared (strict exact, every checkpoint): x, y, st, orders, target, paths,
+ * facing (3920 24 B), weapon_map (396C 24 B), flags, cursor_xy, unitrec,
+ * link45b6 (45B6 fallback 24 B), credits, rng, kills (derived from live
+ * base/post alive slots), active story-slot modeled fields
  * (armor/structure/actuators[0..2]/ammo_stage[0..11]/crit_slots[0..34]/
- * crit_aux[0..3]/story_byte0/story_79/story_7a/story_7b), and plan map_base.
- *
- * Captured fields NOT gated (C API limitation): 32AE heat_vis and 3750
- * heat_range (battle.c declares/reads them but has no writer; original
- * 0800:0E4B map refresh is unported) are emitted as UNMODELED informational
- * lines after divergence; 45CE/4554 have no BattleState field and are kept
- * only in the fixture. Map props/window beyond plan map_base likewise come
- * from the unported map refresh/presentation path.
+ * crit_aux[0..3]/story_byte0/story_79/story_7a/story_7b), map_base, and the
+ * 0800:0E4B render-cache outputs writing 32AE (heat_vis 24 B), 3750
+ * (heat_range 24 B), 45CE (mech_row_above[0..15]) and 4554
+ * (mech_y_parity[0..15]).  Stage loads the live capture values for all of
+ * these, including the 24-byte raw 4554 capture (first 16 bytes are the
+ * 4554[16] array; trailing 8 bytes are adjacent 4564 capture data).
+ * c620/combat_graphics use live defaults (0/1) from battle_init.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,10 +93,10 @@ static void stage_state(BattleState *b, const char *p, u8 rngv[3]) {
     const char *names[] = {
         "story", "unitrec", "x", "y", "st", "orders", "target", "paths",
         "facing", "flags", "cursor", "map", "rng", "45b6", "32ae", "3750",
-        "credits"
+        "credits", "45ce", "4554"
     };
-    u8 *buf[17];
-    for (i = 0; i < 17; i++) buf[i] = readf(p, names[i], &n);
+    u8 *buf[19];
+    for (i = 0; i < 19; i++) buf[i] = readf(p, names[i], &n);
     battle_setup_story(b, buf[0], 0x7D);
     for (i = 0; i < 8; i++) {
         const u8 *sl = buf[0] + (size_t)i * 0x7D;
@@ -147,9 +145,17 @@ static void stage_state(BattleState *b, const char *p, u8 rngv[3]) {
     }
     b->credits = (u32)buf[16][0] | ((u32)buf[16][1] << 8) |
                  ((u32)buf[16][2] << 16) | ((u32)buf[16][3] << 24);
-    for (i = 0; i < 17; i++) free(buf[i]);
+    for (i = 0; i < 16; i++) {
+        b->mech_row_above[i] = buf[17][i];
+        b->mech_y_parity[i] = buf[18][i];
+    }
+    for (i = 0; i < 19; i++) free(buf[i]);
     b->room_active = 0; b->d331 = 0; b->d333 = 0;
     b->flag_3992 = 0; b->flag_374c = 0;
+    /* Live GAME5 presentation staging: C620=0 (<8 -> center slot0),
+     * [3858:2E3A]=1 combat graphics enabled. */
+    b->c620 = 0;
+    b->combat_graphics = 1;
     for (i = 0; i < 24; i++)
         b->units[i].move_mode = b->order_queue[i][0][0];
 }
@@ -213,17 +219,16 @@ static void check_story_modeled(const char *tag, BattleState *b,
         printf("CHECK %s story OK\n", tag);
 }
 
-static void check_state(const char *tag, BattleState *b, u8 *rngv,
-                        int check_map_base) {
+static void check_state(const char *tag, BattleState *b, u8 *rngv) {
     size_t n; int i;
     u8 tmp[12288];
     u8 *buf[17];
     const char *names[] = {
         "story", "unitrec", "x", "y", "st", "orders", "target", "paths",
         "facing", "weapon_map", "flags", "cursor", "rng", "45b6",
-        "32ae", "3750", "credits"
+        "32ae", "3750", "credits", "45ce", "4554"
     };
-    for (i = 0; i < 17; i++) buf[i] = readf(tag, names[i], &n);
+    for (i = 0; i < 19; i++) buf[i] = readf(tag, names[i], &n);
     for (i = 0; i < 24; i++) {
         tmp[i * 2] = (u8)b->units[i].x;
         tmp[i * 2 + 1] = (u8)(b->units[i].x >> 8);
@@ -261,27 +266,27 @@ static void check_state(const char *tag, BattleState *b, u8 *rngv,
     {
         u8 *mbexp = readf(tag, "map_base", &n);
         u8 mb[2] = { (u8)b->map.base, (u8)(b->map.base >> 8) };
-        if (check_map_base) {
-            cmp_bytes(tag, "map_base", mb, mbexp, 2);
-        } else if (mb[0] != mbexp[0] || mb[1] != mbexp[1]) {
-            printf("UNMODELED %s map_base got=%02x%02x want=%02x%02x "
-                   "(transient LoS/map-refresh global; C API limitation, "
-                   "not gated beyond plan)\n", tag, mb[0], mb[1],
-                   mbexp[0], mbexp[1]);
-        }
+        cmp_bytes(tag, "map_base", mb, mbexp, 2);
         free(mbexp);
     }
-    if (check_map_base) {
-        /* 32AE/3750 are directly comparable at the plan checkpoint (both
-         * live and C are zero/loaded); later map-refresh updates have no
-         * battle.c writer and are reported as UNMODELED above. */
-        u8 hv[24], hr[24];
+    {
+        /* 0800:0E4B render-cache outputs gated at every checkpoint:
+         * 32AE (heat_vis, 24), 3750 (heat_range, 24), 45CE row above
+         * (mech_row_above[16] mirrored against capture bytes 0..15) and
+         * 4554 Y parity (mech_y_parity[16]). */
+        u8 hv[24], hr[24], mr[16], mp[16];
         for (i = 0; i < 24; i++) {
             hv[i] = b->units[i].heat_vis;
             hr[i] = b->units[i].heat_range;
         }
+        for (i = 0; i < 16; i++) {
+            mr[i] = b->mech_row_above[i];
+            mp[i] = b->mech_y_parity[i];
+        }
         cmp_bytes(tag, "32ae_heat_vis", hv, buf[14], 24);
         cmp_bytes(tag, "3750_heat_range", hr, buf[15], 24);
+        cmp_bytes(tag, "45ce_row_above", mr, buf[17], 16);
+        cmp_bytes(tag, "4554_y_parity", mp, buf[18], 16);
     }
     check_story_modeled(tag, b, buf[0]);
     {
@@ -291,22 +296,7 @@ static void check_state(const char *tag, BattleState *b, u8 *rngv,
         cmp_u16_scalar(tag, "kills", (unsigned)b->kills,
                        (unsigned)(g_base_alive - alive));
     }
-    /* Informational only: fields captured in fixture but not produced by
-     * battle.c (no writer for heat_vis/heat_range; original 0800:0E4B map
-     * refresh unported). Never emits CHECK lines. */
-    {
-        int d32 = 0, d37 = 0;
-        for (i = 0; i < 24; i++) {
-            if (b->units[i].heat_vis != buf[14][i]) d32++;
-            if (b->units[i].heat_range != buf[15][i]) d37++;
-        }
-        if (d32 || d37) {
-            printf("UNMODELED %s 32ae/3750 diff heat_vis=%d/24 heat_range=%d/24"
-                   " (no battle.c writer; C API limitation, not gated)\n",
-                   tag, d32, d37);
-        }
-    }
-    for (i = 0; i < 17; i++) free(buf[i]);
+    for (i = 0; i < 19; i++) free(buf[i]);
 }
 
 int main(int argc, char **argv) {
@@ -331,10 +321,10 @@ int main(int argc, char **argv) {
     b.flag_374c = 0; /* 183B:082F before enemy planner */
     for (i = 12; i < 24; i++)
         if (b.units[i].alive) battle_ai_plan_unit(&b, i);
-    check_state("plan", &b, rngv, 1);
+    check_state("plan", &b, rngv);
     for (r = 0; r < 4; r++) {
         snprintf(tag, sizeof tag, "r%d_pre", r + 1);
-        check_state(tag, &b, rngv, 0);
+        check_state(tag, &b, rngv);
         printf("ROUND %d pre_rng=%02x%02x%02x\n",
                r + 1, rngv[0], rngv[1], rngv[2]);
         {
@@ -344,7 +334,7 @@ int main(int argc, char **argv) {
         }
         /* EXECRET checkpoint is before the outer 183B:0EC2 rout draw. */
         snprintf(tag, sizeof tag, "r%d_post", r + 1);
-        check_state(tag, &b, rngv, 0);
+        check_state(tag, &b, rngv);
         {
             int ended = battle_post_round_rout(&b, rngv);
             printf("ROUT %d ended=%d flag_374c=%02x rng=%02x%02x%02x\n",
@@ -357,9 +347,9 @@ int main(int argc, char **argv) {
             for (i = 12; i < 24; i++)
                 if (b.units[i].alive) battle_ai_plan_unit(&b, i);
         } else {
-            check_state("wrap_pre", &b, rngv, 0);
+            check_state("wrap_pre", &b, rngv);
             battle_wrap_up(&b, OUTCOME_VICTORY, rngv);
-            check_state("wrap_post", &b, rngv, 0);
+            check_state("wrap_post", &b, rngv);
             printf("WRAP rng=%02x%02x%02x credits=%u\n",
                    rngv[0], rngv[1], rngv[2], (unsigned)b.credits);
         }
