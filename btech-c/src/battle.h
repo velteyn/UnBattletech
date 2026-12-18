@@ -95,6 +95,10 @@ typedef struct {
     u8 actuators[4];       /* story +0x24..+0x27 (crit handler nibbles +0x24/+0x25) */
     u8 crit_slots[35];     /* story +0x33..+0x55 crit/equipment bands (bit 0x80 = marked) */
     u8 ammo_stage[BATTLE_TARGET_STAGES]; /* story +0x27+stage ammo/weapon gate (10A2); 0 = stage invalid */
+    u8 walk_mp;            /* mech story +0x31 (C755) base walk MP; staged */
+    u8 jump_mp;            /* mech story +0x32 (C756) jump MP; 0 = no jump */
+    u8 inf_move_mp;        /* aC614 record byte +2 (C616) for 2474 infantry MP; staged */
+    u8 inf_armor;          /* aC614 record byte +0xD (C621): >1 halves infantry MP */
     u8 crit_aux[4];        /* story +0x75..+0x78 crit-handler counters/flags */
     u8 tonnage;            /* story +0x10; kick damage pool = tonnage / 5 */
     int x, y;              /* map tile (staged by caller) */
@@ -267,7 +271,8 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride);
  * scripted-round helper). */
 int battle_nearest_enemy(const BattleState *b, int slot);
 
-/* 1631:0BB5 octile distance: max(|dx|,|dy|) + min(|dx|,|dy|)/2. */
+/* 1631:0BB5 distance: (max(|dx|,|dy|) >> 1) + min(|dx|,|dy|). NOT max+min/2
+ * (2026-12-18 correction: the old 'octile max+min/2' label was wrong). */
 int battle_distance_octile(int x1, int y1, int x2, int y2);
 
 /* 1631:03AB target selection: slot-class paired (party mech 0-3 -> 12-15;
@@ -275,6 +280,24 @@ int battle_distance_octile(int x1, int y1, int x2, int y2);
  * 16-23 -> 4-11), nearest living candidate by battle_distance_octile with
  * strict '<' (first wins ties). Returns slot or -1. */
 int battle_ai_select_target(const BattleState *b, int slot);
+
+/* 183B:22BC mech MP / 183B:2474 infantry MP (mode 0 Walk, 1 Run, 2 Jump).
+ * Uses staged walk_mp/jump_mp/actuators/heat and inf_move_mp/inf_armor;
+ * exact formulas per docs/combat-system.md §3.8. Returns MP budget. */
+int battle_mp_budget(const BattleState *b, int slot, int mode);
+
+/* 1631:0F24 range band for target_slot vs weapon idx (0 short, 1 medium,
+ * 2 long, 3 out-of-range). Uses attacker_slot as cursor position and the
+ * supplied CombatWeapon table. Staged caveat: mech-target packed sub-tile
+ * nudge (ux ±1 / uy -2/half-tile) is NOT modeled in integer tile coords
+ * (documented open). */
+int battle_range_band(const BattleState *b, int attacker_slot, int target_slot,
+                      int widx, const CombatWeapon *weapons);
+
+/* 1AE8:0F08 order-queue consume: rows 0..0xB whose entry0 mode!=FF and
+ * packed coords match the unit's current X/Y shift entries 1..11 left
+ * (44 bytes) and set entry11 byte0 to FF. */
+void battle_order_queue_consume(BattleState *b);
 
 /* 1631:10A2 weapon-stage picker: scan crit_slots (story +0x33..+0x55) for
  * raw&0x7F in 0x10..0x20, count matches; on match==stage return (raw-1)

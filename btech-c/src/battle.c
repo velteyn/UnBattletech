@@ -88,6 +88,10 @@ int battle_add_unit(BattleState *b, int slot, u8 side, u8 kind,
     memset(u->crit_slots, 0, sizeof u->crit_slots);
     memset(u->crit_aux, 0, sizeof u->crit_aux);
     memset(u->ammo_stage, 0xFF, sizeof u->ammo_stage); /* harness default: all stages valid */
+    u->walk_mp = 4;
+    u->jump_mp = 0;
+    u->inf_move_mp = 4;
+    u->inf_armor = 1;
     u->tonnage = BATTLE_DEFAULT_TONNAGE;
     u->x = x;
     u->y = y;
@@ -163,6 +167,10 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         memcpy(u->crit_slots, sl + 0x33, 35);
         memcpy(u->crit_aux, sl + 0x75, 4);
         memcpy(u->ammo_stage, sl + 0x27, BATTLE_TARGET_STAGES);
+        u->walk_mp = sl[0x31]; /* C755 */
+        u->jump_mp = sl[0x32]; /* C756 */
+        u->inf_move_mp = 4;
+        u->inf_armor = 1;
         u->tonnage = sl[0x10];
         u->x = 0;
         u->y = 0;
@@ -199,9 +207,151 @@ int battle_distance_octile(int x1, int y1, int x2, int y2)
         dx = -dx;
     if (dy < 0)
         dy = -dy;
+    /* 1631:0BB5: sar max,1 then add min (NOT max + min/2). */
     if (dx > dy)
-        return dx + (dy >> 1);
-    return dy + (dx >> 1);
+        return (dx >> 1) + dy;
+    return (dy >> 1) + dx;
+}
+
+int battle_mp_budget(const BattleState *b, int slot, int mode)
+{
+    const BattleUnit *u;
+    int mp;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return 0;
+    u = &b->units[slot];
+    if (slot < 4 || (slot >= 12 && slot < 16)) {
+        /* 183B:22BC mech MP. */
+        int flag = 0;
+        u8 a0, a1;
+        int bit;
+        if (mode == 2) {
+            mp = (int)u->jump_mp; /* mode2 skips actuators/heat/run path */
+        } else {
+            mp = (int)u->walk_mp;
+            a0 = u->actuators[0];
+            a1 = u->actuators[1];
+            if (((a0 | a1) & 0x08) == 0) {
+                mp = 1;
+                flag = 1;
+            } else {
+                if (((a0 & 0x08) && (a1 & 0x08)) == 0) {
+                    mp >>= 1;
+                    if (u->walk_mp & 1)
+                        mp++;
+                    flag = 1;
+                }
+                for (bit = 4; bit > 0; bit >>= 1) {
+                    if (!(a0 & bit)) {
+                        mp--;
+                        flag = 1;
+                    }
+                    if (!(a1 & bit)) {
+                        mp--;
+                        flag = 1;
+                    }
+                    if (flag && mp == 0)
+                        mp = 1;
+                }
+            }
+            /* signed idiv heat/5 then mode1 run 50% + odd walk bit */
+            mp -= (int)((s8)u->heat) / 5;
+            if (mode == 1) {
+                mp += mp >> 1;
+                if (u->walk_mp & 1)
+                    mp++;
+            }
+        }
+        if ((u8)u->heat == 0x1E)
+            mp = 0;
+        if (mp < 0)
+            mp = 0;
+        return mp; /* 22BC has no upper clamp */
+    }
+    /* 183B:2474 infantry MP. Enemy inf (slot>=0xC in original call
+     * convention; C combat slots 16-23) is flat 6. Party inf 4-11 uses
+     * staged aC614 record fields. */
+    mp = 6;
+    if (slot >= 4 && slot < 12) {
+        mp = (3 * (int)(s8)u->inf_move_mp) >> 2;
+        if (mp < 3)
+            mp = 3;
+        if ((int)(s8)u->inf_armor > 1)
+            mp >>= 1;
+    }
+    if (mp > 8)
+        mp = 8;
+    return mp;
+}
+
+int battle_range_band(const BattleState *b, int attacker_slot, int target_slot,
+                      int widx, const CombatWeapon *weapons)
+{
+    const BattleUnit *a, *t;
+    const CombatWeapon *w;
+    int ux, uy, dist, band, medium, shortr;
+    u8 bands;
+    if (!b || !weapons || attacker_slot < 0 || attacker_slot >= BATTLE_UNITS ||
+        target_slot < 0 || target_slot >= BATTLE_UNITS ||
+        widx < 0 || widx >= 33)
+        return 3;
+    a = &b->units[attacker_slot];
+    t = &b->units[target_slot];
+    w = &weapons[widx];
+    ux = t->x;
+    uy = t->y;
+    /* 0F24 stage 1: mech-class target nudge when distance >3. The original
+     * uses packed sub-tile coordinates (x +/-1, y -2); C tile coords can
+     * only approximate/omit the half-tile x nudge (OPEN; see battle.h). */
+    if ((target_slot < 4 || (target_slot >= 12 && target_slot < 16)) &&
+        battle_distance_octile(ux, uy, a->x, a->y) > 3) {
+        if (a->x < ux)
+            ux--;
+        else if (a->x > ux)
+            ux++;
+        if (a->y < uy)
+            uy -= 2;
+    }
+    dist = battle_distance_octile(ux, uy, a->x, a->y);
+    band = 3;
+    if ((int)w->b4 > dist) /* weapon +0x0F long range */
+        band = 2;
+    bands = w->b3; /* weapon +0x0E range bands */
+    medium = (int)(bands & 0x1F);
+    shortr = (int)(bands >> 5);
+    if ((w->flags & 0x80) == 0 && widx != 0x20) {
+        medium *= 3;
+        shortr *= 3;
+    }
+    if (dist < medium)
+        band = 1;
+    if (dist < shortr)
+        band = 0;
+    return band;
+}
+
+void battle_order_queue_consume(BattleState *b)
+{
+    int row;
+    if (!b)
+        return;
+    for (row = 0; row < 12; row++) { /* 1AE8:0F08 loops rows 0..0xB only */
+        u8 *e = b->order_queue[row][0];
+        const BattleUnit *u = &b->units[row];
+        u8 hi, xlo, ylo;
+        if (e[0] == 0xFF)
+            continue;
+        hi = (u8)((((u->y >> 8) & 0x0F) << 4) | ((u->x >> 8) & 0x0F));
+        xlo = (u8)(u->x & 0x7F);
+        ylo = (u8)(u->y & 0x7F);
+        if (e[1] != hi || e[2] != xlo || e[3] != ylo)
+            continue;
+        /* shift entries 1..11 left by 4 bytes (44 bytes), then entry11
+         * byte0 at row offset 0x2C = 0xFF. */
+        memmove(&b->order_queue[row][0][0], &b->order_queue[row][1][0],
+                44);
+        b->order_queue[row][11][0] = 0xFF;
+    }
 }
 
 int battle_ai_select_target(const BattleState *b, int slot)
@@ -3276,7 +3426,11 @@ static int battle_selftest_v16_ai_plan(void)
                     12, 11);
     /* Octile distance: (10,10)->(13,14) = max(3,4)+min/2 = 5; (20,10)=10. */
     if (battle_distance_octile(10, 10, 13, 14) != 5)
-        return bbad("v16 octile distance");
+        return bbad("v16 0BB5 distance (3,4)");
+    if (battle_distance_octile(0, 0, 10, 0) != 5 ||
+        battle_distance_octile(0, 0, 0, 10) != 5 ||
+        battle_distance_octile(0, 0, 7, 2) != 5)
+        return bbad("v16 0BB5 distance max>>1+min");
     if (battle_ai_select_target(&b, 0) != 12)
         return bbad("v16 mech nearest target");
     if (battle_ai_select_target(&b, 4) != 16)
@@ -3346,6 +3500,102 @@ static int battle_selftest_v16_ai_plan(void)
     return 0;
 }
 
+static int battle_selftest_v17_executor_helpers(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 4, SIDE_PARTY, KIND_HUMAN, "INF", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUM", ARM20, ARM20, 0, 0);
+    /* 22BC mech MP. */
+    b.units[0].walk_mp = 4;
+    b.units[0].jump_mp = 3;
+    b.units[0].actuators[0] = 0x0F;
+    b.units[0].actuators[1] = 0x0F;
+    b.units[0].heat = 0;
+    if (battle_mp_budget(&b, 0, 0) != 4 ||
+        battle_mp_budget(&b, 0, 1) != 6 ||
+        battle_mp_budget(&b, 0, 2) != 3)
+        return bbad("v17 mech walk/run/jump MP");
+    b.units[0].heat = 5;
+    if (battle_mp_budget(&b, 0, 0) != 3 ||
+        battle_mp_budget(&b, 0, 2) != 3)
+        return bbad("v17 mech heat5 MP (jump skips heat/5)");
+    b.units[0].heat = 0x1E;
+    if (battle_mp_budget(&b, 0, 2) != 0)
+        return bbad("v17 mech heat cap MP");
+    b.units[0].heat = 0;
+    b.units[0].actuators[0] = 0;
+    b.units[0].actuators[1] = 0;
+    if (battle_mp_budget(&b, 0, 0) != 1 ||
+        battle_mp_budget(&b, 0, 1) != 1)
+        return bbad("v17 mech no actuator bit8 MP");
+    b.units[0].walk_mp = 6;
+    b.units[0].actuators[0] = 0x0C;
+    b.units[0].actuators[1] = 0x0F;
+    if (battle_mp_budget(&b, 0, 0) != 4)
+        return bbad("v17 mech clear-bit MP");
+    b.units[0].walk_mp = 5;
+    b.units[0].actuators[0] = 0x0F;
+    b.units[0].actuators[1] = 0x07;
+    if (battle_mp_budget(&b, 0, 0) != 3 ||
+        battle_mp_budget(&b, 0, 1) != 5)
+        return bbad("v17 mech one-bit8/run odd bit");
+    /* 2474 infantry MP. */
+    b.units[4].inf_move_mp = 8;
+    b.units[4].inf_armor = 1;
+    if (battle_mp_budget(&b, 4, 0) != 6)
+        return bbad("v17 inf MP 8");
+    b.units[4].inf_armor = 2;
+    if (battle_mp_budget(&b, 4, 0) != 3)
+        return bbad("v17 inf armor halve");
+    b.units[4].inf_move_mp = 1;
+    b.units[4].inf_armor = 1;
+    if (battle_mp_budget(&b, 4, 0) != 3)
+        return bbad("v17 inf MP floor3");
+    b.units[16].inf_move_mp = 8;
+    if (battle_mp_budget(&b, 16, 0) != 6)
+        return bbad("v17 enemy inf flat6");
+    /* 0F24 range band (Med Laser index 0x0F: short 6/med 9/long 12; target
+     * slot 4 is infantry class so no mech-target sub-tile nudge). */
+    b.units[0].x = 0; b.units[0].y = 0;
+    b.units[4].x = 11; b.units[4].y = 0;
+    if (battle_range_band(&b, 0, 4, 0x0F, combat_weapons) != 0)
+        return bbad("v17 range band short");
+    b.units[4].x = 13;
+    if (battle_range_band(&b, 0, 4, 0x0F, combat_weapons) != 1)
+        return bbad("v17 range band medium");
+    b.units[4].x = 18;
+    if (battle_range_band(&b, 0, 4, 0x0F, combat_weapons) != 2)
+        return bbad("v17 range band long");
+    b.units[4].x = 25;
+    if (battle_range_band(&b, 0, 4, 0x0F, combat_weapons) != 3)
+        return bbad("v17 range band out");
+    /* 1AE8:0F08 order queue consume rows 0..0xB only. */
+    battle_init(&b);
+    b.units[0].x = 13; b.units[0].y = 14;
+    b.order_queue[0][0][0] = 1; b.order_queue[0][0][1] = 0;
+    b.order_queue[0][0][2] = 13; b.order_queue[0][0][3] = 14;
+    b.order_queue[0][1][0] = 0; b.order_queue[0][1][2] = 5;
+    b.order_queue[0][1][3] = 6;
+    b.order_queue[0][2][0] = 2; b.order_queue[0][2][2] = 7;
+    b.order_queue[0][2][3] = 8;
+    b.units[12].x = 1; b.units[12].y = 2;
+    b.order_queue[12][0][0] = 1; b.order_queue[12][0][2] = 1;
+    b.order_queue[12][0][3] = 2;
+    battle_order_queue_consume(&b);
+    if (b.order_queue[0][0][0] != 0 || b.order_queue[0][0][2] != 5 ||
+        b.order_queue[0][0][3] != 6 || b.order_queue[0][1][0] != 2 ||
+        b.order_queue[0][1][2] != 7 || b.order_queue[0][11][0] != 0xFF)
+        return bbad("v17 order queue shift/pop");
+    if (b.order_queue[12][0][0] != 1)
+        return bbad("v17 order queue rows>=12 untouched");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -3387,6 +3637,8 @@ int selftest_battle(void)
     if (battle_selftest_v15_sequence())
         return 1;
     if (battle_selftest_v16_ai_plan())
+        return 1;
+    if (battle_selftest_v17_executor_helpers())
         return 1;
     if (battle_selftest_perturb())
         return 1;
