@@ -456,6 +456,23 @@ The save file binary (no extension) has this layout:
 | `0x0F45` | 2 | Party map position X |
 | `0x0F47` | 2 | Party map position Y |
 
+**Verified file size (2026-12-18, byte-checked):** all six shipped saves
+(`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6`) are **3913 bytes = 0x0F49**
+(matching the last documented field: `0x0F45`/`0x0F47` words end at `0x0F49`). The
+"4096 B" label in the frozen Godot `SaveManager.cs` and `docs/rebuild/progress.md` is
+wrong; `SaveManager` also indexes a DS offset (`0x0D30C`) inside its 4096-byte buffer, so
+treat that parser as broken, not evidence. Observed `GAME5` == `GAME5.disabled` byte-exact;
+`GAME1` == `GAME1.bak`; `radiff2 -n GAME1 GAME5` = 272 differing bytes. SHA-256: GAME1
+`6aa74a4722c6ddd8ae444e35097524535f744430f92e3c8601774d97487d7f1d`, GAME2
+`46ed90e32b3added16805b21a6d056bc873e4994886cf0c94855948e62aff291`, GAME3
+`9993d6e8bf2b950a95fa982be09acf2ebecef1605900c29657424ed6d62a12b9`, GAME4.disabled
+`dd141c418b9eaa96cf6bb85750f345aedb3cb8421a2a624e8931c3563e7cf91`, GAME5
+`973ac8eb8600ee59d85b00c1ff8d99a7710c358277dc7f3fb90850b186be815c`, GAME6
+`ff561b78d2378a81a0af3dbdba9967fcd9ed77974c255595763b28e9263490ed`. The
+save-offset ↔ live `D370/D374/D378/D37C/D390/D55D` mapping, loader/writer code sites, and
+field-level round-trip remain **open** (the table below is approximate: overlapping rows
+`0x0D50/0x0D5D` and malformed `0x0E30-0x0E0D`).
+
 ### Infantry Character Format (17 bytes each)
 
 | Offset | Size | Field | Description |

@@ -35,7 +35,7 @@ Legend: **✅** verified · **⚠️** partial/approximate/silent gaps · **❓*
 | MTP map parse | ✅ | ✅ structure | ⚠️ not frame-diffed |
 | ANM animation decode | ✅ runtime (PNG fallback) | ⚠️ | ❓; repo has **no ANM sheets** |
 | ICN/CMP tiles | ❌ pre-converted BMP | — | `Assets/Tilesets/` empty |
-| Save `GAME1–6` (4096 B) | ✅ parser | ❓ | ❌ round-trip not verified |
+| Save `GAME1–6` (**3913 B = 0x0F49**) | ⚠️ frozen `SaveManager` expects 4096 B and reads DS offset `0x0D30C` as file offset — broken | ❓ | ❌ round-trip not verified |
 | Story state (`b0057` et al.) | ✅ reads | ❓ inferred | ❓ |
 | Combat (to-hit, damage, AI, heat, ammo, fog) | — own logic | ❌ approximate | ❌ never diffed |
 | Viewport / screen layout | — | ⚠️ approximate | ❓ no canonical struct |
@@ -55,7 +55,7 @@ Legend: **✅** verified · **⚠️** partial/approximate/silent gaps · **❓*
   `CombatView`, `CombatHUD`, `MechPortrait` — **re-implementation, not a verified port**.
 - **UI**: `ViewportManager`/`ViewportRegion`, `AnmPlayer` (runtime ANM + PNG fallback), `BorderPanel`,
   `StartupSequence`, `StatsScreen`.
-- **Data**: `GameState`, `WeaponData`, `ShopRegistry`, `SaveManager` (4096-byte parser).
+- **Data**: `GameState`, `WeaponData`, `ShopRegistry`, `SaveManager` (broken 4096-byte parser; shipped saves are 3913 bytes).
 
 ## Verified so far
 

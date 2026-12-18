@@ -108,6 +108,14 @@ Captured live facing animation data at GAME5 map (`/tmp/opencode/facing_live/`):
 - **ai_diff result:** **AI DIFF OK (plan+round match; 0 known-open notes)** — plan orders/target/paths 576/576/facing/flags/map base, round x/y/st/orders/target/paths/flags/RNG 690d0b->788596/unitrec/story armor/facing 3920/weapon_map 396C all OK; negative control rejects perturbed orders. Gates: clean make (0 warnings), `--selftest` 10 OK (v24/v25/v26), `combat_diff.py` 209/209, `verify_fixture.py` FIXTURE OK (new anchors).
 - **Open:** post-round `[09ED]=0xc8` presentation/refresh; 16AB presentation; no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual redraw.
 
+**Session 2026-12-18 (backlog audit adjudicated — save size + parser bug verified):** all six
+shipped save files are **3913 bytes = 0x0F49** (byte-checked; not 4096). `GAME5` ==
+`GAME5.disabled`, `GAME1` == `GAME1.bak`, `radiff2 -n GAME1 GAME5` = 272; SHA-256s pinned in
+[`formats/memory-map.md`](formats/memory-map.md) §SAVE GAME LAYOUT. The frozen Godot
+`SaveManager` (const 4096, loads a "state array" at DS offset `0x0D30C` inside the buffer) is
+broken — not evidence. C has no save code yet; save↔live-DS mapping and writer/reader sites
+remain open (backlog work order = offline inventory + targeted live save/load radiff2).
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
@@ -143,7 +151,7 @@ Captured live facing animation data at GAME5 map (`/tmp/opencode/facing_live/`):
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
   (effective only on `w4FBA==0`; inert EGA/VGA; see [`engine/viewport.md`](engine/viewport.md)).
   Remaining: exact combat panel layout (stats U1 closed; `w3988`/`w37FE` resolved).
-- B7 save round-trip verification; B9 sound/music format; B11 design-intent archaeology.
+- B7 save round-trip verification (shipped saves 3913 B, round-trip + save↔DS map still open); B9 sound/music format; B11 design-intent archaeology.
 - **Viewport/engine open**: exact combat panel layout mostly mapped (stats/status closed;
   window/menu UI engine verified; `1774`/`193B`/`28DB`/`2B87` and `1465/0FAE` message gates
   verified 2026-12-17; `40B4` is per-unit path-step array, NOT fog); remaining opens are
