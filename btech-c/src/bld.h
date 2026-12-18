@@ -1,8 +1,9 @@
 /* BattleTech CHI C recreation — BLD bytecode interpreter core (library only).
  * Mechanical transliteration of the verified interpreter model: loader
  * decrypt, fetch/dispatch loop with absolute _ip, all 28 opcode bodies.
- * No main-loop wiring (phase_bld stays a stub — wiring is a LATER work
- * order, not this one). HARNESS-only helpers are marked HARNESS.
+ * Resumable replay API (bld_run_yield/bld_resume) and harness-staged
+ * phase_bld (loop_stage_bld) are implemented; real loader/renderer/menu
+ * input/F5 dispatcher remain open. HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (loader decrypt, in-place from 0xA0),
  *   fn0FDC_01C0 (dispatch loop over the decrypted stream, jump table at

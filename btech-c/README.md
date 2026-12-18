@@ -62,11 +62,20 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       + `207F:1314/13D9` dynamic map window + `1DF8` base, `battle_run_round_ai`/
       `manual`/`exec` sharing `battle_run_round_exec_core`, `0800:1732` facing
       streams; live GAME5 capture v2 `ai_diff.py` reports 0 known-open notes.
+      **v27–v30 fixes:** enemy ammo `C363` alias; `03AB` no-target slot-0x17
+      edge; `193B` cross-row reads/writes; Path B hit-location row
+      (`[0x2D11][link - dir]` + `45B6` fallback, `battle_hitloc_row_live`/
+      `battle_sync_link45b6`); pilot skill subtraction (`1AE8:071B-0747`);
+      weapon heat `+0x0D` low nibble; dead-unit x/y clear. Live full-loop
+      capture raw `/mnt/data/opencode/full-loop-live4` (4 rounds + wrap-up):
+      plan exact; rounds 1–2 match live exactly; rounds 3–4 state matches
+      (residual between-round RNG draws outside `1AE8`, `396C`/weapon_map
+      side-channel diffs; full-loop fixture pending).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
       micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension
-      (`bp-2==0x00FF`); 16AB presentation; manual redraw. (v27 verified enemy
-      ammo `C363` alias; v28 no-target slot-0x17 edge; v29 193B cross-row.) (MaxStructure loaded;
+      (`bp-2==0x00FF`); 16AB presentation; 0FAE:0C63 trailing empty-C614 loop
+      `0EA5-0F1F`; between-round RNG draws; manual redraw. (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target
       `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;

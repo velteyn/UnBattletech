@@ -98,7 +98,11 @@ live runs where stateful, corpus records always):
   attribution — see `docs/economy.md`).
 - **C4 BLD interpreter core** (Ring 4 proper): `0FDC_01C0` + `F9`
   jump tables + all 26 files replayed headless with text-output compare.
-  Unlocks scripted everything (menus, shops, story).
+  **Status 2026-12-18:** core done (26 reconstructed files pinned; resumable
+  `bld_run_yield`/`bld_resume`, harness-staged `phase_bld` in v26-era commits).
+  Still open: text rendering `03F5/07CB` (Wave3 worktree), real loader/menu
+  input/F5 dispatcher, ED unit array, F9 table length, ERR_OOB slack, shared
+  RNG bridge. Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.
@@ -120,7 +124,7 @@ not fresh guesses.
 ## 6. Standing open items (triage, not blockers)
 
 - Halve trigger (sar/08xx): scratch-side hypothesis; A4 static audit scratch-only (live sweep optional).
-- Draw-order census gaps: 1AE8 executor inline path per-site counts (A9), A8 `1000:521D→5847`, tail gate scratch; single-shot rule draws pinned (`0971`/`09D9`/`0A12`/`0A1A`/`0A42`/`1E52`).
+- Draw-order census gaps: 1AE8 executor inline path per-site counts (A9), A8 `1000:521D→5847`, tail gate scratch; single-shot rule draws pinned (`0971`/`09D9`/`0A12`/`0A1A`/`0A42`/`1E52`). Full-loop `live4` residuals: between-round RNG draws outside `1AE8` (live round2 post `887240`→round3 pre `c4e480`; round3 post `719201`→round4 pre `b82402`), `396C`/weapon_map side-channel diffs, full-loop fixture/comparator pending.
 - Slot-swap timing; phantom-hit D3s; E5 per-battle (not per-shot) shapes;
   composer-table population source; `1E37`/`28EB` non-2-adapter behavior.
 - Rule: any work order that touches these must leave them *more* pinned

@@ -454,8 +454,8 @@ Segment structure reference: `Eq_49571` (UNBTECH.h:54256), `Eq_107547` (UNBTECH.
 | `+0x00` | `b0000` | Occupancy (`0xFF` = empty, no character in slot) |
 | `+0x1F` | `b001F` | Story state / property gate |
 | `+0x20` | `b0020` | Story state / property gate |
-| `+0x24` | `b0024` | Nibble-packed skill/flag field (popcount → skill mod 0-3) |
-| `+0x25` | `b0025` | Nibble-packed skill/flag field (popcount → skill mod 0-3) |
+| `+0x24` | `b0024` | Actuator byte (kick TN popcount helper `0FAE:1B44`; not pilot weapon skill — pilot skill subtraction uses C614 unit record byte `[4+weapon skill class]`) |
+| `+0x25` | `b0025` | Actuator byte (same; kick popcount helper) |
 | `+0x69` | `b0069` | Upper nibble comparison target for `b0024` |
 | `+0x6A` | `b006A` | Upper nibble comparison target for `b0025` |
 | `+0x75` | `b0075` | Encounter/combat state for character |

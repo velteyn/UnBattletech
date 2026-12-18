@@ -117,12 +117,13 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
      │     │     │   │
      │     │     │   ├─► TN computation at [BP-0x30]:
      │     │     │   │   AX = targeting_return * 2 + 4 → base TN
-     │     │     │   │   If weapon type 0x20 (kick): override TN = 3
-     │     │     │   │   + skill (popcount of story state byte 0x24 & 0x25)
+     │     │     │   │   If weapon type 0x20 (kick): override TN = 3 (plus kick actuator popcounts)
      │     │     │   │   + attacker movement mode (order byte0 at 0x32C6 + 1: stationary 0, walk +1, run +2, jump +3)
      │     │     │   │   + target movement modifier (table 0x2D1A[target moved steps 0..12])
      │     │     │   │   + story state penalty (+2 if 0xC79B != 0)
      │     │     │   │   + heat penalty (thresholds 8/13/17/24 → +1 each)
+     │     │     │   │   - pilot skill byte (1AE8:071B-0747: weapon +0x10 skill class → unit record [4+class] at C614)
+     │     │     │   │   + target heat scratch (0x32AE signed >>3 mech / >>1 infantry, added in Path A/B)
      │     │     │   │
      │     │     │   ├─► Heat generation: weapon heat (0x2EE5 & 0xF) added to unit heat pool
      │     │     │   │   Player units → ES:[BX+0x92], Enemy units → ES:[BX+0x8A]
@@ -1372,10 +1373,12 @@ hitloc = [0x2E40][row*11 + 2D6]    // 2D6 column used directly
 ```
 `[BP-0x60]` before the hitloc assignment is the **direction** from 0971 (it is
 overwritten by the hit-location code afterwards). The table at `0x2D11` therefore
-must be indexed with signed `link - dir`, not with `link - 0x11`. C
-`battle_fire_shot_core` currently uses staged `d->link/link_base/link_fallback`
-(default 0x11/0x11/0x15 → row 2) — wrong for live full Path B shots whose direction
-moves the index; this is the first divergence exposed by the full-loop capture.
+must be indexed with signed `link - dir`, not with `link - 0x11`. C fixed this in
+**v30**: `battle_hitloc_row_live()` implements the signed index + `45B6` fallback,
+`battle_sync_link45b6()` copies `396C -> 45B6` after each shot (actor then target,
+`1AE8:12C7`), and `battle_fire_shot_exec()` uses live row mode; legacy
+`battle_fire_shot` keeps staged `link/link_base` for the corpus/selftests. Also fixed
+in v30: pilot skill subtraction and weapon `+0x0D` heat byte (see §6.2).
 The two-entry table at `0x2E43` holds LL/RL (`0x13`/`0x18`) and is only reached
 through the kick gate; for every other weapon the hit location comes from the
 2D6 × 11-wide row table. `[BP-0x60]` after this mapping indexes the 125-byte story
@@ -1957,7 +1960,7 @@ The game implements a simplified version of the tabletop BattleTech rules:
 | **Initiative** | Slot-based turn order (sequential 0..23) rather than dice-off. Player mechs 0-3 + player infantry 4-11; enemy mechs 12-15 + enemy infantry 16-23 (fork boundaries + live slot-5 trace; §23.4) | Confirmed |
 | **Movement** | Direction calculation via `unknown_19EF_0971_1A861`. Walk/Jump MP fields (offsets unverified; memory-map) | Confirmed |
 | **Weapon Attack** | Per-body-part weapon mounts checked via 9-location loop (0x564 stride 0x40) | Confirmed |
-| **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + skill (popcount of story state bits) + attacker movement mode (order byte0 at 0x32C6 +1: stationary 0/walk +1/run +2/jump +3) + target movement (table 0x2D1A[target moved steps]) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked). Roll < TN = miss | CONFIRMED (movement labels corrected 2026-12-17; no terrain TN term) |
+| **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + attacker movement mode (order byte0 at 0x32C6 +1: stationary 0/walk +1/run +2/jump +3) + target movement (table 0x2D1A[target moved steps]) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked) − pilot skill byte (weapon +0x10 skill class → unit record [4+class], 1AE8:071B-0747) + target heat scratch (0x32AE signed >>3 mech / >>1 infantry). Kick sets base 3 + actuator popcounts; roll < TN = miss | CONFIRMED v30 (full-loop capture; no terrain TN term) |
 | **Hit Location** | 9 body part pairs processed in `unknown_19EF_1886_1B776` (RA, RL, RT, HD, CT, LA, LL, LT, CTR). RNG & 0x8 selects 1 of 2 hit location variants | Confirmed |
 | **Damage** | Full pipeline: weapon definition load → per-missile damage → cluster hits table (2D6×7 + col → segment 0x566C:0x2E5E) → total = hits × per-missile → armor subtraction at `C724 + unit_id*125 + offset` → overflow to next slot | Fully mapped (§7) |
 | **Critical Hits** | Grid adjacency `unknown_19EF_11BB_1B0AB` handles slot→slot transfer | Confirmed |

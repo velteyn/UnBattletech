@@ -143,7 +143,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 - **CombatState.cs**: Twin 12×24 fog grids, 24 unit slots, phase tracking, kill chain state. Methods: `InitFogGrids()`, `ClearFogForUnit()`, `ResetFogForUnit()`, `KillUnit()`, `AnyEnemiesAlive()`
 - **CombatManager.cs**: Main loop — 12-phase state machine (Init→UnitLoop→Movement→Targeting→ToHit→Fire→PostFire→HeatDissipation→Complete). Maps to `ghidra_guess_1000_458C_1458C`. Features:
   - Movement: approach toward target if out of weapon range, 1 tile/tick, collision + bounds check, fog clearing on move
-  - To-hit: full 2D6 formula (skill popcount + terrain + heat thresholds + story state penalty)
+  - To-hit: full 2D6 formula (pilot skill byte subtracted via weapon skill class/unit record, attacker move mode, target movement, heat thresholds, story penalty, target heat scratch)
   - Damage: hit location table, armour→structure flow, critical hits, ammo decrement, kill chain
   - Cluster weapons: LRM/SRM per-missile damage via cluster hits table
   - Combat end: story state update, encounter rate reduction, world map restore

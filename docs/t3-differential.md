@@ -8,8 +8,11 @@
 > a key script = full scripted play, mid-game). Emulator stopped/ports free.
 > Gap: the 141 live shot records are currently checked by internal consistency +
 > RNG reachability only (`check_shot` in `combat_diff.py`); they do not call the
-> C shot resolver. No full-loop (map→encounter→plan→round(s)→wrap-up→return)
-> differential exists yet.
+> C shot resolver. **Full-loop capture 2026-12-18 (raw `/mnt/data/opencode/full-loop-live4`):**
+> 4 rounds + wrap-up `0728:0002` captured on GAME5 auto-pilot (RNG `52c876`, breakpoints
+> 03AB/1C49/193B/1AE8/EXCRET/0728/WRAPRET); C plan matches exact and v30 rounds 1–2 match
+> exact (RNG/state), rounds 3–4 state matches with residual between-round RNG draws outside
+> `1AE8` and `396C`/weapon_map side diffs. Tracked full-loop fixture/comparator still pending.
 
 ## Goal (Phase 1)
 
