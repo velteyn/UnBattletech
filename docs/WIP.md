@@ -150,7 +150,16 @@ remain open (backlog work order = offline inventory + targeted live save/load ra
 - **Optional live confirmations** — tail/heat scratch values; gap-11 live damage delta.
 
 ### Rebuild / Track 1 ([`rebuild/roadmap.md`](rebuild/roadmap.md), [`economy.md`](economy.md))
-- T3 end-to-end differential validation (the keystone); B2 differential test vs emulator missing.
+- **T3 end-to-end differential (audited 2026-12-18):** current coverage = 209-record corpus
+  (68 rule-level + 141 live shots; `combat_diff.py` 209/209) + one live AI plan+round fixture
+  (`ai_round_game5_v2`, `ai_diff.py`, 0 known-open notes). Gaps: (a) the 141 live-shot records
+  are checked only for internal consistency + RNG reachability, **not** routed through the C
+  shot resolver; (b) `ai_diff` covers one round, no plan→round(s)→wrap-up→return, no
+  encounter/map movement pre-battle (C `loop.c phase_combat` still drives legacy scripted
+  `battle_run_round`); (c) no per-site draw-count ledger for the `1AE8` executor inline path;
+  (d) `btech-c/PLAN.md` A8 (`1000:521D→5847`) draw count unproven; A9 sequence addresses
+  corrected in PLAN. Proposed next harness slice: round(s)→wrap-up→return on a pre-placed
+  encounter with checkpoint states + per-site draw ledger + 3 negative controls.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail

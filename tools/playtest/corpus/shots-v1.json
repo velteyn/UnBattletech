@@ -2,8 +2,8 @@
  "meta": {
   "tool": "replay_corpus.py build",
   "unbtech_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
-  "n": 84,
-  "note": "observed executed from shipped bytes + live staged/natural battles (8 single/multi-shot records with per-shot WP trips); check verifies whatever is present"
+  "n": 209,
+  "note": "observed executed from shipped bytes + live staged/natural battles (8 single/multi-shot records with per-shot WP trips); 68 rule-level + 141 live shot records; check verifies whatever is present"
  },
  "records": [
   {

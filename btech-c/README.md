@@ -51,12 +51,21 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       12 outer passes × 24 units × 12 stages over `target_table` with
       0x80 consume, stage-0xB kick/skip, `combat_active` 0x14A guard,
       heat once; `v15_sequence`; legacy `battle_run_round` maps orders to
-      stage 0). OPEN: AI targeting (C2), 0x3800 producer / first movement unit loop / tile loop / 17BB epilogue, A6 room/dummy
-      `E48E` micro-branch. (MaxStructure loaded; `0FAE:11AB` crit
-      handler ported; heat generation + full `wLoc06` dissipation modeled;
-      TN/tail scratch derive from target `heat_vis`/`heat_range`; A4 halve
-      static audit = scratch-only; presentation/flag side effects and live
-      scratch confirmation remain optional.)
+      stage 0). **Ring 5d-b destination/map/LoS/path + autoplanner/executor
+      ported** (v21–v26): `battle_ai_select_target`/`battle_ai_pick_weapon`/
+      `battle_ai_plan_all_ex`, `battle_build_path` (193B), `battle_los_1bfe`
+      + `207F:1314/13D9` dynamic map window + `1DF8` base, `battle_run_round_ai`/
+      `manual`/`exec` sharing `battle_run_round_exec_core`, `0800:1732` facing
+      streams; live GAME5 capture v2 `ai_diff.py` reports 0 known-open notes.
+      OPEN: `phase_combat` in `loop.c` still drives legacy scripted
+      `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
+      micro-branch; post-round `09ED=0xc8`; 03AB no-target wrap; 16AB
+      presentation; enemy ammo `C363`; manual redraw. (MaxStructure loaded;
+      `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
+      dissipation modeled; TN/tail scratch derive from target
+      `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;
+      presentation/flag side effects and live scratch confirmation remain
+      optional.)
 - [ ] Ring 6 — sound (trivial beeps last, per project policy).
 
 ## Build & run

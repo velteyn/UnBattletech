@@ -385,8 +385,8 @@
       "id": "combat_corpus_shots_v1",
       "local_path": "tools/playtest/corpus/shots-v1.json",
       "required": true,
-      "sha256": "2a02d5b6f871668f68b49cf9dd87faccb646766b79c4f11bc6d1b89b71f8f90d",
-      "size": 108069,
+      "sha256": "e76efffb37cb5a8c6c3c761253a78f91944308e022fb5442fe6241d147c63f5d",
+      "size": 108110,
       "expected_records": 209,
       "description": "209-record combat replay corpus (68 rule-level + 141 live shots); combat_diff 209/209"
     },

@@ -1,9 +1,15 @@
 # T3 Combat Differential — Phase 1 design
 
-> Status 2026-11-08: RNG recovered statically (no live work needed). Rebuild RNG
-> fix specified; trace/comparator v1 scoped. **Deterministic staging is solved:**
-> the shipped record/replay engine is the universal key-wait, proven live
-> (`[0x3938]=1` + a key script = full scripted play, mid-game). Emulator paused.
+> Status 2026-11-08 (design); **updated 2026-12-18:** RNG + rule slices are live;
+> `combat_diff.py` is 209/209 (68 rule-level + 141 live-shot records) and
+> `ai_diff.py` replays one live AI plan+round (`fixtures/runtime/ai_round_game5_v2.json`)
+> with **0 known-open notes**. **Deterministic staging is solved:** the shipped
+> record/replay engine is the universal key-wait, proven live (`[0x3938]=1` +
+> a key script = full scripted play, mid-game). Emulator stopped/ports free.
+> Gap: the 141 live shot records are currently checked by internal consistency +
+> RNG reachability only (`check_shot` in `combat_diff.py`); they do not call the
+> C shot resolver. No full-loop (map→encounter→plan→round(s)→wrap-up→return)
+> differential exists yet.
 
 ## Goal (Phase 1)
 
@@ -12,7 +18,7 @@ Per-round JSON trace each side (unit pos/armor/hit-miss/kill + RNG state).
 Comparator replays the original's draws from recorded pre-state and flags
 divergences. Done = one battle traced end-to-end with draw counts aligned.
 
-Non-goals: AI-vs-AI (Phase 2), menus/shop/story draws, sound, graphics.
+Non-goals: menus/shop/story draws, sound, graphics (AI-vs-AI plan+round is now covered by `tools/playtest/ai_diff.py` + `fixtures/runtime/ai_round_game5_v2.json`).
 
 ## Original RNG (verified static, `reko/gencode-combat`)
 
@@ -111,7 +117,7 @@ currently runs two independent streams. Route BLD through `CombatRng` in P2.
 - Nibble-masked `[BP-124]` entry (`& 0x0F` at 07A8) vs full-byte at 0A08: RESOLVED via text/stats skew — MG-enemy uses idx `0x17` (dmg byte0=2 ✓), ML-enemy uses idx `0x10` (dmg 5 ✓). damage=byte0 stands in all verified cases; `0x14` record (idx `0x16`) is simply not the fired record.
 - `0EC0:0A35` (live disasm 2026-11-08; full decode 2026-12-17): kill cleanup — unit status `0x406A=0`, marker `0x393C=1`, `0x3800` 24×12 target-table scan equal-to-slot → `0xFF`, story byte0 saved to `0x323E[idx]` then set `0xFF` (idx=slot or slot−8 if ≥12), flags `0x4586/0x3986=0`, party primary/secondary unit unlink/pos copy, `0x37FE=0x0F`. No path-step write (the separate `0000:EAEE`/`1467:0D7E` routine zeroes the `40B4` per-unit path-step array; there is no combat fog grid).
 - `0728:04F9` (recovered): max-status selector + visibility/path scan (crit path).
-- Draw census (live disasm 2026-11-08, CORRECTED 2026-12-14 by executed Unicorn slices — old labels pointed ≤5 B past each call): per-shot draws ALL in `1465`, but on TWO disjoint paths, not one linear order — middle-slot path: `07D9` (TN-confirm 2D6, slots 4-11/16+ only; slots 0-3/12-15 `jmp 091D` over it) + conditional `1E46` tail; 091D path: `0971` (hitloc 2D6, always) → `09D9` raw (exactly 1, kick only) → `0A12` gate (flag≤1 skips cluster) → `0A1A` (cluster 2D6, flag>1 only) → `0A42` (to-hit 2D6, always) + conditional `1E46`-via-miss-scratch tail. Compositions land EXACT on corpus records: X1 solo-ML-hit-flag1 = `0971+0A42` (D=4); X2 ML+SRM2-1-hit-flag2 = `0971+0A42` + `0971+0A1A+0A42` (D=16). Each 19DD = 2 dice + R rejections (200-seed max 7 raw draws/site). `1000`: ZERO dice (`4889–4C3F` = TN/messages/strings). `0728` (×4) + `0FAE` (×1) draws are wrap-up-phase. Open: `1E46` tail-gate scratch values (not in corpus → miss-round compositions keep a ±1×2D6 ambiguity); per-round sequencing for Ring 5.
+- Draw census (live disasm 2026-11-08, CORRECTED 2026-12-14 by executed Unicorn slices — old labels pointed ≤5 B past each call): per-shot draws ALL in `1465`, but on TWO disjoint paths, not one linear order — middle-slot path: `07D9` (TN-confirm 2D6, slots 4-11/16+ only; slots 0-3/12-15 `jmp 091D` over it) + conditional `1E46` tail; 091D path: `0971` (hitloc 2D6, always) → `09D9` raw (exactly 1, kick only) → `0A12` gate (flag≤1 skips cluster) → `0A1A` (cluster 2D6, flag>1 only) → `0A42` (to-hit 2D6, always) + conditional `1E46`-via-miss-scratch tail. Compositions land EXACT on corpus records: X1 solo-ML-hit-flag1 = `0971+0A42` (D=4); X2 ML+SRM2-1-hit-flag2 = `0971+0A42` + `0971+0A1A+0A42` (D=16). Each 19DD = 2 dice + R rejections (200-seed max 7 raw draws/site). `1000`: ZERO dice (`4889–4C3F` = TN/messages/strings; `521D→5847` not yet proven). `0728` (×4) + `0FAE` (×1) draws are wrap-up-phase. Open: `1E46` tail-gate scratch values (not in corpus → miss-round compositions keep a ±1×2D6 ambiguity); per-round sequencing for Ring 5 is now ported (`battle_run_round_staged` v15 + autonomous executor core `battle_run_round_exec_core`, v24–v26); open is per-site draw census for the 1AE8 executor inline path and A8 `5847`.
 - Heat EXACT: thresholds `8/0xD/0x11/0x18` on `[0x6E]` and `[0x66]` pools (= rebuild 8/13/17/24 ✓).
 - Beam window: `12C7:1CDB–1D11`, class-invariant per call; shape id varies via `13D9`; E5 (per-shot shape log) + SRM streak count open.
 - 08xx branches complete; halve does NOT reach story (0A08 resets full; 0BC2 writes full). 08xx = pre-slot scratch loop, purpose open.
@@ -141,16 +147,17 @@ that IS the diagnostic.
 
 **Implemented 2026-12-11: `tools/playtest/replay_corpus.py`** (DiD
 replay_claim_chain pattern). `build` executes the shipped bytes under Unicorn
-over a sweep grid and writes `tools/playtest/corpus/shots-v1.json` (68 records:
-rng/die/2D6/hitloc/kick/kick-gate/cluster, each with `rng_before` + observed
-outputs + `rng_after`, grounded to the binary hash in `meta`). `check` is
-mirror-only (no emulator, no heat): replays every record through the ported
+over a sweep grid and writes `tools/playtest/corpus/shots-v1.json` (209 records
+= 68 rule-level records: rng/die/2D6/hitloc/kick/kick-gate/cluster with
+`rng_before` + observed outputs + `rng_after` grounded to the binary hash in
+`meta`, plus 141 live-battle shot records added through 2026-12-15). `check`
+is mirror-only (no emulator, no heat): replays every record through the ported
 rule transcription, compares ALL fields, prints DiD-style `agree N/M`
-(`agree 68/68` at commit; negative control verified: 2 corrupted records → 2
-FAILs, exit 1). The mirror is pinned by a stream-head self-test
-(`04 8d 58 90 b0 28 f5 b8`). Battle ("shot") records share the file once
-scripted battles exist — schema + checker rules in the script docstring;
-feeder = E4/SRM2/E5 scripted staging.
+(`agree 209/209`; negative control verified: 2 corrupted records → 2 FAILs,
+exit 1). The mirror is pinned by a stream-head self-test
+(`04 8d 58 90 b0 28 f5 b8`). Live-battle shot records carry sparse fields and
+`rng_before`/`rng_after`; `combat_diff.py check_shot` currently checks internal
+consistency + RNG reachability only, not the C resolver.
 
 ## Rebuild fix checklist
 

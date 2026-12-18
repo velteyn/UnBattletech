@@ -54,7 +54,7 @@ unless noted (all previously pinned; re-verify by signature).
 | A6 | Kill cleanup | `0EC0:0A35` (`0x406A=0`, `0x393C=1`, `0x3800` 24×12 target-table clear, story byte0→`0x323E` + `0xFF`, `0x4586/0x3986=0`, party primary/secondary owned-unit unlink+pos, `0x37FE=0x0F`; E48E room branch + `0EC0:0C72` open) | ✅ ported 2026-12-17 (`battle_kill_cleanup`, `v14_kill_cleanup`); spec `docs/combat-system.md` §7.14.6 |
 | A7 | Wrap-up loop | `0728:0002` (pool = Σ enemy slots 12–15→story 4–7 gated `[0x393C]`; per-location-descending min(need,pool); structure gated max Tech ≥ 4; Tech≥2/3 crit salvage; scrap credits) | ✅ ported 2026-12-17 (`battle_wrap_up`, `v13_wrap_up`); spec `docs/combat-system.md` §25.6.13 |
 | A8 | Post-fire message path | `1000:521D→5847` (miss `DS:0x3EDE`, hit `0x3EE7`, kill `0x41FC`, 11-arg call, weapon-class cue dispatch) | Message + cue dispatch byte-exact |
-| A9 | TN end-to-end | full `000C` draw census (`07DE→0976→09D9(raw)→0A1F→0A47` + 12C7 tail `19DD` at `1E52`) | **Pins the draw order** — the single most valuable artifact: turns every live round into exact dice |
+| A9 | TN end-to-end | full `000C` draw census: hitloc `0971` → kick raw `09D9` → cluster gate `0A12` → cluster `0A1A` → to-hit `0A42` + conditional tail `1E52`; Path A pool/confirm `13601/1364A` (old labels `07DE→0976→09D9→0A1F→0A47` were ≤5 B past the real call sites, see `docs/t3-differential.md` §Draw census) | **Pins the draw order** — the single most valuable artifact: turns every live round into exact dice. **Status open:** no per-site census for the 1AE8 executor inline path; A8 `1000:521D→5847` draw count also unproven |
 
 Gate A: `combat_diff.py agree` on all new records + draw-order census documented (even if partially open, enumerate which sites are proven).
 
@@ -119,8 +119,8 @@ not fresh guesses.
 
 ## 6. Standing open items (triage, not blockers)
 
-- Halve trigger (sar/08xx): scratch-side hypothesis; A4 decides.
-- Draw-order census gaps (0976/0A47/tail roles); A9 decides.
+- Halve trigger (sar/08xx): scratch-side hypothesis; A4 static audit scratch-only (live sweep optional).
+- Draw-order census gaps: 1AE8 executor inline path per-site counts (A9), A8 `1000:521D→5847`, tail gate scratch; single-shot rule draws pinned (`0971`/`09D9`/`0A12`/`0A1A`/`0A42`/`1E52`).
 - Slot-swap timing; phantom-hit D3s; E5 per-battle (not per-shot) shapes;
   composer-table population source; `1E37`/`28EB` non-2-adapter behavior.
 - Rule: any work order that touches these must leave them *more* pinned
