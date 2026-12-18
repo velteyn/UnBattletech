@@ -17,10 +17,14 @@
 
 #include <stddef.h>
 
-/* Interpreter base: bytecode position 0 == file offset 0xA0; pre-0xA0
- * bytes are NEVER interpreted (rawmeta).
- * Original: fn0FDC_01C0 reads from base 0xA0 (verified from the
- * `mov ax,0A0h` prologue, UNBTECH_0FDC.asm:92-98). */
+/* Interpreter image base: bytecode position 0 == buffer offset 0xA0;
+ * pre-0xA0 bytes are NEVER interpreted. Harness image convention: callers
+ * pass the raw file buffer (bld_decrypt decrypts from 0xA0). Verified
+ * original loader semantics (fn1F3D_063B + fn0FDC_1D30): it reads a 2-byte
+ * LE length prefix (all 26 shipped files carry len-2 there) and copies the
+ * payload (file[2..]) to 3092:00A0, decrypts the fixed 0x2328-byte window at
+ * 3092:00A0, and starts fn0FDC_01C0 at that same address. The 0xA0 harness
+ * base is kept as-is because every pinned replay is defined against it. */
 #define BLD_BASE 0xA0u
 
 /* Loader decrypt: plain[i] = ((raw[i] + 0x29) & 0xFF) ^ 0xE9, applied
@@ -32,6 +36,15 @@
 
 /* D30C state block (the opcode-indexed game-state array). */
 #define BLD_STATE_N 256u
+
+/* Unit-slot table (aC614 / aC618): 8 records stride 0x11 bytes. Record
+ * byte 0 == 0xFF marks an empty slot; ED compares record byte +4+idx
+ * (C618 + slot*0x11 + idx) against the threshold with a SIGNED byte
+ * compare (original 0FDC:041A..0473 bytes: mov al,[bx+si+0C618h]; cbw;
+ * cmp ax,[bp-4h]; jl). */
+#define BLD_UNIT_SLOTS 8u
+#define BLD_UNIT_STRIDE 0x11u
+#define BLD_UNIT_EMPTY 0xFFu
 
 /* HARNESS output capacities (largest BLD is 8501 bytes; traces stay small
  * because text bytes accumulate silently — only flushes/opcodes trace). */
@@ -51,6 +64,8 @@ typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
  * non-callback fields may be pre-staged (credits, state bytes, flags). */
 typedef struct {
     u8 state[BLD_STATE_N];  /* D30C block (F1/F4/F7/F3 index here) */
+    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE]; /* aC614 8x0x11 unit
+                             * records (ED; byte 0 = type, 0xFF = empty) */
     u32 credits;            /* tD370 32-bit C-Bills (E5/EE/EF) */
     u8 rng[3];              /* 19FC roller bytes (E8 draws here) */
     u16 cursor_x;           /* tA44B (E6 set, E7 compare) */
@@ -102,7 +117,9 @@ typedef enum {
     BLD_HALT_END = 1,
     BLD_ERR_NULL = 2,
     BLD_ERR_TRUNC = 3,      /* truncated operand/table read */
-    BLD_ERR_OOB = 4,        /* absolute jump target outside the image */
+    BLD_ERR_OOB = 4,        /* absolute jump target > image end (end =
+                             * len - BLD_BASE; target == end is accepted
+                             * and ends as HALT_END on the next fetch) */
     BLD_ERR_STEPS = 5,      /* step cap hit (infinite-loop guard) */
     BLD_ERR_OVERFLOW = 6,   /* text/trace buffer full */
     BLD_HALT_LOOP = 7,      /* revisited an interactive site (F9/F6) with an
@@ -136,15 +153,36 @@ void bld_decrypt(u8 *buf, size_t len);
 int bld_decode_char(u8 b, char *out);
 
 /* HARNESS: zero a state to fresh-boot defaults (NULL callbacks = menu
- * index 0, Yes/No default Yes). */
+ * index 0, Yes/No default Yes; all 8 unit slots empty sentinel 0xFF). */
 void bld_state_reset(BldState *st);
+
+/* Unit-record staging for ED UNIT_CHECK_LOOP (aC614 8 x 0x11 bytes).
+ * bld_units_clear marks every slot empty (record byte 0 = 0xFF, rest zero).
+ * bld_unit_set copies one full 0x11-byte record into slot 0..7 (returns 1;
+ * 0 on NULL/out-of-range). bld_units_load copies `slots` records from
+ * `records` into 0..slots-1 and clears the remaining slots (returns 1; 0
+ * if slots > 8 or NULL). Staged bytes are copied verbatim; the caller sets
+ * byte 0 != 0xFF for occupied slots and offsets +4+idx to skill bytes.
+ * bld_unit_record returns the mutable record pointer (NULL if out of
+ * range). Fresh bld_run/bld_run_yield preserve staged records. */
+void bld_units_clear(BldState *st);
+int bld_unit_set(BldState *st, unsigned slot,
+                 const u8 rec[BLD_UNIT_STRIDE]);
+int bld_units_load(BldState *st, const u8 *records, unsigned slots);
+const u8 *bld_unit_record(const BldState *st, unsigned slot);
 
 /* Headless replay from _ip=0 over a DECRYPTED image. Text bytes accumulate;
  * F2/FC/FB/F5/FF flush; branches follow staged/default inputs; F5/EA/E9/FA
  * only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
- * byte (combat_rng_next) and tests (draw & mask). Absolute jumps are
- * bounds-checked (OOB -> BLD_ERR_OOB); step_cap <= 0 means no cap.
- * Original: fn0FDC_01C0. */
+ * byte (combat_rng_next) and tests (draw & mask). ED scans the staged 8-slot
+ * unit array (empty slots skipped; signed byte >= threshold matches).
+ * F9 indexes the WORD table directly with explicit image bounds only (the
+ * original performs no table scan/clamp; out-of-image -> BLD_ERR_TRUNC for
+ * the entry, BLD_ERR_OOB for the target). Absolute jumps are bounds-checked
+ * against [0, end] (OOB -> BLD_ERR_OOB); no zero-filled slack is invented
+ * (original 1D30's fixed 0x2328 decrypt window beyond the payload is stale
+ * memory, and callers may pass an already padded image). step_cap <= 0
+ * means no cap. Original: fn0FDC_01C0. */
 BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap);
 
 /* HARNESS resumable replay (same decrypted image / BldState layout):

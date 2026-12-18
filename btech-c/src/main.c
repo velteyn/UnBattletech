@@ -1548,8 +1548,12 @@ static int render_text_file(const char *str, const char *outpath)
  * 100k step cap. Expectations pin the verified default walk per file:
  *   HALT_FF (18) — normal STOP; HALT_LOOP (5) — revisited an F9/F6 prompt
  *     with an identical snapshot (the original waits for input; open exit);
- *   ERR_OOB (3) — a scripted absolute jump lands just past EOF (inside the
- *     original's 0x2328+0xA0 load buffer, i.e. buffer slack — open exit).
+ *   ERR_OOB (3) — a scripted absolute jump lands past the harness image
+ *     end (len - BLD_BASE). Original fn0FDC_01C0 has NO bounds check (full
+ *     16-bit offsets inside 3092:00A0); its fixed 0x2328 decrypt-window
+ *     tail past the loaded payload is stale memory, not verified zero
+ *     slack, so these remain explicit harness OOB pins (see boundary
+ *     tests below).
  * FNV(text) runs over flushed segments joined by '\n'; FNV(trace) over the
  * raw trace bytes. Derived from this C replay, cross-checked against the
  * independent reference json files game-domain op annotations (F5 case
@@ -1598,6 +1602,20 @@ static int bld_answer_no(void *ctx)
 {
     (void)ctx;
     return 0;
+}
+
+/* HARNESS staged menu-index source with call-count probe (F9 tests). */
+typedef struct {
+    int idx;
+    int calls;
+} BldMenuSel;
+
+static int bld_menu_sel(void *ctx, u8 menu_id)
+{
+    BldMenuSel *sel = (BldMenuSel *)ctx;
+    (void)menu_id;
+    sel->calls++;
+    return sel->idx;
 }
 
 /* HARNESS counting twins: prove F6/F9 callbacks are not consumed on the
@@ -1739,7 +1757,8 @@ static int selftest_bld(void)
         { "INSTRUCT", BLD_HALT_FF, 0x6ed38f4cu, 0xec7dd2b4u },
         /* JAIL: F5 24 + F5 25, FF. */
         { "JAIL", BLD_HALT_FF, 0xda5fc31au, 0x0d70662du },
-        /* LOUNGE: F9 menu 18->00B6, then F8 ->071C past EOF (slack): OOB. */
+        /* LOUNGE: F9 menu 18->00B6, then F8 ->071C past harness end (target
+         * is within the original file payload, file[2+071C]=F2 FB FF): OOB. */
         { "LOUNGE", BLD_ERR_OOB, 0x0650d58au, 0x2204b471u },
         /* MAYOR: F5 0E, F7 0x0E not-taken, F9 menu 20->0302 cycles: LOOP. */
         { "MAYOR", BLD_HALT_LOOP, 0xc198d87au, 0xb8e5ed78u },
@@ -1749,11 +1768,13 @@ static int selftest_bld(void)
         { "REPAIR", BLD_HALT_LOOP, 0xf687c1a1u, 0x509df3b9u },
         /* THEATER: linear text + F2/FB/FF (F5 2A off-default). */
         { "THEATER", BLD_HALT_FF, 0x68a61ff7u, 0x099f6820u },
-        /* TRAINING: F8 ->1BE6, 20 bytes past EOF (slack): OOB. */
+        /* TRAINING: F8 ->1BE6, 20 bytes past harness end (in original
+         * payload file[2+1BE6]=F4 0D 00 ...): OOB. */
         { "TRAINING", BLD_ERR_OOB, 0xd10e8fdbu, 0x37d4d2ccu },
         /* VIEWDISK: 39 TEXT segs, FF. */
         { "VIEWDISK", BLD_HALT_FF, 0xfeff1165u, 0x92797109u },
-        /* WEAPON: F9 1E->00E8, F5 0A, F9 0F->[16D5,...] past EOF: OOB. */
+        /* WEAPON: F9 1E->00E8, F5 0A, F9 0F->[16D5,...] past harness end
+         * (original payload file[2+16D5]=FF): OOB. */
         { "WEAPON", BLD_ERR_OOB, 0xd1a0a0ecu, 0x2d41ca65u },
         /* WEAPON2: F9 menu 1E->01CB, F6 Yes->05DC, FF. */
         { "WEAPON2", BLD_HALT_FF, 0xf0eb57e2u, 0x543dc281u },
@@ -2163,6 +2184,295 @@ static int selftest_bld(void)
                   "bld: resume step cap trace equal")) return 1;
         if (check(bld_resume(tiny2, sizeof tiny2, &bld_res_st, 100) ==
                   BLD_ERR_NULL, "bld: resume terminal inactive")) return 1;
+    }
+
+    /* Protocol hardening (HARNESS-only): ED unit-array staging/signed
+     * predicate (original 0FDC:041A..0473 file 0xb601..), F9 direct WORD
+     * table index with explicit image bounds (original 0FDC:0268..028C
+     * file 0xb43b.., no scan-ahead/clamp), and image-end jump boundaries. */
+    {
+        static u8 syn[BLD_BASE + 0x100];
+        u8 rec[BLD_UNIT_STRIDE];
+        u8 recs[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+        BldMenuSel sel;
+        BldStatus ps;
+
+        /* ED fresh default: 8 empty slots (C614 sentinel 0xFF); even
+         * thresh 0 does not match and the 4-byte operand is skipped. */
+        bld_state_reset(&bld_st);
+        if (check(bld_unit_record(&bld_st, 0) != NULL &&
+                  bld_unit_record(&bld_st, 0)[0] == BLD_UNIT_EMPTY &&
+                  bld_unit_record(&bld_st, BLD_UNIT_SLOTS - 1u) != NULL &&
+                  bld_unit_record(&bld_st, BLD_UNIT_SLOTS - 1u)[0] ==
+                      BLD_UNIT_EMPTY,
+                  "bld ed: reset empty sentinels")) return 1;
+        if (check(bld_unit_record(&bld_st, BLD_UNIT_SLOTS) == NULL,
+                  "bld ed: record oob")) return 1;
+        memset(rec, 0, sizeof rec);
+        if (check(!bld_unit_set(&bld_st, BLD_UNIT_SLOTS, rec),
+                  "bld ed: set slot guard")) return 1;
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xEDu;
+        syn[BLD_BASE + 1] = 0x05u;
+        syn[BLD_BASE + 2] = 0x00u;
+        syn[BLD_BASE + 3] = 0x00u;
+        syn[BLD_BASE + 4] = 0x00u;
+        syn[BLD_BASE + 5] = 0xFBu;
+        syn[BLD_BASE + 6] = 0xFFu;
+        ps = bld_run(syn, BLD_BASE + 7u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF, "bld ed: empty skip halt")) return 1;
+        if (check(bld_trace_has(&bld_st,
+                                "ED idx=05 thresh=00 ->0000 taken=0") &&
+                  bld_trace_has(&bld_st, "OP 0005 FB"),
+                  "bld ed: empty skip fallthrough")) return 1;
+
+        /* ED >= boundary: record byte +4+idx == thresh jumps to target;
+         * one below falls through. */
+        syn[BLD_BASE + 2] = 0x04u;
+        syn[BLD_BASE + 3] = 0x06u;
+        syn[BLD_BASE + 4] = 0x00u;
+        syn[BLD_BASE + 5] = 0xFBu; /* fallthrough */
+        syn[BLD_BASE + 6] = 0xFDu; /* taken target */
+        syn[BLD_BASE + 7] = 0xFFu;
+        memset(rec, 0, sizeof rec);
+        rec[0] = 0x01u;
+        rec[4 + 5] = 0x04u;
+        bld_state_reset(&bld_st);
+        if (check(bld_unit_set(&bld_st, 3u, rec) == 1,
+                  "bld ed: set")) return 1;
+        if (check(memcmp(bld_unit_record(&bld_st, 3u), rec,
+                         sizeof rec) == 0,
+                  "bld ed: set readback")) return 1;
+        ps = bld_run(syn, BLD_BASE + 8u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF, "bld ed: eq halt")) return 1;
+        if (check(bld_trace_has(&bld_st,
+                                "ED idx=05 thresh=04 ->0006 taken=1") &&
+                  bld_trace_has(&bld_st, "OP 0006 FD") &&
+                  !bld_trace_has(&bld_st, "OP 0005 FB"),
+                  "bld ed: eq boundary jumps")) return 1;
+        rec[4 + 5] = 0x03u;
+        bld_state_reset(&bld_st);
+        if (check(bld_unit_set(&bld_st, 3u, rec) == 1,
+                  "bld ed: below set")) return 1;
+        ps = bld_run(syn, BLD_BASE + 8u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF, "bld ed: below halt")) return 1;
+        if (check(bld_trace_has(&bld_st,
+                                "ED idx=05 thresh=04 ->0006 taken=0") &&
+                  bld_trace_has(&bld_st, "OP 0005 FB"),
+                  "bld ed: below falls through")) return 1;
+
+        /* ED multi-slot load: empty slot skipped, later slot matches. */
+        memset(recs, 0, sizeof recs);
+        recs[0] = 0xFFu; /* slot 0 empty sentinel */
+        recs[BLD_UNIT_STRIDE] = 0x02u; /* slot 1 occupied below */
+        recs[BLD_UNIT_STRIDE + 4 + 5] = 0x03u;
+        recs[2 * BLD_UNIT_STRIDE] = 0x03u; /* slot 2 occupied match */
+        recs[2 * BLD_UNIT_STRIDE + 4 + 5] = 0x04u;
+        bld_state_reset(&bld_st);
+        if (check(bld_units_load(&bld_st, recs, 3u) == 1,
+                  "bld ed: load")) return 1;
+        if (check(bld_unit_record(&bld_st, 3u)[0] == BLD_UNIT_EMPTY,
+                  "bld ed: load clears rest")) return 1;
+        ps = bld_run(syn, BLD_BASE + 8u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF && bld_trace_has(&bld_st, "taken=1"),
+                  "bld ed: any occupied slot match")) return 1;
+
+        /* ED idx=12 reads record byte +16 (last stride byte) and uses a
+         * SIGNED compare (thresh 0xFC = -4; value 0x00 matches, 0x80
+         * (-128) does not). */
+        syn[BLD_BASE + 1] = 0x0Cu;
+        syn[BLD_BASE + 2] = 0xFCu;
+        syn[BLD_BASE + 3] = 0x06u;
+        syn[BLD_BASE + 4] = 0x00u;
+        memset(rec, 0, sizeof rec);
+        rec[0] = 0x01u;
+        rec[16] = 0x00u;
+        bld_state_reset(&bld_st);
+        if (check(bld_unit_set(&bld_st, 7u, rec) == 1,
+                  "bld ed: idx12 set")) return 1;
+        ps = bld_run(syn, BLD_BASE + 8u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF && bld_trace_has(&bld_st, "taken=1"),
+                  "bld ed: idx12 signed match")) return 1;
+        rec[16] = 0x80u;
+        bld_state_reset(&bld_st);
+        if (check(bld_unit_set(&bld_st, 7u, rec) == 1,
+                  "bld ed: idx12 neg set")) return 1;
+        ps = bld_run(syn, BLD_BASE + 8u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF && bld_trace_has(&bld_st, "taken=0"),
+                  "bld ed: signed no-match")) return 1;
+
+        /* ED taken OOB target rejects; no-match consumes target unvalidated. */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xEDu;
+        syn[BLD_BASE + 1] = 0x05u;
+        syn[BLD_BASE + 2] = 0x04u;
+        syn[BLD_BASE + 3] = 0x06u; /* target 6 > end 5 */
+        syn[BLD_BASE + 4] = 0x00u;
+        bld_state_reset(&bld_st);
+        ps = bld_run(syn, BLD_BASE + 5u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_END,
+                  "bld ed: no-match ignores target")) return 1;
+        memset(rec, 0, sizeof rec);
+        rec[0] = 0x01u;
+        rec[4 + 5] = 0x04u;
+        bld_state_reset(&bld_st);
+        if (check(bld_unit_set(&bld_st, 0u, rec) == 1,
+                  "bld ed: oob set")) return 1;
+        ps = bld_run(syn, BLD_BASE + 5u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_OOB && bld_trace_has(&bld_st, "ed-oob"),
+                  "bld ed: taken target oob")) return 1;
+
+        /* F9: direct WORD table index, explicit image bounds only. */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xF9u;
+        syn[BLD_BASE + 1] = 0x24u;
+        syn[BLD_BASE + 2] = 0x04u; /* entry0 = 0x0004 (== end) */
+        syn[BLD_BASE + 3] = 0x00u;
+        sel.idx = 0;
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 4u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_END && sel.calls == 1,
+                  "bld f9: boundary entry at end halt")) return 1;
+        if (check(bld_trace_has(&bld_st,
+                                "OP 0000 F9 menu=24 idx=0 ->0004") &&
+                  bld_trace_has(&bld_st, "HALT END"),
+                  "bld f9: boundary trace")) return 1;
+
+        /* Truncated table entry (one of two bytes) and no table bytes. */
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 3u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_TRUNC && sel.calls == 1 &&
+                  bld_trace_has(&bld_st, "f9-tab"),
+                  "bld f9: half entry trunc")) return 1;
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 2u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_TRUNC,
+                  "bld f9: no table bytes trunc")) return 1;
+
+        /* Out-of-table idx=1 needs a full in-image word or rejects. */
+        sel.idx = 1;
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 4u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_TRUNC && sel.calls == 1 &&
+                  bld_trace_has(&bld_st, "f9-tab"),
+                  "bld f9: idx1 past end trunc")) return 1;
+
+        /* Out-of-table idx=1 with a following in-image word whose low byte
+         * is >= 0xE4 (scan-ahead terminator heuristic) must STILL be read
+         * directly: original 0FDC:0268 has no table scan/clamp. */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xF9u;
+        syn[BLD_BASE + 1] = 0x0Fu;
+        syn[BLD_BASE + 2] = 0x04u;
+        syn[BLD_BASE + 3] = 0x00u;
+        syn[BLD_BASE + 4] = 0xE4u; /* word 0x00E4, low >= 0xE4 */
+        syn[BLD_BASE + 5] = 0x00u;
+        syn[BLD_BASE + 0xE4] = 0xFFu;
+        sel.idx = 1;
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 0x100u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF &&
+                  bld_trace_has(&bld_st,
+                                "OP 0000 F9 menu=0F idx=1 ->00E4") &&
+                  bld_trace_has(&bld_st, "OP 00E4 FF"),
+                  "bld f9: direct out-of-table word")) return 1;
+
+        /* Huge menu index cannot overflow the offset math. */
+        sel.idx = 0x7FFFFFFF;
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 4u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_TRUNC && bld_trace_has(&bld_st, "f9-tab"),
+                  "bld f9: idx overflow trunc")) return 1;
+
+        /* F9 target > end preserves BLD_ERR_OOB. */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xF9u;
+        syn[BLD_BASE + 1] = 0x24u;
+        syn[BLD_BASE + 2] = 0xFFu;
+        syn[BLD_BASE + 3] = 0xFFu;
+        sel.idx = 0;
+        sel.calls = 0;
+        bld_state_reset(&bld_st);
+        bld_st.menu_cb = bld_menu_sel;
+        bld_st.cb_ctx = &sel;
+        ps = bld_run(syn, BLD_BASE + 4u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_OOB && bld_trace_has(&bld_st, "f9-oob"),
+                  "bld f9: target oob")) return 1;
+
+        /* Resumable F9 yields input before callback/table checks; a
+         * truncated table errors on resume, a valid one halts normally. */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xF9u;
+        syn[BLD_BASE + 1] = 0x24u;
+        syn[BLD_BASE + 2] = 0x04u;
+        sel.idx = 0;
+        sel.calls = 0;
+        bld_state_reset(&bld_res_st);
+        bld_res_st.menu_cb = bld_menu_sel;
+        bld_res_st.cb_ctx = &sel;
+        ps = bld_run_yield(syn, BLD_BASE + 3u, &bld_res_st, 100000);
+        if (check(ps == BLD_YIELD_INPUT && sel.calls == 0 &&
+                  bld_res_st.yield_op == 0xF9u && bld_res_st.ip == 0u &&
+                  bld_res_st.yield_text_len == 0u,
+                  "bld f9: resume yield")) return 1;
+        ps = bld_resume(syn, BLD_BASE + 3u, &bld_res_st, 100000);
+        if (check(ps == BLD_ERR_TRUNC && sel.calls == 1 &&
+                  bld_trace_has(&bld_res_st, "f9-tab"),
+                  "bld f9: resume truncated")) return 1;
+        sel.idx = 0;
+        sel.calls = 0;
+        bld_state_reset(&bld_res_st);
+        bld_res_st.menu_cb = bld_menu_sel;
+        bld_res_st.cb_ctx = &sel;
+        ps = bld_run_yield(syn, BLD_BASE + 4u, &bld_res_st, 100000);
+        if (check(ps == BLD_YIELD_INPUT && sel.calls == 0,
+                  "bld f9: resume valid yield")) return 1;
+        ps = bld_resume(syn, BLD_BASE + 4u, &bld_res_st, 100000);
+        if (check(ps == BLD_HALT_END && sel.calls == 1,
+                  "bld f9: resume valid halt end")) return 1;
+
+        /* ERR_OOB boundary / no implicit slack: target == end accepted
+         * (next fetch HALT_END), end+1 rejected; explicit zero-padded
+         * image accepts a target inside the padding (caller-provided). */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xF8u;
+        syn[BLD_BASE + 1] = 0x03u; /* target 3 == end for len base+3 */
+        syn[BLD_BASE + 2] = 0x00u;
+        bld_state_reset(&bld_st);
+        ps = bld_run(syn, BLD_BASE + 3u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_END &&
+                  bld_trace_has(&bld_st, "OP 0000 F8 ->0003") &&
+                  bld_trace_has(&bld_st, "HALT END"),
+                  "bld oob: target == end accepted")) return 1;
+        syn[BLD_BASE + 1] = 0x04u; /* target 4 > end 3 */
+        bld_state_reset(&bld_st);
+        ps = bld_run(syn, BLD_BASE + 3u, &bld_st, 100000);
+        if (check(ps == BLD_ERR_OOB && bld_trace_has(&bld_st, "f8-oob"),
+                  "bld oob: target end+1 rejected")) return 1;
+        memset(syn + BLD_BASE + 3u, 0, 5u);
+        bld_state_reset(&bld_st);
+        ps = bld_run(syn, BLD_BASE + 8u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_END &&
+                  !bld_trace_has(&bld_st, "f8-oob"),
+                  "bld oob: explicit padding only")) return 1;
     }
     return 0;
 }

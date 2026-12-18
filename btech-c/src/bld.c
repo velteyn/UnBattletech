@@ -109,7 +109,7 @@ static int tr_sdec(BldState *st, s32 v)
  * inputs proves the future repeats exactly. File-static, cleared on every
  * bld_run entry. */
 #define BLD_LOOP_SLOTS 32
-#define BLD_SNAP_N 272
+#define BLD_SNAP_N (272 + BLD_UNIT_SLOTS * BLD_UNIT_STRIDE)
 static struct {
     unsigned ip;
     u8 snap[BLD_SNAP_N];
@@ -130,6 +130,8 @@ static void snap_take(const BldState *st, u8 *snap)
     size_t k = 0;
     memcpy(snap + k, st->state, sizeof st->state);
     k += sizeof st->state;
+    memcpy(snap + k, st->units, sizeof st->units);
+    k += sizeof st->units;
     snap[k++] = (u8)st->credits;
     snap[k++] = (u8)(st->credits >> 8);
     snap[k++] = (u8)(st->credits >> 16);
@@ -308,6 +310,43 @@ int bld_decode_char(u8 b, char *out)
     return 0;
 }
 
+void bld_units_clear(BldState *st)
+{
+    unsigned i;
+    if (!st)
+        return;
+    memset(st->units, 0, sizeof st->units);
+    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        st->units[(size_t)i * BLD_UNIT_STRIDE] = (u8)BLD_UNIT_EMPTY;
+}
+
+int bld_unit_set(BldState *st, unsigned slot,
+                 const u8 rec[BLD_UNIT_STRIDE])
+{
+    if (!st || !rec || slot >= BLD_UNIT_SLOTS)
+        return 0;
+    memcpy(st->units + (size_t)slot * BLD_UNIT_STRIDE, rec,
+           BLD_UNIT_STRIDE);
+    return 1;
+}
+
+int bld_units_load(BldState *st, const u8 *records, unsigned slots)
+{
+    if (!st || !records || slots > BLD_UNIT_SLOTS)
+        return 0;
+    bld_units_clear(st);
+    if (slots > 0)
+        memcpy(st->units, records, (size_t)slots * BLD_UNIT_STRIDE);
+    return 1;
+}
+
+const u8 *bld_unit_record(const BldState *st, unsigned slot)
+{
+    if (!st || slot >= BLD_UNIT_SLOTS)
+        return NULL;
+    return st->units + (size_t)slot * BLD_UNIT_STRIDE;
+}
+
 void bld_state_reset(BldState *st)
 {
     memset(st, 0, sizeof *st);
@@ -315,6 +354,7 @@ void bld_state_reset(BldState *st)
     st->rng[0] = COMBAT_RNG_DEFAULT_S0;
     st->rng[1] = COMBAT_RNG_DEFAULT_S1;
     st->rng[2] = COMBAT_RNG_DEFAULT_S2;
+    bld_units_clear(st);
 }
 
 u32 bld_fnv(const u8 *d, size_t n)
@@ -360,13 +400,37 @@ static int tr_op(BldState *st, unsigned ip, u8 op)
         tr_c(st, ' ') && tr_s(st, S_OPS[op - 0xE4u]);
 }
 
+static int bld_unit_match(const BldState *st, u8 idx, u8 thresh)
+{
+    unsigned slot;
+    for (slot = 0; slot < BLD_UNIT_SLOTS; slot++) {
+        const u8 *rec = st->units + (size_t)slot * BLD_UNIT_STRIDE;
+        int off;
+        if (rec[0] == (u8)BLD_UNIT_EMPTY)
+            continue;
+        /* Original: si = slot*0x11; mov bx,idx; add bx,si;
+         * mov al,es:[bx+0C618h]; cbw; cmp ax,thresh; jl skip.
+         * 0xC618 = 0xC614 + 4 -> flat offset slot*0x11 + 4 + idx. */
+        off = (int)(slot * BLD_UNIT_STRIDE) + 4 + (int)(s8)idx;
+        if (off < 0 || (size_t)off >= sizeof st->units)
+            continue;
+        if ((int)(s8)st->units[off] >= (int)(s8)thresh)
+            return 1;
+    }
+    return 0;
+}
+
 /* Shared interpreter core. resumable=0 is the one-shot bld_run walk;
  * resumable=1 enables yields at flush boundaries and interactive sites.
  * The caller validates img/len and initializes/resets session fields. */
 static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                           int step_cap, int resumable)
 {
-    unsigned end;   /* max valid _ip (== len - base) */
+    unsigned end;   /* max valid _ip (== len - base); jump targets > end
+                     * are BLD_ERR_OOB. No implicit zero-filled slack:
+                     * original 1D30's fixed 0x2328 decrypt window beyond
+                     * the loaded payload is stale memory, not zero; a
+                     * caller may pass a zero-padded image explicitly. */
     unsigned ip = st->ip;
     int steps = 0;
     end = (unsigned)(len - (size_t)BLD_BASE);
@@ -598,12 +662,15 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             break;
         }
         case 0xEDu: { /* UNIT_CHECK_LOOP: idx+thresh+target; match -> jump.
-                       * Fresh-boot default: unit records read zero (no
-                       * aC614/aC618 staging in this work order — OPEN, loop
-                       * wiring), so the compared byte is 0 and the loop
-                       * matches only when thresh == 0. No shipped ED site
-                       * uses thresh 0 (corpus: 1,3,4,244), and thresholds
-                       * >= 244 are unmeetable by construction. */
+                       * Original 0FDC:041A..0473, loop core at file
+                       * 0xb601..0xb63a (sentinel cmp at 0xb609, signed
+                       * C618 compare 0xb61a): 8 slots stride 0x11; skip
+                       * slot byte0 == 0xFF; signed compare
+                       * C618[slot*0x11+idx] (record byte +4+idx) via
+                       * mov al,..; cbw; cmp ax,[bp-4h]; jl; matched slot
+                       * continues the scan and any match jumps to the LE
+                       * target. No-match consumes all 5 bytes (target is
+                       * not validated). */
             u8 idx, thresh;
             u16 tgt;
             int match;
@@ -614,8 +681,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             idx = rd8(img, ip + 1u);
             thresh = rd8(img, ip + 2u);
             tgt = rd16(img, ip + 3u);
-            (void)idx;
-            match = (0u >= (unsigned)thresh);
+            match = bld_unit_match(st, idx, thresh);
             if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
                 !tr_u8h(st, idx) || !tr_s(st, " thresh=") ||
                 !tr_u8h(st, thresh) || !tr_s(st, " ->") ||
@@ -886,10 +952,17 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             ip = (unsigned)tgt;
             break;
         }
-        case 0xF9u: { /* JUMP_INDEXED: WORD at base+ip+2+index*2. */
+        case 0xF9u: { /* JUMP_INDEXED: WORD at base+ip+2+index*2.
+                       * Original 0FDC:0268..028C at file 0xb428..0xb457:
+                       * call fn1E56_0B5E(menu) (0xb436), shl ax,1, add
+                       * ax,ip_after_operand, read WORD via 05F7 (0xb44f).
+                       * No table length scan, no maxEntries clamp, no
+                       * bounds check in original; harness keeps explicit
+                       * image bounds only (entry must fit inside
+                       * [ip+2, end), target <= end). */
             u8 menu;
             int idx;
-            s32 t;
+            size_t avail, off;
             u16 tgt;
             if (resumable && st->input_pending) {
                 st->input_pending = 0;   /* loop_seen already recorded */
@@ -921,16 +994,19 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             idx = st->menu_cb ? st->menu_cb(st->cb_ctx, menu) : 0;
             if (idx < 0)
                 idx = 0;
-            t = (s32)(ip + 2u) + (s32)idx * 2;
             if (!tr_op(st, ip, b) || !tr_s(st, " menu=") ||
                 !tr_u8h(st, menu) || !tr_s(st, " idx=") ||
                 !tr_udec(st, (u32)idx))
                 return BLD_ERR_OVERFLOW;
-            if (t < 0 || (unsigned)t + 2u > end) {
+            /* avail = bytes from ip+2 to end; need idx*2 + 2 <= avail,
+             * computed without overflowing idx*2. */
+            avail = (size_t)end - ((size_t)ip + 2u);
+            if (avail < 2u || (size_t)idx > (avail - 2u) / 2u) {
                 tr_err(st, "f9-tab");
                 return BLD_ERR_TRUNC;
             }
-            tgt = rd16(img, (unsigned)t);
+            off = (size_t)ip + 2u + (size_t)idx * 2u;
+            tgt = rd16(img, (unsigned)off);
             if (!tr_s(st, " ->") || !tr_u16h(st, tgt) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             if ((unsigned)tgt > end) {
