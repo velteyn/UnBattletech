@@ -633,6 +633,46 @@ effects open.
   accepted-count quirk. C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`; 193B scan
   stops at first FF.
 
+##### §3.11 Manual player plan C API (implemented 2026-12-18; v20 selftest)
+
+Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
+`183B:1C1F` / `1543:0004` / `1543:07CB` writers (docs manual writers above):
+- **State:** `BattleState.order_clear_flag[12]` = `[55E6]:3994` per-slot flags
+  (183B:000A clears only 8; C memset makes 8–11 0); `picker_cursor` =
+  `[55CA]:2B20` init `0x0C` (range `0x0C..0x17`); `plan_source` tag
+  (`SCRIPTED/AI/MANUAL`; executor core does not branch on it).
+- **`battle_manual_move_prepare(b,slot)`** (1C1F head): if `slot<0xC` and
+  `order_clear_flag[slot]!=0`, clear the 48-byte `32C6` row to FF, clear the
+  flag, sync `move_mode=FF`; slot≥0xC no-op. Presentation `1774` omitted.
+- **`battle_manual_move_check(b,slot,sel)`**: `2`=BYPASS if `slot>=4`; `1`=EXIT
+  if entry0 word `0xFFFF`, or `sel==2 && jump_mp==0` (C756 gate), or entry0
+  byte0==sel; else `0`=PROCEED.
+- **`battle_manual_order_insert(b,slot,sel,x,y)`**: duplicate scan compares
+  bytes `+1..+3` only (match → `0`, existing duplicate kept); first FF entry
+  gets `{sel, ((y>>12)&0xF)<<4|((x>>8)&0xF), x&0x7F, y&0x7F}` and
+  `move_mode=sel` sync (return `1`); full row returns `-1` (original would
+  write next row at +0x30; C guards).
+- **`battle_manual_attack_prepare(b,slot)`**: slot<0xC clears flag only (no row
+  clear). **`battle_manual_attack_list`** collects crit `crit_slots[0..34]` raw
+  bytes where `raw&0x7F` in `0x10..0x20`, max 12.
+- **`battle_manual_attack_heat_cap(b,slot)`**: mech slot && `heat==0x1E` (==,
+  not >=) → OR 0x80 into all 12 target cells, return 1.
+- **`battle_manual_attack_stage(b,slot,stage,raw)`**: raw bit7 → cell FF (0);
+  FF cell → 0; dead target (`cell&0x7F`) → cell FF (0); live → `cell&0x7F` (1).
+  **`battle_manual_attack_can_fire`**: `ammo_stage[stage]!=0`.
+- **`battle_picker_step(b,slot,stage,choice)`**: cursor normalized 0x0C..0x17;
+  dead cursor target auto-advances (C bounds to 12; original loop unbounded);
+  choice 0 writes cursor to `target_table[slot][stage]` (0), choice 2 writes FF
+  (0), choice 1 advances/wraps `0x17→0x0C` (1).
+- **`battle_run_round_manual(b,rng,weapons)`**: `round_begin` + `battle_build_path`
+  for slots with non-FF order entry0 + shared 12-pass executor core (no
+  `battle_ai_plan_all`); `battle_run_round_ai` uses the same core. `v20` selftest
+  covers F1–F16 and manual move/fire/order-consume/ammo-decrement round.
+- **Open:** 3994 lifecycle/setter (no writer found), C756 record mapping
+  (story +0x32 jump_mp inferred), row-full reachability, picker all-dead loop
+  bound, `0F24` range/nudge parity, `move_mode` mirror resync is C-only, and
+  manual insert/consume presentation redraw.
+
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
 **Function:** `ghidra_guess_1000_0934_10934`
