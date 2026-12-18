@@ -209,11 +209,17 @@ typedef struct {
  * blocked iff prop >= gate (passable iff prop < gate). The original has no
  * bounds check; C's len guard returns 0xFF (blocked) for out-of-range. */
 #define BATTLE_MAP_MAX 0x800
+#define BATTLE_MAP_RAW_MAX 0x3000
 typedef struct {
-    u8 props[BATTLE_MAP_MAX];
+    u8 props[BATTLE_MAP_MAX]; /* mirror of raw[7AD..FAD] (live 1DE9 map seg) */
     u16 len;
     u16 base; /* 09ED word */
     u8 gate;  /* 0150 threshold */
+    /* Optional full 1DE9 map segment (0x0000..0x2FFF) for 207F:1314/13D9
+     * dynamic 24x24 property-window rebuild. raw_len == 0 disables it
+     * (open-map default used by unit selftests). */
+    u8 raw[BATTLE_MAP_RAW_MAX];
+    u16 raw_len;
 } BattleTileMap;
 
 /* Mirrors CombatState (Godot CombatState.cs): 24 slots, phase + kill-chain
@@ -345,6 +351,7 @@ u8 battle_map_prop(const BattleState *b, int idx);
 /* 1631:1BFE LoS ray march: returns 1 clear / 0 blocked. Origin = cursor_x/y;
  * target slot/coords args. Side-effect 1314/1DF8 calls omitted. */
 void battle_map_update_base(BattleState *b);
+void battle_map_rebuild_1314(BattleState *b);
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty);
 /* 1631:0006 one-step chooser: updates step_cursor_x/y, facing[slot&0x7F],
  * step_dx/step_dy (458E/4590); failure writes none of those (step_dx/dy are

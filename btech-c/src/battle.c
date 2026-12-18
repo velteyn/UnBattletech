@@ -962,6 +962,170 @@ void battle_step_0006(BattleState *b, int slot, u16 tx, u16 ty,
     }
 }
 
+/* 207F:13D9 — render one 8x8 block of tile-property bytes into the map
+ * window at *di_io (stride 0x18 rows), from the block grids at DS:424/664
+ * and tile-pattern/template data at DS:C1D/209D/211D/213D; scratch 20DD.
+ * Returns AL = grid1_code | grid2_code (stored by 1314 at 7A4..7AC).
+ * Exact port verified against live capture map snapshots (base/ev024/
+ * ev034; see docs/combat-system.md §3.10 v2). */
+static u8 battle_map_13d9(BattleTileMap *m, int *di_io, int al, int bl)
+{
+    u8 *mem = m->raw;
+    int si = 0x424;
+    int cl = (bl + al) & 0xFF;
+    int ch = cl;
+    int dl, dx, di = *di_io, g1, g2, blv;
+    int scratch = 0;
+    mem[0x273] = (u8)(cl & 3);
+    mem[0x272] = (u8)(((ch << 2) & 0xFF) & 0x10);
+    si = (si + ((bl << 3) & 0xFF)) & 0xFFFF;
+    if (bl == 0xFF) si = 0x39C;
+    if (bl == 8) si = 0x4E4;
+    dl = al;
+    if (al == 0xFF) { dl = 7; si = (si - 0x40) & 0xFFFF; }
+    if (al == 8) { dl = 0; si = (si + 0x40) & 0xFFFF; }
+    si = (si + dl) & 0xFFFF;
+    g1 = mem[si];
+    mem[0x2C9] = (u8)g1;
+    dx = (int)(((u16)g1 << 8) >> 2);
+    g2 = mem[(si + 0x240) & 0xFFFF];
+    mem[0x2CA] = (u8)g2;
+    si = 0x0C1D;
+    blv = g2;
+    if (!(g2 & 0x80)) {
+        if (blv != 0) {
+            if (blv == 0x10) {
+                blv = 0x70;
+            } else {
+                blv = (blv - 0x10) & 0xFF;
+                if (blv >= 0x31)
+                    blv = 0x30;
+            }
+        }
+        if (mem[0x273] != 0) {
+            scratch = 1;
+            if (mem[0x273] == 2) {
+                int d = 0x20DD + 7;
+                int cx = (int)(((u16)mem[0x211D + g1] << 8) >> 2);
+                int sp = (si + cx) & 0xFFFF;
+                int r, c;
+                for (r = 0; r < 8; r++) {
+                    for (c = 0; c < 8; c++) {
+                        int b = mem[sp++];
+                        if (b < 0x40) b = mem[0x211D + b];
+                        mem[d] = (u8)b;
+                        d--;
+                    }
+                    d += 0x10;
+                }
+            } else if (mem[0x273] == 1) {
+                int d = 0x20DD + 0x38;
+                int cx = (int)(((u16)mem[0x213D + g1] << 8) >> 2);
+                int sp = (si + cx) & 0xFFFF;
+                int r, c;
+                for (r = 0; r < 8; r++) {
+                    for (c = 0; c < 8; c++) {
+                        int b = mem[sp++];
+                        if (b < 0x40) b = mem[0x213D + b];
+                        mem[d] = (u8)b;
+                        d++;
+                    }
+                    d -= 0x10;
+                }
+            } else if (mem[0x273] == 3) {
+                int d = 0x20DD + 0x3F;
+                int b1 = mem[0x213D + g1];
+                int cx = (int)(((u16)mem[0x211D + b1] << 8) >> 2);
+                int sp = (si + cx) & 0xFFFF;
+                int r, c;
+                for (r = 0; r < 8; r++) {
+                    for (c = 0; c < 8; c++) {
+                        int b = mem[sp++];
+                        if (b < 0x40) {
+                            b = mem[0x213D + b];
+                            b = mem[0x211D + b];
+                        }
+                        mem[d] = (u8)b;
+                        d--;
+                    }
+                }
+            }
+            si = 0x20DD;
+            dx = 0;
+        }
+    }
+    si = (si + dx) & 0xFFFF;
+    if (blv & 0x80) {
+        int r;
+        int sp = si;
+        for (r = 0; r < 8; r++) {
+            int c;
+            for (c = 0; c < 8; c++)
+                mem[(di + c) & 0xFFFF] = mem[(sp + c) & 0xFFFF];
+            sp += 8;
+            di = (di + 0x18) & 0xFFFF;
+        }
+    } else if (blv == 0x70) {
+        int r, sp = 0x209D;
+        for (r = 0; r < 8; r++) {
+            int c;
+            for (c = 0; c < 8; c++)
+                mem[(di + c) & 0xFFFF] = mem[(sp + c) & 0xFFFF];
+            sp += 8;
+            di = (di + 0x18) & 0xFFFF;
+        }
+    } else {
+        int r;
+        int sp = si;
+        for (r = 0; r < 8; r++) {
+            int c;
+            for (c = 0; c < 8; c++) {
+                int a = mem[sp++];
+                if (a < 0x40)
+                    a = (a & 0x0F) + (blv & 0xFF);
+                mem[di] = (u8)a;
+                di = (di + 1) & 0xFFFF;
+            }
+            di = (di + 0x10) & 0xFFFF;
+        }
+    }
+    di = (di - 0xB8) & 0xFFFF;
+    *di_io = di;
+    (void)scratch;
+    return (u8)(mem[0x2C9] | mem[0x2CA]);
+}
+
+void battle_map_rebuild_1314(BattleState *b)
+{
+    BattleTileMap *m;
+    int al, bl, di, row, col, k = 0;
+    if (!b)
+        return;
+    m = &b->map;
+    if (m->raw_len < BATTLE_MAP_RAW_MAX)
+        return; /* open-map selftest default: no dynamic window source */
+    m->raw[0x2CF] = (u8)(b->cursor_x & 0xFF);
+    m->raw[0x2D0] = (u8)((b->cursor_x >> 8) & 0xFF);
+    m->raw[0x2D1] = (u8)(b->cursor_y & 0xFF);
+    m->raw[0x2D2] = (u8)((b->cursor_y >> 8) & 0xFF);
+    al = ((b->cursor_x & 0xFF) >> 4) & 0xFF;
+    bl = ((b->cursor_y & 0xFF) >> 4) & 0xFF;
+    m->raw[0x2CD] = (u8)al;
+    m->raw[0x2CE] = (u8)bl;
+    di = 0x7AD;
+    for (row = 0; row < 3; row++) {
+        for (col = 0; col < 3; col++) {
+            int aa = (al + col - 1) & 0xFF;
+            int bb = (bl + row - 1) & 0xFF;
+            u8 ret = battle_map_13d9(m, &di, aa, bb);
+            m->raw[0x7A4 + k++] = ret;
+            if (col == 2 && row < 2)
+                di = (di + 0xA8) & 0xFFFF;
+        }
+    }
+    memcpy(m->props, m->raw + 0x7AD, BATTLE_MAP_MAX);
+}
+
 void battle_map_update_base(BattleState *b)
 {
     int xt, yt;
@@ -987,8 +1151,11 @@ int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty)
     int idx, xpar, ypar;
     if (!b)
         return 0;
-    /* 1BFE:1314/1DF8 run before the E48E dummy-target check; 1DF8
+    /* 1BFE:1314/1DF8 run before the E48E dummy-target check; 1314
+     * rebuilds the 24x24 tile-property window (3x3 8x8 blocks from
+     * block grids/templates when raw map segment loaded), then 1DF8
      * recomputes [09ED] base from cursor. */
+    battle_map_rebuild_1314(b);
     battle_map_update_base(b);
     if (b->room_active && target_slot == 0x0D)
         return 1; /* E48E dummy early-out */
@@ -5509,6 +5676,40 @@ static int battle_selftest_v24_live_round4(void)
     return 0;
 }
 
+static int battle_selftest_v25_map_window(void)
+{
+    BattleState b;
+    int r, c;
+    battle_init(&b);
+    b.map.props[0] = 0x11;
+    battle_map_rebuild_1314(&b);
+    if (b.map.props[0] != 0x11)
+        return bbad("v25 1314 no-op without raw map");
+    memset(b.map.raw, 0, sizeof b.map.raw);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    for (r = 0; r < 8; r++)
+        for (c = 0; c < 8; c++)
+            b.map.raw[0x0C1D + r * 8 + c] = (u8)(0x40 + r * 8 + c);
+    for (r = 0; r < 3; r++)
+        for (c = 0; c < 3; c++) {
+            b.map.raw[0x424 + r * 8 + c] = 0;
+            b.map.raw[0x664 + r * 8 + c] = 0x80; /* negative -> direct copy */
+        }
+    b.cursor_x = 0x0010; b.cursor_y = 0x0010; /* blocks 1,1 */
+    battle_map_rebuild_1314(&b);
+    for (r = 0; r < 9; r++)
+        if (b.map.raw[0x7A4 + r] != 0x80)
+            return bbad("v25 1314 block-code store");
+    for (r = 0; r < 24; r++)
+        for (c = 0; c < 24; c++)
+            if (b.map.props[r * 24 + c] !=
+                b.map.raw[0x0C1D + (r & 7) * 8 + (c & 7)])
+                return bbad("v25 1314 3x3 block window");
+    if (memcmp(b.map.props, b.map.raw + 0x7AD, 0x240) != 0)
+        return bbad("v25 1314 props mirror");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -5566,6 +5767,8 @@ int selftest_battle(void)
     if (battle_selftest_v23_planner_dest())
         return 1;
     if (battle_selftest_v24_live_round4())
+        return 1;
+    if (battle_selftest_v25_map_window())
         return 1;
     if (battle_selftest_perturb())
         return 1;
