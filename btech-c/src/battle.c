@@ -2321,8 +2321,13 @@ void battle_dissipate_heat(BattleState *b)
             BattleUnit *u = &b->units[(s < 4) ? s : 12 + (s - 4)];
             u16 w;
             int i;
-            if (!u->alive)
+            if (!u->alive) {
+                /* Original 0FAE:0C63 clears the pool for empty mapped story
+                 * slots too (0CFE->0E81); keep the stale pool from surviving
+                 * a dead slot (audit 2026-12-18). */
+                u->heat_pool = 0;
                 continue;
+            }
             w = (u16)((s16)(s8)u->move_mode + 1);
             if (w == 3 && u->round_count > 3)
                 w = (u16)(s8)u->round_count;
@@ -4250,6 +4255,12 @@ static int battle_selftest_v12_heat(void)
         return bbad("v12 party upper clamp");
     if (b.units[12].heat != 0x1F)
         return bbad("v12 enemy upper clamp quirk");
+    /* 0FAE:0C63 clears pools for dead mapped story slots too. */
+    b.units[3].alive = 0;
+    b.units[3].heat_pool = 5;
+    battle_dissipate_heat(&b);
+    if (b.units[3].heat_pool != 0)
+        return bbad("v12 dead slot heat pool clear");
     return 0;
 }
 

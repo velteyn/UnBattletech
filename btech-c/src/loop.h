@@ -35,8 +35,8 @@ void phase_render(void);
  * Original: fn1CD3_17C6, fn1E56_03F5, fn1E56_0388, fn0800_1A13/4DC7
  * (runs when w014A == 0 || w01A8 != 0).
  * HARNESS-only slice: when a BLD session is staged (loop_stage_bld), each
- * call advances the resumable interpreter to its next yield/terminal status
- * (one page boundary per frame). No renderer/input bridge is invented: the
+ * call advances the resumable interpreter to its next yield (text or input)
+ * or terminal status (one yield per frame). No renderer/input bridge is invented: the
  * staged session uses BldState default callbacks and the caller audits the
  * yielded text/trace via loop_bld_state(). With nothing staged this is a
  * no-op, so normal startup behavior is unchanged. */

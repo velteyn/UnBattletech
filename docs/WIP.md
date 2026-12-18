@@ -157,6 +157,31 @@ FIXTURE OK).
   negative control still rejected. Gates: clean make 0 warnings, selftest 10 OK (v16–v29),
   combat_diff 209/209, ai_diff AI DIFF OK 0 known-open, FIXTURE OK.
 
+**Session 2026-12-18 (Wave3 audits adjudicated + full-loop live capture; Path B hitloc row bug found):**
+- **Full-loop live capture (raw `/mnt/data/opencode/full-loop-live3/`, untracked):** GAME5
+  forced `2 Mechs and 4 humans`, auto-pilot, RNG plan/round start `52c876`, 4 rounds
+  (`1AE8`/`EXECRET` seq 24/56, 82/128, 151/168, 188/193), wrap-up `0728:0002` seq194
+  (ret `0x12CEE`) + WRAPRET seq195; per-event raw dumps include `45b6`, map segment,
+  orders/target/paths/facing/unitrec/story/credits. C plan replay matches live exactly;
+  round1 matches through LoS event 19 (first 7 shots RNG-identical).
+- **Verified Path B hitloc row bug:** original `1AE8:091D-0990` computes
+  `link=game[0x396C+target]` (FF→`game[0x45B6+target]`), `dir=207F:0971(actor,target)`
+  (FFFF→0), `row=[3858:2D11][link-dir]` (signed index; bytes before 2D11 are valid rows),
+  `hitloc=[3858:2E40][row*11+2D6]`. C `battle_fire_shot_core` uses staged default
+  `d->link/link_base` (0x11/0x11 → row2), wrong for live Path B shots; first divergence
+  round1 actor1 pass2 (live 12 draws hit+crit `e58e35→5d54e9`, C 10 draws miss). Fix +
+  tracked fixture pending (high priority).
+- **Audit fixes applied:** `battle_dissipate_heat` clears `heat_pool` for dead mapped
+  story slots (0FAE:0C63 0CFE→0E81; v12 selftest extended); docs corrected for 3994 setter
+  (`03AB:0426`; C already sets), C756 story `+0x32` Jump MP, row-full `+0x30`, picker
+  all-dead unbounded, 16AB omitted presentation calls, 0C63 trailing C614 loop
+  `0EA5-0F1F` (UNKNOWN, unported), 0C63 accepted-count/upper-clamp faithful.
+- **Wave3 BLD audit received:** recommended next slice = render `BLD_YIELD_TEXT` via
+  `1E56:03F5/07CB` + `0281/0388` (font primitives exist; no byte-exact original layout
+  vector); protocol hardening ED unit array/F9 table length/ERR_OOB slack; loader+RNG
+  bridge. Stale comments in bld.h/bld.c/loop.h noted.
+- **Gates after fix:** make clean, selftest 10 OK, combat_diff 209/209, ai_diff OK, FIXTURE OK.
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))

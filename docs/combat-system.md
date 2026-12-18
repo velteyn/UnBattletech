@@ -309,7 +309,7 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   `0` = **Walk**; infantry gets `0` Walk. Entry0 is written with the packed destination coords
   `high = ((Y>>12)&0xF)<<4 | ((X>>8)&0xF)`, `xlow = X&0x7F`, `ylow = Y&0x7F`; player manual
   orders use the same 4-byte entry layout in `183B:1C1F(slot, sel)` with `sel` 0=Walk,
-  1=Run, 2=Jump (Jump requires `C756 != 0`). `183B:193B` scans entries to build movement
+  1=Run, 2=Jump (Jump requires `C756 != 0`; C756 is story record `+0x32` = Jump MP, offset verified 2026-12-18). `183B:193B` scans entries to build movement
   path-step rows; `1AE8:0F08` matches destination coords and shifts the row left
   (`+32CA→+32C6`, 44 bytes) as orders are consumed.
 - **Target selection (slot-class paired):** `03AB` scans only the opposing class:
@@ -689,16 +689,16 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
   uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
   `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
-- **Open approximations (updated 2026-12-18 v29):** `1BFE` `1314`/`1DF8` map side effects and
-  1AE8 facing animation stream are modeled: `1DF8` `[09ED]` base from cursor; `1314/13D9`
-  dynamic 24×24 property-window rebuild (v25; live snapshots 0 diffs; plan paths 576/576);
-  `0800:1732` facing streams (v26; live round facing 3920 + 396C match). v27 closed the
-  enemy ammo `C363` alias; v28 closed the no-target slot-0x17 edge in-model; v29 closed
-  193B in-array cross-row reads/writes. Residual live/C deltas are post-round `09ED`
-  (live `0xc8` outside 1DF8), the exotic no-target wrap extension when `bp-2 == 0x00FF`
-  (C bounds to 2 phases), 193B access past the last array row (C guards), 16AB
-  presentation/text side effects (`1DAB`, `183B:27C9`, delays) omitted, 0FAE:0C63
-  enemy-group accepted-count quirk (undefined/open), manual plan presentation redraw.
+- **Open approximations (updated 2026-12-18, post full-loop capture):** `1BFE`
+  `1314`/`1DF8` map side effects and 1AE8 facing animation stream are modeled; v27–v29
+  closed C363/no-target/193B-in-array. **New verified Path B row divergence:** original
+  hit-location row uses `link - dir` (see §7.1); C currently uses staged default
+  `link=0x11/base=0x11` (row 2) for full shots — a live full-loop capture (4 rounds +
+  wrap-up, raw `/mnt/data/opencode/full-loop-live3/`) matches C until a Path B shot where
+  the direction-dependent row changes damage/crit draws. Fix + tracked fixture pending.
+  Other opens: post-round `09ED`, exotic no-target wrap, 193B past-array-end, 16AB
+  presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
+  delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
@@ -845,10 +845,11 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
   for slots with non-FF order entry0 + shared 12-pass executor core (no
   `battle_ai_plan_all`); `battle_run_round_ai` uses the same core. `v20` selftest
   covers F1–F16 and manual move/fire/order-consume/ammo-decrement round.
-- **Open:** 3994 lifecycle/setter (no writer found), C756 record mapping
-  (story +0x32 jump_mp inferred), row-full reachability, picker all-dead loop
-  bound, `0F24` range/nudge parity, `move_mode` mirror resync is C-only, and
-  manual insert/consume presentation redraw.
+- **Open:** ~~3994 setter~~ resolved (03AB:0426 sets `3994[slot]=1` for party slots;
+  C sets it in `battle_ai_plan_unit_ex`); C756 offset verified story `+0x32` (Jump MP
+  identity still indirect); row-full reachability (original writes `+0x30` into next row);
+  picker all-dead loop bound (original unbounded, C bounds 12 as deliberate safety);
+  `0F24` range/nudge parity, `move_mode` resync C-only, manual presentation redraw.
 
 ##### §3.12 Ring 5d-b destination/map/LoS/path C port (implemented 2026-12-18; v21–v23)
 
@@ -1378,24 +1379,30 @@ raw-`0BC0` byte is masked (`BX = AX & 0x8`, i.e. 0 or 8) and read through the
 tables_bench K-slice 24/24 + gate): this path never fires for non-kick
 weapons — the general hit location always comes from Path B.
 
-**Path B — Weapon-to-location mapping** (for enemy mechs slots 0xC-0xF, lines 4367-4450):
+**Path B — hit-location row mapping (verified 2026-12-18 from `1AE8:091D-0990`):**
 ```
-BX = [BP-0x28]  // unit ID (0xC-0xF for enemy mechs)
-ES = UInt16[DS, 0x563C]
-AL = UInt8[ES, BX + 0x396C]  // weapon-to-body-part mapping table
-if AL == -1 (0xFF):
-    ES = UInt16[DS, 0x5666]
-    AL = UInt8[ES, BX + 0x45B6]  // fallback mapping
-[BP-0x46] = AL
-BX = [BP-0x46] - [BP-0x60]  // compute difference from current slot
-// ... continues with slot comparison/validation
+BX = [BP-0x28]  // TARGET combat slot (0..23)
+ES = [0x563C] = game segment (0x2A0F)
+link = ES:[BX + 0x396C]      // 396C[target_slot] (per-unit link byte)
+if link == 0xFF:
+    ES = [0x5666] = game segment
+    link = ES:[BX + 0x45B6]  // 45B6[target_slot] fallback (last non-FF link)
+dir = 207F:0971(actor_cursor_x, actor_cursor_y, target_x, target_y)
+      // 011F-0158; FFFF → stored direction 0 (`[BP-0x60]`)
+row = ES:[0x2D11 + (link - dir)]   // signed index; static bytes before 0x2D11
+                                   // are valid rows for negative indices (-7..0)
+hitloc = [0x2E40][row*11 + 2D6]    // 2D6 column used directly
 ```
-
-The two-entry table at `DS:[0x566A]→0x2E43` holds LL/RL (`0x13`/`0x18`) and is
-only reached through the kick gate above — for every other weapon the hit
-location in `[BP-0x60]` comes from Path B's 2D6 × 11-wide row table. The
-`[BP-0x60]` offset indexes into the 125-byte story slot struct, pointing to
-the specific armor/internal field at `C724 + unit_id*125 + offset`.
+`[BP-0x60]` before the hitloc assignment is the **direction** from 0971 (it is
+overwritten by the hit-location code afterwards). The table at `0x2D11` therefore
+must be indexed with signed `link - dir`, not with `link - 0x11`. C
+`battle_fire_shot_core` currently uses staged `d->link/link_base/link_fallback`
+(default 0x11/0x11/0x15 → row 2) — wrong for live full Path B shots whose direction
+moves the index; this is the first divergence exposed by the full-loop capture.
+The two-entry table at `0x2E43` holds LL/RL (`0x13`/`0x18`) and is only reached
+through the kick gate; for every other weapon the hit location comes from the
+2D6 × 11-wide row table. `[BP-0x60]` after this mapping indexes the 125-byte story
+slot struct at `C724 + unit_id*125 + offset`.
 
 ---
 
@@ -3450,6 +3457,13 @@ quirk the C port replicates. The exact identities of record `+0x75`/`+0x26` rema
 
 So heat **never** cools gradually; it accumulates into a **penalty** that is only clamped and
 occasionally relieved.
+
+**Audit 2026-12-18 (`fn1631_0C63`/`0FAE:0C63`):** accepted-count indexing is per group
+(party `ptrArg04[g]`, enemy `ptrArg04[g+0xC]`); C's per-unit `round_count` is faithful.
+The upper clamp truly applies `heat[party g]` only (enemy heat never clamped; C replicates,
+`v12`). C now also clears `heat_pool` for inactive mapped story slots (original clears at
+0CFE→0E81). **Open:** the trailing loop 0EA5–0F1F (empty C614 records: sets unit X/Y=FFFF
+and D55E=0xFE/0x96 for some indices) is not ported; semantics UNKNOWN.
 
 ### 24.3 Effects
 - **To-hit penalty** (main effect): compare the penalty `0x6E` against thresholds **8 / 13 / 17 / 24**;
