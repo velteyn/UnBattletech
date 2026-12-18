@@ -713,9 +713,16 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   cursor center, 18EF base, 0E4B before kill coord clear); `c620`/`combat_graphics` defaults
   live values, `map_window_save` 0x240 staging; selftest `v33_present_wiring`. Full-loop
   fixture updated with `4554_hex` (127,085 B, sha `4bccfb90…`); comparator strict-gates
-  32AE/3750/45CE/4554/`map_base` at every checkpoint with 10 negative controls. Remaining
-  opens: paint/sprite side effects (`240B`/`06C3`/324C/327C), `1AE8:1D0C` E48E room branch,
-  post-round `09ED`, exotic no-target wrap, 193B past-array-end,
+  32AE/3750/45CE/4554/`map_base` at every checkpoint with 10 negative controls. **T3
+  ledger/replay (2026-12-18):** `BattleDrawLedger` instruments all 1AE8 inline draw sites
+  (raw 0BC0 advances incl. rejections) + `battle_fire_shot_replay(tn_override)`;
+  `round_ledger.py` matches live4 round totals/per-shot (round2 known-open: one unmodeled
+  post-shot `0800:48B7` presentation raw draw, live shot1 +1 / shot2 -1 rejection realign);
+  `live_shots_diff.py` routes all 141 live records (120 routed, 18 partial, 3 unroutable,
+  0 hard mismatches, 13 explicit known-open corpus/row/QLESS notes). A8 `1000:521D→5847` draw
+  count remains unproven. Remaining opens: paint/sprite side effects (`240B`/`06C3`/324C/327C),
+  `1AE8:1D0C` E48E room branch, post-shot `0800:48B7` presentation RNG, post-round `09ED`,
+  exotic no-target wrap, 193B past-array-end,
   16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
   delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.

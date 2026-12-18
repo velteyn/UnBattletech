@@ -103,6 +103,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       executor movement (`1AE8:11DF-1286`) and post-shot (`12C7 -> 1631:1F09`)
       presentation with 17BB cursor centering (`C620<8?C620:4`), 1ECE save/
       restore and 18EF base updates (selftests v32/v33).
+      **T3 tools (2026-12-18):** `BattleDrawLedger`/`battle_fire_shot_replay` in
+      `battle.c/.h`; `tools/playtest/round_ledger.py` matches live4 round draw
+      totals/per-shot (1 known-open post-shot `0800:48B7` presentation raw draw,
+      3 negative controls); `tools/playtest/live_shots_diff.py` routes all 141
+      live-shot corpus records through C (120 routed/18 partial/3 unroutable/
+      0 hard mismatch/13 explicit known-open metadata notes, 6 negative controls).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
       micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension

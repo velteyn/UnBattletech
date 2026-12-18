@@ -6,9 +6,27 @@
 > with **0 known-open notes**. **Deterministic staging is solved:** the shipped
 > record/replay engine is the universal key-wait, proven live (`[0x3938]=1` +
 > a key script = full scripted play, mid-game). Emulator stopped/ports free.
-> Gap: the 141 live shot records are currently checked by internal consistency +
-> RNG reachability only (`check_shot` in `combat_diff.py`); they do not call the
-> C shot resolver. **Full-loop fixture 2026-12-18:** tracked
+> **Live-shot C routing (2026-12-18, `tools/playtest/live_shots_diff.py` + `live_shots_replay.c`):**
+> all 141 live shot records in `shots-v1.json` are now routed through the C resolver
+> (`battle_fire_shot_replay`, live Path B row mode, canonical `combat_weapons`, seed
+> `rng_before`, recorded TN where present): **120 routed, 18 partial, 3 unroutable, 0 hard
+> mismatches**; routed checks include exact C 2D6 to-hit sum == recorded `tn_roll`, exact
+> hit/miss, kick override hitloc 4/4, ML damage totals 4/4, `rng_after` exact 125 /
+> forward-residual 8 / mismatch 0; **13 explicit known-open notes** (9 stale SRM2
+> `weapon_idx=28` corpus metadata vs canonical record 29/0x1D per notes, 2 dr2b legacy
+> `hitloc_row` field mismatches, 2 QLESS previous-trip `rng_before` records), 6 negative
+> controls rejected. Non-kick live hitloc remains row/link-dependent on unrecorded defender
+> staging (111 records range-checked only).
+> **Per-site draw ledger (2026-12-18, `BattleDrawLedger` + `tools/playtest/round_ledger.py`):**
+> C ledger totals match live4 RNG fixture exactly for plan 0, round1 83, round2 34, round3 2,
+> round4 4, rout 0/1/1/1, wrap 0 (raw `0BC0` advances; rejection draws counted). Per-shot
+> round1/3/4 exact; round2 C `[8,13,13]` vs live `[9,12,13]` is **one narrow known-open
+> note** — live shot1 consumes one extra raw byte after the shot via unmodeled post-shot
+> `0800:48B7` presentation RNG (entry unconditionally calls `207F:0BC0`; callable from
+> `1AE8:0D32/0D6E/1AD6` under post-shot flags/visibility), and shot2 starts after that byte
+> (die reject `0x77 &7=7`), realigning totals at shot3; live lacks per-site addresses, so
+> only aggregate/per-shot counts are verified. 3 negative controls rejected.
+> **Full-loop fixture 2026-12-18:** tracked
 > `fixtures/runtime/full_loop_game5_v1.json` (127,085 B; raw live4 capture + 4554_hex:
 > 196 events, plan + 4 rounds `1AE8`/`EXCRET` + wrap `0728`/`WRAPRET`, raw
 > `32AE`/`3750`/`45B6`/`45CE`/`3920`/`396C`) with `tools/playtest/full_loop_diff.py`
@@ -129,7 +147,7 @@ currently runs two independent streams. Route BLD through `CombatRng` in P2.
 - Nibble-masked `[BP-124]` entry (`& 0x0F` at 07A8) vs full-byte at 0A08: RESOLVED via text/stats skew — MG-enemy uses idx `0x17` (dmg byte0=2 ✓), ML-enemy uses idx `0x10` (dmg 5 ✓). damage=byte0 stands in all verified cases; `0x14` record (idx `0x16`) is simply not the fired record.
 - `0EC0:0A35` (live disasm 2026-11-08; full decode 2026-12-17): kill cleanup — unit status `0x406A=0`, marker `0x393C=1`, `0x3800` 24×12 target-table scan equal-to-slot → `0xFF`, story byte0 saved to `0x323E[idx]` then set `0xFF` (idx=slot or slot−8 if ≥12), flags `0x4586/0x3986=0`, party primary/secondary unit unlink/pos copy, `0x37FE=0x0F`. No path-step write (the separate `0000:EAEE`/`1467:0D7E` routine zeroes the `40B4` per-unit path-step array; there is no combat fog grid).
 - `0728:04F9` (recovered): max-status selector + visibility/path scan (crit path).
-- Draw census (live disasm 2026-11-08, CORRECTED 2026-12-14 by executed Unicorn slices — old labels pointed ≤5 B past each call): per-shot draws ALL in `1465`, but on TWO disjoint paths, not one linear order — middle-slot path: `07D9` (TN-confirm 2D6, slots 4-11/16+ only; slots 0-3/12-15 `jmp 091D` over it) + conditional `1E46` tail; 091D path: `0971` (hitloc 2D6, always) → `09D9` raw (exactly 1, kick only) → `0A12` gate (flag≤1 skips cluster) → `0A1A` (cluster 2D6, flag>1 only) → `0A42` (to-hit 2D6, always) + conditional `1E46`-via-miss-scratch tail. Compositions land EXACT on corpus records: X1 solo-ML-hit-flag1 = `0971+0A42` (D=4); X2 ML+SRM2-1-hit-flag2 = `0971+0A42` + `0971+0A1A+0A42` (D=16). Each 19DD = 2 dice + R rejections (200-seed max 7 raw draws/site). `1000`: ZERO dice (`4889–4C3F` = TN/messages/strings; `521D→5847` not yet proven). `0728` (×4) + `0FAE` (×1) draws are wrap-up-phase. Open: `1E46` tail-gate scratch values (not in corpus → miss-round compositions keep a ±1×2D6 ambiguity); per-round sequencing for Ring 5 is now ported (`battle_run_round_staged` v15 + autonomous executor core `battle_run_round_exec_core`, v24–v26); open is per-site draw census for the 1AE8 executor inline path and A8 `5847`.
+- Draw census (live disasm 2026-11-08, CORRECTED 2026-12-14 by executed Unicorn slices — old labels pointed ≤5 B past each call): per-shot draws ALL in `1465`, but on TWO disjoint paths, not one linear order — middle-slot path: `07D9` (TN-confirm 2D6, slots 4-11/16+ only; slots 0-3/12-15 `jmp 091D` over it) + conditional `1E46` tail; 091D path: `0971` (hitloc 2D6, always) → `09D9` raw (exactly 1, kick only) → `0A12` gate (flag≤1 skips cluster) → `0A1A` (cluster 2D6, flag>1 only) → `0A42` (to-hit 2D6, always) + conditional `1E46`-via-miss-scratch tail. Compositions land EXACT on corpus records: X1 solo-ML-hit-flag1 = `0971+0A42` (D=4); X2 ML+SRM2-1-hit-flag2 = `0971+0A42` + `0971+0A1A+0A42` (D=16). Each 19DD = 2 dice + R rejections (200-seed max 7 raw draws/site). `1000`: ZERO dice (`4889–4C3F` = TN/messages/strings; `521D→5847` not yet proven). `0728` (×4) + `0FAE` (×1) draws are wrap-up-phase. Open: `1E46` tail-gate scratch values (not in corpus → miss-round compositions keep a ±1×2D6 ambiguity); per-round sequencing for Ring 5 is now ported (`battle_run_round_staged` v15 + autonomous executor core `battle_run_round_exec_core`, v24–v26); 2026-12-18 C `BattleDrawLedger` + `round_ledger.py` now instrument the 1AE8 inline path (`hitloc/kick/cluster/tohit/tail/crit_roll/crit_die/crit_mark/path_a_pool/path_a_confirm/rout/wrap_scrap`), verifying round totals/per-shot aggregates (one known-open post-shot 0800:48B7 presentation raw draw in round2); live per-site addresses are not separable from 1C49 snapshots, and A8 `5847` draw count remains unproven.
 - Heat EXACT: thresholds `8/0xD/0x11/0x18` on `[0x6E]` and `[0x66]` pools (= rebuild 8/13/17/24 ✓).
 - Beam window: `12C7:1CDB–1D11`, class-invariant per call; shape id varies via `13D9`; E5 (per-shot shape log) + SRM streak count open.
 - 08xx branches complete; halve does NOT reach story (0A08 resets full; 0BC2 writes full). 08xx = pre-slot scratch loop, purpose open.

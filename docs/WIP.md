@@ -359,6 +359,39 @@ FIXTURE OK).
   AGENTS/wiki). Gates: clean make, 13 OK groups, combat_diff 209/209, ai_diff OK, full_loop
   strict 0 known-open (10 negative controls), FIXTURE OK, verify_bld_tools OK.
 
+**Session 2026-12-18 (T3 per-site draw ledger + 141 live-shot C resolver routing; commit 3e576ee):**
+- **Ledger:** optional `BattleDrawLedger`/`BattleDrawEvent`/`BattleDrawSite` in battle.h/.c
+  (`battle_draw_ledger_set/reset/get/site_name`), disabled by default/behavior-neutral; tracks
+  raw 0BC0 advances incl. 19F3 rejection draws and 1-based shot index across 1AE8 sites:
+  `hitloc`, `kick`, `cluster`, `tohit`, `tail`, `crit_roll`, `crit_die`, `crit_mark`,
+  `path_a_pool`, `path_a_confirm`, `rout`, `wrap_scrap`. `battle_fire_shot_replay(...,
+  tn_override)` (live Path B row mode; existing APIs unchanged) + selftest `v34_draw_ledger`.
+  `round_ledger.py` matches live4 fixture RNG totals exactly: plan 0, round1 83, round2 34,
+  round3 2, round4 4, rout 0/1/1/1, wrap 0; per-shot round1 `[4,8,4,13,4,10,6,7,3,12,12]`,
+  round3 `[2]`, round4 `[4]` exact. C site breakdown: r1 hitloc28/tohit28/cluster4/crit_roll14/
+  crit_die8/crit_mark1 (calls 22/20/4/12/7/1); r2 hitloc7/tohit7/cluster3/crit_roll15/
+  crit_die2; r3 path_a_confirm2; r4 path_a_confirm4. **Known-open:** round2 live `[9,12,13]`
+  vs C `[8,13,13]` = unmodeled post-shot `0800:48B7` presentation raw draw (`0800:48B7` entry
+  unconditionally calls `207F:0BC0`; callable from `1AE8:0D32/0D6E/1AD6` under post-shot
+  flags/visibility; live extra byte `0x77`, next shot die rejects `&7=7`, totals realign at
+  shot3; round total 34 exact). 3 negative controls.
+- **Live-shot resolver:** `tools/playtest/live_shots_replay.c` + `live_shots_diff.py` route all
+  141 `kind=shot` corpus records through C: **120 routed, 18 partial, 3 unroutable, 0 hard
+  mismatches**. Routed: C 2D6 sum == recorded tn_roll, hit exact, rng_after exact 125 /
+  forward residual 8 / mismatch 0, kick override 4/4, ML damage totals 4/4; non-kick hitloc
+  row/link-dependent (111 range-checked only). Partial: no_tn_synthetic 13, dr2b_no_rng 3,
+  qless_prev_trip 2; unroutable missing weapon_idx 3. 13 explicit known-open notes: 9 stale
+  SRM2 `weapon_idx=28` metadata (notes resolve SRMissile2 to stats record 0x1D=29 dmg2 flag2;
+  canonical[28]=LRMissil20; corpus not rewritten), 2 dr2b legacy hitloc_row mismatches
+  (row 4 invalid; row3/roll9 gives 0x12 vs recorded 0x13), 2 QLESS previous-trip rng_before
+  records; 6 negative controls.
+- **Gates:** clean make, 13 OK groups, combat_diff 209/209, ai_diff OK, full_loop strict
+  0 known-open/10 negative controls, round_ledger OK (1 known-open/3 controls), live_shots_diff
+  OK (141/141 accounted/13 known-open/6 controls), FIXTURE OK, verify_bld_tools OK.
+- Remaining opens: post-shot `0800:48B7` presentation RNG draws, A8 `1000:521D→5847` draw count,
+  live hitloc row/link staging absent, stale corpus metadata (not rewritten), live per-site
+  addresses not separable.
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
@@ -408,13 +441,15 @@ FIXTURE OK).
   every checkpoint). v31 model fixes: `battle_post_round_rout`
   (`183B:0D6D..0ED2` one draw when no enemy mech active and `[374C]!=0`, `&1`; enemy-mech
   branch clears `[374C]`) and actor-only `396C=FF` clear (`1AE8:1E28-1E34`); enemy planning
-  clears `[374C]` (`183B:082F`). Gaps: (a) the 141 live-shot records are checked only for
-  internal consistency + RNG reachability, **not** routed through the C shot resolver;
-  (b) `0800:0E4B` cache helper/wiring implemented v32/v33 (`6f3f41c`/`abe31b5`) and
-  32AE/3750/45CE/4554/map_base gated strictly every checkpoint; remaining presentation
-  paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch; (c) no per-site draw-count ledger for the
-  `1AE8` executor inline path; (d) `PLAN.md` A8 (`1000:521D→5847`) draw count unproven.
-  Next: per-site draw ledger / presentation details.
+  clears `[374C]` (`183B:082F`). Gaps: (a) the 141 live-shot records are now routed via
+  `live_shots_diff.py` (120 routed/18 partial/3 unroutable/0 hard mismatches/13 explicit
+  known-open notes; 6 negative controls); (b) `0800:0E4B` cache helper/wiring implemented
+  v32/v33 (`6f3f41c`/`abe31b5`) and 32AE/3750/45CE/4554/map_base gated strictly every
+  checkpoint; remaining presentation paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch;
+  (c) `BattleDrawLedger` + `round_ledger.py` implemented for 1AE8 inline sites (round totals
+  exact; round2 one known-open post-shot 0800:48B7 presentation raw draw; live per-site
+  addresses not separable); (d) `PLAN.md` A8 (`1000:521D→5847`) draw count still unproven.
+  Next: 48B7 presentation RNG / A8 draw count / presentation details.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
