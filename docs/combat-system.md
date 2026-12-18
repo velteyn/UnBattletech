@@ -689,16 +689,17 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
   uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
   `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
-- **Open approximations (updated 2026-12-18, post full-loop capture):** `1BFE`
+- **Open approximations (updated 2026-12-18, full-loop capture fixes):** `1BFE`
   `1314`/`1DF8` map side effects and 1AE8 facing animation stream are modeled; v27–v29
-  closed C363/no-target/193B-in-array. **New verified Path B row divergence:** original
-  hit-location row uses `link - dir` (see §7.1); C currently uses staged default
-  `link=0x11/base=0x11` (row 2) for full shots — a live full-loop capture (4 rounds +
-  wrap-up, raw `/mnt/data/opencode/full-loop-live3/`) matches C until a Path B shot where
-  the direction-dependent row changes damage/crit draws. Fix + tracked fixture pending.
-  Other opens: post-round `09ED`, exotic no-target wrap, 193B past-array-end, 16AB
-  presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
-  delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
+  closed C363/no-target/193B-in-array. **v30 (post full-loop capture):** Path B hit-location
+  row `[2D11][link-dir]` + 45B6 fallback implemented (`battle_hitloc_row_live`,
+  `battle_sync_link45b6`); pilot skill subtraction (`1AE8:071B-0747`) and weapon +0x0D
+  heat byte fixed; dead slots clear x/y FFFF. Live full-loop rounds 1–2 now match CS/RNG
+  and state exactly; residuals: between-round RNG draws outside 1AE8 (live round2 post
+  `887240` -> round3 pre `c4e480`), weapon_map/396C side-channel diffs (slot1 FF live vs C
+  05), post-round `09ED`, exotic no-target wrap, 193B past-array-end, 16AB presentation
+  (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC` delays,
+  `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
@@ -1125,45 +1126,21 @@ Where `action_code` is the return from `ghidra_guess_1000_0934_10934` (targeting
 
 **Special override** (line 2457-2466): If weapon type = 0x20 (kick/unarmed), override TN = 3.
 
-**Skill modifiers** (lines 2496-2523 via `ghidra_guess_1000_1554_11554`):
+**Skill subtraction** (verified 2026-12-18 from `1AE8:071B-0747`, live full-loop
+capture): the TN setup subtracts the shooter's **pilot skill byte** for the weapon's skill
+class from the `0x11`-byte unit/pilot record array at `ES:[0x5648]:C614`:
 ```
-TN += popcount(~story_state[unit].byte[0x24] & 0x7)  // 0-3: bits 0,1,2 clear → +1 each
-TN += popcount(~story_state[unit].byte[0x25] & 0x7)  // 0-3
+skill_class = weapon_record[0x10]           // 0 blades,1 pistol,2 rifle,3 gunnery,4 kick
+record_idx  = party mechs 0-3: story slot +0x79 (owned-unit slot)
+              enemy mechs 12-15: story slot (slot-8) +0x79
+              party infantry 4-11: slot-4
+              enemy infantry 16-23: slot-8
+TN -= unit_record[record_idx].byte[4 + skill_class]   // unsigned byte, sub [bp-30],ax
 ```
-
-The skill function reads from the story state structure (Eq_107947, stride 0x7D) at:
-- `ES:[BX + 0xC724 + unitID * 0x7D + property_offset]`
-- Property 0x24 → byte at slot offset 0x24
-- Property 0x25 → byte at slot offset 0x25
-- Returns count of low 3 bits that are 0 (0-3 range)
-
-**Skill Modifier Function:** `ghidra_guess_1000_1554_11554`
-**File:** `GeneratedCode11.cs` (lines 1324-1421)
-
-```
-fn_skill_modifier(uint16 slot_offset, uint16 unit_id):
-    // slot_offset = story state property offset (e.g. 0x24, 0x25)
-    // unit_id = unit slot index
-    
-    index = 0x7D * unit_id + slot_offset   // story state struct offset
-    ES = DS:[0x558E]                        // story state segment
-    state_byte = ES:[BX + 0xC724]           // read story state byte
-    
-    // Popcount of low 3 bits that are CLEAR (0):
-    count = 0
-    if (!(state_byte & 0x01)) count++       // bit 0 clear → +1
-    if (!(state_byte & 0x02)) count++       // bit 1 clear → +1
-    if (!(state_byte & 0x04)) count++       // bit 2 clear → +1
-    
-    return count                            // 0-3
-```
-
-Called twice per unit in the TN calculation:
-- `fn_skill(0x24, unit_id)` → skill_A modifier (0-3)
-- `fn_skill(0x25, unit_id)` → skill_B modifier (0-3)
-- Total range: 0-6 added to target number
-
-The story state properties at offsets 0x24/0x25 encode a unit's piloting and gunnery skill. Each cleared bit in the low 3 bits represents a +1 TN penalty (i.e., less skilled). A fully cleared byte (0x00) gives +3 penalty per property; a fully set byte (0x07) gives +0.
+The older "popcount(~story 0x24) + popcount(~story 0x25)" reading describes the kick
+actuator popcount helper (`1B44`, used by stage-0xB kick TN), not this per-weapon pilot
+skill subtraction. C `battle_fire_shot_core` now subtracts this byte for live shots; the
+raw live full-loop capture confirmed TN matched after the fix (round 1/2 RNG exact).
 
 **Attacker movement modifier** (lines 2540-2551; corrected 2026-12-17):
 ```

@@ -1691,6 +1691,10 @@ void battle_kill_cleanup(BattleState *b, int slot)
     }
     /* 0x37FE death animation type = 0x000F. */
     b->death_anim_type = 0x000F;
+    /* Dead units lose combat coordinates (live full-loop capture: killed
+     * enemy mech slots show 4004/4036 cleared to 0xFFFF at EXECRET). */
+    u->x = (int)(u16)0xFFFF;
+    u->y = (int)(u16)0xFFFF;
 }
 
 void battle_mark_kill_if_stripped(BattleState *b, int slot, int kill_flag)
@@ -2101,11 +2105,46 @@ static void battle_apply_infantry_damage(BattleState *b, BattleUnit *d,
     }
 }
 
+/* Path B hit-location row (1AE8:091D-0990, verified 2026-12-18):
+ * link = 396C[target] (FF -> fallback 45B6[target]); signed index
+ * link - dir into static table at 3858:2D11; bytes before 2D11 are valid
+ * rows for negative indices (-7..-1). Direction is 207F:0971(actor,target),
+ * FFFF -> 0. The static 18-byte window covers index -7..+10 (link/dir 0..7
+ * in valid states); out-of-range is guarded to the legacy row 2. */
+static int battle_hitloc_row_live(const BattleState *b, int target, int dir)
+{
+    static const s8 rows_signed[18] = {
+        1, 1, 0, 0, 0, 3, 3, 2, 1, 1, 0, 0, 0, 3, 3, 0, 0, 0
+    };
+    int link, idx;
+    if (!b || target < 0 || target >= BATTLE_UNITS)
+        return 2;
+    link = b->weapon_map[target];
+    if (link == 0xFF)
+        link = b->link45b6[target];
+    idx = link - dir;
+    if (idx < -7 || idx > 10)
+        return 2;
+    return rows_signed[idx + 7];
+}
+
+/* 1AE8:12C7 post-shot side effect: copy 396C[slot] -> 45B6[slot] when
+ * 396C != FF, for actor then target. */
+static void battle_sync_link45b6(BattleState *b, int actor, int target)
+{
+    if (actor >= 0 && actor < BATTLE_UNITS &&
+        b->weapon_map[actor] != 0xFF)
+        b->link45b6[actor] = b->weapon_map[actor];
+    if (target >= 0 && target < BATTLE_UNITS &&
+        b->weapon_map[target] != 0xFF)
+        b->link45b6[target] = b->weapon_map[target];
+}
+
 static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
                                        int target, u8 widx, u8 rng[3],
                                        const CombatWeapon *weapons,
                                        u8 tn_action, u8 kb1, u8 kb2,
-                                       u8 target_move)
+                                       u8 target_move, int live_row)
 {
     BattleShot s;
     BattleUnit *a;
@@ -2133,12 +2172,36 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
                                    a->story_byte, (u8)attacker, kb1, kb2);
     s.tn = (u16)(s.tn + battle_asr_s8((s8)d->heat_vis,
                                       battle_is_mech_slot(target) ? 3 : 1));
+    /* Pilot skill subtraction (1AE8:071B-0747): weapon record +0x10 is a
+     * skill class (0 blades,1 pistol,2 rifle,3 gunnery,4 kick); read the
+     * pilot/infantry record byte +4+class from the 16x0x11 array at C614
+     * and subtract it from TN before the Path A/B fork. Record index:
+     * mechs (0-3/12-15) use story slot +0x79 (owned-unit slot), party
+     * infantry 4-11 -> slot-4, enemy infantry 16-23 -> slot-8. The struct
+     * field `heat` in combat_weapons holds this +0x10 skill class; the
+     * +0x0D heat byte is `b2`. */
+    {
+        int ridx = -1;
+        if (attacker >= 0 && attacker < BATTLE_UNITS) {
+            if (attacker < 4 || (attacker >= 12 && attacker < 16))
+                ridx = (int)a->story_79;
+            else if (attacker >= 4 && attacker < 12)
+                ridx = attacker - 4;
+            else if (attacker >= 16)
+                ridx = attacker - 8;
+        }
+        if (ridx >= 0 && ridx < BATTLE_INFANTRY_RECORDS) {
+            int sc = (int)w->heat; /* +0x10 skill class */
+            if (sc >= 0 && sc <= 4)
+                s.tn = (u16)(s.tn - b->infantry_records[ridx][4 + sc]);
+        }
+    }
     /* Weapon heat generation (1465:0330-03F6): every shot by a mech slot
-     * (party 0-3 / enemy 12-15) adds weapon record +0x0D & 0x0F to the
+     * (party 0-3 / enemy 12-15) adds weapon record +0x0D low nibble to the
      * unit's pool; slots 4-11/16-23 generate no heat. TN above uses the
      * current penalty, not the freshly added pool. */
     if (attacker < 4 || (attacker >= 12 && attacker < 16))
-        a->heat_pool = (u8)(a->heat_pool + (w->heat & 0x0F));
+        a->heat_pool = (u8)(a->heat_pool + (w->b2 & 0x0F));
     /* Dispatch is by TARGET slot class (memory-map §33.1 step 2): mech
      * targets 0-3/12-15 -> Path B; infantry targets 4-11/16-23 -> Path A. */
     s.path_b = battle_is_mech_slot(target);
@@ -2148,8 +2211,16 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         u16 total;
         int kill_flag;
         /* (1) Hitloc 2D6 first (Path B ALWAYS). No TN involved yet. */
-        row = combat_link_row(combat_link_rows, d->link, d->link_base,
-                              d->link_fallback);
+        if (live_row) {
+            int dir = battle_dir8((u16)a->x, (u16)a->y,
+                                  (u16)d->x, (u16)d->y);
+            if (dir < 0)
+                dir = 0;
+            row = (u8)battle_hitloc_row_live(b, target, dir);
+        } else {
+            row = combat_link_row(combat_link_rows, d->link, d->link_base,
+                                  d->link_fallback);
+        }
         d1 = combat_rng_die(rng);
         d2 = combat_rng_die(rng);
         s.d_hit[0] = d1;
@@ -2256,13 +2327,13 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
     BattleUnit *a;
     if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
         return battle_fire_shot_core(b, attacker, target, widx, rng,
-                                     weapons, 0, 0, 0, 0);
+                                     weapons, 0, 0, 0, 0, 0);
     a = &b->units[attacker];
     /* Legacy/public staged entry preserved byte-for-byte for corpus and
      * selftest compatibility: a->action base, zero kick bytes, a->skill
      * as the historical 2D1A index. */
     return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
-                                 a->action, 0, 0, a->skill);
+                                 a->action, 0, 0, a->skill, 0);
 }
 
 BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
@@ -2274,11 +2345,11 @@ BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
     if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
         return battle_fire_shot_core(b, attacker, target, widx, rng,
                                      weapons, range_band, 0, 0,
-                                     target_move_steps);
+                                     target_move_steps, 1);
     a = &b->units[attacker];
     return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
                                  range_band, a->actuators[0],
-                                 a->actuators[1], target_move_steps);
+                                 a->actuators[1], target_move_steps, 1);
 }
 
 /* 0FAE:0C63 part 1 (0C6F-0CCE): 24x12 0x3800 table cleanup — skip 0xFF,
@@ -2856,6 +2927,7 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                 battle_consume_ammo(u, st);
                 battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
                                       (u8)band, b->units[t].round_count);
+                battle_sync_link45b6(b, i, t);
                 shots++;
                 b->target_table[i][st] = (u8)(cell | 0x80);
                 break; /* one action per unit per pass */
@@ -4760,6 +4832,54 @@ static int battle_selftest_v15_sequence(void)
     return 0;
 }
 
+static int battle_selftest_v30_live_row_skill(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    BattleShot s;
+    u8 rng[3] = { 0x04, 0x03, 0x02 };
+    battle_init(&b);
+    /* Path B live row: link=4 - dir, plus 45B6 fallback when 396C==FF. */
+    b.weapon_map[1] = 4;
+    if (battle_hitloc_row_live(&b, 1, 0) != 0 ||
+        battle_hitloc_row_live(&b, 1, 6) != 3)
+        return bbad("v30 live link-dir row");
+    b.weapon_map[13] = 0xFF;
+    b.link45b6[13] = 0;
+    if (battle_hitloc_row_live(&b, 13, 1) != 3 ||
+        battle_hitloc_row_live(&b, 13, 0) != 2)
+        return bbad("v30 live 45b6 fallback row");
+    /* Pilot skill subtraction (weapon +0x10 class indexes unit record). */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20,
+                    0x0215, 0xC035);
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "B", ARM20, ARM20,
+                    0x0210, 0xC045);
+    b.units[0].move_mode = 0xFF;
+    b.units[0].story_79 = 0;
+    memset(b.infantry_records[0], 0, 17);
+    b.infantry_records[0][4 + 3] = 2; /* gunnery skill class 3 */
+    b.weapon_map[1] = 4;
+    s = battle_fire_shot_exec(&b, 0, 1, 0x10, rng, combat_weapons, 0, 0);
+    if (s.tn != 2)
+        return bbad("v30 pilot skill subtraction");
+    /* Weapon heat is +0x0D (b2) low nibble, not +0x10 skill class. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20,
+                    0x0215, 0xC035);
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "B", ARM20, ARM20,
+                    0x0210, 0xC045);
+    b.units[0].move_mode = 0xFF;
+    b.units[0].heat_pool = 0;
+    rng[0] = 0x04; rng[1] = 0x03; rng[2] = 0x02;
+    s = battle_fire_shot_exec(&b, 0, 1, 0x0F, rng, combat_weapons, 0, 0);
+    (void)s;
+    if (b.units[0].heat_pool != 1)
+        return bbad("v30 weapon heat +0x0D low nibble");
+    return 0;
+}
+
 static int battle_selftest_perturb(void)
 {
     /* Anti-tautology: each perturbation must move the outcome, proving
@@ -6182,6 +6302,8 @@ int selftest_battle(void)
     if (battle_selftest_v28_notarget_edge())
         return 1;
     if (battle_selftest_v29_193b_edges())
+        return 1;
+    if (battle_selftest_v30_live_row_skill())
         return 1;
     if (battle_selftest_perturb())
         return 1;

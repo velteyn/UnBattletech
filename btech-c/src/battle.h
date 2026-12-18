@@ -291,6 +291,7 @@ typedef struct {
     u8 flag_3992;             /* [559E]:3992 ±6 branch output */
     u8 flag_374c;             /* [55A0]:374C ±6 enemy output */
     u8 weapon_map[BATTLE_UNITS]; /* [53BE]:396C per-unit direction/facing side-channel (FD stream byte; 03AB melee FF) */
+    u8 link45b6[BATTLE_UNITS];   /* game[45B6+slot] fallback copy of 396C used by Path B hitloc row when 396C==FF; synced after each shot via 1AE8:12C7 (actor then target) */
 } BattleState;
 
 /* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),

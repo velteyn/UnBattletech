@@ -182,6 +182,24 @@ FIXTURE OK).
   bridge. Stale comments in bld.h/bld.c/loop.h noted.
 - **Gates after fix:** make clean, selftest 10 OK, combat_diff 209/209, ai_diff OK, FIXTURE OK.
 
+**Session 2026-12-18 (Path B hitloc row + pilot skill/heat fix v30; full-loop rounds 1–2 exact):**
+- **Fixes:** `battle_hitloc_row_live` (1AE8:091D-0990 `link-dir`, signed 18-byte row window
+  from 3858:2D11, 396C/45B6 fallback), `battle_sync_link45b6` post-shot copy (1AE8:12C7
+  actor then target), `battle_fire_shot_exec` live row mode (legacy `battle_fire_shot`
+  preserved); pilot skill subtraction at 1AE8:071B-0747 (weapon +0x10 skill class indexes
+  unit record `[4+class]`, record index story_79 for mechs / slot-4 / slot-8 for infantry);
+  weapon heat generation corrected to +0x0D low nibble (`w->b2 &0x0F`, not skill class);
+  `battle_kill_cleanup` clears dead unit x/y to FFFF. Selftest `v30_live_row_skill`.
+- **Live3/live4 replay result:** C plan exact; round1 (shots11 kills1 rng `52c876→05975f`)
+  and round2 (shots3 kills2 rng `05975f→887240`) match live **exactly** on RNG, x/y/st,
+  orders/target/paths/flags/unitrec/facing/story armor; rounds3–4 state matches but live
+  consumes extra RNG between rounds (live round2 post `887240` -> round3 pre `c4e480`;
+  round3 post `719201` -> round4 pre `b82402`), C has no between-round consumer. Residual
+  weapon_map/396C diffs (slot1 live FF vs C 05); full-loop fixture/comparator still pending.
+- **Gates:** clean make, selftest 10 OK (v30), combat_diff 209/209, ai_diff OK, FIXTURE OK.
+- **Wave3 BLD text-engine builder launched** in worktree `wave3-bld-text` (font/text window
+  `03F5/07CB/0281/0388` + BARRACKS yield selftests).
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
