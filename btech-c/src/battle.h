@@ -134,11 +134,13 @@ typedef struct {
                             * render-derived terrain/cover modifier written by
                             * 0800:0E4B (0/2/4 infantry, 0/8/0x10 mech):
                             * TN >>3 (mech) / >>1 (non-mech), tail gate,
-                            * -4 relief (aliases OPEN; staged/fixture-loaded) */
+                            * -4 relief (aliases OPEN; staged/fixture-loaded;
+                            * battle_present_0e4b is the C writer) */
     u8 heat_range;         /* LEGACY NAME (not heat): [0x3750] per-slot raw
                             * map tile-property byte map[0x7AD+cell] written
                             * by 0800:0E4B: tail 0x10..0x3F, relief <0x10,
-                            * stale-retained for dead/offscreen slots */
+                            * stale-retained for dead/offscreen slots
+                            * (battle_present_0e4b is the C writer) */
     u8 story_byte;         /* TN story bit ([0xC79B] nonzero -> +2) */
     u8 link;               /* hitloc link byte (defender-staged; source open) */
     u8 link_base;          /* link table base ([BP-96]; corpus: 0x11) */
@@ -296,6 +298,16 @@ typedef struct {
     u8 flag_374c;             /* [55A0]:374C ±6 enemy output */
     u8 weapon_map[BATTLE_UNITS]; /* [53BE]:396C per-unit direction/facing side-channel (FD stream byte; 03AB melee FF) */
     u8 link45b6[BATTLE_UNITS];   /* game[45B6+slot] fallback copy of 396C used by Path B hitloc row when 396C==FF; synced after each shot via 1AE8:12C7 (actor then target) */
+    /* 0800:0E4B combat-overlay render-cache state (2026-12-18):
+     * visible[slot] = 42F6 (cleared all 24 at entry, set for accepted slots);
+     * mech_row_above[slot] = 45CE map[0x795+cell] (slots 0-3/12-15 only,
+     * indexed directly by slot in the 16-byte span); mech_y_parity[slot] =
+     * 4554 Y-parity flag ((ry^cursorY)&1) for the same mech slots; d346 =
+     * [GAME:D346] gate (nonzero forces 32AE result to 0). */
+    u8 visible[BATTLE_UNITS];
+    u8 mech_row_above[16];
+    u8 mech_y_parity[16];
+    u8 d346;
 } BattleState;
 
 /* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),
@@ -359,6 +371,16 @@ u8 battle_map_prop(const BattleState *b, int idx);
 void battle_map_update_base(BattleState *b);
 void battle_map_rebuild_1314(BattleState *b);
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty);
+/* 0800:0E4B combat-overlay render-cache update (cache portion; sprite queue /
+ * 324C/327C/painter calls are presentation-only). Clears visible[24] (42F6),
+ * scans infantry slots 4..11/16..23 then mech slots 0..3/12..15 against
+ * cursor_x/cursor_y, and writes 32AE (heat_vis), 3750 (heat_range), and for
+ * visible mechs 45CE (mech_row_above) / 4554 (mech_y_parity). Dead slots
+ * (X==0xFFFF) retain stale caches; alive offscreen mechs still clear
+ * 45CE/4554 before range rejection (exact 0800:0E4B order). Map reads use
+ * raw[0x795/0x7AD+cell] when raw_len covers them, else props[cell] for the
+ * 0x7AD window, else 0xFF (bounds guard). */
+void battle_present_0e4b(BattleState *b, u16 cursor_x, u16 cursor_y);
 /* 1631:0006 one-step chooser: updates step_cursor_x/y, facing[slot&0x7F],
  * step_dx/step_dy (458E/4590); failure writes none of those (step_dx/dy are
  * zeroed at entry); anim updates 315A countdown/315C parity. */

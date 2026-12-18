@@ -1245,6 +1245,211 @@ void battle_map_update_base(BattleState *b)
     b->map.base = (u16)(xt + yt * 24);
 }
 
+/* --- 0800:0E4B render-cache tables (raw EXE DS file base 0x3A1B0) ---
+ * Mask table DS:0x372 = file 0x3A522: words {0009,0003,000C,0006}
+ * (index 2*((ry^cursorY)&1)+((d^cursorX)&1)).
+ * DS:[0x364+2*rx] and DS:[0x39E+2*rx] are accessed only for rx in
+ * 0x0B..0x27 (accepted normalized packed-coord geometry: relX in
+ * [-0x75,0xA7] / same-high [0x0B,0x27] -> relX&0x7F in 0x0B..0x27;
+ * infantry same-high 0x0D..0x27 and broad min -0x73 -> 0x0D..0x27).
+ * The raw 29-word tables are contiguous at file 0x3A52A..0x3A563
+ * (t364; base 0x364+2*rx) and 0x3A564..0x3A59D (t39E; base 0x39E+2*rx),
+ * i.e. the nominal bases include the 0x0B index bias. Outside that range
+ * the original would read adjacent DS tables; C guards explicitly to 0. */
+static const u16 battle_present_t364[29] = {
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0001, 0x0001, 0x0002, 0x0002,
+    0x0003, 0x0003, 0x0004, 0x0004, 0x0005, 0x0005, 0x0006, 0x0006,
+    0x0007, 0x0007, 0x0008, 0x0008, 0x0009, 0x0009, 0x000A, 0x000A,
+    0x000B, 0x000B, 0x000C, 0x000C, 0x000D
+};
+static const u16 battle_present_t39e[29] = {
+    0x0000, 0x0000, 0x0000, 0x0001, 0x0000, 0x0001, 0x0000, 0x0001,
+    0x0000, 0x0001, 0x0000, 0x0001, 0x0000, 0x0001, 0x0000, 0x0001,
+    0x0000, 0x0001, 0x0000, 0x0001, 0x0000, 0x0001, 0x0000, 0x0001,
+    0x0000, 0x0001, 0x0000, 0x0001, 0x0000
+};
+static const u16 battle_present_mask372[4] = {
+    0x0009, 0x0003, 0x000C, 0x0006
+};
+
+static int battle_present_s16(u16 v)
+{
+    return (v & 0x8000u) ? (int)v - 0x10000 : (int)v;
+}
+
+/* 16-bit SAR ax,1 (floor toward -infinity for negative values). */
+static int battle_present_sar1(int v)
+{
+    if (v >= 0)
+        return v / 2;
+    return -(((-v) + 1) / 2);
+}
+
+static u16 battle_present_t364_at(u16 rx)
+{
+    if (rx < 0x0Bu || rx > 0x27u)
+        return 0;
+    return battle_present_t364[rx - 0x0Bu];
+}
+
+static u16 battle_present_t39e_at(u16 rx)
+{
+    if (rx < 0x0Bu || rx > 0x27u)
+        return 0;
+    return battle_present_t39e[rx - 0x0Bu];
+}
+
+/* Map segment byte at offset raw_off (original [5394]/[5396] segment).
+ * Prefer full raw[] when staged; fall back to the props[] 0x7AD window;
+ * out-of-range returns 0xFF (blocked/prop>=F6 convention, no OOB). */
+static u8 battle_present_map_byte(const BattleState *b, u32 raw_off)
+{
+    if (raw_off < BATTLE_MAP_RAW_MAX && raw_off < b->map.raw_len)
+        return b->map.raw[raw_off];
+    if (raw_off >= 0x7ADu) {
+        u32 idx = raw_off - 0x7ADu;
+        if (idx < BATTLE_MAP_MAX && idx < b->map.len)
+            return b->map.props[idx];
+    }
+    return 0xFF;
+}
+
+void battle_present_0e4b(BattleState *b, u16 cursor_x, u16 cursor_y)
+{
+    int grp, k;
+    if (!b)
+        return;
+    /* 0800:0E8F: 42F6[0..23] = 0 */
+    memset(b->visible, 0, sizeof b->visible);
+
+    /* PHASE 1 (0800:0EA5-118D): infantry slots 4..11 then 16..23.
+     * Outer group offset 0 / 0x0C; inner 0..7; slot = inner + outer + 4. */
+    for (grp = 0; grp < 2; grp++) {
+        int group = grp ? 0x0C : 0;
+        for (k = 0; k < 8; k++) {
+            int slot = group + k + 4;
+            BattleUnit *u = &b->units[slot];
+            u16 X = (u16)u->x;
+            u16 Y, relx, rely, rx, ry, off, cell, mask;
+            int sx, sy, d, rej = 0, idx;
+            u8 prop, res = 0;
+            if (X == 0xFFFFu)
+                continue; /* dead/empty slot: retain all stale caches */
+            Y = (u16)u->y;
+            relx = (u16)(X - cursor_x + 0x1Au);
+            rely = (u16)(Y - cursor_y + 0x0Cu);
+            sx = battle_present_s16(relx);
+            sy = battle_present_s16(rely);
+            /* Top-byte-equality rejection windows (same cursor block):
+             * relX 0x0D..0x27, relY 0..0x18. */
+            if ((X & 0xFF00u) == (cursor_x & 0xFF00u) &&
+                (sx < 0x0D || sx > 0x27))
+                rej = 1;
+            if ((Y & 0xFF00u) == (cursor_y & 0xFF00u) &&
+                (sy < 0 || sy > 0x18))
+                rej = 1;
+            /* Broad signed screen windows: relX [-0x73,0xA7],
+             * relY [-0xF80,0xF98]. */
+            if (sx < -0x73 || sx > 0xA7 ||
+                sy < -0x0F80 || sy > 0x0F98)
+                continue;
+            if (rej)
+                continue;
+            b->visible[slot] = 1;
+            rx = (u16)(relx & 0x7Fu);
+            ry = (u16)(rely & 0x7Fu);
+            d = battle_present_s16((u16)(rx - 0x0Du));
+            off = (u16)(((u32)(ry >> 1)) * 0x18u);
+            off = (u16)(off + (u16)battle_present_sar1(d));
+            if ((d & 1) && (cursor_x & 1u))
+                off = (u16)(off + 1u);
+            if ((ry & 1u) && (cursor_y & 1u))
+                off = (u16)(off + 0x18u);
+            idx = 2 * (int)((ry ^ cursor_y) & 1u) +
+                  (int)(((u16)d ^ cursor_x) & 1u);
+            mask = battle_present_mask372[idx & 3];
+            cell = (u16)(b->map.base + off);
+            prop = battle_present_map_byte(b, (u32)cell + 0x7ADu);
+            u->heat_range = prop;
+            if (b->d346 == 0 && prop < 0xF6u &&
+                ((u16)prop & mask) != 0) {
+                u8 cls = (u8)(prop & 0xF0u);
+                if (cls < 0x30u)
+                    res = (cls == 0x20u) ? 4 : 2;
+            }
+            u->heat_vis = res;
+        }
+    }
+
+    /* PHASE 2 (0800:119F-1408): mech slots 0..3 then 12..15. */
+    for (grp = 0; grp < 2; grp++) {
+        int group = grp ? 0x0C : 0;
+        for (k = 0; k < 4; k++) {
+            int slot = group + k;
+            BattleUnit *u = &b->units[slot];
+            u16 X = (u16)u->x;
+            u16 Y, relx, rely, rx, ry, off, cell, mask;
+            int sx, sy, rej = 0;
+            u8 prop, res = 0;
+            if (X == 0xFFFFu)
+                continue; /* dead/empty: retain 4554/45CE/3750/32AE */
+            Y = (u16)u->y;
+            relx = (u16)(X - cursor_x + 0x1Au);
+            rely = (u16)(Y - cursor_y + 0x0Cu);
+            sx = battle_present_s16(relx);
+            sy = battle_present_s16(rely);
+            /* Top-byte-equality windows: relX 0x0B..0x27, relY 0..0x1A. */
+            if ((X & 0xFF00u) == (cursor_x & 0xFF00u) &&
+                (sx < 0x0B || sx > 0x27))
+                rej = 1;
+            if ((Y & 0xFF00u) == (cursor_y & 0xFF00u) &&
+                (sy < 0 || sy > 0x1A))
+                rej = 1;
+            /* 0800:1258 clears 4554/45CE before the range checks (alive
+             * slots only; dead slots skipped above retain stale values). */
+            b->mech_y_parity[slot] = 0;
+            b->mech_row_above[slot] = 0;
+            /* Broad signed windows: relX [-0x75,0xA7],
+             * relY [-0xF80,0xF9A]. */
+            if (sx < -0x75 || sx > 0xA7 ||
+                sy < -0x0F80 || sy > 0x0F9A)
+                continue;
+            if (rej)
+                continue;
+            b->visible[slot] = 1;
+            rx = (u16)(relx & 0x7Fu);
+            ry = (u16)(rely & 0x7Fu);
+            off = (u16)(((u32)(ry >> 1)) * 0x18u);
+            if ((ry & 1u) && (cursor_y & 1u))
+                off = (u16)(off + 0x18u);
+            mask = 1;
+            if (((ry ^ cursor_y) & 1u) != 0) {
+                mask = 4;
+                b->mech_y_parity[slot] = 1;
+            }
+            off = (u16)(off + battle_present_t364_at(rx));
+            if (cursor_x & 1u)
+                off = (u16)(off + battle_present_t39e_at(rx));
+            cell = (u16)(b->map.base + off);
+            b->mech_row_above[slot] =
+                battle_present_map_byte(b, (u32)cell + 0x795u);
+            prop = battle_present_map_byte(b, (u32)cell + 0x7ADu);
+            u->heat_range = prop;
+            if (b->d346 == 0 && prop < 0xF6u &&
+                ((u16)prop & mask) != 0) {
+                u8 cls = (u8)(prop & 0xF0u);
+                if (cls < 0x30u) {
+                    res = 8;
+                    if ((cls == 0x20u || cls == 0x00u) &&
+                        (prop & 0x0Fu) == 0x0Fu)
+                        res = 0x10;
+                }
+            }
+            u->heat_vis = res;
+        }
+    }
+}
+
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty)
 {
     static const s16 dx_tab[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
@@ -6356,6 +6561,190 @@ static int battle_selftest_v31_post_round_rout(void)
     return 0;
 }
 
+static void battle_selftest_v32_cell(BattleState *b, u16 cell,
+                                     u8 above, u8 prop)
+{
+    if ((u32)cell + 0x795u < BATTLE_MAP_RAW_MAX)
+        b->map.raw[(u32)cell + 0x795u] = above;
+    if ((u32)cell + 0x7ADu < BATTLE_MAP_RAW_MAX)
+        b->map.raw[(u32)cell + 0x7ADu] = prop;
+}
+
+static int battle_selftest_v32_present_0e4b(void)
+{
+    BattleState b;
+    int i;
+    /* 1) Live-like mech parity/table vector (cursor centered slot0):
+     * slot0 rx=0x1A ry=0x0C -> off 0x96 (cell 0x7F+0x96=0x115),
+     * slot1 rx=0x20 ry=0x17 -> 4554=1/mask4, off 0x111 (cell 0x190). */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    b.map.base = 0x7F;
+    battle_selftest_v32_cell(&b, 0x115, 0x46, 0x42);
+    battle_selftest_v32_cell(&b, 0x190, 0x42, 0x2C);
+    b.units[0].x = 0x020A; b.units[0].y = 0xC036;
+    b.units[1].x = 0x0210; b.units[1].y = 0xC041;
+    /* dead slot2 retains stale; live offscreen slot13 clears 4554/45CE
+     * but retains 3750/32AE (0800:1258 clear precedes range rejection). */
+    b.units[2].heat_vis = 0xAA; b.units[2].heat_range = 0xBB;
+    b.mech_row_above[2] = 0xCC; b.mech_y_parity[2] = 1;
+    b.visible[2] = 1;
+    b.units[13].x = 0x0240; b.units[13].y = 0xC036;
+    b.units[13].heat_vis = 0xAC; b.units[13].heat_range = 0xBD;
+    b.mech_row_above[13] = 0xCE; b.mech_y_parity[13] = 1;
+    b.visible[13] = 1;
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        u8 want = (i == 0 || i == 1) ? 1 : 0;
+        if (b.visible[i] != want)
+            return bbad("v32 42F6 visible clear/set");
+    }
+    if (b.units[0].heat_vis != 0 || b.units[0].heat_range != 0x42 ||
+        b.mech_row_above[0] != 0x46 || b.mech_y_parity[0] != 0)
+        return bbad("v32 mech slot0 table/parity/prop");
+    if (b.units[1].heat_vis != 8 || b.units[1].heat_range != 0x2C ||
+        b.mech_row_above[1] != 0x42 || b.mech_y_parity[1] != 1)
+        return bbad("v32 mech slot1 4554/mask4/32AE=8");
+    if (b.units[2].heat_vis != 0xAA || b.units[2].heat_range != 0xBB ||
+        b.mech_row_above[2] != 0xCC || b.mech_y_parity[2] != 1)
+        return bbad("v32 dead slot stale retain");
+    if (b.units[13].heat_vis != 0xAC ||
+        b.units[13].heat_range != 0xBD ||
+        b.mech_row_above[13] != 0 || b.mech_y_parity[13] != 0)
+        return bbad("v32 offscreen mech clear 45CE/4554 retain 3750/32AE");
+
+    /* 2) Infantry (cursor 0x0215/0xC037 odd): four mask-table entries,
+     * parity cell adds (+1 d&cx, +0x18 ry&cy), classes 0x00/0x10/0x20. */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    b.map.base = 0x100;
+    battle_selftest_v32_cell(&b, 0x119, 0x00, 0x11); /* slot4 off 0x19 */
+    battle_selftest_v32_cell(&b, 0x132, 0x00, 0x1C); /* slot5 off 0x32 */
+    battle_selftest_v32_cell(&b, 0x14A, 0x1C, 0x03); /* slot6 off 0x4A; above=slot5 prop */
+    battle_selftest_v32_cell(&b, 0x14B, 0x00, 0x2A); /* slot7 off 0x4B */
+    b.units[4].x = 0x020A; b.units[4].y = 0xC02D;
+    b.units[5].x = 0x020B; b.units[5].y = 0xC02F;
+    b.units[6].x = 0x020C; b.units[6].y = 0xC030;
+    b.units[7].x = 0x020D; b.units[7].y = 0xC030;
+    b.units[9].heat_vis = 0x55; b.units[9].heat_range = 0x66;
+    b.visible[9] = 1; /* dead */
+    b.units[10].x = 0x0230; b.units[10].y = 0xC036;
+    b.units[10].heat_vis = 0x77; b.units[10].heat_range = 0x88;
+    b.visible[10] = 1; /* alive but relX 0x35 > 0x27 -> rejected */
+    battle_present_0e4b(&b, 0x0215, 0xC037);
+    if (b.visible[4] != 1 || b.visible[5] != 1 ||
+        b.visible[6] != 1 || b.visible[7] != 1)
+        return bbad("v32 infantry visible");
+    if (b.units[4].heat_vis != 0 || b.units[4].heat_range != 0x11)
+        return bbad("v32 infantry mask6 fail -> 0");
+    if (b.units[5].heat_vis != 2 || b.units[5].heat_range != 0x1C)
+        return bbad("v32 infantry maskC class10 -> 2");
+    if (b.units[6].heat_vis != 2 || b.units[6].heat_range != 0x03)
+        return bbad("v32 infantry mask3 class00 -> 2");
+    if (b.units[7].heat_vis != 4 || b.units[7].heat_range != 0x2A)
+        return bbad("v32 infantry mask9 class20 -> 4");
+    if (b.visible[9] != 0 || b.units[9].heat_vis != 0x55 ||
+        b.units[9].heat_range != 0x66)
+        return bbad("v32 infantry dead stale retain");
+    if (b.visible[10] != 0 || b.units[10].heat_vis != 0x77 ||
+        b.units[10].heat_range != 0x88)
+        return bbad("v32 infantry offscreen stale retain");
+
+    /* 3) Mech 32AE classes (0x10, 8, 0), D346 gate. */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    b.map.base = 0x7F;
+    battle_selftest_v32_cell(&b, 0x115, 0x11, 0x0F);
+    battle_selftest_v32_cell(&b, 0x190, 0x22, 0x2F);
+    b.units[0].x = 0x020A; b.units[0].y = 0xC036;
+    b.units[1].x = 0x0210; b.units[1].y = 0xC041;
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.units[0].heat_vis != 0x10 || b.units[1].heat_vis != 0x10 ||
+        b.units[0].heat_range != 0x0F ||
+        b.units[1].heat_range != 0x2F ||
+        b.mech_row_above[0] != 0x11 || b.mech_row_above[1] != 0x22 ||
+        b.mech_y_parity[0] != 0 || b.mech_y_parity[1] != 1)
+        return bbad("v32 mech class00/20 lowF -> 0x10");
+    battle_selftest_v32_cell(&b, 0x115, 0x33, 0x1D);
+    battle_selftest_v32_cell(&b, 0x190, 0x44, 0x1C);
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.units[0].heat_vis != 8 || b.units[1].heat_vis != 8 ||
+        b.units[0].heat_range != 0x1D ||
+        b.units[1].heat_range != 0x1C ||
+        b.mech_row_above[0] != 0x33 || b.mech_row_above[1] != 0x44)
+        return bbad("v32 mech class10 -> 8");
+    battle_selftest_v32_cell(&b, 0x115, 0x55, 0xF5);
+    battle_selftest_v32_cell(&b, 0x190, 0x66, 0x34);
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.units[0].heat_vis != 0 || b.units[1].heat_vis != 0 ||
+        b.units[0].heat_range != 0xF5 ||
+        b.units[1].heat_range != 0x34 ||
+        b.mech_row_above[0] != 0x55 || b.mech_row_above[1] != 0x66)
+        return bbad("v32 mech class>=30/prop boundary -> 0");
+    b.d346 = 1;
+    battle_selftest_v32_cell(&b, 0x115, 0x77, 0x0F);
+    battle_selftest_v32_cell(&b, 0x190, 0x88, 0x2F);
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.units[0].heat_vis != 0 || b.units[1].heat_vis != 0 ||
+        b.units[0].heat_range != 0x0F ||
+        b.units[1].heat_range != 0x2F ||
+        b.mech_row_above[0] != 0x77 || b.mech_row_above[1] != 0x88 ||
+        b.visible[0] != 1 || b.visible[1] != 1)
+        return bbad("v32 D346 gate forces 32AE=0");
+
+    /* 4) Broad cross-block lower edge: relX -0x75 accepted (rx=0x0B),
+     * -0x76 rejected; rejected live mech still clears 4554/45CE. */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    b.map.base = 0x7F;
+    battle_selftest_v32_cell(&b, 0x10F, 0x5A, 0x0F);
+    b.units[12].x = 0x017B; b.units[12].y = 0xC036;
+    b.units[13].x = 0x017A; b.units[13].y = 0xC036;
+    b.units[13].heat_vis = 0xD1; b.units[13].heat_range = 0xD2;
+    b.mech_row_above[13] = 0xD3; b.mech_y_parity[13] = 1;
+    b.visible[13] = 1;
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.visible[12] != 1 || b.units[12].heat_vis != 0x10 ||
+        b.units[12].heat_range != 0x0F ||
+        b.mech_row_above[12] != 0x5A || b.mech_y_parity[12] != 0)
+        return bbad("v32 broad relX -0x75 rx=0x0B accepted");
+    if (b.visible[13] != 0 || b.units[13].heat_vis != 0xD1 ||
+        b.units[13].heat_range != 0xD2 ||
+        b.mech_row_above[13] != 0 || b.mech_y_parity[13] != 0)
+        return bbad("v32 broad relX -0x76 rejected + clear");
+
+    /* 5) Map bounds/fallback guards and rx table guard. */
+    battle_init(&b);
+    b.map.raw_len = 0;
+    b.map.len = BATTLE_MAP_MAX;
+    b.map.base = 0x7F;
+    b.map.props[0x115 - 0x18] = 0x46;
+    b.map.props[0x115] = 0x42;
+    b.units[0].x = 0x020A; b.units[0].y = 0xC036;
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.visible[0] != 1 || b.mech_row_above[0] != 0x46 ||
+        b.units[0].heat_range != 0x42 || b.units[0].heat_vis != 0)
+        return bbad("v32 props-window fallback");
+    b.map.len = 0;
+    battle_present_0e4b(&b, 0x020A, 0xC036);
+    if (b.visible[0] != 1 || b.mech_row_above[0] != 0xFF ||
+        b.units[0].heat_range != 0xFF || b.units[0].heat_vis != 0)
+        return bbad("v32 map out-of-range guard 0xFF");
+    /* Malformed packed cursor low-bit7 can make accepted rx=0x08 outside
+     * table range 0x0B..0x27; guarded table word returns 0 (offset 0x90). */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    b.map.base = 0x7F;
+    battle_selftest_v32_cell(&b, 0x10F, 0x6B, 0x0F);
+    b.units[0].x = 0x0100; b.units[0].y = 0xC036;
+    battle_present_0e4b(&b, 0x0092, 0xC037);
+    if (b.visible[0] != 1 || b.mech_row_above[0] != 0x6B ||
+        b.units[0].heat_range != 0x0F || b.units[0].heat_vis != 0x10 ||
+        b.mech_y_parity[0] != 0)
+        return bbad("v32 RX table bounds guard");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -6427,6 +6816,8 @@ int selftest_battle(void)
     if (battle_selftest_v30_live_row_skill())
         return 1;
     if (battle_selftest_v31_post_round_rout())
+        return 1;
+    if (battle_selftest_v32_present_0e4b())
         return 1;
     if (battle_selftest_perturb())
         return 1;
