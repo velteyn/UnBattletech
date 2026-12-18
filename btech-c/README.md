@@ -22,9 +22,14 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       in the original); pinned by `--selftest` (branch/args,
       SI=0xA17F/DI=0x1F74/DX=0 finals, 21600/5400-byte geometry, no strays).
 - [x] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).
-      `src/bld.h/.c` library only (loader decrypt, absolute-`_ip` fetch/dispatch,
-      all 28 opcode bodies; no loop wiring); pinned by `--selftest`
-      (26-script replay, HALT/hook/jump-table/structure verification).
+      `src/bld.h/.c` (loader decrypt, absolute-`_ip` fetch/dispatch, all 28
+      opcode bodies) + **resumable replay** (`bld_run_yield`/`bld_resume`,
+      `BldState.ip`, yields at F2/FB/FC/F5/FF text flushes and F6/F9 input
+      callbacks; one-shot `bld_run` unchanged); pinned by `--selftest`
+      (26-script replay, resumable BARRACKS/FROB equivalence, perturbation).
+      `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
+      one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
+      is a no-op — real loader/rendering/menu-input/F5 dispatcher still open.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,

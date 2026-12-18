@@ -116,6 +116,22 @@ shipped save files are **3913 bytes = 0x0F49** (byte-checked; not 4096). `GAME5`
 broken — not evidence. C has no save code yet; save↔live-DS mapping and writer/reader sites
 remain open (backlog work order = offline inventory + targeted live save/load radiff2).
 
+**Session 2026-12-18 (Wave2 A: resumable BLD interpreter + harness-staged phase_bld; commit b7077d4):**
+`BldState` gains `ip`, resume/yield fields; new `BLD_YIELD_TEXT`/`BLD_YIELD_INPUT`
+and `bld_run_yield`/`bld_resume`. Yields occur at text flushes (`F2/FB/FC/F5/FF`,
+yield slice appended to `text` incl. `\n`) and at `F6/F9` before callback
+consumption (callback runs on next resume); `FF` yields final slice then next
+resume returns `BLD_HALT_FF`. One-shot `bld_run` signature/behavior and all
+26-file replay pins unchanged. `phase_bld()` now advances a harness-staged
+decrypted session one yield per frame (`loop_stage_bld`/`loop_bld_state`;
+default no-op, no loader/renderer/input/F5 dispatcher invented). Selftests:
+BARRACKS resumed text/trace == one-shot (FNV `0x64233b9a`/`0xbed6fbc6`,
+`HALT_FF`, caps 100000/4096); FROB menu=1/No resumed trace `0xedaf2107`
+`HALT_LOOP` (callbacks deferred once; note `0x1ae3e501` is the menu=0/Yes
+default-walk pin, not menu=1/No); INSTRUCT perturbation diverges. Gates green
+(clean make, selftest 10 OK, combat_diff 209/209, ai_diff 0 known-open,
+FIXTURE OK).
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))
