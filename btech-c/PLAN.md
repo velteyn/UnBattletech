@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`): clean `make`, `--selftest` 11 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`): clean `make`, `--selftest` 12 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -106,9 +106,12 @@ live runs where stateful, corpus records always):
   landed (4179684; selftest 11 OK); render event bridge landed (`f6810ec`):
   `BldEvent`/`BldEventSink`, embedded static descriptor table `0x2B9B0`/`0x368`
   + `TextWindowTable`/`text_window_select`, loop bridge driving window/cursor/
-  03F5 (BARRACKS opening in id6 before F9 yield). Still open: FA 9-patch pixels
-  (0004/01E7/0AE5/275C), WAIT/F5/sound/FF bodies, F6/F9 interactive input
-  callbacks, shared RNG bridge. Unlocks scripted everything (menus, shops, story).
+  03F5 (BARRACKS opening in id6 before F9 yield). Interactive input bridge landed
+  (`198262e`): `1E56:0B5E` highlight menu + `0800:1A13` Yes/No prompt via
+  `text_menu_*`/`text_yesno_*`, `0D1D` normalization, staged key queue/interactive
+  pause APIs in loop (legacy OFF keeps pins). Still open: FA 9-patch pixels
+  (0004/01E7/0AE5/275C), F5 `1CD3:0004` body, E4 sound, FF outer dispatch, F2 tick
+  timing/FB pause nuance, shared RNG bridge. Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.

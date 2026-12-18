@@ -215,8 +215,8 @@ FIXTURE OK).
   slices, preserve text/trace FNV pins `0x64233b9a`/`0xbed6fbc6`).
 - **Resolved 2026-12-18:** real loader (`bld_load_raw`), ED unit array, F9 explicit bounds,
   OOB slack investigation (no implicit slack); loop renderer event bridge (`f6810ec`); tools/bld
-  converter (`ba707ec`). **Still open:** F6/F9 menu/input bridge; F5 dispatcher body; shared RNG
-  bridge; FA 9-patch frame pixels.
+  converter (`ba707ec`); interactive menus/Yes-No/wait bridge (`198262e`). **Still open:**
+  F5 dispatcher body; shared RNG bridge; FA 9-patch frame pixels; F2 tick timing/FB ip nuance.
 - **Gates:** clean make 0 warnings, `--selftest` 11 OK, combat_diff 209/209, ai_diff OK,
   FIXTURE OK.
 
@@ -312,6 +312,32 @@ FIXTURE OK).
   (file `0x2B9B0`, len `0x368`) pinned. **Still open:** FA 9-patch frame pixels
   (0004/01E7/0AE5/275C), WAIT timing/key-read, F5 `1CD3:0004` body, E4 sound driver, FF outer
   `1CD3:0004(0x0E)`, F6/F9 menu/YesNo input callbacks. Docs/wiki synced.
+
+**Session 2026-12-18 (BLD interactive menu/Yes-No/wait input bridge; commit 198262e):**
+- **Implemented (`d424fc4` cherry-pick `198262e`):** `1E56:0B5E` highlight menu engine
+  (`text_menu_read/draw_bar/begin/step/run`): menu records at `0x90+id*16` (+2 Yoff, +4 width,
+  +6 rows, +8 selection, +C colour), `207F:2B87` adapter-2 XOR highlight bar in chunky `g_fb`
+  (pixel ^= colour&0x0F over exact cell rectangle; adapter 0/1/3 branches not separate), Up/Down
+  wraparound XOR old/new bars, Enter/Space confirm, ESC/other ignored; `1E56:0D1D` normalizer
+  (`text_key_normalize`, `text_key_canonical`). `0800:1A13` Yes/No engine (`text_yesno_*`) with
+  verified prompt strings from EXE DS:0x3EE/file `0x3A59E` (default Yes) and DS:0x3FE/file
+  `0x3A5AE` (default No), length-bounded `text_03f5_len` for embedded 0x00 fg/bg operands,
+  Y/y/N/n/Left/Right/Enter/Space semantics, fg save/restore. `BldState.yield_input_arg` captures
+  F9 menu id / F6 arg at resumable yields.
+- **Loop staging:** `loop_bld_set_interactive`, `loop_bld_input_push/keys/clear/pending`, audit
+  pause/menu/yesno/event APIs; default interactive OFF preserves legacy auto-resume F9=0/F6=Yes
+  and all 26 FNV pins; interactive mode pauses at BLD_YIELD_INPUT until keys confirm then resumes
+  with chosen menu index/answer (callbacks wired in loop). F2/FB WAIT audited; FB consumes queued
+  key immediately or pauses one phase then consumes late key or auto-acks empty (documented
+  headless simplification; F2 0x32 tick timing audit only). New `selftest_bld_input()` group
+  covers menu fields/static menu1 rows8/colour0E, bar XOR/custom record, wrap, prompt pixels/keys,
+  synthetic F9/F6/F2/FB, BARRACKS interactive Down->Enter -> target 0x0094 completion + no-key
+  pause + legacy FNV pin equality.
+- **Gates:** clean make 0 warnings, `--selftest` 12 OK groups, combat_diff 209/209, ai_diff OK,
+  full_loop strict OK (10 negative controls), FIXTURE OK, verify_bld_tools OK. Remaining opens:
+  FA 9-patch frame pixels (`0004/01E7/0AE5/275C`), F2 tick timing/FB pause-before-ip limitation,
+  F5 `1CD3:0004` body, E4 sound driver, FF outer `1CD3:0004(0x0E)`.
+- Docs/wiki/memory synced.
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 

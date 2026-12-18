@@ -865,6 +865,8 @@ id6 `(14,1,25×23)`; id2 is not the default.
   `F9`/`0B5E` uses menu record `+0xC` colour (menu1 `0x0E`). C implements the
   static descriptor table bytes (file `0x2B9B0`, len `0x368`) in `font.c` and a
   `loop.c` event bridge for select/clear/cursor/inline-03F5; frame pixels remain open.
+  C interactive input (`198262e`) implements `0B5E` menu highlight/keys and
+  `0800:1A13` Yes/No with staged keys via `loop_bld_*` APIs (default legacy auto mode off).
 - **`1E56:0388`** — window clear/fill with background `[56E0]:377E` via `1F3D:01FB` from
   `(leftX*8,topY*8)` to `((leftX+width)*8−1,(topY+height)*8−1)`, then zeroes text cursor
   `[56E2]:3748` and `[56E4]:374E`.
