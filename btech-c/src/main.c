@@ -1545,33 +1545,28 @@ static int render_text_file(const char *str, const char *outpath)
 /* --- Ring 4a BLD interpreter core (library only, headless replay) ---
  * HARNESS (not ported behavior). Replays all 26 shipped BLD scripts from
  * _ip=0 with default staged inputs (menu index 0, Yes/No default Yes) and a
- * 100k step cap. Expectations pin the verified default walk per file:
- *   HALT_FF (18) — normal STOP; HALT_LOOP (5) — revisited an F9/F6 prompt
- *     with an identical snapshot (the original waits for input; open exit);
- *   ERR_OOB (3) — a scripted absolute jump lands past the harness image
- *     end (len - BLD_BASE). Original fn0FDC_01C0 has NO bounds check (full
- *     16-bit offsets inside 3092:00A0); its fixed 0x2328 decrypt-window
- *     tail past the loaded payload is stale memory, not verified zero
- *     slack, so these remain explicit harness OOB pins (see boundary
- *     tests below).
+ * 100k step cap. Files are staged through bld_load_raw: raw[0..1] is the
+ * 2-byte LE payload length (== filesize-2 for all 26), raw[2..2+plen] is
+ * copied/decrypted at staged offset BLD_BASE=0xA0, so bytecode _ip=0 is
+ * raw file offset 2 (original 3092:00A0 base), NOT raw offset 0xA0.
+ * Expectations pin the corrected default walk per file:
+ *   HALT_FF (20) — normal STOP; HALT_LOOP (6: CITADEL, COMSTAR, HOSPITAL,
+ *     LOUNGE, MAYOR, REPAIR) — revisited an F9/F6 prompt with an identical
+ *     snapshot (original waits for input; open exit). No ERR_OOB pins remain
+ *     after the loader fix (the three old OOB pins were raw-0xA0 artifacts);
+ *     explicit harness OOB boundaries are still covered by synthetic tests.
  * FNV(text) runs over flushed segments joined by '\n'; FNV(trace) over the
- * raw trace bytes. Derived from this C replay, cross-checked against the
- * independent reference json files game-domain op annotations (F5 case
- * numbers, F9/F8/F3 targets — the JSON decoded TEXT is not a reference: it
- * drops raw capitals and breaks runs on 0x6B) plus full hand-verification
- * of the INSTRUCT (father's note: "yellow code", "Love, Dad",
- * "Star League cache") and FROB (shop: "Holodisk", "Terrain Mappers",
- * "7000 C-bill", "gabbing") traces, which now read as clean English
- * matching the live screenshots. Which-opcodes-executed notes below come from the default-walk
- * traces (stage-variable branches not listed stay Reko-verbatim but
- * unexercised: E8/E7/EB/EC never fire on any default walk; EE/E9/F3 fire
- * only off-default; the single FA fires in ENDMECH).
- * Hand-verified vs JSON ops + clean-English content: INSTRUCT + FROB (see
- * report). COMSTAR opens with "mmunication equipment" — the first two
- * bytes decode to 'm','m' under every byte-wise map (unmappable to "co"):
- * a game-data quirk, reproduced faithfully, never "fixed". */
-static u8 bld_filebuf[32768];
-static u8 bld_copybuf[32768];
+ * raw trace bytes. The old pins produced by decrypting raw offset 0xA0 (and
+ * thus starting every script at payload offset 0x9E, mid-sentence) are
+ * obsolete; corrected streams start FE 06 FD FA 00 FC... and expose the F3
+ * table-base bug fixed in bld.c (Reko 0FDC:0311: base is op+2, not op+1).
+ * INSTRUCT and FROB read as clean English matching the live screenshots;
+ * COMSTAR now opens "You are standing in the entry hall..." (the old
+ * mid-stream "mmunication equipment" quirk was the wrong base). */
+static u8 bld_filebuf[32768];   /* raw on-disk file */
+static u8 bld_copybuf[32768];   /* raw perturbed copy */
+static u8 bld_imgbuf[32768];    /* staged image (payload at BLD_BASE) */
+static u8 bld_copyimg[32768];   /* staged perturbed image */
 static BldState bld_st;
 
 static const char *bld_stname(BldStatus s)
@@ -1638,6 +1633,21 @@ static int bld_answer_no_count(void *ctx)
     BldCbCounts *c = (BldCbCounts *)ctx;
     c->yesno_calls++;
     return 0;
+}
+
+static int bld_menu_0_count(void *ctx, u8 menu_id)
+{
+    BldCbCounts *c = (BldCbCounts *)ctx;
+    (void)menu_id;
+    c->menu_calls++;
+    return 0;
+}
+
+static int bld_answer_yes_count(void *ctx)
+{
+    BldCbCounts *c = (BldCbCounts *)ctx;
+    c->yesno_calls++;
+    return 1;
 }
 
 static BldState bld_res_st;
@@ -1725,66 +1735,119 @@ static int selftest_bld(void)
         u32 text_fnv;
         u32 trace_fnv;
     } FILES[26] = {
-        /* ARENA: F6 Yes->027B, F5 1D, F7 0x10 not-taken, EF 250 skip, FF. */
-        { "ARENA", BLD_HALT_FF, 0x7c64f92bu, 0xec2ad894u },
-        /* ARMOR: F9 menu 0C->00EF, 2x F5 0A, F7 0x0A not-taken, FF. */
-        { "ARMOR", BLD_HALT_FF, 0x4026c8adu, 0xe54f8102u },
-        /* BARRACK2: F5 0E, F7 0x0E not-taken, FF. */
-        { "BARRACK2", BLD_HALT_FF, 0x2b517355u, 0xee4106f6u },
-        /* BARRACKS: linear text + F2/FB/FD/FC/FF only. */
-        { "BARRACKS", BLD_HALT_FF, 0x64233b9au, 0xbed6fbc6u },
-        /* CITADEL: F9 menu 08->00EA cycles (F9/F8/F7 0x00 not-taken): LOOP. */
-        { "CITADEL", BLD_HALT_LOOP, 0x11e35beeu, 0x1c50c7b9u },
-        /* CLOTHES: F5 0A, F9 menu 1D->0161, FF. */
-        { "CLOTHES", BLD_HALT_FF, 0x713dc679u, 0x060f5882u },
-        /* COMSTAR: F9 0A->01B6, F5 06, F9 0B->034A, F9 07->0380 cycles: LOOP. */
-        { "COMSTAR", BLD_HALT_LOOP, 0x62881b4bu, 0xdc1dd220u },
-        /* ENDMECH: F5 2D, FA sprite 00 (only FA on any default walk), FF. */
-        { "ENDMECH", BLD_HALT_FF, 0x08078dabu, 0x23adb8ccu },
-        /* ENTRANCE: F7 0x36 not-taken, FF. */
-        { "ENTRANCE", BLD_HALT_FF, 0x518cc841u, 0x58364cbau },
-        /* FINDIT: linear text + F2/FB/FD/FC/FF only. */
-        { "FINDIT", BLD_HALT_FF, 0x8f7ebf43u, 0x573c9166u },
-        /* FROB: F9 menu 24->[02BB] single-entry table, F6 Yes->0695, FF. */
-        { "FROB", BLD_HALT_FF, 0x6303edeeu, 0x1ae3e501u },
-        /* GARAGE: F6 Yes->01CE, F5 2E, FF. */
-        { "GARAGE", BLD_HALT_FF, 0x3a54ecfdu, 0x65e32beau },
-        /* HOSPITAL: ED 06/03 not-taken (zeroed-unit default), F9 1B cycles. */
-        { "HOSPITAL", BLD_HALT_LOOP, 0x6541f1e3u, 0x4fdf661cu },
-        /* HUT: ED 05/04 not-taken, 24 TEXT segs, FF. */
-        { "HUT", BLD_HALT_FF, 0x77a0439bu, 0x98f18205u },
-        /* INSTRUCT: linear (F2/FB/FD/FC x2 + FF). Hand-verified vs JSON. */
-        { "INSTRUCT", BLD_HALT_FF, 0x6ed38f4cu, 0xec7dd2b4u },
-        /* JAIL: F5 24 + F5 25, FF. */
-        { "JAIL", BLD_HALT_FF, 0xda5fc31au, 0x0d70662du },
-        /* LOUNGE: F9 menu 18->00B6, then F8 ->071C past harness end (target
-         * is within the original file payload, file[2+071C]=F2 FB FF): OOB. */
-        { "LOUNGE", BLD_ERR_OOB, 0x0650d58au, 0x2204b471u },
-        /* MAYOR: F5 0E, F7 0x0E not-taken, F9 menu 20->0302 cycles: LOOP. */
-        { "MAYOR", BLD_HALT_LOOP, 0xc198d87au, 0xb8e5ed78u },
-        /* PARTY: F7 0x1E not-taken, FF. */
-        { "PARTY", BLD_HALT_FF, 0x326c6672u, 0xff061517u },
-        /* REPAIR: F9 menu 15->0C1A, F6 Yes->0D33, F8 ->0000 restarts: LOOP. */
-        { "REPAIR", BLD_HALT_LOOP, 0xf687c1a1u, 0x509df3b9u },
-        /* THEATER: linear text + F2/FB/FF (F5 2A off-default). */
-        { "THEATER", BLD_HALT_FF, 0x68a61ff7u, 0x099f6820u },
-        /* TRAINING: F8 ->1BE6, 20 bytes past harness end (in original
-         * payload file[2+1BE6]=F4 0D 00 ...): OOB. */
-        { "TRAINING", BLD_ERR_OOB, 0xd10e8fdbu, 0x37d4d2ccu },
-        /* VIEWDISK: 39 TEXT segs, FF. */
-        { "VIEWDISK", BLD_HALT_FF, 0xfeff1165u, 0x92797109u },
-        /* WEAPON: F9 1E->00E8, F5 0A, F9 0F->[16D5,...] past harness end
-         * (original payload file[2+16D5]=FF): OOB. */
-        { "WEAPON", BLD_ERR_OOB, 0xd1a0a0ecu, 0x2d41ca65u },
-        /* WEAPON2: F9 menu 1E->01CB, F6 Yes->05DC, FF. */
-        { "WEAPON2", BLD_HALT_FF, 0xf0eb57e2u, 0x543dc281u },
-        /* WINSCENE: 4x EA pairs (cond 0B..0E/act 01), F7 0x3F not-taken, FF.
-         * EA consumes 2 operand bytes (Reko/Godot); the converter's 3-byte
-         * EA parse is stale (its "align" byte is the next FE opcode). */
-        { "WINSCENE", BLD_HALT_FF, 0x468cdc87u, 0x1812e166u },
+        /* ARENA: opening text, F7 27 skip, F6 Yes->027B, F5 1D, F7 10 skip, FF. */
+        { "ARENA", BLD_HALT_FF, 0x2d7a387cu, 0x94d346c3u },
+        /* ARMOR: F9 0C->00EF, F8/F2/FB/F5 0A, FF. */
+        { "ARMOR", BLD_HALT_FF, 0xdb8bd432u, 0xa4701ec1u },
+        /* BARRACK2: F5 0E, F7 0E not-taken, F2/FB/FF. */
+        { "BARRACK2", BLD_HALT_FF, 0x32a3ea17u, 0x46e50e22u },
+        /* BARRACKS: opening text + F9 13->0BA9, FF. */
+        { "BARRACKS", BLD_HALT_FF, 0x2889ccb5u, 0xcd7c09dfu },
+        /* CITADEL: F9 08->00EA, F3 06->00F3, F8/F7 cycle: LOOP. */
+        { "CITADEL", BLD_HALT_LOOP, 0x54ffc9ccu, 0x5856f910u },
+        /* CLOTHES: F7 skips, F9 1D->0161, EF 35 skip, FF. */
+        { "CLOTHES", BLD_HALT_FF, 0xbe1a58b2u, 0xe0776751u },
+        /* COMSTAR: opening text, F9 0A->01B6, F5 06, F9 cycle: LOOP. */
+        { "COMSTAR", BLD_HALT_LOOP, 0x57626806u, 0x7245ccb7u },
+        /* ENDMECH: F4 3F=1, F2/FB, F5 2D, F8/FD/FC, FF. */
+        { "ENDMECH", BLD_HALT_FF, 0x7dd0ecadu, 0x797d21f0u },
+        /* ENTRANCE: F7 0x32 not-taken, F2/FB/FF. */
+        { "ENTRANCE", BLD_HALT_FF, 0x40ee3a3cu, 0xe87e9cdbu },
+        /* FINDIT: linear text (FC/F2/FB) + FF. */
+        { "FINDIT", BLD_HALT_FF, 0x7aa25a12u, 0xf9ea3205u },
+        /* FROB: opening, F9 23->0091, F9 24->02BB, F5 0E, F6 Yes->0695, FF. */
+        { "FROB", BLD_HALT_FF, 0xafc1a855u, 0xcff28149u },
+        /* GARAGE: F7 skips, F8->02C6, F5 11, F4 18=01, FF. */
+        { "GARAGE", BLD_HALT_FF, 0xb0a2f233u, 0x1a8c76d1u },
+        /* HOSPITAL: opening, F5 0A, ED 06/01 not-taken, F9 cycle: LOOP. */
+        { "HOSPITAL", BLD_HALT_LOOP, 0x4e42b342u, 0x6b6b4231u },
+        /* HUT: opening, linear quiz text, ED gates not-taken, FF. */
+        { "HUT", BLD_HALT_FF, 0xa51e2b55u, 0x6dd5de71u },
+        /* INSTRUCT: opening note text (F2/FB/FD/FC) + FF. */
+        { "INSTRUCT", BLD_HALT_FF, 0x51a4cdadu, 0xc1851ec3u },
+        /* JAIL: F5 0E, F7 skips, F8/F2/FB, FF. */
+        { "JAIL", BLD_HALT_FF, 0xa8207a41u, 0x25c58eb9u },
+        /* LOUNGE: opening, F9 18->00B6, F5 0C, F8 ->0000 restarts: LOOP. */
+        { "LOUNGE", BLD_HALT_LOOP, 0x8c7eac07u, 0x2280d1f3u },
+        /* MAYOR: F7 skip, F4 2B=1, F5 0E, F8->0106, loop: LOOP. */
+        { "MAYOR", BLD_HALT_LOOP, 0x0d3fda9fu, 0xaff00497u },
+        /* PARTY: F5 0E, F7 skips, F2/FB/F7 1E, FF. */
+        { "PARTY", BLD_HALT_FF, 0x321c8769u, 0x898954b7u },
+        /* REPAIR: opening, F9 15->0C1A, F5 0E/10, F7 cycle: LOOP. */
+        { "REPAIR", BLD_HALT_LOOP, 0x88af1062u, 0xa4fce89au },
+        /* THEATER: F6 Yes->0085, EF 5 skip, F2/FB/FF. */
+        { "THEATER", BLD_HALT_FF, 0x54fb0ebau, 0x279f704au },
+        /* TRAINING: opening, F7/F8->012B, F3 00->015C, F8->01B1, FF. */
+        { "TRAINING", BLD_HALT_FF, 0xec9bc5abu, 0x3a8baee2u },
+        /* VIEWDISK: linear damaged-disk text (FC/F2/FB) + FF. */
+        { "VIEWDISK", BLD_HALT_FF, 0xfe1d6b7du, 0x8e8fa39eu },
+        /* WEAPON: opening, F9 1E->00E8, F5 0A, F9 0F->16D5 FF, FF. */
+        { "WEAPON", BLD_HALT_FF, 0x18ff79adu, 0xf860e723u },
+        /* WEAPON2: F9 1E->01CB, F2/FB/E4 chars, FF. */
+        { "WEAPON2", BLD_HALT_FF, 0xc1620ea1u, 0x27c9c732u },
+        /* WINSCENE: EA pairs, F2/FB/FD/FC, FF. */
+        { "WINSCENE", BLD_HALT_FF, 0xb91fcbe6u, 0x8bf73253u },
     };
     int i;
-    size_t n;
+    size_t n, staged;
+
+    /* Loader API synthetic checks (run even when original/bld is absent).
+     * Verified raw bytes: raw[2..7] = ee c6 eb ea c0 ec decrypt to the
+     * canonical payload prologue FE 06 FD FA 00 FC; prefix = payload len. */
+    {
+        static const u8 PLAIN[9] =
+            { 0xFE, 0x06, 0xFD, 0xFA, 0x00, 0xFC, 'A', 'B', 0x00 };
+        static const u8 ENC[9] =
+            { 0xEE, 0xC6, 0xEB, 0xEA, 0xC0, 0xEC, 0x7F, 0x82, 0xC0 };
+        static u8 lraw[BLD_BASE + 0x20];
+        static u8 ldst[BLD_BASE + 0x20];
+        size_t got;
+        unsigned k;
+        memset(lraw, 0xA5, sizeof lraw);
+        lraw[0] = (u8)sizeof PLAIN;
+        lraw[1] = 0;
+        memcpy(lraw + 2, ENC, sizeof ENC);
+        /* Decoy at the old raw-0xA0 base: old C would decrypt/read this
+         * byte as ip0; the loader must ignore it (it is trailing junk). */
+        lraw[0xA0] = 0x00;
+        memset(ldst, 0xA5, sizeof ldst);
+        got = bld_load_raw(ldst, sizeof ldst, lraw, sizeof lraw);
+        if (check(got == BLD_BASE + sizeof PLAIN,
+                  "bld load: staged len")) return 1;
+        if (check(memcmp(ldst + BLD_BASE, PLAIN, sizeof PLAIN) == 0,
+                  "bld load: prefix copy/decrypt")) return 1;
+        for (k = 0; k < BLD_BASE; k++) {
+            if (check(ldst[k] == 0, "bld load: meta zero")) return 1;
+        }
+        if (check(ldst[BLD_BASE + sizeof PLAIN] == 0xA5,
+                  "bld load: no overcopy")) return 1;
+        if (check(ldst[BLD_BASE] == PLAIN[0] &&
+                  ldst[BLD_BASE] !=
+                      (u8)(((0x00u + BLD_CRYPT_ADD) & 0xFFu) ^
+                           BLD_CRYPT_XOR),
+                  "bld load: raw 0xA0 not base")) return 1;
+        if (check(bld_load_raw(ldst, sizeof ldst, lraw, 0) == 0 &&
+                  bld_load_raw(ldst, sizeof ldst, lraw, 1) == 0,
+                  "bld load: raw_len < 2")) return 1;
+        if (check(bld_load_raw(ldst, sizeof ldst, lraw, 2) == 0 &&
+                  bld_load_raw(ldst, sizeof ldst, lraw,
+                               2 + sizeof PLAIN - 1) == 0,
+                  "bld load: truncated payload")) return 1;
+        if (check(bld_load_raw(ldst, BLD_BASE, lraw, sizeof lraw) == 0 &&
+                  bld_load_raw(ldst, BLD_BASE + sizeof PLAIN - 1,
+                               lraw, sizeof lraw) == 0 &&
+                  bld_load_raw(ldst, BLD_BASE - 1, lraw,
+                               sizeof lraw) == 0,
+                  "bld load: cap too small")) return 1;
+        if (check(bld_load_raw(NULL, sizeof ldst, lraw, sizeof lraw) == 0 &&
+                  bld_load_raw(ldst, sizeof ldst, NULL, sizeof lraw) == 0,
+                  "bld load: null args")) return 1;
+        ldst[BLD_BASE + sizeof PLAIN] = 0x5A;
+        if (check(bld_load_raw(ldst, BLD_BASE + sizeof PLAIN, lraw,
+                               sizeof lraw) == BLD_BASE + sizeof PLAIN &&
+                  ldst[BLD_BASE + sizeof PLAIN] == 0x5A,
+                  "bld load: exact cap")) return 1;
+    }
 
     /* The whole file-backed block is skipped when original/bld/ is absent
      * (fresh clone): the dir holds all 26 files, so one probe suffices. */
@@ -1802,9 +1865,11 @@ static int selftest_bld(void)
                     FILES[i].name);
             return 1;
         }
-        bld_decrypt(bld_filebuf, n);
+        staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf,
+                              bld_filebuf, n);
+        if (check(staged != 0, "bld: stage")) return 1;
         bld_state_reset(&bld_st);
-        s = bld_run(bld_filebuf, n, &bld_st, 100000);
+        s = bld_run(bld_imgbuf, staged, &bld_st, 100000);
         if (check(s == FILES[i].want, "bld: halt kind")) {
             fprintf(stderr, "selftest: bld: %s: got %s want %s\n",
                     FILES[i].name, bld_stname(s),
@@ -1825,19 +1890,25 @@ static int selftest_bld(void)
         }
     }
 
-    /* Resumable equivalence: BARRACKS (linear text + F2/FB/FD/FC/FF).
-     * Decrypt once, then run one-shot and both resumed walks on the same
-     * DECRYPTED image (never decrypt twice). */
+    /* Resumable equivalence: BARRACKS (opening text + F9 13->0BA9 FF).
+     * Stage once through the raw loader, then run one-shot and both resumed
+     * walks on the same STAGED image (never decrypt twice). */
     n = bld_load("BARRACKS");
     if (check(n != 0, "bld: resume load")) return 1;
-    bld_decrypt(bld_filebuf, n);
+    staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf, bld_filebuf, n);
+    if (check(staged != 0, "bld: resume stage")) return 1;
     bld_state_reset(&bld_st);
-    if (check(bld_run(bld_filebuf, n, &bld_st, 100000) == BLD_HALT_FF,
+    if (check(bld_run(bld_imgbuf, staged, &bld_st, 100000) == BLD_HALT_FF,
               "bld: resume base halt")) return 1;
+    if (check(bld_st.text_len >=
+                  sizeof("\nYou are in the cadet barracks.") - 1u &&
+              memcmp(bld_st.text, "\nYou are in the cadet barracks.",
+                     sizeof("\nYou are in the cadet barracks.") - 1u) == 0,
+              "bld: barracks opening text")) return 1;
     if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) ==
-              0x64233b9au, "bld: resume base text fnv")) return 1;
+              0x2889ccb5u, "bld: resume base text fnv")) return 1;
     if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) ==
-              0xbed6fbc6u, "bld: resume base trace fnv")) return 1;
+              0xcd7c09dfu, "bld: resume base trace fnv")) return 1;
     {
         int pass;
         static const int CAPS[2] = { 100000, 4096 };
@@ -1846,9 +1917,10 @@ static int selftest_bld(void)
             size_t ylen;
             int nyields = 0;
             bld_state_reset(&bld_res_st);
-            if (check(bld_resume(bld_filebuf, n, &bld_res_st, CAPS[pass]) ==
-                      BLD_ERR_NULL, "bld: resume inactive guard")) return 1;
-            s = bld_resume_walk(bld_filebuf, n, &bld_res_st, CAPS[pass],
+            if (check(bld_resume(bld_imgbuf, staged, &bld_res_st,
+                                 CAPS[pass]) == BLD_ERR_NULL,
+                      "bld: resume inactive guard")) return 1;
+            s = bld_resume_walk(bld_imgbuf, staged, &bld_res_st, CAPS[pass],
                                 bld_yieldbuf, &ylen, &nyields);
             if (check(s == BLD_HALT_FF, "bld: resume halt")) {
                 fprintf(stderr,
@@ -1864,13 +1936,13 @@ static int selftest_bld(void)
                       memcmp(bld_yieldbuf, bld_st.text, ylen) == 0,
                       "bld: resume text == one-shot")) return 1;
             if (check(bld_fnv((const u8 *)bld_yieldbuf, ylen) ==
-                      0x64233b9au, "bld: resume text fnv")) return 1;
+                      0x2889ccb5u, "bld: resume text fnv")) return 1;
             if (check(bld_res_st.trace_len == bld_st.trace_len &&
                       memcmp(bld_res_st.trace, bld_st.trace,
                              bld_st.trace_len) == 0,
                       "bld: resume trace bytes == one-shot")) return 1;
             if (check(bld_fnv((const u8 *)bld_res_st.trace,
-                              bld_res_st.trace_len) == 0xbed6fbc6u,
+                              bld_res_st.trace_len) == 0xcd7c09dfu,
                       "bld: resume trace fnv")) return 1;
             if (check(bld_trace_has(&bld_res_st, "HALT FF"),
                       "bld: resume HALT FF trace")) return 1;
@@ -1883,7 +1955,7 @@ static int selftest_bld(void)
     phase_bld();
     if (check(!loop_bld_active() && loop_bld_state() == NULL,
               "bld: phase_bld unstaged noop")) return 1;
-    if (check(loop_stage_bld(bld_filebuf, n, 100000) == 1,
+    if (check(loop_stage_bld(bld_imgbuf, staged, 100000) == 1,
               "bld: phase_bld stage")) return 1;
     {
         int frames = 0;
@@ -1898,31 +1970,32 @@ static int selftest_bld(void)
             const BldState *ps = loop_bld_state();
             if (check(ps != NULL, "bld: phase_bld state")) return 1;
             if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
-                      0x64233b9au, "bld: phase_bld text fnv")) return 1;
+                      0x2889ccb5u, "bld: phase_bld text fnv")) return 1;
             if (check(bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
-                      0xbed6fbc6u, "bld: phase_bld trace fnv")) return 1;
+                      0xcd7c09dfu, "bld: phase_bld trace fnv")) return 1;
         }
     }
     loop_unstage_bld();
 
-    /* Double-map regression: COMSTAR's walked text must read as the clean
+    /* Double-map regression: corrected COMSTAR walk must read as the clean
      * English the live screenshots show ("equipment", "Talk to others" —
      * the latter carries word-internal 0x6B 'k', which the old table
-     * skipped). "Nashsan" (5 in-stream sites, verified by formula-decrypt
-     * byte inspection) is not reachable by staged menu/yes prefixes
-     * (5- and 6-deep exhaustive prefixes all miss — menu-tree work), so the
-     * walked-text guard is "equipment" + the k-word, and the 0x59/0x6B
-     * boundary proofs below pin the map itself. */
+     * skipped). The old mid-stream "mmunication equipment" quirk vanished
+     * once bld_load_raw restored the real payload start. */
     n = bld_load("COMSTAR");
     if (check(n != 0, "bld: comstar load")) return 1;
-    bld_decrypt(bld_filebuf, n);
+    staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf, bld_filebuf, n);
+    if (check(staged != 0, "bld: comstar stage")) return 1;
     bld_state_reset(&bld_st);
-    if (check(bld_run(bld_filebuf, n, &bld_st, 100000) == BLD_HALT_LOOP,
+    if (check(bld_run(bld_imgbuf, staged, &bld_st, 100000) == BLD_HALT_LOOP,
               "bld: comstar halt")) return 1;
     if (check(bld_text_has(&bld_st, "equipment"),
               "bld: comstar equipment")) return 1;
     if (check(bld_text_has(&bld_st, "Talk to others"),
               "bld: comstar k-word")) return 1;
+    if (check(bld_text_has(&bld_st,
+                           "You are standing in the entry hall"),
+              "bld: comstar opening")) return 1;
     {
         char c = 0;
         /* Boundary proofs: decrypted 0x59 is literal 'Y' ("Youngblood"),
@@ -1933,38 +2006,42 @@ static int selftest_bld(void)
                   "bld: 0x6B is k")) return 1;
     }
 
-    /* Perturbation twin A: flip one cipher byte in a copy of INSTRUCT.
-     * Both FNVs must change AND the trace must show the altered decode
-     * (the flipped 'c' renders as the literal backtick byte). */
+    /* Perturbation twin A: flip one cipher byte in the RAW copy of INSTRUCT
+     * (raw[8] = payload offset 6 = first opening-text 'A'; low-bit flip
+     * decrypts to 'N' -> "Ns you enter the cache"). Both FNVs must change
+     * and the trace/text must show the altered decode. */
     n = bld_load("INSTRUCT");
     if (check(n != 0, "bld: twin load")) return 1;
     memcpy(bld_copybuf, bld_filebuf, n);
-    bld_copybuf[0xA0 + 10] ^= 0x01u;
-    bld_decrypt(bld_copybuf, n);
+    bld_copybuf[2 + 6] ^= 0x01u;
+    staged = bld_load_raw(bld_copyimg, sizeof bld_copyimg,
+                          bld_copybuf, n);
+    if (check(staged != 0, "bld: twin stage")) return 1;
     bld_state_reset(&bld_st);
-    if (check(bld_run(bld_copybuf, n, &bld_st, 100000) == BLD_HALT_FF,
+    if (check(bld_run(bld_copyimg, staged, &bld_st, 100000) == BLD_HALT_FF,
               "bld: twin halt")) return 1;
     if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) !=
-              0x6ed38f4cu, "bld: twin text fnv changes")) return 1;
+              0x51a4cdadu, "bld: twin text fnv changes")) return 1;
     if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) !=
-              0xec7dd2b4u, "bld: twin trace fnv changes")) return 1;
-    if (check(bld_trace_has(&bld_st, "`odes onto it"),
+              0xc1851ec3u, "bld: twin trace fnv changes")) return 1;
+    if (check(bld_text_has(&bld_st, "Ns you enter the cache") &&
+              !bld_text_has(&bld_st, "As you enter the cache"),
               "bld: twin altered decode")) return 1;
 
-    /* Resumed twin on the same decrypted perturbed copy: both one-shot and
+    /* Resumed twin on the same staged perturbed image: both one-shot and
      * resumed FNVs differ from the pinned originals and match each other. */
     {
         BldStatus s;
         size_t ylen;
         int nyields = 0;
         bld_state_reset(&bld_res_st);
-        s = bld_resume_walk(bld_copybuf, n, &bld_res_st, 100000,
+        s = bld_resume_walk(bld_copyimg, staged, &bld_res_st, 100000,
                             bld_yieldbuf, &ylen, &nyields);
         if (check(s == BLD_HALT_FF, "bld: twin resume halt")) return 1;
         if (check(bld_fnv((const u8 *)bld_res_st.text,
-                          bld_res_st.text_len) != 0x6ed38f4cu &&
+                          bld_res_st.text_len) != 0x51a4cdadu &&
                   bld_fnv((const u8 *)bld_res_st.trace,
-                          bld_res_st.trace_len) != 0xec7dd2b4u,
+                          bld_res_st.trace_len) != 0xc1851ec3u,
                   "bld: twin resume fnvs change")) return 1;
         if (check(bld_fnv((const u8 *)bld_res_st.text,
                           bld_res_st.text_len) ==
@@ -1977,30 +2054,35 @@ static int selftest_bld(void)
         if (check(ylen == bld_res_st.text_len &&
                   memcmp(bld_yieldbuf, bld_res_st.text, ylen) == 0,
                   "bld: twin resume yielded concat")) return 1;
-        if (check(bld_trace_has(&bld_res_st, "`odes onto it"),
+        if (check(bld_text_has(&bld_res_st, "Ns you enter the cache"),
                   "bld: twin resume altered decode")) return 1;
     }
 
     /* Perturbation twin B: stage menu index 1 + answer No on FROB.
-     * The trace must diverge exactly at the first F9 (idx=1 reads past the
-     * single-entry table) and take the No edge at the first F6. */
+     * Corrected payload: first F9 at 0x008B menu=0x23 idx=1 selects the
+     * leave branch ->0DD7 FF (no F6 on this walk); trace/text diverge from
+     * the default-walk pins (text afc1a855, trace cff28149). */
     n = bld_load("FROB");
     if (check(n != 0, "bld: twin load")) return 1;
-    bld_decrypt(bld_filebuf, n);
+    staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf, bld_filebuf, n);
+    if (check(staged != 0, "bld: twinB stage")) return 1;
     bld_state_reset(&bld_st);
     bld_st.menu_cb = bld_menu_1;
     bld_st.yesno_cb = bld_answer_no;
-    bld_run(bld_filebuf, n, &bld_st, 100000);
+    if (check(bld_run(bld_imgbuf, staged, &bld_st, 100000) == BLD_HALT_FF,
+              "bld: twinB halt")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) ==
+              0xf7f4c7feu, "bld: twinB text fnv")) return 1;
     if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) !=
-              0x1ae3e501u, "bld: twinB trace diverges")) return 1;
-    if (check(bld_trace_has(&bld_st, "OP 0217 F9 menu=24 idx=1"),
+              0xcff28149u, "bld: twinB trace diverges")) return 1;
+    if (check(bld_trace_has(&bld_st,
+                            "OP 008B F9 menu=23 idx=1 ->0DD7") &&
+              bld_trace_has(&bld_st, "OP 0DD7 FF") &&
+              !bld_trace_has(&bld_st, " F6 "),
               "bld: twinB first-F9 divergence")) return 1;
-    if (check(bld_trace_has(&bld_st, "answer=0") &&
-              bld_trace_has(&bld_st, "taken=0"),
-              "bld: twinB No edge")) return 1;
 
-    /* Resumable FROB (menu=1/answer=No) on the same decrypted image:
-     * callbacks defer to bld_resume and the trace stays byte-equivalent. */
+    /* Resumable FROB (menu=1) on the same staged image: the F9 callback
+     * defers to bld_resume and the trace stays byte-equivalent to one-shot. */
     {
         BldCbCounts counts;
         BldStatus s;
@@ -2011,7 +2093,7 @@ static int selftest_bld(void)
         bld_res_st.menu_cb = bld_menu_1_count;
         bld_res_st.yesno_cb = bld_answer_no_count;
         bld_res_st.cb_ctx = &counts;
-        s = bld_run_yield(bld_filebuf, n, &bld_res_st, 100000);
+        s = bld_run_yield(bld_imgbuf, staged, &bld_res_st, 100000);
         while (s == BLD_YIELD_TEXT || s == BLD_YIELD_INPUT) {
             if (guard++ >= 100000) {
                 fprintf(stderr, "selftest: bld: FROB resume guard\n");
@@ -2032,7 +2114,7 @@ static int selftest_bld(void)
                 if (check(bld_res_st.yield_text_len == 0,
                           "bld: FROB input yield len0")) return 1;
                 if (bld_res_st.yield_op == 0xF9u) {
-                    if (check(bld_res_st.ip == 0x0217u,
+                    if (check(bld_res_st.ip == 0x008Bu,
                               "bld: FROB F9 yield ip")) return 1;
                     if (check(counts.menu_calls == saw_f9,
                               "bld: FROB F9 callback deferred")) return 1;
@@ -2048,36 +2130,27 @@ static int selftest_bld(void)
                     return 1;
                 }
             }
-            s = bld_resume(bld_filebuf, n, &bld_res_st, 100000);
+            s = bld_resume(bld_imgbuf, staged, &bld_res_st, 100000);
         }
-        /* FROB's menu=1/No walk revisits an interactive site with an
-         * identical snapshot, so both one-shot and resumable record the
-         * HALT_LOOP open exit. Its trace diverges from the default-walk
-         * FILES pin 0x1ae3e501 exactly as the existing twin-B test requires
-         * (actual menu=1/No trace FNV 0xedaf2107), and tracks one-shot
-         * byte-for-byte including the F9 idx=1 line. */
-        if (check(s == BLD_HALT_LOOP, "bld: FROB resume halt")) {
+        if (check(s == BLD_HALT_FF, "bld: FROB resume halt")) {
             fprintf(stderr, "selftest: bld: FROB resumed got %s\n",
                     bld_stname(s));
             return 1;
         }
-        if (check(saw_f9 == 1 && saw_f6 == 1,
+        if (check(saw_f9 == 1 && saw_f6 == 0,
                   "bld: FROB input yields")) return 1;
         if (check(counts.menu_calls == saw_f9 &&
                   counts.yesno_calls == saw_f6,
                   "bld: FROB callbacks consumed on resume")) return 1;
         if (check(bld_fnv((const u8 *)bld_res_st.trace,
-                          bld_res_st.trace_len) == 0xedaf2107u,
+                          bld_res_st.trace_len) == 0x761e6470u,
                   "bld: FROB resume twin trace fnv")) return 1;
-        if (check(bld_fnv((const u8 *)bld_res_st.trace,
-                          bld_res_st.trace_len) != 0x1ae3e501u,
-                  "bld: FROB resume diverges from default pin")) return 1;
+        if (check(bld_fnv((const u8 *)bld_res_st.text,
+                          bld_res_st.text_len) == 0xf7f4c7feu,
+                  "bld: FROB resume twin text fnv")) return 1;
         if (check(bld_trace_has(&bld_res_st,
-                                "OP 0217 F9 menu=24 idx=1"),
+                                "OP 008B F9 menu=23 idx=1 ->0DD7"),
                   "bld: FROB resume F9 divergence")) return 1;
-        if (check(bld_trace_has(&bld_res_st, "answer=0") &&
-                  bld_trace_has(&bld_res_st, "taken=0"),
-                  "bld: FROB resume No edge")) return 1;
         if (check(bld_res_st.text_len == bld_st.text_len &&
                   memcmp(bld_res_st.text, bld_st.text,
                          bld_st.text_len) == 0,
@@ -2091,22 +2164,66 @@ static int selftest_bld(void)
                   "bld: FROB resume yielded concat")) return 1;
     }
 
-    /* FROB default walk (menu index 0 / Yes): resumable trace matches the
-     * FILES pin 0x1ae3e501 and the text pin 0x6303edee. */
+    /* FROB default walk (menu index 0 / Yes): resumable walk yields two F9
+     * inputs and one F6 input (callbacks deferred), matching the corrected
+     * FILES pins (text afc1a855 / trace cff28149). */
     {
+        BldCbCounts counts;
         BldStatus s;
-        size_t ylen;
-        int nyields = 0;
+        size_t ylen = 0;
+        int saw_f9 = 0, saw_f6 = 0, guard = 0;
+        memset(&counts, 0, sizeof counts);
         bld_state_reset(&bld_res_st);
-        s = bld_resume_walk(bld_filebuf, n, &bld_res_st, 100000,
-                            bld_yieldbuf, &ylen, &nyields);
+        bld_res_st.menu_cb = bld_menu_0_count;
+        bld_res_st.yesno_cb = bld_answer_yes_count;
+        bld_res_st.cb_ctx = &counts;
+        s = bld_run_yield(bld_imgbuf, staged, &bld_res_st, 100000);
+        while (s == BLD_YIELD_TEXT || s == BLD_YIELD_INPUT) {
+            if (guard++ >= 100000) {
+                fprintf(stderr,
+                        "selftest: bld: FROB default resume guard\n");
+                return 1;
+            }
+            if (s == BLD_YIELD_TEXT) {
+                size_t off = bld_res_st.yield_text_off;
+                size_t len2 = bld_res_st.yield_text_len;
+                if (check(off <= bld_res_st.text_len &&
+                          len2 <= bld_res_st.text_len - off &&
+                          ylen + len2 <= sizeof bld_yieldbuf,
+                          "bld: FROB default yield slice")) return 1;
+                if (len2 > 0)
+                    memcpy(bld_yieldbuf + ylen, bld_res_st.text + off,
+                           len2);
+                ylen += len2;
+            } else {
+                if (check(bld_res_st.yield_text_len == 0,
+                          "bld: FROB default input yield len0"))
+                    return 1;
+                if (bld_res_st.yield_op == 0xF9u) {
+                    if (check(counts.menu_calls == saw_f9,
+                              "bld: FROB default F9 deferred")) return 1;
+                    saw_f9++;
+                } else if (bld_res_st.yield_op == 0xF6u) {
+                    if (check(counts.yesno_calls == saw_f6,
+                              "bld: FROB default F6 deferred")) return 1;
+                    saw_f6++;
+                } else {
+                    return 1;
+                }
+            }
+            s = bld_resume(bld_imgbuf, staged, &bld_res_st, 100000);
+        }
         if (check(s == BLD_HALT_FF, "bld: FROB default resume halt"))
             return 1;
+        if (check(saw_f9 == 2 && saw_f6 == 1,
+                  "bld: FROB default input yields")) return 1;
+        if (check(counts.menu_calls == 2 && counts.yesno_calls == 1,
+                  "bld: FROB default callbacks consumed")) return 1;
         if (check(bld_fnv((const u8 *)bld_res_st.text,
-                          bld_res_st.text_len) == 0x6303edeeu,
+                          bld_res_st.text_len) == 0xafc1a855u,
                   "bld: FROB default resume text fnv")) return 1;
         if (check(bld_fnv((const u8 *)bld_res_st.trace,
-                          bld_res_st.trace_len) == 0x1ae3e501u,
+                          bld_res_st.trace_len) == 0xcff28149u,
                   "bld: FROB default resume trace fnv")) return 1;
         if (check(ylen == bld_res_st.text_len &&
                   memcmp(bld_yieldbuf, bld_res_st.text, ylen) == 0,
@@ -2114,18 +2231,20 @@ static int selftest_bld(void)
     }
 
     /* Taken-path twin: stage state[0x10]=1 on ARENA so F7 jumps (taken=1
-     * ->0127) instead of skipping; both FNVs must move. */
+     * ->0127) instead of skipping; both FNVs must move from the default
+     * pins (2d7a387c / 94d346c3). */
     n = bld_load("ARENA");
     if (check(n != 0, "bld: twin load")) return 1;
-    bld_decrypt(bld_filebuf, n);
+    staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf, bld_filebuf, n);
+    if (check(staged != 0, "bld: twinC stage")) return 1;
     bld_state_reset(&bld_st);
     bld_st.state[0x10] = 1;
-    if (check(bld_run(bld_filebuf, n, &bld_st, 100000) == BLD_HALT_FF,
+    if (check(bld_run(bld_imgbuf, staged, &bld_st, 100000) == BLD_HALT_FF,
               "bld: twinC halt")) return 1;
-    if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) !=
-              0x7c64f92bu, "bld: twinC text fnv moves")) return 1;
-    if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) !=
-              0xec2ad894u, "bld: twinC trace fnv moves")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.text, bld_st.text_len) ==
+              0x6baaf1f9u, "bld: twinC text fnv moves")) return 1;
+    if (check(bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len) ==
+              0x2d1ffb67u, "bld: twinC trace fnv moves")) return 1;
     if (check(bld_trace_has(&bld_st, "F7 idx=10 is=01 ->0127 taken=1"),
               "bld: twinC taken edge")) return 1;
 
@@ -2153,9 +2272,11 @@ static int selftest_bld(void)
         if (check(s == BLD_ERR_OOB, "bld: oob guard")) return 1;
         n = bld_load("COMSTAR");
         if (check(n != 0, "bld: guard load")) return 1;
-        bld_decrypt(bld_filebuf, n);
+        staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf,
+                              bld_filebuf, n);
+        if (check(staged != 0, "bld: guard stage")) return 1;
         bld_state_reset(&bld_st);
-        s = bld_run(bld_filebuf, n, &bld_st, 10);
+        s = bld_run(bld_imgbuf, staged, &bld_st, 10);
         if (check(s == BLD_ERR_STEPS, "bld: steps guard")) return 1;
     }
 
@@ -2321,6 +2442,26 @@ static int selftest_bld(void)
         ps = bld_run(syn, BLD_BASE + 5u, &bld_st, 100000);
         if (check(ps == BLD_ERR_OOB && bld_trace_has(&bld_st, "ed-oob"),
                   "bld ed: taken target oob")) return 1;
+
+        /* F3 SHOP_INTERACTION table base is ip+2 + (s8)state[idx]*2
+         * (Reko 0FDC:0311; the old ip+1 bug was exposed by the corrected
+         * loader stream in CITADEL/TRAINING). */
+        memset(syn, 0, sizeof syn);
+        syn[BLD_BASE + 0] = 0xF3u;
+        syn[BLD_BASE + 1] = 0x05u;
+        syn[BLD_BASE + 2] = 0xDDu;
+        syn[BLD_BASE + 3] = 0xDDu;
+        syn[BLD_BASE + 4] = 0x06u; /* target at ip+2 + state[5]*2 = 4 */
+        syn[BLD_BASE + 5] = 0x00u;
+        syn[BLD_BASE + 6] = 0xFFu;
+        bld_state_reset(&bld_st);
+        bld_st.state[5] = 1;
+        ps = bld_run(syn, BLD_BASE + 7u, &bld_st, 100000);
+        if (check(ps == BLD_HALT_FF &&
+                  bld_trace_has(&bld_st,
+                                "OP 0000 F3 idx=05 sval=1 ->0006") &&
+                  bld_trace_has(&bld_st, "OP 0006 FF"),
+                  "bld f3: table base ip+2")) return 1;
 
         /* F9: direct WORD table index, explicit image bounds only. */
         memset(syn, 0, sizeof syn);
@@ -2534,7 +2675,7 @@ static int selftest_text_window(void)
     TextWindow w;
     u8 rec[TEXT_WINDOW_RECORD_SIZE];
     unsigned g, r;
-    size_t n;
+    size_t n, staged;
     int i;
 
     /* Deterministic synthetic glyphs: 8x8 rows, bit7 = leftmost pixel.
@@ -2798,28 +2939,30 @@ static int selftest_text_window(void)
     if (check(text_07cb(NULL, "x", 0) == -1 &&
               text_03f5(&w, NULL) == -1, "text: null guard")) return 1;
 
-    /* BARRACKS yield integration: stage decrypted BARRACKS through
+    /* BARRACKS yield integration: stage BARRACKS through bld_load_raw ->
      * phase_bld, feed each BLD_YIELD_TEXT slice (minus harness trailing
      * '\n') to text_03f5 in a live descriptor-2 window (1,1,38x23,
-     * 0F/0), account every yielded byte, and keep the pinned FNV
-     * 0x64233b9a/0xbed6fbc6. */
+     * 0F/0), account every yielded byte, assert the corrected opening text,
+     * and keep the corrected FNV pins 0x2889ccb5/0xcd7c09df. */
     n = bld_load("BARRACKS");
     if (n == 0) {
         selftest_skip("text window BARRACKS yield integration",
                       "original/bld/BARRACKS.BLD");
         return 0;
     }
-    bld_decrypt(bld_filebuf, n);
+    staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf, bld_filebuf, n);
+    if (check(staged != 0, "text: barracks stage loader")) return 1;
     tw_test_record(rec, 1, 1, 38, 23, 0x0F, 0x00, 0, 0);
     text_window_load(&w, rec);
     render_clear(0x09);
     text_window_clear(&w);
     loop_unstage_bld();
-    if (check(loop_stage_bld(bld_filebuf, n, 100000) == 1,
+    if (check(loop_stage_bld(bld_imgbuf, staged, 100000) == 1,
               "text: barracks stage")) return 1;
     {
         size_t seen = 0;
         int yields = 0;
+        int input_yields = 0;
         int guard = 0;
         int fg_seen = 0;
         const BldState *ps = NULL;
@@ -2855,20 +2998,31 @@ static int selftest_text_window(void)
                 seen += len;
                 yields++;
             } else if (s == BLD_YIELD_INPUT) {
-                if (check(0, "text: barracks unexpected input yield"))
-                    return 1;
+                if (check(ps != NULL &&
+                          ps->yield_op == 0xF9u &&
+                          ps->yield_text_len == 0,
+                          "text: barracks F9 input yield")) return 1;
+                input_yields++;
             }
         }
         if (check(!loop_bld_active(), "text: barracks terminal")) return 1;
         if (check(loop_bld_status() == BLD_HALT_FF,
                   "text: barracks halt ff")) return 1;
         if (check(ps != NULL, "text: barracks final state")) return 1;
+        if (check(input_yields == 1,
+                  "text: barracks one F9 input yield")) return 1;
         if (check(yields > 0 && seen == ps->text_len,
                   "text: barracks every yield accounted")) return 1;
+        if (check(ps->text_len >=
+                      sizeof("\nYou are in the cadet barracks.") - 1u &&
+                  memcmp(ps->text, "\nYou are in the cadet barracks.",
+                         sizeof("\nYou are in the cadet barracks.") - 1u)
+                      == 0,
+                  "text: barracks corrected opening")) return 1;
         if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
-                  0x64233b9au, "text: barracks text fnv pin")) return 1;
+                  0x2889ccb5u, "text: barracks text fnv pin")) return 1;
         if (check(bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
-                  0xbed6fbc6u, "text: barracks trace fnv pin")) return 1;
+                  0xcd7c09dfu, "text: barracks trace fnv pin")) return 1;
         for (i = 0; i < SCREEN_N; i++) {
             if (g_fb[i] == 0x0F) {
                 fg_seen = 1;

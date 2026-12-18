@@ -235,12 +235,29 @@ void bld_decrypt(u8 *buf, size_t len)
     size_t i, n;
     if (!buf || len <= (size_t)BLD_BASE)
         return;
-    /* Clamp the 0x2328 bound to the file size. */
+    /* Clamp the 0x2328 bound to the staged image size. */
     n = (size_t)BLD_BASE + (size_t)BLD_CRYPT_LEN;
     if (n > len)
         n = len;
     for (i = (size_t)BLD_BASE; i < n; i++)
         buf[i] = (u8)(((buf[i] + BLD_CRYPT_ADD) & 0xFFu) ^ BLD_CRYPT_XOR);
+}
+
+size_t bld_load_raw(u8 *dst, size_t cap, const u8 *raw, size_t raw_len)
+{
+    size_t plen;
+    if (!dst || !raw || cap < (size_t)BLD_BASE || raw_len < 2u)
+        return 0;
+    plen = (size_t)raw[0] | ((size_t)raw[1] << 8);
+    if (plen > cap - (size_t)BLD_BASE)
+        return 0;
+    if (raw_len - 2u < plen)
+        return 0;
+    memset(dst, 0, (size_t)BLD_BASE);
+    if (plen > 0)
+        memcpy(dst + (size_t)BLD_BASE, raw + 2u, plen);
+    bld_decrypt(dst, (size_t)BLD_BASE + plen);
+    return (size_t)BLD_BASE + plen;
 }
 
 /* Decrypted-domain bytes 0x81-0x87 / 0x90-0x96: KEPT as a no-effect
@@ -793,7 +810,11 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             break;
         }
-        case 0xF3u: { /* SHOP_INTERACTION: WORD at base+ip+2+(s8)state*2. */
+        case 0xF3u: { /* SHOP_INTERACTION: WORD at base+ip+2+(s8)state*2.
+                       * Original 0FDC:0311 at file 0xb4d1: after reading
+                       * the index byte bp-0Ah is op+2; state[idx] is
+                       * cbw/shled left 1 (0xb4e9..0xb4ee) and added to
+                       * bp-0Ah (0xb4ef..0xb4f4) before the WORD read. */
             u8 idx;
             s32 t;
             u16 tgt;
@@ -802,7 +823,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                 return BLD_ERR_TRUNC;
             }
             idx = rd8(img, ip + 1u);
-            t = (s32)(ip + 1u) + (s32)(s8)st->state[idx] * 2;
+            t = (s32)(ip + 2u) + (s32)(s8)st->state[idx] * 2;
             if (!tr_op(st, ip, b) || !tr_s(st, " idx=") ||
                 !tr_u8h(st, idx) || !tr_s(st, " sval=") ||
                 !tr_sdec(st, (s32)(s8)st->state[idx]))

@@ -17,19 +17,20 @@
 
 #include <stddef.h>
 
-/* Interpreter image base: bytecode position 0 == buffer offset 0xA0;
- * pre-0xA0 bytes are NEVER interpreted. Harness image convention: callers
- * pass the raw file buffer (bld_decrypt decrypts from 0xA0). Verified
- * original loader semantics (fn1F3D_063B + fn0FDC_1D30): it reads a 2-byte
- * LE length prefix (all 26 shipped files carry len-2 there) and copies the
- * payload (file[2..]) to 3092:00A0, decrypts the fixed 0x2328-byte window at
- * 3092:00A0, and starts fn0FDC_01C0 at that same address. The 0xA0 harness
- * base is kept as-is because every pinned replay is defined against it. */
+/* Interpreter image base: bytecode position 0 == staged buffer offset
+ * 0xA0 (payload start). Callers stage on-disk files through bld_load_raw,
+ * which reads the 2-byte LE length prefix and copies/decrypts the payload
+ * at BLD_BASE. Verified original loader: fn1F3D_063B reads the prefix and
+ * copies raw[2..2+plen] to 3092:00A0; fn0FDC_1D30 decrypts the fixed
+ * 0x2328-byte window at 3092:00A0; fn0FDC_01C0 starts at 3092:00A0. Thus
+ * bytecode _ip=0 is raw file offset 2, and staged buffer offset BLD_BASE
+ * matches memory 3092:00A0. */
 #define BLD_BASE 0xA0u
 
-/* Loader decrypt: plain[i] = ((raw[i] + 0x29) & 0xFF) ^ 0xE9, applied
- * in place for i in [0xA0, 0xA0+0x2328), clamped to the file size.
- * Original: fn0FDC_1D94 (`loop i < 0x2328`, UNBTECH_all.asm:18051-18066). */
+/* Decrypt a STAGED image's payload in place: plain[i] = ((raw[i] + 0x29)
+ * & 0xFF) ^ 0xE9 for i in [BLD_BASE, min(BLD_BASE + 0x2328, len)).
+ * This is NOT a raw-file reader; raw on-disk files need bld_load_raw
+ * (2-byte LE length prefix before the payload). */
 #define BLD_CRYPT_ADD 0x29u
 #define BLD_CRYPT_XOR 0xE9u
 #define BLD_CRYPT_LEN 0x2328u
@@ -139,9 +140,21 @@ typedef enum {
                              * the callback runs on the next bld_resume. */
 } BldStatus;
 
-/* Loader decrypt, in place from BLD_BASE (bound BLD_CRYPT_LEN, clamped).
- * Original: fn0FDC_1D94. */
+/* Decrypt a staged image's payload in place from BLD_BASE (bound
+ * BLD_CRYPT_LEN, clamped to len). Original: fn0FDC_1D94. */
 void bld_decrypt(u8 *buf, size_t len);
+
+/* HARNESS loader: stage an on-disk BLD file into dst.
+ * Reads the 2-byte LE payload length plen = raw[0] | raw[1]<<8 (all 26
+ * shipped files have plen == raw_len - 2), requires raw_len >= 2 + plen
+ * and plen <= cap - BLD_BASE, zeroes dst[0..BLD_BASE), copies
+ * raw[2..2+plen) to dst + BLD_BASE, decrypts the staged payload
+ * (bld_decrypt, clamped to BLD_CRYPT_LEN), and returns BLD_BASE + plen
+ * (the image length to pass to bld_run/bld_run_yield/bld_resume/
+ * loop_stage_bld; bytecode _ip=0 == payload offset 0 == raw[2]).
+ * Returns 0 on NULL/invalid cap/truncated input/oversized payload.
+ * Original: fn1F3D_063B load + fn0FDC_1D30 decrypt / 3092:00A0 base. */
+size_t bld_load_raw(u8 *dst, size_t cap, const u8 *raw, size_t raw_len);
 
 /* Cipher decode of one game-domain (DECRYPTED) byte: mapped in-stream
  * uppercase bytes (0x81-0x87, 0x90-0x96) -> mapped char, 0xA0 -> space,
