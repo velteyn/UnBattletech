@@ -11,8 +11,7 @@ and compares:
   round : 1AE8:000C via battle_run_round_exec -> post x/y/status/orders/
           target/paths/flags/RNG/unitrec/party story armor
 
-Known open deltas are surfaced (not silently accepted):
-  - plan paths slot16: live 2 pairs, C 3 pairs (2 bytes at offset 388)
+Known open delta surfaced (not silently accepted):
   - round facing: 1AE8 updates 3920 via 0800:1732 animation stream
 Any other mismatch fails the gate.  A built-in negative control perturbs
 the expected plan orders and asserts the comparator rejects it.
@@ -61,7 +60,11 @@ def stage_dir(fix, d):
     wfile(d, "base_flags.bin", hx(base["flags_hex"]))
     wfile(d, "base_rng.bin", hx(base["rng_hex"]))
     props = hx(fix["map"]["props_hex"])
-    wfile(d, "base_map.bin", map_blob(props))
+    if "segment_hex" in fix["map"]:
+        seg = hx(fix["map"]["segment_hex"])
+    else:
+        seg = map_blob(props)
+    wfile(d, "base_map.bin", seg)
     # battle-setup initial sentinel tables (183B:000A): orders/target FF,
     # path rows 02 (verified against live base_orders/target/paths).
     wfile(d, "base_orders.bin", b"\xff" * (24 * 48))
@@ -80,7 +83,9 @@ def stage_dir(fix, d):
         if pre[n + "_hex"] != plan[n + "_hex"]:
             raise RuntimeError("fixture plan/round.pre %s differ" % n)
     wfile(d, "ev034_1AE8_rng.bin", hx(pre["rng_hex"]))
-    wfile(d, "ev034_1AE8_map.bin", map_blob(props, plan["map_base"]))
+    evmap = bytearray(seg)
+    evmap[0x9ED:0x9EF] = int(plan["map_base"]).to_bytes(2, "little")
+    wfile(d, "ev034_1AE8_map.bin", bytes(evmap))
     # post-round expected files
     post = fix["round"]["post"]
     for n in ("x", "y", "st", "orders", "target", "paths", "flags", "rng",
@@ -123,13 +128,7 @@ def check_case(fix):
                 if not ln.endswith(" OK"):
                     problems.append("plan " + ln)
             elif ln.startswith("plan paths "):
-                if ln.endswith(" OK"):
-                    continue
-                # known open: slot16 path 2-byte diff at offset 388
-                if ("DIFF 2/576 first=388 got=01 want=02" in ln):
-                    notes.append("KNOWN OPEN: plan paths slot16 2B diff "
-                                 "(C 3 pairs vs live 2, off=388)")
-                else:
+                if not ln.endswith(" OK"):
                     problems.append("plan " + ln)
             elif ln.startswith("plan "):
                 if not ln.endswith(" OK"):

@@ -535,9 +535,16 @@ against slot 0x17. Wrap path can extend past 0x17 (no end re-check). Reachabilit
 - **`1BFE` ray march:** origin=cursor; special `E48E!=0 && target==0xD` returns 1. **1DF8 base
   recompute:** `1BFE` calls `207F:1314(cursorX,cursorY)` then `207F:1DF8` before the E48E
   check; `1DF8` sets `[09ED] = xt + 24*yt`, `xt=((A44B&0xFF)>>1 & 7)+2`,
-  `yt=((A44D&0xFF)>>1 & 7)+2`, and also `[09EF]=xt`, `[09F1]=yt*24`. `1314` writes its 3×3
-  `[07A4..07AC]` neighborhood and `[0272]/[0273]` (not read by 1BFE/193B props). Tile index
-  base is `[5586]:[09ED]+0x96`; start check direction `0971(cursor,target)`; blocked if
+  `yt=((A44D&0xFF)>>1 & 7)+2`, and also `[09EF]=xt`, `[09F1]=yt*24`. **`1314`/`13D9` rebuild
+  the entire 24×24 map-property window** at `1DE9:7AD..9EC` from the 3×3 grid of 8×8 tile
+  blocks around the cursor block (`blockX=(A44B&0xFF)>>4`, `blockY=(A44D&0xFF)>>4`, calls
+  `13D9` for `(x±1,y±1)`); `13D9` writes each 8×8 block (row stride 0x18) from static map-seg
+  sources: block grids `0x424`/`0x664` (grid2 = grid1 + `0x240`), pattern template at
+  `0x0C1D + grid1*64`, lookup tables `0x211D`/`0x213D`, block `0x209D`, scratch `0x20DD`;
+  `13D9` returns `grid1|grid2` stored at `07A4..07AC` (also `0272/0273`). The `7AD` window is
+  therefore **dynamic per cursor block**, not static terrain (live capture v2: cursor blocks
+  `(1,3)` vs `(1,4)` change ~494 window bytes; C port matches live snapshots 0/576 diffs).
+  Tile index base is `[5586]:[09ED]+0x96`; start check direction `0971(cursor,target)`; blocked if
   `t0150 <= [5588]:[idx+0x7AD]` returns 0. Ray march rotates old dir toward new by ±1
   (`diff&7<5`→+1 else −1), steps via DS tables `328A` dx / `329A` dy with `32AA`/`32BA` bit7
   carry fixes, tile index advances with `32CA[dir]` on y-parity flip and dx on x-parity flip;
@@ -667,11 +674,10 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
   uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
   `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
-- **Open approximations (updated 2026-12-18):** `1BFE` `1314/1DF8` map side effect is now
-  modeled as `[09ED]` base recompute from cursor (capture4 verified per-actor bases
-  0x4c/0x94/0x39/0x32/0x32/0x33 and round LoS bases 0x65/0xad/0x4b); residual live/C deltas
-  are **193B path slot16** (live 2 pairs, C 3 pairs; 2-byte diff `paths` off 388 — 2474/193B
-  edge open), **1AE8 facing update** (`396C[slot] -> 3920[slot]` after accepted move via
+- **Open approximations (updated 2026-12-18 v25):** `1BFE` `1314`/`1DF8` map side effects are
+  both modeled: `1DF8` `[09ED]` base from cursor + `1314/13D9` dynamic 24×24 property-window
+  rebuild (v25; live snapshots 0 diffs; plan paths 576/576 including slot16). Residual live/C
+  deltas are **1AE8 facing update** (`396C[slot] -> 3920[slot]` after accepted move via
   `0800:1732` animation script streams; C does not model the script pointer table),
   post-round `09ED` (live `0xc8` outside 1DF8), 03AB no-target slot 0x17 wrap edge
   (C bounds to 2 phases), 16AB presentation/text side effects (`1DAB`, `183B:27C9`, delays)
@@ -758,11 +764,16 @@ round start `69 0d 0b`; planning consumes no RNG. Live addresses matched previou
   cursor `[A44B/A44D]` low bytes: `xt=((x&0xFF)>>1&7)+2`, `yt=((y&0xFF)>>1&7)+2`,
   `base=xt+24*yt`. Actor-centered (`0800:17BB`) bases observed for plan calls
   slot0/1/16/18/19/23 = `0x4c,0x94,0x39,0x32,0x32,0x33`; round LoS events 1C49 bases
-  `0x65,0xad,0x4b`. `1314`'s `7A4..7AC` writes do not affect props at `7AD+`.
+  `0x65,0xad,0x4b`. `1314`'s `7A4..7AC` writes are the 9 returned block codes; its
+  `13D9` calls also rebuild props at `7AD..9EC`. **v25 resolution of slot16 path:** live
+  `193B` entry snapshot at slot16 (`ev024`) had cursor block `(1,4)` so `1314/13D9` rebuilt
+  a different property window (494 bytes vs base/ev034 block `(1,3)`); at cost index `0xAF`
+  prop `0x2D & 0x09` makes step 2 cost 2 -> MP 3 allows 2 pairs. C's static base-map props
+  had cost 1 -> 3 pairs. Ported `battle_map_13d9`/`battle_map_rebuild_1314` matches live
+  `ev024`/`ev034` snapshots exactly; path slot16 now 2×(1,1).
 - **Plan C replay (from base files):** all 6 plan calls match live **orders, target rows,
-  facing, flags, and map base**; **paths match 574/576 bytes** — only slot16 row differs by
-  one pair (live 2×(1,1), C 3×(1,1), bytes 4-5) — recorded known-open in fixture. Duplicate
-  Computer UI calls (events 0-15) are not needed for the final Begin-fight state.
+  facing, flags, map base, and paths (576/576)**. Duplicate Computer UI calls (events 0-15)
+  are not needed for the final Begin-fight state.
 - **Round C replay (`battle_run_round_exec`):** `1AE8:000C` pre state (RNG `690d0b`) ->
   post state matches live on **x/y/status/orders/target/paths/flags/RNG (`788596`)/unitrec/
   party story armor**; 2 shots fired: slot1 Path A medium laser kills infantry slot16
@@ -868,13 +879,20 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
     units override via setup/add.
   - Enemy infantry equipped weapon mapped from unitrec window (`C597`: record slot-8 byte
     +0x0B), verified live: slot16/18/19/23 = 07/03/07/08 (Pistol/VibroBlade/Pistol/Rifle).
+  - **Dynamic map window (v25):** `BattleTileMap` now carries optional `raw[0x3000]` +
+    `raw_len` full `1DE9` map segment. `battle_map_rebuild_1314` (called in `battle_los_1bfe`
+    before `battle_map_update_base`/E48E) implements `207F:1314` + `13D9`: block coords
+    `((A44B&FF)>>4, (A44D&FF)>>4)` ±1 3×3 blocks, 8×8 output blocks stride 0x18, branch
+    transforms (grid codes negative direct copy / 0x70 from 209D / template patterns via
+    211D/213D/20DD), return code `grid1|grid2` at `7A4..7AC`; copies `raw[7AD..FAD]` to
+    `props`. Live snapshot check: 0 props/scratch/neigh diffs for ev024 & ev034. v25 selftest.
   - Live fixture gate: `python3 tools/playtest/ai_diff.py` replays
-    `fixtures/runtime/ai_round_game5_v2.json` (plan+round) and includes a negative control.
-- **Open (updated 2026-12-18):** 193B path slot16 2-byte diff (live 2 pairs vs C 3; exact
-  2474/193B edge with MP=3/cost1 unresolved; fixture records it); 1AE8 facing update via
-  0800:1732 animation stream (`396C[slot]->3920[slot]`, table `[563E]:25A` dir/dir+8 pointers),
-  post-round `[09ED]` change; 16AB presentation; no-target wrap; enemy ammo C363; 0C63
-  enemy-group quirk; manual redraw.
+    `fixtures/runtime/ai_round_game5_v2.json` (full 1DE9 map segment in fixture; plan 576/576
+    paths + round + negative control).
+- **Open (updated 2026-12-18 v25):** 1AE8 facing update via 0800:1732 animation stream
+  (`396C[slot]->3920[slot]`, table `[563E]:25A` dir/dir+8 pointers), post-round `[09ED]`
+  change; 16AB presentation; no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual
+  redraw.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 

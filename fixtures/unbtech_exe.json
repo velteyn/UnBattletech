@@ -410,9 +410,9 @@
       "id": "ai_round_game5_v2",
       "local_path": "fixtures/runtime/ai_round_game5_v2.json",
       "required": true,
-      "sha256": "bfd4650a6ea82bd476aec5b5683937016e53e071e5b0e87ffd1f7d12fa579c58",
-      "size": 28140,
-      "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, map props/base trace, 1BFE/193B/03AB/1AE8 breakpoint snapshot bases, RNG 690d0b->788596; ai_diff plan+round with negative control (known-open: slot16 path pair, facing animation stream)",
+      "sha256": "2bc33fa21de11deb8e600cac4be0aa0772e14509580f21e16e94d85f30cdbd2b",
+      "size": 52967,
+      "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, full 1DE9 map segment (1314/13D9 source) + map base trace, 1BFE/193B/03AB/1AE8 breakpoints, RNG 690d0b->788596; ai_diff plan+round with negative control (all exact except known-open 1AE8 facing animation stream)",
       "doc": "docs/combat-system.md \u00a73.10 capture v2 / \u00a73.12"
     }
   ]

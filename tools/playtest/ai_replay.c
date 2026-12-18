@@ -61,13 +61,13 @@ static void load_units(BattleState *b, const char *prefix) {
 }
 
 static void load_table_state(BattleState *b, const char *prefix) {
-    size_t n;
+    size_t n, map_n;
     u8 *orders = readf(prefix, "orders", &n);
     u8 *target = readf(prefix, "target", &n);
     u8 *paths = readf(prefix, "paths", &n);
     u8 *facing = readf(prefix, "facing", &n);
     u8 *flags = readf(prefix, "flags", &n);
-    u8 *map = readf(prefix, "map", &n);
+    u8 *map = readf(prefix, "map", &map_n);
     u8 *cursor = readf(prefix, "cursor", &n);
     memcpy(b->order_queue, orders, 24*48);
     memcpy(b->target_table, target, 24*12);
@@ -75,6 +75,10 @@ static void load_table_state(BattleState *b, const char *prefix) {
     memcpy(b->facing, facing, 0x74);
     memcpy(b->order_clear_flag, flags, 12);
     b->map.len = 0x800; b->map.gate = 0x55;
+    if (map_n >= BATTLE_MAP_RAW_MAX) {
+        memcpy(b->map.raw, map, BATTLE_MAP_RAW_MAX);
+        b->map.raw_len = BATTLE_MAP_RAW_MAX;
+    }
     memcpy(b->map.props, map + 0x7AD, 0x800);
     b->cursor_x = w16(cursor, 0); b->cursor_y = w16(cursor, 1);
     free(orders); free(target); free(paths); free(facing); free(flags);
