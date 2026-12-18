@@ -82,8 +82,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `tools/playtest/full_loop_diff.py` — **FULL LOOP DIFF OK (strict)**:
       plan + 4 rounds + wrap all match live exactly (0 known-open notes,
       5 negative controls). `32AE`/`3750` are render-derived terrain/tile
-      caches (legacy `heat_vis`/`heat_range` names), not heat; their
-      `0800:0E4B` writer is unmodeled (loaded from checkpoints).
+      caches (legacy `heat_vis`/`heat_range` names), not heat; v32
+      `battle_present_0e4b` implements the cache writer (visible/32AE/3750/
+      45CE/4554, DS:364/39E/372 tables, live ev193 24/24/16/16 match) but
+      call-site/executor integration is still open (replay loads checkpoints).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
       micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension
