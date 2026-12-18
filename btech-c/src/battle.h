@@ -116,6 +116,8 @@ typedef struct {
     int fled;              /* 1 fled this battle */
     u8 action;             /* TN action code (CombatManager ActionCode) */
     u8 skill;              /* TN skill index ([0x5656] via combat.h) */
+    u8 display_409a;       /* per-unit byte [0x409A] (16AB attack 0x7E) */
+    u8 d55e;               /* per-slot byte [0xD55E] (16AB attack 0) */
     u8 move_mode;         /* order-queue entry0 byte0 ([0x5654]:32C6): 0xFF stationary/no move, 0 Walk, 1 Run, 2 Jump; attacker TN uses sign_extend(byte)+1 = 0/1/2/3; heat wLoc06 uses byte+1 */
     u8 heat;               /* heat penalty byte: [0x6E] party/[0x66] enemy
                             * (TN thresholds 8/13/17/24; dissipation target) */
@@ -200,6 +202,20 @@ typedef struct {
     u8 d_inf[BATTLE_CRIT_LOG]; /* Path A pool dice in draw order */
 } BattleShot;
 
+/* Staged tile-property map for 1631:1BFE/0006 and 183B:193B (2026-12-18).
+ * props[] mirrors the [5588]:0x7AD array window; lookup uses
+ * props[base + idx] where base = [5586]:0x09ED word and idx follows the
+ * routine formulas (0x96 center cell + parity/steps). gate = [558A]:0x0150;
+ * blocked iff prop >= gate (passable iff prop < gate). The original has no
+ * bounds check; C's len guard returns 0xFF (blocked) for out-of-range. */
+#define BATTLE_MAP_MAX 0x800
+typedef struct {
+    u8 props[BATTLE_MAP_MAX];
+    u16 len;
+    u16 base; /* 09ED word */
+    u8 gate;  /* 0150 threshold */
+} BattleTileMap;
+
 /* Mirrors CombatState (Godot CombatState.cs): 24 slots, phase + kill-chain
  * state. path_steps replaces the retired fog-grid model (docs/combat-system.md
  * §20.3): [55D8]:0x40B4 24 slots x24 bytes, row stride 0x18, 12 signed
@@ -251,6 +267,23 @@ typedef struct {
     u8 plan_source;
     u8 order_clear_flag[12];
     u8 picker_cursor;
+    /* Tile map / 0006 / 1BFE state (2026-12-18): */
+    BattleTileMap map;
+    u16 cursor_x, cursor_y;   /* [5582/5584] A44B/A44D packed cursor */
+    u8 facing[0x80];          /* [5578] 3920[slot&0x7F] (indexed masked) */
+    u16 anim_timer;           /* [315A] image init 0x0064 */
+    u8 anim_parity;           /* [315C] low byte 0 or 8 */
+    u16 step_cursor_x, step_cursor_y; /* [5614/5616] E486/E488 */
+    s16 step_dx, step_dy;     /* [561C/561E]/[561C?] 458E/4590 */
+    u8 step_blocked;          /* [558C] 0D57E */
+    s16 move_mp;              /* [561A] 3770 */
+    u8 room_active;           /* [559C] E48E */
+    /* 03AB destination/selection support (2026-12-18): */
+    u8 d331;                  /* [558E]:D331 traitor slot helper */
+    u8 d333;                  /* [558E]:D333 traitor latch */
+    u8 flag_3992;             /* [559E]:3992 ±6 branch output */
+    u8 flag_374c;             /* [55A0]:374C ±6 enemy output */
+    u8 weapon_map[BATTLE_UNITS]; /* [55A4]:396C melee/weapon map (FF) */
 } BattleState;
 
 /* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),
@@ -298,6 +331,25 @@ int battle_distance_octile(int x1, int y1, int x2, int y2);
  * 16-23 -> 4-11), nearest living candidate by battle_distance_octile with
  * strict '<' (first wins ties). Returns slot or -1. */
 int battle_ai_select_target(const BattleState *b, int slot);
+
+/* 207F:0971 direction helper (table at DS 0x246C:0x240 = live 0x1DE9:0x240):
+ * returns 0..7 (dir0 up, 2 right, 4 down, 6 left; 311A/312A vectors) or -1
+ * when coordinates are equal/non-direction. */
+int battle_dir8(u16 x1, u16 y1, u16 x2, u16 y2);
+/* Base-128 packed-word unpack helpers (docs §3.7/§3.8): X = (hi)*0x80+lo,
+ * Y = (hi)*0x80+lo; raw words are packed 0x4004/0x4036 values. */
+int battle_unpack_x(u16 w);
+int battle_unpack_y(u16 w);
+/* Staged tile map lookup: props[base+idx] bounds-guarded; out-of-range 0xFF. */
+u8 battle_map_prop(const BattleState *b, int idx);
+/* 1631:1BFE LoS ray march: returns 1 clear / 0 blocked. Origin = cursor_x/y;
+ * target slot/coords args. Side-effect 1314/1DF8 calls omitted. */
+int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty);
+/* 1631:0006 one-step chooser: updates step_cursor_x/y, facing[slot&0x7F],
+ * step_dx/step_dy (458E/4590); failure writes none of those (step_dx/dy are
+ * zeroed at entry); anim updates 315A countdown/315C parity. */
+void battle_step_0006(BattleState *b, int slot, u16 tx, u16 ty,
+                      u16 trace_x, u16 trace_y, int anim);
 
 /* 183B:22BC mech MP / 183B:2474 infantry MP (mode 0 Walk, 1 Run, 2 Jump).
  * Uses staged walk_mp/jump_mp/actuators/heat and inf_move_mp/inf_armor;
