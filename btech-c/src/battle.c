@@ -58,6 +58,8 @@ void battle_init(BattleState *b)
     memset(b->order_queue, 0xFF, sizeof b->order_queue);
     memset(b->path_steps, 0x02, sizeof b->path_steps); /* 183B:000A path sentinel */
     b->combat_active = 1;
+    b->plan_source = BATTLE_PLAN_SCRIPTED;
+    b->picker_cursor = 0x0C; /* [55CA]:2B20 init 0x0C */
     b->phase = BATTLE_INIT;
 }
 
@@ -397,6 +399,165 @@ void battle_build_path(BattleState *b, int slot)
         if (idx >= 12 || mp <= 0)
             break;
     }
+}
+
+void battle_manual_move_prepare(BattleState *b, int slot)
+{
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return;
+    if (slot < 0x0C && b->order_clear_flag[slot] != 0) {
+        memset(b->order_queue[slot], 0xFF, BATTLE_ORDER_BYTES);
+        b->order_clear_flag[slot] = 0;
+        b->units[slot].move_mode = 0xFF;
+    }
+}
+
+int battle_manual_move_check(const BattleState *b, int slot, int sel)
+{
+    const u8 *e;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return 1;
+    if (slot >= 4)
+        return 2; /* bypass mode/Jump/same-mode/confirm checks */
+    e = b->order_queue[slot][0];
+    if (e[0] == 0xFF && e[1] == 0xFF)
+        return 1; /* entry0 word == 0xFFFF (empty row) */
+    if (sel == 2 && b->units[slot].jump_mp == 0)
+        return 1; /* Jump gate C756 */
+    if (e[0] == (u8)sel)
+        return 1; /* same-mode exit */
+    return 0;
+}
+
+int battle_manual_order_insert(BattleState *b, int slot, u8 sel, int x, int y)
+{
+    u8 hi, xlo, ylo;
+    u8 *row;
+    int off;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return -1;
+    hi = (u8)((((y >> 12) & 0x0F) << 4) | ((x >> 8) & 0x0F));
+    xlo = (u8)(x & 0x7F);
+    ylo = (u8)(y & 0x7F);
+    row = &b->order_queue[slot][0][0];
+    /* duplicate compare is on bytes +1..+3 (packed coords), not mode */
+    for (off = 0; off < BATTLE_ORDER_BYTES; off += 4) {
+        const u8 *e = row + off;
+        if (e[0] != 0xFF && e[1] == hi && e[2] == xlo && e[3] == ylo)
+            return 0;
+    }
+    for (off = 0; off < BATTLE_ORDER_BYTES; off += 4) {
+        u8 *e = row + off;
+        if (e[0] == 0xFF) {
+            e[0] = sel;
+            e[1] = hi;
+            e[2] = xlo;
+            e[3] = ylo;
+            b->units[slot].move_mode = sel;
+            return 1;
+        }
+    }
+    return -1; /* original would write into next row at +0x30; C guards */
+}
+
+void battle_manual_attack_prepare(BattleState *b, int slot)
+{
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return;
+    if (slot < 0x0C)
+        b->order_clear_flag[slot] = 0; /* 1543:0004 clears 3994 only */
+}
+
+int battle_manual_attack_list(const BattleState *b, int slot, u8 out[12])
+{
+    int i, n = 0;
+    if (!b || !out || slot < 0 || slot >= BATTLE_UNITS)
+        return 0;
+    for (i = 0; i < 35 && n < 12; i++) {
+        u8 raw = b->units[slot].crit_slots[i];
+        u8 low = (u8)(raw & 0x7F);
+        if (low >= 0x10 && low <= 0x20)
+            out[n++] = raw;
+    }
+    return n;
+}
+
+int battle_manual_attack_heat_cap(BattleState *b, int slot)
+{
+    int i;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS)
+        return 0;
+    if (!battle_is_mech_slot(slot) || b->units[slot].heat != 0x1E)
+        return 0; /* 1543 compares == 0x1E, not >= */
+    for (i = 0; i < BATTLE_TARGET_STAGES; i++)
+        b->target_table[slot][i] |= 0x80;
+    return 1;
+}
+
+int battle_manual_attack_stage(BattleState *b, int slot, int stage, u8 raw)
+{
+    u8 cell;
+    int t;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS || stage < 0 ||
+        stage >= BATTLE_TARGET_STAGES)
+        return 0;
+    if (raw & 0x80) {
+        b->target_table[slot][stage] = 0xFF;
+        return 0; /* personal-flag raw -> FF */
+    }
+    cell = b->target_table[slot][stage];
+    if (cell == 0xFF)
+        return 0;
+    t = (int)(cell & 0x7F);
+    if (t >= BATTLE_UNITS || !b->units[t].alive) {
+        b->target_table[slot][stage] = 0xFF;
+        return 0;
+    }
+    b->target_table[slot][stage] = (u8)(cell & 0x7F);
+    return 1;
+}
+
+int battle_manual_attack_can_fire(const BattleState *b, int slot, int stage)
+{
+    if (!b || slot < 0 || slot >= BATTLE_UNITS || stage < 0 ||
+        stage >= BATTLE_TARGET_STAGES)
+        return 0;
+    return b->units[slot].ammo_stage[stage] != 0;
+}
+
+int battle_picker_step(BattleState *b, int slot, int stage, int choice)
+{
+    int cur, tries = 0;
+    if (!b || slot < 0 || slot >= BATTLE_UNITS || stage < 0 ||
+        stage >= BATTLE_TARGET_STAGES)
+        return 0;
+    cur = b->picker_cursor;
+    if (cur < 0x0C || cur > 0x17)
+        cur = 0x0C;
+    /* dead cursor target advances and continues (C bounds the asm's
+     * unbounded loop to 12 entries, one full sweep of 0x0C..0x17) */
+    while (cur >= BATTLE_UNITS || !b->units[cur].alive) {
+        cur = (cur >= 0x17) ? 0x0C : cur + 1;
+        tries++;
+        if (tries >= 12) {
+            b->picker_cursor = (u8)cur;
+            return 0; /* bound: no live target */
+        }
+    }
+    b->picker_cursor = (u8)cur;
+    if (choice == 0) {
+        b->target_table[slot][stage] = (u8)cur;
+        return 0;
+    }
+    if (choice == 2) {
+        b->target_table[slot][stage] = 0xFF;
+        return 0;
+    }
+    if (choice == 1) {
+        b->picker_cursor = (u8)((cur >= 0x17) ? 0x0C : cur + 1);
+        return 1;
+    }
+    return 0;
 }
 
 int battle_ai_select_target(const BattleState *b, int slot)
@@ -1618,17 +1779,10 @@ void battle_consume_ammo(BattleUnit *u, int stage)
         u->ammo_stage[stage]--; /* 1AE8:0262/0294 */
 }
 
-int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
+static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
+                                     const CombatWeapon *weapons)
 {
     int pass, i, st, shots = 0;
-    if (!b || !weapons || !rng)
-        return 0;
-    b->phase = BATTLE_UNIT_LOOP;
-    battle_round_begin(b);
-    battle_ai_plan_all(b);
-    for (i = 0; i < BATTLE_UNITS; i++)
-        battle_build_path(b, i);
-
     for (pass = 0; pass < 12; pass++) {
         if (!b->combat_active)
             continue;
@@ -1729,6 +1883,37 @@ int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
     }
     b->phase = BATTLE_COMPLETE;
     return shots;
+}
+
+int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
+{
+    int i;
+    if (!b || !weapons || !rng)
+        return 0;
+    b->phase = BATTLE_UNIT_LOOP;
+    b->plan_source = BATTLE_PLAN_AI;
+    battle_round_begin(b);
+    battle_ai_plan_all(b);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        battle_build_path(b, i);
+    return battle_run_round_exec_core(b, rng, weapons);
+}
+
+
+int battle_run_round_manual(BattleState *b, u8 rng[3],
+                            const CombatWeapon *weapons)
+{
+    int i;
+    if (!b || !weapons || !rng)
+        return 0;
+    b->phase = BATTLE_UNIT_LOOP;
+    b->plan_source = BATTLE_PLAN_MANUAL;
+    battle_round_begin(b);
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        if (b->order_queue[i][0][0] != 0xFF)
+            battle_build_path(b, i);
+    }
+    return battle_run_round_exec_core(b, rng, weapons);
 }
 
 /* --- HARNESS below: in-code self-test vectors (not ported behavior) --- */
@@ -3953,6 +4138,157 @@ static int battle_selftest_v19_executor_semantics(void)
     return 0;
 }
 
+static int battle_selftest_v20_manual_plan(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    u8 list[12];
+    u8 rng[3] = { 4, 3, 2 };
+    int i, n, shots;
+    /* F1/F2 move_prepare */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "B", ARM20, ARM20, 4, 0);
+    b.order_clear_flag[0] = 1;
+    b.order_queue[0][0][0] = 0; b.order_queue[0][0][1] = 0;
+    b.order_queue[0][0][2] = 5; b.order_queue[0][0][3] = 6;
+    b.order_queue[0][1][0] = 1;
+    battle_manual_move_prepare(&b, 0);
+    for (i = 0; i < BATTLE_ORDER_BYTES; i++)
+        if (b.order_queue[0][i / 4][i % 4] != 0xFF)
+            return bbad("v20 F1 move_prepare clear row");
+    if (b.order_clear_flag[0] != 0)
+        return bbad("v20 F1 move_prepare clear flag");
+    b.order_clear_flag[11] = 1;
+    b.order_queue[12][0][0] = 1;
+    battle_manual_move_prepare(&b, 12);
+    if (b.order_queue[12][0][0] != 1 || b.order_clear_flag[11] != 1)
+        return bbad("v20 F2 move_prepare slot>=0xC no-op");
+    /* F3/F4/F5 move_check */
+    battle_init(&b);
+    b.units[0].jump_mp = 0;
+    b.order_queue[0][0][0] = 0;
+    if (battle_manual_move_check(&b, 0, 2) != 1)
+        return bbad("v20 F3a jump gate C756=0");
+    b.units[0].jump_mp = 6;
+    if (battle_manual_move_check(&b, 0, 2) != 0)
+        return bbad("v20 F3b jump allowed");
+    b.order_queue[0][0][0] = 1;
+    if (battle_manual_move_check(&b, 0, 1) != 1)
+        return bbad("v20 F4 same-mode exit");
+    if (battle_manual_move_check(&b, 4, 2) != 2)
+        return bbad("v20 F5 slot>=4 bypass");
+    /* F6/F7/F8 order_insert */
+    battle_init(&b);
+    b.units[0].move_mode = 0xFF;
+    if (battle_manual_order_insert(&b, 0, 1, 0x245, 0x3067) != 1)
+        return bbad("v20 F6 insert return");
+    if (b.order_queue[0][0][0] != 0x01 ||
+        b.order_queue[0][0][1] != 0x32 ||
+        b.order_queue[0][0][2] != 0x45 ||
+        b.order_queue[0][0][3] != 0x67)
+        return bbad("v20 F6 insert packed bytes");
+    if (b.units[0].move_mode != 0x01)
+        return bbad("v20 F6 move_mode mirror sync");
+    if (battle_manual_order_insert(&b, 0, 0, 0x245, 0x3067) != 0)
+        return bbad("v20 F7 duplicate suppress");
+    if (b.order_queue[0][0][0] != 0x01 || b.order_queue[0][1][0] != 0xFF)
+        return bbad("v20 F7 duplicate keeps entry0");
+    for (i = 0; i < 12; i++) {
+        b.order_queue[1][i][0] = 1;
+        b.order_queue[1][i][1] = 0;
+        b.order_queue[1][i][2] = (u8)(i + 1);
+        b.order_queue[1][i][3] = 0;
+    }
+    if (battle_manual_order_insert(&b, 1, 0, 0x99, 0x99) != -1)
+        return bbad("v20 F8 row-full guard");
+    if (b.order_queue[2][0][0] != 0xFF)
+        return bbad("v20 F8 row-full no next-row write");
+    /* F9/F10 heat cap */
+    battle_init(&b);
+    b.units[0].heat = 0x1E;
+    b.target_table[0][0] = 12;
+    b.target_table[0][1] = 0xFF;
+    if (battle_manual_attack_heat_cap(&b, 0) != 1 ||
+        b.target_table[0][0] != 0x8C || b.target_table[0][1] != 0xFF)
+        return bbad("v20 F9 heat cap ==0x1E OR 0x80");
+    b.units[0].heat = 0x1D;
+    if (battle_manual_attack_heat_cap(&b, 0) != 0)
+        return bbad("v20 F10 heat cap !=0x1D");
+    /* F11 attack_list */
+    battle_init(&b);
+    b.units[0].crit_slots[0] = 0x11;
+    b.units[0].crit_slots[1] = 0x92;
+    b.units[0].crit_slots[2] = 0x0F;
+    b.units[0].crit_slots[3] = 0x21;
+    n = battle_manual_attack_list(&b, 0, list);
+    if (n != 2 || list[0] != 0x11 || list[1] != 0x92)
+        return bbad("v20 F11 attack_list");
+    /* F12/F13/F14 attack_stage + can_fire */
+    battle_init(&b);
+    b.units[12].alive = 1;
+    b.target_table[0][0] = 12;
+    if (battle_manual_attack_stage(&b, 0, 0, 0x91) != 0 ||
+        b.target_table[0][0] != 0xFF)
+        return bbad("v20 F12 raw bit7 -> FF");
+    b.units[12].alive = 0;
+    b.target_table[0][0] = 12;
+    if (battle_manual_attack_stage(&b, 0, 0, 0x11) != 0 ||
+        b.target_table[0][0] != 0xFF)
+        return bbad("v20 F13 dead target -> FF");
+    b.units[12].alive = 1;
+    b.target_table[0][0] = 0x8C;
+    b.units[0].ammo_stage[0] = 1;
+    if (battle_manual_attack_stage(&b, 0, 0, 0x11) != 1 ||
+        b.target_table[0][0] != 0x0C)
+        return bbad("v20 F14 stage clears 0x80");
+    if (battle_manual_attack_can_fire(&b, 0, 0) != 1)
+        return bbad("v20 F14 can_fire ammo!=0");
+    b.units[0].ammo_stage[0] = 0;
+    if (battle_manual_attack_can_fire(&b, 0, 0) != 0)
+        return bbad("v20 F14 can_fire ammo==0");
+    /* F15/F16 picker */
+    battle_init(&b);
+    b.units[13].alive = 1;
+    b.units[12].alive = 1;
+    b.units[23].alive = 1;
+    b.target_table[0][0] = 0xFF;
+    b.picker_cursor = 0x0D;
+    if (battle_picker_step(&b, 0, 0, 0) != 0 ||
+        b.target_table[0][0] != 0x0D || b.picker_cursor != 0x0D)
+        return bbad("v20 F15 picker select");
+    b.picker_cursor = 0x17;
+    if (battle_picker_step(&b, 0, 0, 1) != 1 || b.picker_cursor != 0x0C)
+        return bbad("v20 F16 picker next wrap");
+    if (battle_picker_step(&b, 0, 0, 2) != 0 ||
+        b.target_table[0][0] != 0xFF)
+        return bbad("v20 F16 picker cancel FF");
+    /* Manual round executor: manual order is preserved (no AI plan), moves,
+     * fires, consumes order and decrements ammo. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "B", ARM20, ARM20, 4, 0);
+    b.units[0].crit_slots[0] = 0x10;
+    b.units[0].ammo_stage[0] = 2;
+    b.units[0].walk_mp = 4;
+    b.units[0].actuators[0] = 0x07;
+    b.units[0].actuators[1] = 0x07;
+    b.units[12].heat_vis = 0;
+    b.target_table[0][0] = 12;
+    if (battle_manual_order_insert(&b, 0, 1, 1, 0) != 1)
+        return bbad("v20 manual order insert");
+    shots = battle_run_round_manual(&b, rng, combat_weapons);
+    if (shots < 1)
+        return bbad("v20 manual round fired");
+    if (b.plan_source != BATTLE_PLAN_MANUAL || b.units[0].x != 1 ||
+        b.units[0].round_count != 1 || b.units[0].ammo_stage[0] != 1)
+        return bbad("v20 manual round state");
+    if (b.order_queue[0][0][0] != 0xFF)
+        return bbad("v20 manual order consumed at destination");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -4000,6 +4336,8 @@ int selftest_battle(void)
     if (battle_selftest_v18_ai_round())
         return 1;
     if (battle_selftest_v19_executor_semantics())
+        return 1;
+    if (battle_selftest_v20_manual_plan())
         return 1;
     if (battle_selftest_perturb())
         return 1;

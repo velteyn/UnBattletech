@@ -77,6 +77,14 @@ typedef enum {
     OUTCOME_ELUDE = 1    /* skip wrap-up entirely (proven live E4) */
 } BattleOutcome;
 
+/* Plan source tag (harness/ownership tag; executor core does not branch on
+ * it — manual and AI plans both feed order_queue/target_table). */
+typedef enum {
+    BATTLE_PLAN_SCRIPTED = 0,
+    BATTLE_PLAN_AI = 1,
+    BATTLE_PLAN_MANUAL = 2
+} BattlePlanSource;
+
 /* One combat unit. armor index 0..10 = story +0x11..+0x1B (current);
  * maxarmor = story +0x56..+0x60 (max template); structure[0..7] =
  * story +0x1C..+0x23 (CurrentStructure[8]); max_structure = story
@@ -237,6 +245,12 @@ typedef struct {
     /* 0x014A combat-active guard: outer passes skip when 0 and the final
      * epilogue (heat dissipation) is skipped as well (1465:000C). */
     u8 combat_active;
+    /* Manual-plan state (1543:0004/07CB, 183B:1C1F): [55E6]:3994 per-slot
+     * flags (12 entries; 183B:000A clears only 8 — C memset makes 8-11 0),
+     * picker cursor [55CA]:2B20 init 0x0C (range 0x0C..0x17), plan tag. */
+    u8 plan_source;
+    u8 order_clear_flag[12];
+    u8 picker_cursor;
 } BattleState;
 
 /* Zero all slots (alive=0), init path-step rows to 0x02 sentinel (183B:000A),
@@ -326,6 +340,31 @@ void battle_consume_ammo(BattleUnit *u, int stage);
  * order-queue consume, and heat dissipation once. LoS 1BFE and terrain/
  * 0006/0F24 sub-tile nudge are still OPEN/simplified (see docs §3.9). */
 int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons);
+
+/* Manual player plan writers (docs §3.11; 183B:1C1F / 1543:0004 / 07CB):
+ * move_prepare clears row when slot<0xC && order_clear_flag[slot]!=0;
+ * move_check returns 2=BYPASS (slot>=4), 1=EXIT (empty entry0 word FFFF,
+ * jump>0 gate C756, same-mode) else 0=PROCEED;
+ * order_insert scans 4-byte entries, duplicate coords suppress (0), row
+ * full returns -1, else writes {sel,packed} and syncs move_mode (1);
+ * attack_prepare clears flag only; attack_list collects crit raw bytes with
+ * raw&0x7F in 0x10..0x20 (max 12); heat_cap uses ==0x1E; attack_stage
+ * clears 0x80 mark/dead FF; can_fire ammo_stage[stage]!=0;
+ * picker_step cursor 0x0C..0x17 wrap, choice 0=select, 1=next, 2=cancel. */
+void battle_manual_move_prepare(BattleState *b, int slot);
+int battle_manual_move_check(const BattleState *b, int slot, int sel);
+int battle_manual_order_insert(BattleState *b, int slot, u8 sel, int x, int y);
+void battle_manual_attack_prepare(BattleState *b, int slot);
+int battle_manual_attack_list(const BattleState *b, int slot, u8 out[12]);
+int battle_manual_attack_heat_cap(BattleState *b, int slot);
+int battle_manual_attack_stage(BattleState *b, int slot, int stage, u8 raw);
+int battle_manual_attack_can_fire(const BattleState *b, int slot, int stage);
+int battle_picker_step(BattleState *b, int slot, int stage, int choice);
+
+/* Manual round wrapper: battle_round_begin + battle_build_path for slots with
+ * a non-FF order entry0 + shared 12-pass executor core (no AI plan_all). */
+int battle_run_round_manual(BattleState *b, u8 rng[3],
+                            const CombatWeapon *weapons);
 
 /* 1631:10A2 weapon-stage picker: scan crit_slots (story +0x33..+0x55) for
  * raw&0x7F in 0x10..0x20, count matches; on match==stage return (raw-1)
