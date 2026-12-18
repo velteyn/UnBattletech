@@ -378,9 +378,14 @@ int battle_range_band(const BattleState *b, int attacker_slot, int target_slot,
  * (44 bytes) and set entry11 byte0 to FF. */
 void battle_order_queue_consume(BattleState *b);
 
-/* 183B:193B path builder (simplified terrain/LoS OPEN): clears 40B4 row
- * to 02, consumes order_queue entries toward packed target coords within
- * battle_mp_budget, writes up to 12 signed (dx,dy) pairs into path_steps. */
+/* 183B:193B path builder (terrain/LoS model via map window): clears 40B4
+ * row to 02, consumes order_queue entries toward packed target coords within
+ * battle_mp_budget, writes signed (dx,dy) pairs into path_steps.  The
+ * original order scan (base 0x32C6 + 0x30*slot + unbounded bp-20) and path
+ * write (0x40B4 + 0x18*slot + unbounded bp-12) cross into the next slot's
+ * row when a row/12-pair budget is exceeded; C models exact cross-row
+ * behavior inside the contiguous 24-row arrays and guards at array end
+ * (original reads/writes following runtime globals). */
 void battle_build_path(BattleState *b, int slot);
 
 /* 1AE8:0034 round-start init: clears per-slot path_index ([562E]:+0x78) and
@@ -391,8 +396,10 @@ void battle_round_begin(BattleState *b);
 
 /* 1AE8:0239-0297 firing ammo-gate decrement: for mech slots (party 0-3,
  * enemy 12-15) and stage < 0xB, decrement ammo_stage[stage] unless 0xFF.
- * Party gate byte story[+0x27+stage] at 0xC74B verified; enemy runtime
- * base 0xC363 struct mapping is OPEN — C mirrors the same staged field. */
+ * Verified operand mapping: player C74B = C724+0x27; enemy C363 aliases
+ * C74B-8*0x7D, so enemy slot 12-15 at C363+slot*0x7D+stage addresses story
+ * slot 4-7 at C724+(slot-8)*0x7D+0x27+stage — the same staged field
+ * copied by battle_setup_story (story 4-7 -> units 12-15). */
 void battle_consume_ammo(BattleUnit *u, int stage);
 
 /* Ring 5d-b autonomous round: battle_ai_plan_all + battle_build_path, then
@@ -439,7 +446,11 @@ u8 battle_ai_pick_weapon(const BattleState *b, int slot, int stage);
  * packed target coords), fills target_table (mechs: stages 0..9 where
  * pick_weapon != 0xFF + stage11; stage10 stays 0xFF; infantry: stage0
  * only). Mech heat>=0x1E: target row all 0xFF and order byte0=0xFF
- * (original 0B46). Dead/no-target: rows stay 0xFF. */
+ * (original 0B46). No-target edge: bp-12 stays 0x17, so 1BFE uses slot
+ * 0x17's coords, destination sentinel bp-2/bp-4=0xFFFF yields order bytes
+ * {mode,FF,7F,7F} (score==0/LoS blocked) or 07EB stepping, and target row
+ * cells receive 0x17 where the normal fill writes target. Dead unit rows
+ * stay 0xFF. */
 void battle_ai_plan_unit(BattleState *b, int slot);
 
 /* Call battle_ai_plan_unit for all 24 slots (clears dead rows to 0xFF). */

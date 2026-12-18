@@ -22,6 +22,7 @@ Usage: python3 tools/playtest/ai_diff.py [fixture.json]
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -114,6 +115,30 @@ def run_helper(exe, mode, d):
     return lines
 
 
+def expected_round_summary(fix):
+    """Derive the expected `round shots=... kills=... rng=...` values from
+    the fixture JSON (no hard-coded literals)."""
+    post = fix["round"]["post"]
+    rng = post["rng_hex"].lower()
+    if "kills" in post:
+        kills = int(post["kills"])
+    else:
+        base_st = hx(fix["base"]["st_hex"])
+        post_st = hx(post["st_hex"])
+        kills = sum(1 for i in range(24)
+                    if base_st[i * 2] != 0 and post_st[i * 2] == 0)
+    if "shots" in post:
+        shots = int(post["shots"])
+    elif "shots" in fix["round"]:
+        shots = int(fix["round"]["shots"])
+    else:
+        m = re.search(r"fired\s+(\d+)\s+shots?", fix.get("note", ""))
+        if not m:
+            raise RuntimeError("fixture missing shots count (post.shots or note)")
+        shots = int(m.group(1))
+    return "shots=%d kills=%d rng=%s" % (shots, kills, rng)
+
+
 def check_case(fix):
     """Returns (ok, problems, notes, raw)."""
     d = tempfile.mkdtemp(prefix="ai_diff_", dir=TMPBASE)
@@ -123,6 +148,7 @@ def check_case(fix):
         plan_lines = run_helper(exe, "plan", d)
         round_lines = run_helper(exe, "round", d)
         problems, notes = [], []
+        expected_round = expected_round_summary(fix)
         # --- plan ---
         for ln in plan_lines:
             if ln.startswith("plan base slot"):
@@ -136,15 +162,9 @@ def check_case(fix):
                     problems.append(ln)
         # --- round ---
         for ln in round_lines:
-            if ln.startswith("round facing(live, known-open)"):
-                if ln.endswith(" OK"):
-                    notes.append("round facing matches live")
-                else:
-                    notes.append("KNOWN OPEN: facing animation stream: " + ln)
-                continue
             if ln.startswith("round shots_pre") or ln.startswith("round shots="):
                 if ln.startswith("round shots="):
-                    if "shots=2 kills=1 rng=788596" not in ln:
+                    if expected_round not in ln:
                         problems.append(ln)
                 continue
             if not ln.endswith(" OK"):

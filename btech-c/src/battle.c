@@ -394,7 +394,12 @@ void battle_build_path(BattleState *b, int slot)
     BattleUnit *u;
     u8 entry_facing;
     u16 trace_x = 0x1A, trace_y = 0x0C; /* 193B bp-8/bp-0E fixed origin */
-    int ent, steps = 0;
+    size_t order_total = sizeof b->order_queue;
+    size_t path_total = sizeof b->path_steps;
+    size_t path_base;
+    u8 *order_flat = &b->order_queue[0][0][0];
+    u8 *path_flat = &b->path_steps[0][0];
+    int order_off = 0, path_off = 0;
     if (!b || slot < 0 || slot >= BATTLE_UNITS)
         return;
     memset(b->path_steps[slot], 0x02, BATTLE_PATH_ROW);
@@ -412,15 +417,27 @@ void battle_build_path(BattleState *b, int slot)
                                        (int)u->move_mode);
     if (b->move_mp <= 0)
         return;
-    for (ent = 0; ent < BATTLE_TARGET_STAGES; ent++) {
-        u8 mode = b->order_queue[slot][ent][0];
+    path_base = (size_t)slot * BATTLE_PATH_ROW;
+    /* 193B order scan: base 0x32C6 + 0x30*slot plus an UNBOUNDED running
+     * byte offset (bp-20), so a 12-entry non-FF row reads the next slot's
+     * order row.  order_queue[24][12][4] is contiguous with the original
+     * 24x0x30 layout, so model the cross-row read inside the array; at the
+     * array end the original would read following runtime globals with a
+     * different C layout, so stop safely (residual documented). */
+    for (;;) {
+        size_t idx = (size_t)slot * BATTLE_ORDER_BYTES + (size_t)order_off;
+        u8 mode;
         u16 tx, ty;
+        if (idx >= order_total || idx + 3 >= order_total)
+            break; /* C boundary guard (original reads next globals) */
+        mode = order_flat[idx];
         if (mode == 0xFF)
             break; /* 193B stops at first FF mode */
-        tx = (u16)(b->order_queue[slot][ent][2] |
-                   ((b->order_queue[slot][ent][1] & 0x0F) << 8));
-        ty = (u16)(b->order_queue[slot][ent][3] |
-                   ((b->order_queue[slot][ent][1] & 0xF0) << 8));
+        tx = (u16)(order_flat[idx + 2] |
+                   ((order_flat[idx + 1] & 0x0F) << 8));
+        ty = (u16)(order_flat[idx + 3] |
+                   ((order_flat[idx + 1] & 0xF0) << 8));
+        order_off += 4;
         if ((slot < 0x0C && b->order_clear_flag[slot] == 0) ||
             entry_facing == 0xFF) {
             int d = battle_dir8(b->step_cursor_x, b->step_cursor_y, tx, ty);
@@ -430,27 +447,35 @@ void battle_build_path(BattleState *b, int slot)
         while (b->move_mp > 0 &&
                !(b->step_cursor_x == tx && b->step_cursor_y == ty) &&
                !b->step_blocked) {
-            int idx, prop, cost = 1;
+            int idx_tile, prop, cost = 1;
             u8 mask;
+            size_t w;
             battle_step_0006(b, slot, tx, ty, trace_x, trace_y, 0);
             trace_x = (u16)(trace_x + (u16)b->step_dx);
             trace_y = (u16)(trace_y + (u16)b->step_dy);
-            if (steps + 1 < BATTLE_PATH_ROW) {
-                b->path_steps[slot][steps++] = (u8)b->step_dx;
-                b->path_steps[slot][steps++] = (u8)b->step_dy;
+            /* 193B writes pair at 0x40B4 + 0x18*slot + bp-12; bp-12 is
+             * unbounded, so step 13 overwrites the next slot's path row.
+             * path_steps[24][24] is contiguous with the original 24x0x18
+             * layout: model cross-row writes inside the array, skip writes
+             * past the array end (original writes following globals). */
+            w = path_base + (size_t)path_off;
+            if (w + 1 < path_total) {
+                path_flat[w] = (u8)b->step_dx;
+                path_flat[w + 1] = (u8)b->step_dy;
             }
-            idx = (int)(((s16)trace_y >> 1) * 0x18) +
-                  (((int)(s16)trace_x - 0x0D) >> 1);
+            path_off += 2;
+            idx_tile = (int)(((s16)trace_y >> 1) * 0x18) +
+                       (((int)(s16)trace_x - 0x0D) >> 1);
             mask = path_masks[((trace_y & 1) << 1) | (trace_x & 1)];
             if ((trace_x & 1) && (b->cursor_x & 1)) {
-                idx++;
+                idx_tile++;
                 mask ^= 0x0A;
             }
             if ((trace_y & 1) && (b->cursor_y & 1)) {
-                idx += 0x18;
+                idx_tile += 0x18;
                 mask ^= 0x05;
             }
-            prop = (int)battle_map_prop(b, (int)b->map.base + idx);
+            prop = (int)battle_map_prop(b, (int)b->map.base + idx_tile);
             if (mode != 2 && prop < 0x40) {
                 if (prop & mask)
                     cost = 2;
@@ -1342,7 +1367,7 @@ static int battle_ai_select_target_ex(BattleState *b, int slot, int *out_dist)
         phases++;
     }
     if (out_dist)
-        *out_dist = found ? bestdist : 0;
+        *out_dist = found ? bestdist : 0x7FFF; /* 03AB bp-0A init 0x7FFF */
     return best;
 }
 
@@ -1389,7 +1414,7 @@ static void battle_ai_plan_unit_ex(BattleState *b, int slot,
                                    const CombatWeapon *weapons)
 {
     BattleUnit *u;
-    int target, is_mech, mode = 0, st;
+    int target, no_target, is_mech, mode = 0, st;
     int bestdist = 0, score = 0, los = 0, write_order = 0;
     u16 tx, ty, destx = 0, desty = 0;
     u16 old_cx, old_cy;
@@ -1412,11 +1437,15 @@ static void battle_ai_plan_unit_ex(BattleState *b, int slot,
         return;
     }
     target = battle_ai_select_target_ex(b, slot, &bestdist);
-    if (target < 0) {
-        battle_build_path(b, slot);
-        b->cursor_x = old_cx;
-        b->cursor_y = old_cy;
-        return;
+    no_target = (target < 0);
+    if (no_target) {
+        /* 03AB no-target edge: bp-12 is initialized to 0x17 and the wrap
+         * test is a word compare bp-2 == 0x00FF (normally false for the
+         * 0xFFFF sentinel), so the target slot stays 0x17.  LoS/plan read
+         * slot 0x17's 4004/4036 coords even with no live candidate, while
+         * the destination sentinel bp-2/bp-4 remains 0xFFFF (until 07EB
+         * steps from the cursor).  Slot 0x17 is in-model (23 < 24). */
+        target = 0x17;
     }
     is_mech = (slot < 4) || (slot >= 12 && slot < 16);
     mode = is_mech ? ((u->heat == 0) ? 1 : 0) : 0;
@@ -1475,40 +1504,28 @@ static void battle_ai_plan_unit_ex(BattleState *b, int slot,
         los = 0;
         write_order = 1;
     } else {
+        /* Normal target destination base = target coords; no-target edge
+         * keeps the bp-2/bp-4 0xFFFF sentinel (only slot 0x17's coords were
+         * read by 1BFE above, not used as the destination). */
+        u16 base_x = no_target ? (u16)0xFFFF : tx;
+        u16 base_y = no_target ? (u16)0xFFFF : ty;
         if (score == 0 || los == 0) {
-            destx = tx;
-            desty = ty;
+            destx = base_x;
+            desty = base_y;
             write_order = 1;
         } else if (bestdist > score) {
             int sx = 0, sy = 0, old = bestdist;
             u16 px = b->cursor_x, py = b->cursor_y;
-            if (px > tx)
+            if (px > base_x)
                 sx = -1;
-            else if (px < tx)
+            else if (px < base_x)
                 sx = 1;
-            if (py > ty)
+            if (py > base_y)
                 sy = -1;
-            else if (py < ty)
+            else if (py < base_y)
                 sy = 1;
             while (old > score) {
-                if (sx == 1) {
-                    px = (u16)(px + 1);
-                    if (((u8)px) & 0x80)
-                        px = (u16)(px + 0x80);
-                } else if (sx == -1) {
-                    px = (u16)(px - 1);
-                    if (((u8)px) & 0x80)
-                        px &= 0x0F7F;
-                }
-                if (sy == 1) {
-                    py = (u16)(py + 1);
-                    if (((u8)py) & 0x80)
-                        py = (u16)(py + 0x0F80);
-                } else if (sy == -1) {
-                    py = (u16)(py - 1);
-                    if (((u8)py) & 0x80)
-                        py &= 0x0F07F;
-                }
+                battle_coord_step(&px, &py, sx, sy);
                 old--;
             }
             destx = px;
@@ -2697,6 +2714,12 @@ void battle_consume_ammo(BattleUnit *u, int stage)
         return; /* 1AE8:023F/026B: stage < 0xB only */
     if (!(u->slot < 4 || (u->slot >= 12 && u->slot < 16)))
         return; /* 1AE8:0239/0265: party mechs 0-3 / enemy mechs 12-15 */
+    /* 1AE8:0239-0297 verified enemy base alias: player operand is
+     * C74B + slot*0x7D + stage (= C724 + slot*0x7D + 0x27 + stage);
+     * enemy operand C363 + slot*0x7D + stage for slots 12-15 equals
+     * C74B + (slot-8)*0x7D + stage = C724 + (slot-8)*0x7D + 0x27 + stage
+     * because C363 = C74B - 8*0x7D.  Thus enemy mechs 12-15 map to story
+     * slots 4-7 at +0x27+stage, exactly the staged ammo_stage[] field. */
     if (u->ammo_stage[stage] != 0xFF)
         u->ammo_stage[stage]--; /* 1AE8:0262/0294 */
 }
@@ -4858,7 +4881,9 @@ static int battle_selftest_v16_ai_plan(void)
         b.target_table[4][1] != 0xFF || b.target_table[4][11] != 0xFF)
         return bbad("v16 infantry order/stage0");
     /* Dead target falls to the next; party mech wrap then finds enemy
-     * infantry slot16; all enemies dead -> no target leaves rows empty (FF). */
+     * infantry slot16; all enemies dead -> no-target edge keeps target
+     * slot 0x17 (03AB bp-12 default), so the sentinel destination writes
+     * {Run,FF,7F,7F} and the mech fill writes 0x17 at stage 0xB. */
     b.units[0].heat = 0;
     b.units[12].alive = 0;
     if (battle_ai_select_target(&b, 0) != 13)
@@ -4867,10 +4892,16 @@ static int battle_selftest_v16_ai_plan(void)
     if (battle_ai_select_target(&b, 0) != 16)
         return bbad("v16 wrap to enemy infantry");
     b.units[16].alive = 0;
+    memset(b.units[0].crit_slots, 0, sizeof b.units[0].crit_slots);
     battle_ai_plan_unit(&b, 0);
     if (battle_ai_select_target(&b, 0) != -1 ||
-        b.order_queue[0][0][0] != 0xFF || b.target_table[0][11] != 0xFF)
-        return bbad("v16 no target empty rows");
+        b.order_queue[0][0][0] != 0x01 ||
+        b.order_queue[0][0][1] != 0xFF ||
+        b.order_queue[0][0][2] != 0x7F ||
+        b.order_queue[0][0][3] != 0x7F ||
+        b.target_table[0][10] != 0xFF ||
+        b.target_table[0][11] != 0x17)
+        return bbad("v16 no target slot 0x17 rows");
     return 0;
 }
 
@@ -5847,6 +5878,232 @@ static int battle_selftest_v26_facing_stream(void)
     return 0;
 }
 
+static int battle_selftest_v27_ammo_alias(void)
+{
+    BattleState b;
+    u8 story[8 * BATTLE_STORY_STRIDE];
+    int i, st;
+    memset(story, 0xFF, sizeof story);
+    for (i = 0; i < 8; i++) {
+        story[(size_t)i * BATTLE_STORY_STRIDE] = (u8)('A' + i);
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+            story[(size_t)i * BATTLE_STORY_STRIDE + 0x27 + st] =
+                (u8)(0x20 + i * 0x10 + st);
+    }
+    story[4 * BATTLE_STORY_STRIDE + 0x27 + 0] = 0xFF; /* sentinel */
+    for (i = 0; i < 4; i++) {
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            int player_operand = 0xC74B + i * 0x7D + st;
+            int player_story = 0xC724 + i * 0x7D + 0x27 + st;
+            int enemy_operand = 0xC363 + (12 + i) * 0x7D + st;
+            int enemy_alias = 0xC74B + (4 + i) * 0x7D + st;
+            int enemy_story = 0xC724 + (4 + i) * 0x7D + 0x27 + st;
+            if (player_operand != player_story)
+                return bbad("v27 player C74B alias");
+            if (enemy_operand != enemy_alias ||
+                enemy_operand != enemy_story)
+                return bbad("v27 enemy C363 alias story 4-7 +0x27");
+        }
+    }
+    battle_setup_story(&b, story, BATTLE_STORY_STRIDE);
+    for (i = 0; i < 8; i++) {
+        int unit = (i < 4) ? i : 12 + (i - 4);
+        if (!b.units[unit].alive)
+            return bbad("v27 story slot active");
+        for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+            u8 want = story[(size_t)i * BATTLE_STORY_STRIDE + 0x27 + st];
+            if (b.units[unit].ammo_stage[st] != want)
+                return bbad("v27 setup ammo_stage mapping");
+        }
+    }
+    if (b.units[12].ammo_stage[0] != 0xFF)
+        return bbad("v27 enemy slot12 stage0 sentinel");
+    battle_consume_ammo(&b.units[12], 0);
+    if (b.units[12].ammo_stage[0] != 0xFF)
+        return bbad("v27 0xFF sentinel skip decrement");
+    {
+        u8 before = b.units[12].ammo_stage[2];
+        battle_consume_ammo(&b.units[12], 2);
+        if (b.units[12].ammo_stage[2] != (u8)(before - 1))
+            return bbad("v27 enemy unit12 stage2 decrement");
+    }
+    {
+        u8 before = b.units[12].ammo_stage[0x0B];
+        battle_consume_ammo(&b.units[12], 0x0B);
+        if (b.units[12].ammo_stage[0x0B] != before)
+            return bbad("v27 stage 0xB no decrement");
+    }
+    {
+        u8 before = b.units[3].ammo_stage[1];
+        battle_consume_ammo(&b.units[3], 1);
+        if (b.units[3].ammo_stage[1] != (u8)(before - 1))
+            return bbad("v27 party unit3 decrement");
+    }
+    b.units[4].slot = 4;
+    b.units[4].ammo_stage[1] = 5;
+    battle_consume_ammo(&b.units[4], 1);
+    if (b.units[4].ammo_stage[1] != 5)
+        return bbad("v27 non-mech slot no decrement");
+    return 0;
+}
+
+static int battle_selftest_v28_notarget_edge(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    int i, st;
+    /* A: party mech no target, zero range score -> direct 07A3 writes the
+     * bp-2/bp-4 0xFFFF destination sentinel as {Run,FF,7F,7F}; target
+     * slot stays 0x17 and mech fill writes 0x17 at stage 0xB. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    10, 10);
+    b.units[23].x = 0x0224; /* slot 0x17 coords defined, inactive */
+    b.units[23].y = 0xC046;
+    b.units[23].alive = 0;
+    battle_ai_plan_unit(&b, 0);
+    if (battle_ai_select_target(&b, 0) != -1)
+        return bbad("v28 helper still reports no target");
+    if (b.order_queue[0][0][0] != 0x01 ||
+        b.order_queue[0][0][1] != 0xFF ||
+        b.order_queue[0][0][2] != 0x7F ||
+        b.order_queue[0][0][3] != 0x7F)
+        return bbad("v28 no-target sentinel order bytes");
+    for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+        u8 want = (st == 11) ? 0x17 : 0xFF;
+        if (b.target_table[0][st] != want)
+            return bbad("v28 no-target mech target row 0x17");
+    }
+    /* B: score=16 (weapon raw 0x10), LoS clear against slot 0x17's defined
+     * coords -> 07EB steps 0x7FFF-16 times from cursor with sx=sy=+1 to
+     * packed sentinel 0xFFFF; final order bytes {Run,C2,04,29}. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x0215, 0xC03A);
+    b.units[0].crit_slots[0] = 0x10;
+    b.units[0].ammo_stage[0] = 1;
+    b.units[0].heat = 0;
+    b.units[23].x = 0x0224;
+    b.units[23].y = 0xC046;
+    b.units[23].alive = 0;
+    battle_ai_plan_unit(&b, 0);
+    if (b.map.base != 0xAC)
+        return bbad("v28 no-target 1BFE actor map base 0xAC");
+    if (b.order_queue[0][0][0] != 0x01 ||
+        b.order_queue[0][0][1] != 0xC2 ||
+        b.order_queue[0][0][2] != 0x04 ||
+        b.order_queue[0][0][3] != 0x29)
+        return bbad("v28 no-target 07EB sentinel step order");
+    if (b.target_table[0][0] != 0x17 ||
+        b.target_table[0][10] != 0xFF ||
+        b.target_table[0][11] != 0x17)
+        return bbad("v28 no-target mech staged target row");
+    /* C: infantry no target with blocked LoS -> direct sentinel order
+     * {Walk,FF,7F,7F}; stage0 cell is 0x17. */
+    battle_init(&b);
+    battle_add_unit(&b, 4, SIDE_PARTY, KIND_HUMAN, "I", ARM20, ARM20,
+                    26, 12);
+    for (i = 0; i < BATTLE_MAP_MAX; i++)
+        b.map.props[i] = 1;
+    b.map.gate = 1;
+    b.units[23].x = 0x0224;
+    b.units[23].y = 0xC046;
+    b.units[23].alive = 0;
+    battle_ai_plan_unit(&b, 4);
+    if (b.order_queue[4][0][0] != 0x00 ||
+        b.order_queue[4][0][1] != 0xFF ||
+        b.order_queue[4][0][2] != 0x7F ||
+        b.order_queue[4][0][3] != 0x7F)
+        return bbad("v28 no-target infantry sentinel order bytes");
+    if (b.target_table[4][0] != 0x17 ||
+        b.target_table[4][1] != 0xFF ||
+        b.target_table[4][11] != 0xFF)
+        return bbad("v28 no-target infantry stage0 0x17");
+    return 0;
+}
+
+static int battle_selftest_v29_193b_edges(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    int i;
+    /* A: 12 non-FF order entries in row0 -> scan reads row1 entry0; target
+     * (28,12) yields two (1,0) path pairs from MP2. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    26, 12);
+    b.units[0].walk_mp = 2;
+    b.units[0].actuators[0] = 0x0F;
+    b.units[0].actuators[1] = 0x0F;
+    b.units[0].heat = 0;
+    b.units[0].move_mode = 0;
+    for (i = 0; i < 12; i++) {
+        b.order_queue[0][i][0] = 0x00;
+        b.order_queue[0][i][1] = 0x00;
+        b.order_queue[0][i][2] = 26;
+        b.order_queue[0][i][3] = 12;
+    }
+    b.order_queue[1][0][0] = 0x00;
+    b.order_queue[1][0][1] = 0x00;
+    b.order_queue[1][0][2] = 28;
+    b.order_queue[1][0][3] = 12;
+    battle_build_path(&b, 0);
+    if (b.path_steps[0][0] != 1 || b.path_steps[0][1] != 0 ||
+        b.path_steps[0][2] != 1 || b.path_steps[0][3] != 0 ||
+        b.path_steps[0][4] != 0x02 || b.move_mp != 0)
+        return bbad("v29 193B order scan crosses into row1");
+    /* B: 14-step path (row stride 24 B) -> step 13 overwrites row1 bytes
+     * 0..3 with pairs 13 and 14. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    26, 12);
+    b.units[0].walk_mp = 14;
+    b.units[0].actuators[0] = 0x0F;
+    b.units[0].actuators[1] = 0x0F;
+    b.units[0].heat = 0;
+    b.units[0].move_mode = 0;
+    b.order_queue[0][0][0] = 0x00;
+    b.order_queue[0][0][1] = 0x00;
+    b.order_queue[0][0][2] = 40;
+    b.order_queue[0][0][3] = 12;
+    battle_build_path(&b, 0);
+    for (i = 0; i < BATTLE_PATH_ROW; i++) {
+        u8 want = (u8)((i & 1) ? 0 : 1);
+        if (b.path_steps[0][i] != want)
+            return bbad("v29 193B row0 12 pairs");
+    }
+    if (b.path_steps[1][0] != 1 || b.path_steps[1][1] != 0 ||
+        b.path_steps[1][2] != 1 || b.path_steps[1][3] != 0 ||
+        b.path_steps[1][4] != 0x02 || b.move_mp != 0)
+        return bbad("v29 193B step13-14 overwrite next path row");
+    /* C: array-end guard: slot15 with MP150 would write past path_steps
+     * after row23; in-model rows 15..23 fill and no write leaks into the
+     * following order_queue field (original writes following globals). */
+    battle_init(&b);
+    battle_add_unit(&b, 15, SIDE_ENEMY, KIND_MECH, "M", ARM20, ARM20,
+                    0x0215, 0xC03A);
+    b.units[15].walk_mp = 150;
+    b.units[15].actuators[0] = 0x0F;
+    b.units[15].actuators[1] = 0x0F;
+    b.units[15].heat = 0;
+    b.units[15].move_mode = 0;
+    b.order_queue[15][0][0] = 0x00;
+    b.order_queue[15][0][1] = 0xC4;
+    b.order_queue[15][0][2] = 0x15;
+    b.order_queue[15][0][3] = 0x3A;
+    b.order_queue[0][0][0] = 0xAB; /* sentinel immediately after path_steps */
+    battle_build_path(&b, 15);
+    if (b.path_steps[15][0] == 0x02 && b.path_steps[15][1] == 0x02)
+        return bbad("v29 slot15 path did not write");
+    if (b.path_steps[23][22] == 0x02 && b.path_steps[23][23] == 0x02)
+        return bbad("v29 path overflow did not reach last row");
+    if (b.order_queue[0][0][0] != 0xAB)
+        return bbad("v29 path array-end guard leaked into order_queue");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -5908,6 +6165,12 @@ int selftest_battle(void)
     if (battle_selftest_v25_map_window())
         return 1;
     if (battle_selftest_v26_facing_stream())
+        return 1;
+    if (battle_selftest_v27_ammo_alias())
+        return 1;
+    if (battle_selftest_v28_notarget_edge())
+        return 1;
+    if (battle_selftest_v29_193b_edges())
         return 1;
     if (battle_selftest_perturb())
         return 1;
