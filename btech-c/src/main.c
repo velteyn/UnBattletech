@@ -65,6 +65,7 @@ static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
+static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -247,6 +248,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
     printf("selftest: OK (phaseB: BLD interactive menu/yesno/wait input bridge green)\n");
+    if (selftest_text_frame() != 0) return 1;
+    printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (g_selftest_skipped)
@@ -3214,8 +3217,8 @@ static int selftest_text_window(void)
                   tw_test_px(bw, 0, 4, 0, 0) == 0x0Au &&
                   tw_test_px(bw, 0, 3, 0, 0) == 0x00u &&
                   tw_test_px(bw, 37, 22, 0, 0) == 0x00u &&
-                  g_fb[0] == 0x05u,
-                  "text: bridge F0/controls/clear pixels")) return 1;
+                  g_fb[0] == 0x0Fu,
+                  "text: bridge F0/controls/clear/frame pixels")) return 1;
         while (loop_bld_active() && guard++ < 100)
             phase_bld();
         if (check(!loop_bld_active() &&
@@ -4252,6 +4255,391 @@ static int selftest_bld_input(void)
     }
     loop_unstage_bld();
     loop_bld_set_interactive(0);
+    loop_bld_input_clear();
+    render_clear(0x00);
+    return 0;
+}
+
+/* --- Phase B 9-patch window frame selftests (1E56:0004/01E7, 207F:275C,
+ * 22F8/0AE5/0A3B/0313 BTBORDER cell page, BLD FRAME event bridge). --- */
+static int selftest_text_frame(void)
+{
+    static const u16 SHP_012[TEXT_SHAPE_WORDS] = {
+        0u, 1u, 6u, 7u, 4u, 0x00FFu, 5u, 0x00FFu,
+        5u, 0x00FFu, 4u, 0x00FFu
+    };
+    static const u16 SHP_3[TEXT_SHAPE_WORDS] = {
+        2u, 3u, 6u, 7u, 4u, 0x00FFu, 5u, 0x00FFu,
+        5u, 0x00FFu, 4u, 0x00FFu
+    };
+    static const u16 SHP_4[TEXT_SHAPE_WORDS] = {
+        0u, 1u, 2u, 3u, 4u, 0x00FFu, 5u, 0x00FFu,
+        5u, 0x00FFu, 4u, 0x00FFu
+    };
+    static const u8 MINI_RLE[] = {
+        0xFEu, 0xAAu, 0x02u, 0x11u, 0x22u, 0x00u, 0x03u, 0x00u, 0x55u
+    };
+    static const u8 BAD_FRAME_STREAM[8] = {
+        0xFEu, 0x02u, 0xFDu, 0xFAu, 0x05u, 0xFAu, 0xFFu, 0xFFu
+    };
+    static const struct {
+        int x, y;
+        u8 color;
+    } PROBES[12] = {
+        { 104, 0, 0x0F },   /* id6 TL cell(13,0) cell0 (0,0) */
+        { 106, 2, 0x07 },   /* id6 TL cell0 (2,2) */
+        { 319, 0, 0x07 },   /* id6 TR cell(39,0) cell1 (7,0) */
+        { 312, 0, 0x0F },   /* id6 TR cell1 (0,0) */
+        { 104, 199, 0x07 }, /* id6 BL cell(13,24) cell6 (0,7) */
+        { 106, 199, 0x08 }, /* id6 BL cell6 (2,7) */
+        { 318, 199, 0x08 }, /* id6 BR cell(39,24) cell7 (6,7) */
+        { 160, 2, 0x07 },   /* id6 top edge cell(20,0) cell4 (0,2) */
+        { 104, 80, 0x0F },  /* id6 left edge cell(13,10) cell5 (0,0) */
+        { 110, 80, 0x08 },  /* id6 left edge cell5 (6,0) */
+        { 318, 80, 0x08 },  /* id6 right edge cell(39,10) cell5 (6,0) */
+        { 160, 198, 0x08 }  /* id6 bottom edge cell(20,24) cell4 (0,6) */
+    };
+    static TextWindowTable twt;
+    static u8 raw[4096];
+    static u8 decoded[ASSET_FULL];
+    static u8 cells[BORDER_CELL_PAGE_BYTES];
+    static u8 tf_stage[32768];
+    static u8 bad_img[BLD_BASE + sizeof BAD_FRAME_STREAM];
+    TextWindow w;
+    u8 rec[TEXT_WINDOW_RECORD_SIZE];
+    u8 expect[12];
+    size_t got, n, staged, i;
+    int id, guard;
+    FILE *f;
+
+    bi_synth_font();
+
+    /* 1) Exact shape/frame mapping (5 far pointers DS:0x4FA4 -> table
+     * offsets) + 12-word arrays + sentinel 0x00FF + bounds guards. */
+    text_descriptors_defaults(&twt);
+    for (id = 0; id < (int)TEXT_FRAME_COUNT; id++) {
+        u16 shape[TEXT_SHAPE_WORDS];
+        const u16 *exp = (id <= 2) ? SHP_012 : (id == 3 ? SHP_3 : SHP_4);
+        int off = (id <= 2) ? (int)TEXT_SHAPE_FRAME012_OFF
+                            : (id == 3 ? (int)TEXT_SHAPE_FRAME3_OFF
+                                       : (int)TEXT_SHAPE_FRAME4_OFF);
+        if (check(text_frame_shape_offset((u16)id) == off,
+                  "frame: shape offset mapping")) return 1;
+        if (check(text_frame_shape(&twt, (u16)id, shape) == 1 &&
+                  memcmp(shape, exp, sizeof shape) == 0,
+                  "frame: exact shape array")) return 1;
+    }
+    {
+        u16 shape[TEXT_SHAPE_WORDS];
+        if (check(text_frame_shape_offset(5u) == -1 &&
+                  text_frame_shape_offset(0xFFFFu) == -1 &&
+                  text_frame_shape(&twt, 5u, shape) == 0 &&
+                  text_frame_shape(&twt, 0u, NULL) == 0 &&
+                  text_frame_shape(NULL, 0u, shape) == 0,
+                  "frame: shape bounds guards")) return 1;
+    }
+
+    /* 2) Embedded BTBORDER cell page checksum + known decoded pixels. */
+    if (check(r2_fnv(text_frame_cells, TEXT_FRAME_CELL_PAGE_BYTES) ==
+                  0x014f3f93u,
+              "frame: cell page fnv")) return 1;
+    if (check(text_frame_cell_pixel(0u, 0u, 0u) == 0x0F &&
+              text_frame_cell_pixel(0u, 2u, 2u) == 0x07 &&
+              text_frame_cell_pixel(0u, 3u, 3u) == 0x0F &&
+              text_frame_cell_pixel(1u, 7u, 0u) == 0x07 &&
+              text_frame_cell_pixel(2u, 2u, 0u) == 0x07 &&
+              text_frame_cell_pixel(3u, 6u, 0u) == 0x08 &&
+              text_frame_cell_pixel(4u, 0u, 2u) == 0x07 &&
+              text_frame_cell_pixel(4u, 0u, 6u) == 0x08 &&
+              text_frame_cell_pixel(5u, 0u, 0u) == 0x0F &&
+              text_frame_cell_pixel(5u, 2u, 0u) == 0x07 &&
+              text_frame_cell_pixel(5u, 6u, 0u) == 0x08 &&
+              text_frame_cell_pixel(6u, 0u, 7u) == 0x07 &&
+              text_frame_cell_pixel(6u, 2u, 7u) == 0x08 &&
+              text_frame_cell_pixel(7u, 0u, 7u) == 0x08 &&
+              text_frame_cell_pixel(7u, 7u, 7u) == 0x08 &&
+              text_frame_cell_pixel(8u, 0u, 0u) == 0 &&
+              text_frame_cell_pixel(0u, 8u, 0u) == 0 &&
+              text_frame_cell_pixel(0u, 0u, 8u) == 0,
+              "frame: decoded cell pixels")) return 1;
+
+    /* 3) Original 22F8 signed-repeat RLE (mini vector + optional real file
+     * decode verified against the embedded cell page). */
+    got = decode_row_major_22f8(MINI_RLE, sizeof MINI_RLE, decoded);
+    if (check(got == 7u && decoded[0] == 0xAAu && decoded[1] == 0xAAu &&
+              decoded[2] == 0x11u && decoded[3] == 0x22u &&
+              decoded[4] == 0x55u && decoded[5] == 0x55u &&
+              decoded[6] == 0x55u && decoded[7] == 0x00u &&
+              decoded[ASSET_FULL - 1u] == 0x00u,
+              "frame: 22f8 signed/zero/literal runs")) return 1;
+    f = open_repo_file("original/cmp/BTBORDER.CMP");
+    if (!f) {
+        selftest_skip("frame BTBORDER.CMP 22F8 decode",
+                      "original/cmp/BTBORDER.CMP");
+    } else {
+        n = fread(raw, 1, sizeof raw, f);
+        fclose(f);
+        if (check(n == 287u && raw[0] == 0x1Du && raw[1] == 0x01u &&
+                  raw[2] == 0x01u,
+                  "frame: BTBORDER header")) return 1;
+        got = decode_row_major_22f8(raw + 3u, n - 3u, decoded);
+        if (check(got == ASSET_FULL &&
+                  r2_fnv(decoded, ASSET_FULL) == 0x06efbe26u,
+                  "frame: BTBORDER 22F8 decode fnv")) return 1;
+        border_cells_from_decoded(decoded, cells);
+        if (check(memcmp(cells, text_frame_cells,
+                         TEXT_FRAME_CELL_PAGE_BYTES) == 0,
+                  "frame: embedded cells match original file")) return 1;
+    }
+
+    /* 4) 01E7 shape-run sentinel handling: 0x00FF restarts the run at the
+     * call's start index; return index skips to the word after the next
+     * sentinel (4->6, 6->8, 8->10, 10->12). */
+    render_clear(0x05);
+    if (check(text_frame_shape_run(&twt, 0u, 4u, 5, 5, 3u, 1) == 6,
+              "frame: shape run top returns 6")) return 1;
+    if (check(g_fb[(size_t)(5 * 8 + 2) * SCREEN_W + 5 * 8 + 0] == 0x07 &&
+              g_fb[(size_t)(5 * 8 + 6) * SCREEN_W + 6 * 8 + 6] == 0x08 &&
+              g_fb[(size_t)(5 * 8 + 0) * SCREEN_W + 7 * 8 + 0] == 0x0F,
+              "frame: shape run sentinel repeats cell4")) return 1;
+    if (check(text_frame_shape_run(&twt, 1u, 6u, 2, 8, 2u, 0) == 8 &&
+              g_fb[(size_t)(8 * 8 + 0) * SCREEN_W + 2 * 8 + 0] == 0x0F &&
+              g_fb[(size_t)(9 * 8 + 0) * SCREEN_W + 2 * 8 + 6] == 0x08,
+              "frame: shape run left returns 8 cell5")) return 1;
+    if (check(text_frame_shape_run(&twt, 2u, 8u, 0, 0, 1u, 0) == 10 &&
+              text_frame_shape_run(&twt, 3u, 10u, 0, 0, 1u, 1) == 12,
+              "frame: shape run returns 10/12")) return 1;
+    if (check(text_frame_shape_run(&twt, 4u, 12u, 0, 0, 1u, 0) == -1 &&
+              text_frame_shape_run(&twt, 5u, 4u, 0, 0, 1u, 0) == -1 &&
+              text_frame_shape_run(NULL, 0u, 4u, 0, 0, 1u, 0) == -1,
+              "frame: shape run guards")) return 1;
+
+    /* 5) Synthetic window geometry: corners/edges at exact cells with
+     * known decoded BTBORDER pixel values; interior/outside untouched. */
+    render_clear(0x05);
+    tw_test_record(rec, 2, 2, 4, 3, 0x0F, 0x00, 0, 0);
+    text_window_load(&w, rec);
+    if (check(text_frame_draw(&twt, &w, 0u) == 1,
+              "frame: synthetic draw")) return 1;
+    if (check(g_fb[(size_t)(1 * 8 + 2) * SCREEN_W + 1 * 8 + 2] == 0x07 &&
+              g_fb[(size_t)(1 * 8 + 0) * SCREEN_W + 6 * 8 + 7] == 0x07 &&
+              g_fb[(size_t)(5 * 8 + 7) * SCREEN_W + 1 * 8 + 0] == 0x07 &&
+              g_fb[(size_t)(5 * 8 + 7) * SCREEN_W + 6 * 8 + 0] == 0x08 &&
+              g_fb[(size_t)(1 * 8 + 2) * SCREEN_W + 3 * 8 + 0] == 0x07 &&
+              g_fb[(size_t)(1 * 8 + 6) * SCREEN_W + 3 * 8 + 0] == 0x08 &&
+              g_fb[(size_t)(3 * 8 + 0) * SCREEN_W + 1 * 8 + 0] == 0x0F &&
+              g_fb[(size_t)(3 * 8 + 0) * SCREEN_W + 1 * 8 + 6] == 0x08 &&
+              g_fb[(size_t)(3 * 8 + 0) * SCREEN_W + 6 * 8 + 2] == 0x07 &&
+              g_fb[(size_t)(5 * 8 + 6) * SCREEN_W + 3 * 8 + 0] == 0x08 &&
+              g_fb[(size_t)(2 * 8 + 0) * SCREEN_W + 2 * 8 + 0] == 0x05 &&
+              g_fb[(size_t)(4 * 8 + 7) * SCREEN_W + 5 * 8 + 7] == 0x05 &&
+              g_fb[(size_t)(10 * 8 + 0) * SCREEN_W + 10 * 8 + 0] == 0x05,
+              "frame: synthetic corner/edge pixels")) return 1;
+
+    /* 6) All five frame ids: exact corner cell selection (0/2 vs 1/3 vs
+     * 6/7) and fixed edge cells 4 (horizontal) / 5 (vertical). */
+    for (id = 0; id < (int)TEXT_FRAME_COUNT; id++) {
+        u8 tl = (id == 3) ? 0x07 : 0x0F;
+        u8 tr = (id == 3) ? 0x08 : 0x0F;
+        u8 bl = (id == 4) ? 0x0F : 0x07;
+        u8 br = (id == 4) ? 0x07 : 0x08;
+        render_clear(0x05);
+        if (check(text_frame_draw(&twt, &w, (u16)id) == 1,
+                  "frame: draw id 0..4")) return 1;
+        if (check(g_fb[(size_t)(1 * 8 + 0) * SCREEN_W + 1 * 8 + 2] == tl &&
+                  g_fb[(size_t)(1 * 8 + 0) * SCREEN_W + 6 * 8 + 6] == tr &&
+                  g_fb[(size_t)(5 * 8 + 7) * SCREEN_W + 1 * 8 + 0] == bl &&
+                  g_fb[(size_t)(5 * 8 + 7) * SCREEN_W + 6 * 8 + 0] == br &&
+                  g_fb[(size_t)(1 * 8 + 2) * SCREEN_W + 3 * 8 + 0] == 0x07 &&
+                  g_fb[(size_t)(3 * 8 + 0) * SCREEN_W + 1 * 8 + 6] == 0x08 &&
+                  g_fb[(size_t)(3 * 8 + 0) * SCREEN_W + 6 * 8 + 0] == 0x0F &&
+                  g_fb[(size_t)(5 * 8 + 6) * SCREEN_W + 3 * 8 + 0] == 0x08,
+                  "frame: per-id corners + edges")) return 1;
+    }
+
+    /* 7) Screen clipping (orig top/left, orig bottom/right) + invalid id. */
+    render_clear(0x05);
+    tw_test_record(rec, 0, 0, 3, 2, 0x0F, 0x00, 0, 0);
+    text_window_load(&w, rec);
+    if (check(text_frame_draw(&twt, &w, 0u) == 1 &&
+              g_fb[(size_t)0 * SCREEN_W + 0] == 0x05 &&
+              g_fb[(size_t)(1 * 8 + 7) * SCREEN_W + 1 * 8 + 7] == 0x05 &&
+              g_fb[(size_t)(2 * 8 + 2) * SCREEN_W + 0] == 0x07 &&
+              g_fb[(size_t)(1 * 8 + 0) * SCREEN_W + 3 * 8 + 6] == 0x08 &&
+              g_fb[(size_t)(2 * 8 + 7) * SCREEN_W + 3 * 8 + 0] == 0x08,
+              "frame: clip origin corner/edges")) return 1;
+    render_clear(0x05);
+    tw_test_record(rec, 38, 23, 5, 3, 0x0F, 0x00, 0, 0);
+    text_window_load(&w, rec);
+    if (check(text_frame_draw(&twt, &w, 0u) == 1 &&
+              g_fb[(size_t)(22 * 8 + 0) * SCREEN_W + 37 * 8 + 0] == 0x0F &&
+              g_fb[(size_t)(22 * 8 + 2) * SCREEN_W + 38 * 8 + 0] == 0x07 &&
+              g_fb[(size_t)(22 * 8 + 6) * SCREEN_W + 39 * 8 + 0] == 0x08 &&
+              g_fb[(size_t)(23 * 8 + 0) * SCREEN_W + 37 * 8 + 6] == 0x08 &&
+              g_fb[(size_t)(24 * 8 + 0) * SCREEN_W + 37 * 8 + 0] == 0x0F &&
+              g_fb[(size_t)(23 * 8 + 0) * SCREEN_W + 38 * 8 + 0] == 0x05 &&
+              g_fb[(size_t)(24 * 8 + 7) * SCREEN_W + 39 * 8 + 7] == 0x05,
+              "frame: clip bottom/right corner/edges")) return 1;
+    render_clear(0x05);
+    if (check(text_frame_draw(&twt, &w, 5u) == 0 &&
+              text_frame_draw(&twt, &w, 0xFFFFu) == 0 &&
+              text_frame_draw(NULL, &w, 0u) == 0 &&
+              text_frame_draw(&twt, NULL, 0u) == 0 &&
+              g_fb[(size_t)22 * 8 * SCREEN_W + 37 * 8] == 0x05,
+              "frame: invalid id/args ignored")) return 1;
+
+    /* 8) BLD FRAME event bridge: invalid ids (>4 and signed -1) are ignored
+     * (screen stays untouched) while event/last_frame_id audit still works. */
+    memset(bad_img, 0, sizeof bad_img);
+    memcpy(bad_img + BLD_BASE, BAD_FRAME_STREAM, sizeof BAD_FRAME_STREAM);
+    render_clear(0x05);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(bad_img, sizeof bad_img, 100000) == 1,
+              "frame: bad bridge stage")) return 1;
+    phase_bld();
+    if (check(loop_bld_status() == BLD_YIELD_TEXT &&
+              loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+              loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+              loop_bld_event_count(BLD_EV_FRAME) == 2u &&
+              loop_bld_event_count(BLD_EV_HALT) == 1u &&
+              loop_bld_last_frame_id() == -1 &&
+              g_fb[0] == 0x05u &&
+              g_fb[(size_t)0 * SCREEN_W + 160] == 0x05u &&
+              g_fb[(size_t)10 * SCREEN_W + 10] == 0x00u,
+              "frame: invalid FA bridge events ignored")) return 1;
+    loop_unstage_bld();
+
+    /* 9) BARRACKS through bld_load_raw + phase_bld: FE 06 (id6 14,1,25x23),
+     * FD clear, FA 00 frame0 at expected border cells, FC opening text inside
+     * after frame; F9 yield + legacy FNV pins unchanged; direct helper
+     * comparison and interactive pause both checked. */
+    n = bld_load("BARRACKS");
+    if (n == 0) {
+        selftest_skip("frame BARRACKS FA bridge", "original/bld/BARRACKS.BLD");
+        render_clear(0x00);
+        return 0;
+    }
+    staged = bld_load_raw(tf_stage, sizeof tf_stage, bld_filebuf, n);
+    if (check(staged != 0, "frame: BARRACKS stage loader")) return 1;
+    {
+        TextWindowTable dw;
+        TextWindow dwin;
+        text_descriptors_defaults(&dw);
+        if (check(text_window_select(&dw, &dwin, 6u) == 1 &&
+                  dwin.left_x == 14 && dwin.top_y == 1 &&
+                  dwin.width == 25 && dwin.height == 23,
+                  "frame: direct id6 descriptor")) return 1;
+        render_clear(0x05);
+        text_window_clear(&dwin);
+        if (check(text_frame_draw(&dw, &dwin, 0u) == 1,
+                  "frame: direct helper frame0")) return 1;
+        for (i = 0; i < 12u; i++) {
+            expect[i] = g_fb[(size_t)PROBES[i].y * SCREEN_W +
+                             (size_t)PROBES[i].x];
+            if (check(expect[i] == PROBES[i].color,
+                      "frame: direct helper probes")) return 1;
+        }
+    }
+    render_clear(0x05);
+    loop_unstage_bld();
+    loop_bld_set_interactive(0);
+    if (check(loop_stage_bld(tf_stage, staged, 100000) == 1,
+              "frame: BARRACKS stage")) return 1;
+    phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        const TextWindow *bw = loop_bld_window();
+        if (check(loop_bld_status() == BLD_YIELD_TEXT && ps != NULL &&
+                  ps->yield_op == 0xFCu &&
+                  loop_bld_last_frame_id() == 0 &&
+                  loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 0u &&
+                  bw != NULL && bw->left_x == 14 && bw->top_y == 1 &&
+                  bw->width == 25 && bw->height == 23 &&
+                  tw_test_px(bw, 0, 0, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 0, 1, 0) == 0x00u,
+                  "frame: BARRACKS FC yield opening text")) return 1;
+        for (i = 0; i < 12u; i++) {
+            u8 p = g_fb[(size_t)PROBES[i].y * SCREEN_W +
+                        (size_t)PROBES[i].x];
+            if (check(p == expect[i] && p == PROBES[i].color,
+                      "frame: BARRACKS bridge frame pixels")) return 1;
+        }
+    }
+    phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        const TextWindow *bw = loop_bld_window();
+        if (check(loop_bld_status() == BLD_YIELD_INPUT && ps != NULL &&
+                  ps->ip == 0x8Cu && ps->yield_op == 0xF9u &&
+                  ps->yield_input_arg == 0x13u &&
+                  ps->input_pending == 1u &&
+                  loop_bld_last_frame_id() == 0 &&
+                  loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                  bw != NULL && bw->left_x == 14 && bw->top_y == 1 &&
+                  bw->width == 25 && bw->height == 23 &&
+                  tw_test_px(bw, 0, 0, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 0, 1, 0) == 0x00u &&
+                  g_fb[(size_t)PROBES[0].y * SCREEN_W + PROBES[0].x] == 0x0Fu &&
+                  !bld_trace_has(ps, "F9"),
+                  "frame: BARRACKS F9 yield unchanged")) return 1;
+    }
+    guard = 0;
+    while (loop_bld_active() && guard++ < 200)
+        phase_bld();
+    {
+        const BldState *ps = loop_bld_state();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL &&
+                  bld_text_has(ps, "Talk to others") &&
+                  bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                      0x2889ccb5u &&
+                  bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                      0xcd7c09dfu &&
+                  loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 1u &&
+                  loop_bld_last_frame_id() == 0,
+                  "frame: BARRACKS legacy pins unchanged")) return 1;
+    }
+    render_clear(0x05);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(tf_stage, staged, 100000) == 1,
+              "frame: BARRACKS interactive stage")) return 1;
+    loop_bld_set_interactive(1);
+    guard = 0;
+    while (loop_bld_active() &&
+           loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE && guard++ < 50)
+        phase_bld();
+    {
+        const TextWindow *bw = loop_bld_window();
+        if (check(loop_bld_awaiting_input() &&
+                  loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                  loop_bld_status() == BLD_YIELD_INPUT &&
+                  bw != NULL && bw->left_x == 14 && bw->top_y == 1 &&
+                  bw->width == 25 && bw->height == 23 &&
+                  tw_test_px(bw, 0, 0, 0, 0) == 0x0Fu &&
+                  tw_test_px(bw, 0, 0, 1, 0) == 0x00u &&
+                  loop_bld_last_frame_id() == 0 &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u,
+                  "frame: BARRACKS interactive F9 frame")) return 1;
+        for (i = 0; i < 12u; i++) {
+            u8 p = g_fb[(size_t)PROBES[i].y * SCREEN_W +
+                        (size_t)PROBES[i].x];
+            if (check(p == expect[i],
+                      "frame: BARRACKS interactive frame pixels")) return 1;
+        }
+    }
+    loop_bld_set_interactive(0);
+    loop_unstage_bld();
     loop_bld_input_clear();
     render_clear(0x00);
     return 0;

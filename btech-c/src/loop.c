@@ -221,8 +221,8 @@ void phase_render(void)
  * HARNESS-only resumable page path: advances a staged BLD session one
  * yield/terminal step per call; no-op when nothing is staged. Verified
  * render events from the interpreter drive a synchronous bridge into the
- * static descriptor table + TextWindow (open input/F5/frame pixels noted
- * in loop.h). */
+ * static descriptor table + TextWindow (input/F5 noted in loop.h; FA now
+ * draws the 9-patch frame pixels). */
 #define LOOP_BLD_CAP 32768u
 static u8 s_bld_img[LOOP_BLD_CAP];
 static size_t s_bld_len;
@@ -390,9 +390,12 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
         }
         break;
     case BLD_EV_FRAME:
-        /* FA: record 1E56:0004 frame id; 9-patch frame pixels remain OPEN
-         * until 0004/01E7/0AE5/275C are ported. */
+        /* FA: 1E56:0004(id) 9-patch frame drawn immediately via the static
+         * shape table + embedded BTBORDER cell page; ids > 4 are ignored by
+         * text_frame_draw (bounds guard; original [4FA4] has 5 entries).
+         * last_frame_id still records the signed operand for audit. */
         s_bld_last_frame_id = (int)(s16)ev->arg0;
+        (void)text_frame_draw(&s_bld_table, &s_bld_window, ev->arg0);
         break;
     case BLD_EV_WAIT:
         /* F2 wait delay (1F3D:086A) / FB wait key (1F3D:0259): audit the

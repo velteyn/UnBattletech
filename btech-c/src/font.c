@@ -748,6 +748,211 @@ int text_03f5_len(TextWindow *w, const u8 *str, size_t len)
 }
 
 /* ------------------------------------------------------------------ */
+/* 9-patch window frame (1E56:0004/01E7, 207F:275C) + BTBORDER cells.  */
+/* See font.h for verified provenance and the planar->chunky note.     */
+/* ------------------------------------------------------------------ */
+
+/* Verified BTBORDER cell page: decoded BTBORDER.CMP (sha256 a4095d7e...)
+ * via original 207F:22F8 row-major signed-repeat RLE, 207F:0260 nibble->
+ * 4-plane expansion, then 0D27:0278 1E56:0AE5(246C:244B,0,0,8)->0A3B->
+ * 207F:0313 capture. Cell c at c*32; each cell is 8 rows x 4 plane bytes
+ * (plane 0..3), bit 7 = leftmost pixel. FNV-1a 0x014f3f93, sha256
+ * 76687e2c14bc6e9785e018412b8322f4336ec2e43b7d670eb52ce7d065be8c1a. */
+const u8 text_frame_cells[TEXT_FRAME_CELL_PAGE_BYTES] = {
+    /* cell 0 */
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xC0, 0xFF, 0xFF, 0xFF, 0xD8,
+    0xFB, 0xFB, 0xFB, 0xD4, 0xF3, 0xF3, 0xF3, 0xCC,
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    /* cell 1 */
+    0xFF, 0xFF, 0xFF, 0xFE, 0xFE, 0xFE, 0xFE, 0xFD,
+    0xFC, 0xFC, 0xFC, 0x03, 0xFC, 0xFC, 0xFC, 0x33,
+    0xF4, 0xF4, 0xF4, 0x2B, 0xE4, 0xE4, 0xE4, 0x1B,
+    0x7C, 0x7C, 0x7C, 0x83, 0xFC, 0xFC, 0xFC, 0x43,
+    /* cell 2 */
+    0xFD, 0xFD, 0xFD, 0xC2, 0xFF, 0xFF, 0xFF, 0xC1,
+    0xFF, 0xFF, 0xFF, 0xC0, 0xFF, 0xFF, 0xFF, 0xD8,
+    0xFB, 0xFB, 0xFB, 0xD4, 0xF3, 0xF3, 0xF3, 0xCC,
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    /* cell 3 */
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    0xFC, 0xFC, 0xFC, 0x03, 0xFC, 0xFC, 0xFC, 0x33,
+    0xF4, 0xF4, 0xF4, 0x2B, 0xE4, 0xE4, 0xE4, 0x1B,
+    0x7C, 0x7C, 0x7C, 0x83, 0xFC, 0xFC, 0xFC, 0x43,
+    /* cell 4 */
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00,
+    0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00,
+    0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
+    /* cell 5 */
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    /* cell 6 */
+    0xFD, 0xFD, 0xFD, 0xC2, 0xFF, 0xFF, 0xFF, 0xC1,
+    0xFF, 0xFF, 0xFF, 0xD8, 0xFB, 0xFB, 0xFB, 0xD4,
+    0xF3, 0xF3, 0xF3, 0xCC, 0xFF, 0xFF, 0xFF, 0xC0,
+    0xC0, 0xC0, 0xC0, 0xBF, 0x80, 0x80, 0x80, 0x7F,
+    /* cell 7 */
+    0xFC, 0xFC, 0xFC, 0xC3, 0xFC, 0xFC, 0xFC, 0xC3,
+    0xFC, 0xFC, 0xFC, 0x33, 0xF4, 0xF4, 0xF4, 0x2B,
+    0xE4, 0xE4, 0xE4, 0x1B, 0xFC, 0xFC, 0xFC, 0x03,
+    0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF
+};
+
+/* Frame id -> shape-table offset (original far-pointer table DS:0x4FA4,
+ * file 0x3F154: five entries, segment 0x285B, offsets below). */
+int text_frame_shape_offset(u16 frame_id)
+{
+    switch (frame_id) {
+    case 0u:
+    case 1u:
+    case 2u:
+        return (int)TEXT_SHAPE_FRAME012_OFF;
+    case 3u:
+        return (int)TEXT_SHAPE_FRAME3_OFF;
+    case 4u:
+        return (int)TEXT_SHAPE_FRAME4_OFF;
+    default:
+        return -1;
+    }
+}
+
+int text_frame_shape(const TextWindowTable *t, u16 frame_id,
+                     u16 out[TEXT_SHAPE_WORDS])
+{
+    int off;
+    unsigned i;
+    const u8 *p;
+    if (!t || !out)
+        return 0;
+    off = text_frame_shape_offset(frame_id);
+    if (off < 0 || (size_t)off + TEXT_SHAPE_WORDS * 2u >
+                       (size_t)TEXT_DESC_TABLE_LEN)
+        return 0;
+    p = t->records + (size_t)off;
+    for (i = 0; i < TEXT_SHAPE_WORDS; i++)
+        out[i] = tw_rd16(p + (size_t)i * 2u);
+    return 1;
+}
+
+u8 text_frame_cell_pixel(u16 cell, u16 x, u16 y)
+{
+    const u8 *row;
+    u8 bit, color = 0;
+    unsigned plane;
+    if (cell >= TEXT_FRAME_CELL_COUNT || x >= 8u || y >= 8u)
+        return 0;
+    row = text_frame_cells + (size_t)cell * TEXT_FRAME_CELL_BYTES +
+          (size_t)y * 4u;
+    bit = (u8)(0x80u >> x);
+    for (plane = 0; plane < 4u; plane++) {
+        if (row[plane] & bit)
+            color |= (u8)(1u << plane);
+    }
+    return color;
+}
+
+/* 207F:275C adapter-2 planar 8x8 cell stamper, chunky g_fb equivalent:
+ * origin = character cell (cx,cy) -> pixel (cx*8,cy*8); 8 rows x 8 pixels
+ * overwrite g_fb with the cell's EGA colour index. Original mode-2 path
+ * writes planes 0..3 at DI = cx + cy*0x140, row stride 0x28, map mask
+ * 1/2/4/8, every pixel overwritten (write mode 0). C clips cells outside the
+ * 40x25 char grid (inferred safety; original 275C has no bounds check). */
+static void tf_stamp_cell(u16 cell, int cx, int cy)
+{
+    int r, b;
+    if (cell >= TEXT_FRAME_CELL_COUNT)
+        return;
+    if (cx < 0 || cy < 0 || cx >= (int)(SCREEN_W / 8u) ||
+        cy >= (int)(SCREEN_H / 8u))
+        return;
+    for (r = 0; r < 8; r++) {
+        size_t dst = (size_t)(cy * 8 + r) * SCREEN_W + (size_t)(cx * 8);
+        for (b = 0; b < 8; b++)
+            g_fb[dst + (size_t)b] =
+                text_frame_cell_pixel(cell, (u16)b, (u16)r);
+    }
+}
+
+/* Core 1E56:01E7 shape run over a resolved 12-word shape array. */
+static int tf_shape_run(const u16 shape[TEXT_SHAPE_WORDS], int start_idx,
+                        int x, int y, u16 count, int dir)
+{
+    int idx, i;
+    if (!shape || start_idx < 0 || start_idx >= (int)TEXT_SHAPE_WORDS)
+        return -1;
+    idx = start_idx;
+    for (i = 0; i < (int)count; i++) {
+        if (idx < 0 || idx >= (int)TEXT_SHAPE_WORDS)
+            return -1;
+        tf_stamp_cell(shape[idx], x, y);
+        if (dir != 0)
+            x++;
+        else
+            y++;
+        idx++;
+        if (idx < (int)TEXT_SHAPE_WORDS &&
+            shape[idx] == TEXT_SHAPE_SENTINEL)
+            idx = start_idx;
+    }
+    /* l1E56_0267: scan to the next sentinel, then return index past it. */
+    while (idx < (int)TEXT_SHAPE_WORDS &&
+           shape[idx] != TEXT_SHAPE_SENTINEL)
+        idx++;
+    if (idx < (int)TEXT_SHAPE_WORDS)
+        idx++;
+    return idx;
+}
+
+int text_frame_shape_run(const TextWindowTable *t, u16 frame_id,
+                         u16 start_idx, int x, int y, u16 count, int dir)
+{
+    u16 shape[TEXT_SHAPE_WORDS];
+    if (start_idx >= TEXT_SHAPE_WORDS)
+        return -1;
+    if (!text_frame_shape(t, frame_id, shape))
+        return -1;
+    return tf_shape_run(shape, (int)start_idx, x, y, count, dir);
+}
+
+int text_frame_draw(const TextWindowTable *t, const TextWindow *w,
+                    u16 frame_id)
+{
+    u16 shape[TEXT_SHAPE_WORDS];
+    int lx, ty, ww, hh, idx;
+    if (!t || !w)
+        return 0;
+    if (!text_frame_shape(t, frame_id, shape))
+        return 0;
+    lx = (int)w->left_x;
+    ty = (int)w->top_y;
+    ww = (int)w->width;
+    hh = (int)w->height;
+    /* 0004 corners: shape[0..3] via 207F:275C. */
+    tf_stamp_cell(shape[0], lx - 1, ty - 1);
+    tf_stamp_cell(shape[1], lx + ww, ty - 1);
+    tf_stamp_cell(shape[2], lx - 1, ty + hh);
+    tf_stamp_cell(shape[3], lx + ww, ty + hh);
+    /* 0004 edges via 01E7 starting at index 4; each call returns the next
+     * index (6,8,10; the final bottom-edge return is discarded as original). */
+    idx = tf_shape_run(shape, 4, lx, ty - 1, w->width, 1); /* top */
+    if (idx < 0)
+        return 0;
+    idx = tf_shape_run(shape, idx, lx - 1, ty, w->height, 0); /* left */
+    if (idx < 0)
+        return 0;
+    idx = tf_shape_run(shape, idx, lx + ww, ty, w->height, 0); /* right */
+    if (idx < 0)
+        return 0;
+    idx = tf_shape_run(shape, idx, lx, ty + hh, w->width, 1); /* bottom */
+    if (idx < 0)
+        return 0;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ */
 /* Menu / Yes-No input engine (1E56:0B5E, 0800:1A13, 1E56:0D1D).       */
 /* See font.h for verified provenance and the planar->chunky note.     */
 /* ------------------------------------------------------------------ */

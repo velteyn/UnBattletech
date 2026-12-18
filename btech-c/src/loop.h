@@ -41,13 +41,14 @@ void phase_render(void);
  * yield per frame). The interpreter's synchronous BldEventSink drives a
  * bridge state: FE selects the static EXE descriptor table window (with
  * 1E56:0281 save-back), FD clears it, F0 sets its live cursor, FC renders the
- * exact inline string via text_03f5, FA records the frame id (pixels remain
- * OPEN until 1E56:0004/01E7/0AE5/275C are ported), and F2/FB/F5/FF/E4 are
- * counted as audit no-ops (wait key/delay, dispatcher body, sound driver and
- * outer exit not yet ported). Legacy BLD_YIELD_TEXT slices are NOT fed to
- * the window. Menu input (F9/F6) still uses BldState default callbacks and
- * the caller audits text/trace via loop_bld_state(). With nothing staged this
- * is a no-op, so normal startup behavior is unchanged. */
+ * exact inline string via text_03f5, FA records the frame id and draws the
+ * 1E56:0004 9-patch frame via text_frame_draw (static shape table + embedded
+ * BTBORDER cell page; ids > 4 ignored), and F2/FB/F5/FF/E4 are counted as
+ * audit no-ops (wait key/delay, dispatcher body, sound driver and outer exit
+ * not yet ported). Legacy BLD_YIELD_TEXT slices are NOT fed to the window.
+ * Menu input (F9/F6) still uses BldState default callbacks and the caller
+ * audits text/trace via loop_bld_state(). With nothing staged this is a
+ * no-op, so normal startup behavior is unchanged. */
 void phase_bld(void);
 
 /* HARNESS staging for phase_bld (not ported behavior): copy a DECRYPTED BLD

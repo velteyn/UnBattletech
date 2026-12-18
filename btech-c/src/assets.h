@@ -45,6 +45,34 @@ size_t decode_row_major(const u8 *in, size_t in_len, u8 *out);
  * Original: InceptionExtractor.decompress_format_02_robust. */
 size_t decode_col_major(const u8 *in, size_t in_len, u8 *out);
 
+/* True original fn207F_22F8 row-major RLE (format byte 0x01 path), verified
+ * against reko/segments/UNBTECH_207F.asm lines 5743..5835:
+ *   nonzero 0x01..0x7F : literal run of N distinct following bytes;
+ *   nonzero 0x80..0xFF : signed-negative count -> `neg al` = N = value-256,
+ *                        repeat the next byte N times;
+ *   zero               : u16LE count follows, repeat the next byte count times.
+ * (asm 2343..2347 `jns 2348; neg al; dec bx` sets odd bx = repeat; the
+ * Python-derived legacy decode_row_major above treats negative counts as
+ * literals, so it mis-decodes BTBORDER.CMP and is kept only to preserve the
+ * old parity pins.) Output is zero-filled first; in points at the compressed
+ * stream after the 3-byte header (raw+3). Returns bytes emitted (up to
+ * ASSET_FULL; 32000 for BTBORDER.CMP). */
+size_t decode_row_major_22f8(const u8 *in, size_t in_len, u8 *out);
+
+/* BTBORDER 8-cell page geometry: 8 cells x 8 rows x 4 plane bytes. */
+#define BORDER_CELL_COUNT 8u
+#define BORDER_CELL_BYTES 32u
+#define BORDER_CELL_PAGE_BYTES (BORDER_CELL_COUNT * BORDER_CELL_BYTES)
+
+/* Convert a decoded 320x200 4bpp nibble-packed image (row-major, 160 src
+ * bytes/row, high nibble = even pixel) into the 8-cell planar page built by
+ * original boot 0D27:0278..0288 -> 1E56:0AE5(246C:244B,0,0,8) -> 0A3B ->
+ * 207F:0313, after the adapter-2 207F:0260 nibble->4-plane expansion: cells
+ * x=0..7 at char row 0 (top-left 64x8 px). Cell c at c*32: 8 rows of 4 plane
+ * bytes (plane 0..3); pixel bit 7-x per plane byte, colour = plane bits. */
+void border_cells_from_decoded(const u8 *decoded_4bpp,
+                               u8 cells[BORDER_CELL_PAGE_BYTES]);
+
 /* Fetch 16x16 tile `tile` (4-bit pixel values, row-major) from unpacked data.
  * Tile layout (DERIVED from the Python unpacked output, MAP.ICN tiles 89/107
  * are coherent only here; the 320-wide-sheet view shreds one graphic across

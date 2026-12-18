@@ -86,6 +86,86 @@ size_t decode_col_major(const u8 *in, size_t in_len, u8 *out)
     return rle_decode(in, in_len, out, 1);
 }
 
+/* Original fn207F_22F8 row-major decode (fmt 0x01 path), incl. signed
+ * negative counts as repeat runs (missing from the Python reference). */
+size_t decode_row_major_22f8(const u8 *in, size_t in_len, u8 *out)
+{
+    size_t si = 0, di = 0;
+    if (!out)
+        return 0;
+    memset(out, 0, ASSET_FULL);
+    if (!in)
+        return 0;
+    while (di < ASSET_FULL && si < in_len) {
+        u8 cur = in[si];
+        size_t count;
+        int repeat;
+        if (cur == 0) {
+            /* l207F_232F: inc si; mov ax,[si] (u16LE count); inc si. */
+            if (si + 2 >= in_len)
+                break;
+            count = (size_t)in[si + 1] | ((size_t)in[si + 2] << 8);
+            si += 3;
+            repeat = 1; /* dec bx -> odd */
+        } else if ((cur & 0x80u) != 0) {
+            /* l207F_2343..2347: jns; neg al; dec bx -> odd repeat. */
+            count = (size_t)(u8)(0u - (unsigned)cur);
+            si += 1;
+            repeat = 1;
+        } else {
+            count = (size_t)cur;
+            si += 1;
+            repeat = 0;
+        }
+        if (repeat) {
+            u8 v;
+            if (si >= in_len)
+                break;
+            v = in[si++];
+            while (count > 0 && di < ASSET_FULL) {
+                out[di++] = v;
+                count--;
+            }
+        } else {
+            while (count > 0 && di < ASSET_FULL) {
+                if (si >= in_len)
+                    break;
+                out[di++] = in[si++];
+                count--;
+            }
+        }
+    }
+    return di;
+}
+
+void border_cells_from_decoded(const u8 *decoded_4bpp,
+                               u8 cells[BORDER_CELL_PAGE_BYTES])
+{
+    unsigned cell, row, bit, plane;
+    if (!cells)
+        return;
+    memset(cells, 0, BORDER_CELL_PAGE_BYTES);
+    if (!decoded_4bpp)
+        return;
+    for (cell = 0; cell < BORDER_CELL_COUNT; cell++) {
+        for (row = 0; row < 8u; row++) {
+            u8 row_bytes[4] = { 0, 0, 0, 0 };
+            for (bit = 0; bit < 8u; bit++) {
+                unsigned x = cell * 8u + bit;
+                u8 packed = decoded_4bpp[row * 160u + (x / 2u)];
+                u8 color = (u8)((x & 1u) ? (packed & 0x0Fu)
+                                         : (packed >> 4));
+                for (plane = 0; plane < 4u; plane++) {
+                    if (color & (u8)(1u << plane))
+                        row_bytes[plane] |= (u8)(0x80u >> bit);
+                }
+            }
+            memcpy(cells + cell * BORDER_CELL_BYTES + row * 4u,
+                   row_bytes, 4u);
+        }
+    }
+}
+
 void tile_pixels(const u8 *unpacked, int tile, u8 px[TILE_PX * TILE_PX])
 {
     int y, x;

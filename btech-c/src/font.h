@@ -315,6 +315,91 @@ int text_03f5_len(TextWindow *w, const u8 *str, size_t len);
  * the caller string untouched. Returns 0 on success, -1 on invalid args. */
 int text_07cb(TextWindow *w, const char *line, int linefeed);
 
+/* --- 9-patch window frame (1E56:0004 / 1E56:01E7 / 207F:275C) ---
+ * Verified against reko/segments/UNBTECH_1E56.asm fn1E56_0004 (1E56:0004),
+ * fn1E56_01E7 (1E56:01E7) and UNBTECH_207F.asm fn207F_275C (207F:275C),
+ * plus the static EXE descriptor/shape table (file 0x2B9B0, len 0x368).
+ * 0004(id) indexes five far pointers at DS:0x4FA4 (+4/id, verified file
+ * 0x3F154: offsets 0x350,0x350,0x350,0x338,0x320 with segment 0x285B ==
+ * table base selector after relocation): frame ids 0,1,2 -> 0x350; id3 ->
+ * 0x338; id4 -> 0x320. Each shape array is 12 words of cell indices 0..7
+ * with sentinel 0x00FF (not 0xFFFF):
+ *   frame0/1/2: 0,1,6,7, 4,FF, 5,FF, 5,FF, 4,FF
+ *   frame3:     2,3,6,7, 4,FF, 5,FF, 5,FF, 4,FF
+ *   frame4:     0,1,2,3, 4,FF, 5,FF, 5,FF, 4,FF
+ * Corners (0004): shape[0] (leftX-1,topY-1), shape[1]
+ * (leftX+width,topY-1), shape[2] (leftX-1,topY+height), shape[3]
+ * (leftX+width,topY+height), stamped via 207F:275C. Edges call
+ * 01E7(shape,startIdx,x,y,count,dir): top (leftX,topY-1,width,dir1), left
+ * (leftX-1,topY,height,dir0), right (leftX+width,topY,height,dir0), bottom
+ * (leftX,topY+height,width,dir1), each starting at index 4 or the next index
+ * returned by the previous call. 01E7 stamps count cells advancing x if
+ * dir!=0 else y; after each stamp idx++ and if shape[idx]==0x00FF it resets
+ * idx to the call's startIdx (asm 1E56:0215 `mov ax,[bp+0Ah]`), so each edge
+ * segment repeats its own cell; after count cells it advances idx to the
+ * next sentinel and returns the word after it (call1 4->6, call2 6->8,
+ * call3 8->10, call4 10->12 discarded). Thus top/bottom edges use cell 4
+ * and left/right edges cell 5 for all five frame ids.
+ * Cell page provenance: BTBORDER.CMP (sha256
+ * a4095d7ef9fd31deb470a5932057324ef447476ce5a31ae1aa27f74eb65eeea7, 287 B,
+ * format byte 0x01) decoded by original 207F:22F8 row-major signed-repeat
+ * RLE (assets.c decode_row_major_22f8; 32000 bytes emitted, FNV-1a
+ * 0x06efbe26, only top-left 64x8 px non-zero), then adapter-2 207F:0260
+ * nibble->4-plane expansion and boot 0D27:0278 1E56:0AE5(246C:244B,0,0,8)
+ * -> 0A3B -> 207F:0313 cell capture: 8 cells of 8 rows x 4 plane bytes
+ * (plane0..3, bitmap MSB-first) = 256 bytes (FNV-1a 0x014f3f93, sha256
+ * 76687e2c14bc6e9785e018412b8322f4336ec2e43b7d670eb52ce7d065be8c1a).
+ * C port: original adapter-2 path 207F:275C writes four A000 bit planes via
+ * sequencer map mask 1/2/4/8 (write mode 0), overwriting every pixel of the
+ * 8x8 cell; C writes the same EGA colour indices into the shared chunky
+ * 320x200 g_fb and clips cells outside the 40x25 grid (inferred safety;
+ * original 275C has no clipping). Adapter 0/1/3 planar/CGA cell formats are
+ * not modelled (g_fb is the fixed chunky equivalent of adapter 2). */
+#define TEXT_FRAME_COUNT 5u
+#define TEXT_SHAPE_WORDS 12u
+#define TEXT_SHAPE_SENTINEL 0x00FFu
+#define TEXT_SHAPE_FRAME4_OFF 0x320u
+#define TEXT_SHAPE_FRAME3_OFF 0x338u
+#define TEXT_SHAPE_FRAME012_OFF 0x350u
+#define TEXT_FRAME_CELL_COUNT 8u
+#define TEXT_FRAME_CELL_BYTES 32u
+#define TEXT_FRAME_CELL_PAGE_BYTES (TEXT_FRAME_CELL_COUNT * TEXT_FRAME_CELL_BYTES)
+
+/* Verified 8-cell BTBORDER page (256 bytes; cell c at c*32, 8 rows x 4
+ * plane bytes). */
+extern const u8 text_frame_cells[TEXT_FRAME_CELL_PAGE_BYTES];
+
+/* Frame id (0..4) -> shape-table offset (0x350/0x338/0x320), or -1 for
+ * invalid id (original [4FA4] has exactly five far pointers). */
+int text_frame_shape_offset(u16 frame_id);
+
+/* Copy the 12-word shape array for frame id 0..4 from t->records into out.
+ * Returns 1 on success, 0 on NULL args/invalid id/record range. */
+int text_frame_shape(const TextWindowTable *t, u16 frame_id,
+                     u16 out[TEXT_SHAPE_WORDS]);
+
+/* 1E56:01E7 shape-run stamper into g_fb at character-cell (x,y): stamp
+ * count cells from frame_id's shape starting at start_idx, advancing x when
+ * dir!=0 else y, resetting idx to start_idx when the next word is 0x00FF.
+ * Returns the index after the next sentinel (original's last call returns
+ * 12; caller discards), or -1 on invalid t/frame_id/start_idx. Out-of-range
+ * cell indices (>=8) are skipped (C safety). */
+int text_frame_shape_run(const TextWindowTable *t, u16 frame_id,
+                         u16 start_idx, int x, int y, u16 count, int dir);
+
+/* 1E56:0004(id): draw the 9-patch frame around window w into g_fb using
+ * frame id 0..4 shapes from t and the embedded BTBORDER cell page. Draws
+ * four corners then top/left/right/bottom edges in original order, clipped
+ * to the 40x25 character grid. Returns 1 when drawn, 0 on NULL args or
+ * invalid frame id (>4) with g_fb untouched. */
+int text_frame_draw(const TextWindowTable *t, const TextWindow *w,
+                    u16 frame_id);
+
+/* Colour index (0..15) of pixel (x,y in 0..7) in BTBORDER cell (0..7):
+ * plane 0 bit0 .. plane 3 bit3, bit 7-x of each plane byte (MSB=leftmost).
+ * Returns 0 for out-of-range arguments. */
+u8 text_frame_cell_pixel(u16 cell, u16 x, u16 y);
+
 /* --- Menu / Yes-No input engine (1E56:0B5E, 0800:1A13, 0D1D) ---
  * Verified against reko UNBTECH_1E56.asm fn1E56_0B5E/fn1E56_0D1D,
  * UNBTECH_0800.asm fn0800_1A13 and the original EXE data (DS:0x3EE /
