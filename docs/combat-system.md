@@ -329,9 +329,13 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   FF and stage `0xB` always gets the target. Infantry (`090B`) writes only stage 0 =
   target. **Heat cap (`0B46`):** if a mech's heat byte ≥ `0x1E`, it overwrites order-entry
   byte0 with `0xFF` and ORs `0x80` into all 12 target cells (row is FF after the clear).
-  The old "best weapon = owned prop minimising `(0x2EE6)&0xE0` + step-toward-target loop"
-  summary was a partial reading; movement-destination/LoS/melee branches below remain to be
-  ported into the C executor.
+  **Movement destination / order-entry coordinates (verified 2026-12-18; full branch detail
+  §3.7):** entry0 coords are not simply the target coords — they are written by either `07A3`
+  (direct target coords, or the ±6-adjusted destination from `06DF`) or `08AF` (range-step
+  destination from cursor toward target by `k = distance - weapon_score`). `[bp-32]` is
+  `1BFE` LoS (1=clear, 0=blocked); `bp-2C` is the weapon range score (`min(2EE6&0xE0)>>3` for
+  mechs, `(2EE6>>5)&7` for infantry). The old "best weapon + step-toward-target loop" summary
+  was a partial reading; remaining movement/melee details are in §3.7.
 - **Still open for `03AB`:** `1BFE` LoS + `±6`/range destination adjustment (the movement
   path written into entry0), melee-adjacency branch `097C` (order byte0=FF, facing/`3920`),
   D333/D331 exclusion, no-target edge, and wiring the producer into a C round executor
@@ -483,6 +487,58 @@ no `0F24` band, and an extra same-side guard absent in 1AE8. It does correctly m
 pass/unit/stage shape, `0x80` consume, dead-target `0xFF`, one action/unit/pass, stage-0xB
 kick/skip, `combat_active` guard, and heat once. Remaining helpers in flight: `16AB`/`0F24`/
 `0006` exact semantics; `03AB` movement destination/melee/`1BFE` exact; `3920`/`3994` polarity.
+
+##### §3.7 `1631:03AB` remaining branches — movement destination, ±6 rule, 1BFE, plan fill (verified 2026-12-18)
+
+**Target selection edges:** side split maps enemy slots ≥0xC to 0..0xB with `bp-36=4` then
+restores slot before writes. Candidate ranges: party mech 0-3→12-15; party infantry 4-11→
+16-23; enemy mech 12-15→0-3; enemy infantry 16-23→4-11. Distance `0BB5(cand x,cand y)` is
+measured from cursor `A44B/A44D` (which `03AB` first centers on the attacker via `17BB`) as
+octile max+min/2; strict `<` → first wins ties. Per-candidate exclusions: inactive `406A==0`;
+`E48E!=0 && cand==0x0D`; enemy attacker only `D333!=0 && (s8)D331+4==cand`.
+**No-target edge:** initial `bp-2/bp-4=0xFFFF`, `bp-12=0x17`; wrap check is word compare
+`bp-2 == 0x00FF` (not FFFF), so normally false and `bp-12` stays 0x17; then LoS/plan run
+against slot 0x17. Wrap path can extend past 0x17 (no end re-check). Reachability/intent open.
+
+**Destination/order-entry computation (bp-2/bp-4 destination, bp-1E/bp-26 stepping pos):**
+- ±6 branch `06DF` runs only for infantry (slot 4-11/16-23) whose target is mech-class
+  (target<4 or 12-15): sets `3992=1` if slot<0xC else 0, `374C=1` if slot≥0x10; reads cursor
+  into bp-1E/26; for each axis, if cursor > target sets dest = cursor + 6, if cursor < target
+  sets dest = cursor - 6, equal stays; carry fix on low-byte bit7 (x +: +=0x80; x −: &=0xF7F;
+  y +: +=0xF80; y −: &=0xF07F); then zeroes bp-2C/bp-32. (As coded this puts the destination
+  six tiles on the far side of the cursor from the target; intended semantics open.)
+- Range score `bp-2C`: mech slots 0-3/12-15 scan own story `+0x33..0x55`, for raw&0x7F in
+  0x10..0x20 take min `(weapon[0x2EE6 + 0x11*raw] & 0xE0)`; none→0 else `>>3`. Infantry use
+  `weapon idx = C5DB[slot*0x11]` (C597 if slot≥0x10), score `(2EE6[idx]>>5)&7`.
+- `1BFE(slot,target,targetX,targetY)` returns 1=clear, 0=blocked. **Branch `0797`:** if
+  bp-2C==0 → `07A3`; else if 1BFE!=0 (clear) → `07EB`; else (blocked) → `07A3`.
+- `07A3`: writes entry0 `{bp-1A, hi=((y>>8)&0xF)|(((x>>12)&0xF)<<4), x&0x7F, y&0x7F}` directly
+  from bp-2/bp-4 (target coords or ±6-adjusted dest).
+- `07EB`: if octile distance `bp-0A <= bp-2C` → no write (entry0 remains FF); else set
+  bp-1E/26 = cursor, per-axis step sx/sy ∈{-1,0,+1} from **unsigned** word compare of packed
+  dest vs cursor (computed once), then do-while `k = bp-0A - bp-2C` steps (edx=old dist, dec
+  dist, step while old > score); each step adds fixed sx/sy with carry fixes (x s=-1 → &=F7F,
+  s=+1 → +=0x80; y s=-1 → &=F07F, s=+1 → +=0xF80); after loop `08AF` writes entry0 from final
+  pos. Back-edge does not recompute direction; mixed-axis targets overshoot (as coded).
+  Packed logical: X word=hi*0x100+lo, logical X=hi*0x80+lo; Y word=hi*0x1000+lo, logical
+  Y=hi*0x80+lo; hi=bits7..10, lo=low7.
+- **`1BFE` ray march:** origin=cursor; special `E48E!=0 && target==0xD` returns 1. Tile index
+  base `[5586]:[09ED]+0x96`; start check direction `0971(cursor,target)`; blocked if
+  `t0150 <= [5588]:[idx+0x7AD]` returns 0. Ray march rotates old dir toward new by ±1
+  (`diff&7<5`→+1 else −1), steps via DS tables `328A` dx / `329A` dy with `32AA`/`32BA` bit7
+  carry fixes, tile index advances with `32CA[dir]` on y-parity flip and dx on x-parity flip;
+  blocked tile snaps pos to target and returns 0; reaching target returns current result
+  (started 1). No iteration cap. Tables 328A-32CA values not in this corpus.
+
+**Plan fill / heat cap (confirmed):** infantry 090B writes only `3800[slot*0xC+0]=target`
+(0xFF if enemy D333/D331 special) and skips 10A2/heatcap. Mech path clears row 0..0xB to FF,
+reads heat `[5598]:[slot+0x6E]` for slot<0xC else `[slot+0x66]`; if ≥0x1E signed → 0B46 sets
+`32C6=FF` and ORs 0x80 into all 12 cells (row already FF → no-op), leaves 32C7..C9 intact
+(coords preserved). Otherwise stages 0..9 = target where `10A2(slot',stage)!=0xFF`
+(slot'=slot<0xC?slot:slot-8), stage 0xA stays FF, stage 0xB=target. `10A2` scans 35 crit
+bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 preserved) iff
+`story[+0x27+stage]!=0` else 0xFF. `1BFE` uses external 0971, tables/DS bases, `1314`/`1DF8`
+effects open.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
