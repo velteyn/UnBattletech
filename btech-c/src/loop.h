@@ -7,6 +7,7 @@
 #include "types.h"
 #include "battle.h"
 #include "bld.h"
+#include "font.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -34,27 +35,43 @@ void phase_render(void);
 /* Building/story layer: dispatcher text + room continuation.
  * Original: fn1CD3_17C6, fn1E56_03F5, fn1E56_0388, fn0800_1A13/4DC7
  * (runs when w014A == 0 || w01A8 != 0).
- * HARNESS-only slice: when a BLD session is staged (loop_stage_bld), each
- * call advances the resumable interpreter to its next yield (text or input)
- * or terminal status (one yield per frame). No renderer/input bridge is invented: the
- * staged session uses BldState default callbacks and the caller audits the
- * yielded text/trace via loop_bld_state(). With nothing staged this is a
- * no-op, so normal startup behavior is unchanged. */
+ * HARNESS-staged resumable slice with verified render-event bridge: when a
+ * BLD session is staged (loop_stage_bld), each call advances the resumable
+ * interpreter to its next yield (text or input) or terminal status (one
+ * yield per frame). The interpreter's synchronous BldEventSink drives a
+ * bridge state: FE selects the static EXE descriptor table window (with
+ * 1E56:0281 save-back), FD clears it, F0 sets its live cursor, FC renders the
+ * exact inline string via text_03f5, FA records the frame id (pixels remain
+ * OPEN until 1E56:0004/01E7/0AE5/275C are ported), and F2/FB/F5/FF/E4 are
+ * counted as audit no-ops (wait key/delay, dispatcher body, sound driver and
+ * outer exit not yet ported). Legacy BLD_YIELD_TEXT slices are NOT fed to
+ * the window. Menu input (F9/F6) still uses BldState default callbacks and
+ * the caller audits text/trace via loop_bld_state(). With nothing staged this
+ * is a no-op, so normal startup behavior is unchanged. */
 void phase_bld(void);
 
 /* HARNESS staging for phase_bld (not ported behavior): copy a DECRYPTED BLD
- * image (caller decrypts once via bld_decrypt), reset a fresh BldState, and
- * arm a resumable replay. step_cap is passed to bld_run_yield/bld_resume.
- * Returns 1 when staged; NULL or len==0 clears the session (returns 0).
- * len > 32768 is rejected (returns 0, prior session cleared). */
+ * image (caller decrypts once via bld_decrypt), reset a fresh BldState,
+ * initialize the render bridge to the embedded descriptor defaults, and arm
+ * a resumable replay with the bridge event sink attached. step_cap is passed
+ * to bld_run_yield/bld_resume. Returns 1 when staged; NULL or len==0 clears
+ * the session (returns 0). len > 32768 is rejected (returns 0, prior session
+ * cleared). Unstage resets bridge state/counters cleanly. */
 int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap);
 void loop_unstage_bld(void);
 /* Audit after phase_bld calls: active while staged and not terminal;
  * status is only meaningful after the first phase_bld call (BLD_ERR_NULL
- * before that); state is NULL when unstaged. */
+ * before that); state/window are NULL when unstaged. window is the live
+ * bridge window (selected descriptor + text_03f5 cursor); last_frame_id is
+ * the latest FA arg0 (signed) or -1 before any FA event; event_count returns
+ * the number of delivered bridge events of that kind (0 when unstaged or
+ * out of range). */
 int loop_bld_active(void);
 BldStatus loop_bld_status(void);
 const BldState *loop_bld_state(void);
+const TextWindow *loop_bld_window(void);
+int loop_bld_last_frame_id(void);
+unsigned loop_bld_event_count(BldEventKind kind);
 
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll

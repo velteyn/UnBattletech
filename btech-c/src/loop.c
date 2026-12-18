@@ -219,7 +219,10 @@ void phase_render(void)
  * Original: fn1CD3_17C6(); fn1E56_03F5(text_id, ds); fn1E56_0388();
  * fn0800_1A13(1); continue ? fn0800_4DC7 : w0152 = 1. Ring 4.
  * HARNESS-only resumable page path: advances a staged BLD session one
- * yield/terminal step per call; no-op when nothing is staged. */
+ * yield/terminal step per call; no-op when nothing is staged. Verified
+ * render events from the interpreter drive a synchronous bridge into the
+ * static descriptor table + TextWindow (open input/F5/frame pixels noted
+ * in loop.h). */
 #define LOOP_BLD_CAP 32768u
 static u8 s_bld_img[LOOP_BLD_CAP];
 static size_t s_bld_len;
@@ -229,6 +232,77 @@ static BldStatus s_bld_status = BLD_ERR_NULL;
 static int s_bld_active;
 static int s_bld_started;
 static int s_bld_done;
+
+/* Render-bridge state (HARNESS wiring of verified interpreter events). */
+static TextWindowTable s_bld_table;
+static TextWindow s_bld_window;
+static int s_bld_last_frame_id = -1;
+static unsigned s_bld_ev_counts[BLD_EV_KIND_COUNT];
+static char s_bld_textbuf[LOOP_BLD_CAP + 1u];
+
+static void bld_bridge_reset(void)
+{
+    unsigned i;
+    text_descriptors_defaults(&s_bld_table);
+    memset(&s_bld_window, 0, sizeof s_bld_window);
+    s_bld_last_frame_id = -1;
+    s_bld_textbuf[0] = '\0';
+    for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
+        s_bld_ev_counts[i] = 0;
+}
+
+static void bld_event_bridge(void *ctx, const BldEvent *ev)
+{
+    (void)ctx;
+    if (!ev)
+        return;
+    if ((unsigned)ev->kind < (unsigned)BLD_EV_KIND_COUNT)
+        s_bld_ev_counts[(unsigned)ev->kind]++;
+    switch (ev->kind) {
+    case BLD_EV_WINDOW:
+        /* FE: 1E56:0281 descriptor select + [4FA2] save-back. */
+        (void)text_window_select(&s_bld_table, &s_bld_window, ev->arg0);
+        break;
+    case BLD_EV_CLEAR:
+        /* FD: 1E56:0388 fill current window + reset cursor. */
+        text_window_clear(&s_bld_window);
+        break;
+    case BLD_EV_CURSOR:
+        /* F0: original writes text cursor 2A0F:3748/374E. */
+        s_bld_window.cur_x = ev->arg0;
+        s_bld_window.cur_y = ev->arg1;
+        break;
+    case BLD_EV_TEXT:
+        /* FC: render the exact inline bytes via 1E56:03F5. Bounded copy
+         * plus NUL guarantees termination; no legacy yield slices here. */
+        if (ev->str && ev->str_len <= (size_t)LOOP_BLD_CAP) {
+            if (ev->str_len > 0)
+                memcpy(s_bld_textbuf, ev->str, ev->str_len);
+            s_bld_textbuf[ev->str_len] = '\0';
+            (void)text_03f5(&s_bld_window, (const u8 *)s_bld_textbuf);
+        }
+        break;
+    case BLD_EV_FRAME:
+        /* FA: record 1E56:0004 frame id; 9-patch frame pixels remain OPEN
+         * until 0004/01E7/0AE5/275C are ported. */
+        s_bld_last_frame_id = (int)(s16)ev->arg0;
+        break;
+    case BLD_EV_WAIT:
+        /* F2 wait delay (1F3D:086A) / FB wait key (1F3D:0259): audit only. */
+        break;
+    case BLD_EV_DISPATCH:
+        /* F5 synchronous 1CD3:0004(case): dispatcher body not ported. */
+        break;
+    case BLD_EV_SOUND:
+        /* E4 0800:19BF sound driver not ported. */
+        break;
+    case BLD_EV_HALT:
+        /* FF exit flag: outer 0FDC:0008 1CD3:0004(0x0E) not ported. */
+        break;
+    default:
+        break;
+    }
+}
 
 int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
 {
@@ -240,6 +314,9 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
     s_bld_len = len;
     s_bld_step_cap = step_cap;
     bld_state_reset(&s_bld_state);
+    bld_bridge_reset();
+    s_bld_state.event_sink = bld_event_bridge;
+    s_bld_state.event_ctx = NULL;
     s_bld_status = BLD_ERR_NULL;   /* no page advanced yet */
     s_bld_active = 1;
     s_bld_started = 0;
@@ -255,6 +332,7 @@ void loop_unstage_bld(void)
     s_bld_len = 0;
     s_bld_status = BLD_ERR_NULL;
     bld_state_reset(&s_bld_state);
+    bld_bridge_reset();
 }
 
 int loop_bld_active(void)
@@ -270,6 +348,23 @@ BldStatus loop_bld_status(void)
 const BldState *loop_bld_state(void)
 {
     return s_bld_active ? &s_bld_state : NULL;
+}
+
+const TextWindow *loop_bld_window(void)
+{
+    return s_bld_active ? &s_bld_window : NULL;
+}
+
+int loop_bld_last_frame_id(void)
+{
+    return s_bld_last_frame_id;
+}
+
+unsigned loop_bld_event_count(BldEventKind kind)
+{
+    if ((unsigned)kind >= (unsigned)BLD_EV_KIND_COUNT)
+        return 0;
+    return s_bld_ev_counts[(unsigned)kind];
 }
 
 void phase_bld(void)

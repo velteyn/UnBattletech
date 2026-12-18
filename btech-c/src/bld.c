@@ -2,12 +2,21 @@
  * Mechanical transliteration of the verified interpreter model: loader
  * decrypt, fetch/dispatch loop with absolute _ip, all 28 opcode bodies.
  * Resumable replay API (bld_run_yield/bld_resume) + harness-staged
- * phase_bld are implemented; real loader/renderer/menu input/F5 dispatcher
- * remain open. HARNESS-only helpers are marked HARNESS.
+ * phase_bld are implemented; the verified render path emits synchronous
+ * BldEventSink events at the relevant opcode cases. The legacy C text
+ * accumulator/trace/flush/yield stream is HARNESS state pinned by the 26
+ * replays and is not the original 0FDC:01C0 render model. Real menu input/F5
+ * dispatcher bodies remain open. HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (loader decrypt), fn0FDC_01C0 (dispatch loop),
  *   fn207F_0BC0 (E8 RNG draw), fn0800_1A13 (F6 Yes/No), fn1E56_0B5E (F9
  *   menu index), vendored CipherDecoder table (Godot mechanics reference).
+ * Corrected opcode meanings (verified 0FDC:01C0 / tab 0FDC:05B1):
+ *   E4 PLAY_SOUND 0800:19BF, F0 SET_TEXT_CURSOR -> 2A0F:3748/374E,
+ *   F2 WAIT_DELAY 1F3D:086A, F5 synchronous 1CD3:0004(case), F7 4-byte
+ *   state check, F8 absolute WORD jump, F9 menu WORD table, FA WINDOW_FRAME
+ *   1E56:0004, FB WAIT_KEY 1F3D:0259, FC inline 1E56:03F5 text,
+ *   FD CLEAR_WINDOW 1E56:0388, FE SELECT_WINDOW 1E56:0281, FF exit flag.
  */
 #include "bld.h"
 #include "combat.h"
@@ -105,7 +114,7 @@ static int tr_sdec(BldState *st, s32 v)
  * staged callbacks (menu 0 / Yes). A script whose choice-0 edge cycles back
  * to the same prompt would spin forever accumulating screen rewrites, so the
  * replay halts instead: revisiting an F9/F6 _ip with a byte-identical machine
- * snapshot (state, credits, cursor, margins, flags, RNG) under deterministic
+ * snapshot (state, credits, cursor, legacy F0 bytes, flags, RNG) under deterministic
  * inputs proves the future repeats exactly. File-static, cleared on every
  * bld_run entry. */
 #define BLD_LOOP_SLOTS 32
@@ -228,6 +237,29 @@ static int tr_err(BldState *st, const char *why)
     tr_s(st, why);
     tr_c(st, '\n');
     return 1;
+}
+
+/* --- synchronous verified-event emit (renderer bridge) --- */
+static u16 ev_s8(u8 v)
+{
+    /* Original opcodes push cbw-extended operand bytes for FE/FA/F0. */
+    return (u16)(s16)(s8)v;
+}
+
+static void emit_event(BldState *st, BldEventKind kind, u8 op, unsigned ip,
+                       u16 arg0, u16 arg1, const u8 *str, size_t str_len)
+{
+    BldEvent ev;
+    if (!st || !st->event_sink)
+        return;
+    ev.kind = kind;
+    ev.op = op;
+    ev.ip = ip;
+    ev.arg0 = arg0;
+    ev.arg1 = arg1;
+    ev.str = str;
+    ev.str_len = str_len;
+    st->event_sink(st->event_ctx, &ev);
 }
 
 void bld_decrypt(u8 *buf, size_t len)
@@ -510,7 +542,9 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
 
         /* Opcode range 0xE4-0xFF. */
         switch (b) {
-        case 0xE4u: { /* WRITE_CHAR: operand byte written as char. */
+        case 0xE4u: { /* PLAY_SOUND: operand byte -> 0800:19BF (NOT a text
+                       * char; legacy harness trace/seg still treats it as
+                       * "ch=" to preserve pinned replay streams). */
             u8 ob;
             char c;
             if (!have(len, ip, 2u)) {
@@ -518,6 +552,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                 return BLD_ERR_TRUNC;
             }
             ob = rd8(img, ip + 1u);
+            emit_event(st, BLD_EV_SOUND, b, ip, (u16)ob, 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_s(st, " ch=") ||
                 !tr_u8h(st, ob) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
@@ -759,7 +794,9 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             break;
         }
-        case 0xF0u: { /* SET_TEXT_MARGINS: two margin bytes. */
+        case 0xF0u: { /* SET_TEXT_CURSOR: two cbw bytes -> 2A0F:3748 (X) /
+                       * 374E (Y), NOT margins. Legacy harness stores raw
+                       * bytes in margin_l/margin_r and traces l=/r=. */
             u8 l, r;
             if (!have(len, ip, 3u)) {
                 tr_err(st, "f0-trunc");
@@ -769,6 +806,8 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             r = rd8(img, ip + 2u);
             st->margin_l = l;
             st->margin_r = r;
+            emit_event(st, BLD_EV_CURSOR, b, ip, ev_s8(l), ev_s8(r),
+                       NULL, 0);
             if (!tr_op(st, ip, b) || !tr_s(st, " l=") ||
                 !tr_u8h(st, l) || !tr_s(st, " r=") ||
                 !tr_u8h(st, r) || !tr_c(st, '\n'))
@@ -793,8 +832,11 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             ip += 3u;
             break;
         }
-        case 0xF2u: { /* ROOM_DESCRIPTION: render (flush) accumulated text. */
+        case 0xF2u: { /* WAIT_DELAY: original 1F3D:086A delay 0006(0x32) +
+                       * 0800:2A2B wait loop (no text render/flush). Legacy
+                       * harness flushes its accumulated segment and yields. */
             size_t old_text;
+            emit_event(st, BLD_EV_WAIT, b, ip, 0, 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             old_text = st->text_len;
@@ -858,7 +900,9 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             ip += 3u;
             break;
         }
-        case 0xF5u: { /* SHOP_DISPATCH: record case, continue (NEXT order). */
+        case 0xF5u: { /* DISPATCH: synchronous 1CD3:0004(case) call in the
+                       * original (no flush/yield). Legacy harness only
+                       * records case and flushes/yields its text buffer. */
             u8 c;
             size_t old_text;
             if (!have(len, ip, 2u)) {
@@ -866,6 +910,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                 return BLD_ERR_TRUNC;
             }
             c = rd8(img, ip + 1u);
+            emit_event(st, BLD_EV_DISPATCH, b, ip, (u16)c, 0, NULL, 0);
             old_text = st->text_len;
             if (!flush_seg(st) || !tr_op(st, ip, b) ||
                 !tr_s(st, " case=") || !tr_u8h(st, c) ||
@@ -1037,13 +1082,16 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             ip = (unsigned)tgt;
             break;
         }
-        case 0xFAu: { /* DRAW_SPRITE: record request (body: NEXT order). */
+        case 0xFAu: { /* WINDOW_FRAME: 1E56:0004(id) 9-patch frame (NOT a
+                       * sprite; legacy harness trace keeps "sprite=" for
+                       * pinned replay streams). */
             u8 id;
             if (!have(len, ip, 2u)) {
                 tr_err(st, "fa-trunc");
                 return BLD_ERR_TRUNC;
             }
             id = rd8(img, ip + 1u);
+            emit_event(st, BLD_EV_FRAME, b, ip, ev_s8(id), 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_s(st, " sprite=") ||
                 !tr_u8h(st, id) || !tr_c(st, '\n') ||
                 !tr_s(st, "HOOK FA sprite=") || !tr_u8h(st, id) ||
@@ -1052,8 +1100,11 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             ip += 2u;
             break;
         }
-        case 0xFBu: { /* ADVANCE_INPUT: flush, continue (no wait headless). */
+        case 0xFBu: { /* WAIT_KEY: original 1F3D:0259 scancode read (no text
+                       * flush). Legacy harness flushes/yields and continues
+                       * with no wait headless. */
             size_t old_text;
+            emit_event(st, BLD_EV_WAIT, b, ip, 0, 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             old_text = st->text_len;
@@ -1069,8 +1120,19 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             break;
         }
-        case 0xFCu: { /* RENDER_TEXT: flush accumulated text. */
+        case 0xFCu: { /* INLINE_TEXT_RENDER (verified original): only FC
+                       * renders text, from NUL-terminated bytes at base+ip+1
+                       * via 1E56:03F5 then advances ip by strlen+1. The
+                       * legacy harness flush/yield below is NOT the original
+                       * model; it is preserved for pinned replay streams. */
             size_t old_text;
+            const u8 *str = img + (size_t)BLD_BASE + (size_t)ip + 1u;
+            size_t p = (size_t)ip + 1u;
+            size_t slen;
+            while ((unsigned)p < end && img[(size_t)BLD_BASE + p] != 0)
+                p++;
+            slen = p - ((size_t)ip + 1u);
+            emit_event(st, BLD_EV_TEXT, b, ip, 0, 0, str, slen);
             if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             old_text = st->text_len;
@@ -1086,27 +1148,35 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             break;
         }
-        case 0xFDu: { /* SET_FONT2: no-op. */
+        case 0xFDu: { /* CLEAR_WINDOW: 1E56:0388 fill current window with bg
+                       * + reset cursor (legacy harness only traces no-op). */
+            emit_event(st, BLD_EV_CLEAR, b, ip, 0, 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             ip += 1u;
             break;
         }
-        case 0xFEu: { /* SET_FONT: consume font id. */
+        case 0xFEu: { /* SELECT_WINDOW: 1E56:0281(id) with [4FA2] save-back
+                       * of the outgoing descriptor (legacy harness trace
+                       * keeps "font=" for pinned replay streams). */
             u8 id;
             if (!have(len, ip, 2u)) {
                 tr_err(st, "fe-trunc");
                 return BLD_ERR_TRUNC;
             }
             id = rd8(img, ip + 1u);
+            emit_event(st, BLD_EV_WINDOW, b, ip, ev_s8(id), 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_s(st, " font=") ||
                 !tr_u8h(st, id) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             ip += 2u;
             break;
         }
-        case 0xFFu: { /* STOP_INTERPRETER: flush, halt normally. */
+        case 0xFFu: { /* EXIT_FLAG: sets the interpreter exit flag; outer
+                       * 0FDC:0008 calls 1CD3:0004(0x0E). Legacy harness
+                       * flushes its segment and halts. */
             size_t old_text;
+            emit_event(st, BLD_EV_HALT, b, ip, 0, 0, NULL, 0);
             if (!tr_op(st, ip, b) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
             old_text = st->text_len;

@@ -243,7 +243,7 @@ static int selftest(void)
     if (selftest_bld() != 0) return 1;
     printf("selftest: OK (ring4a: BLD interpreter core green)\n");
     if (selftest_text_window() != 0) return 1;
-    printf("selftest: OK (phaseB: text window 03F5/07CB + BARRACKS yields green)\n");
+    printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_scene() != 0) return 1;
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (g_selftest_skipped)
@@ -2618,18 +2618,56 @@ static int selftest_bld(void)
     return 0;
 }
 
-/* --- Phase B text-window engine (1E56:0281/0388/03F5/07CB) + resumable
- * BARRACKS yield integration. HARNESS-only tests (not ported behavior):
- * synthetic glyph table for pixel checks (space glyph zero, all other
- * glyphs 0x80 per row so cell top-left=fg/pixel+1=bg), then BARRACKS
- * decrypted and advanced through phase_bld one yield per frame. The
- * harness appends '\n' per flushed segment; that trailing byte is stripped
- * before feeding the slice bytes to text_03f5, and every yield slice is
- * accounted against the one-shot text stream/FNV pins. */
+/* --- Phase B text-window engine (1E56:0281/0388/03F5/07CB) + verified BLD
+ * render-event bridge + legacy resumable BARRACKS yield integration.
+ * HARNESS-only tests (not ported behavior): synthetic glyph table for pixel
+ * checks (space glyph zero, all other glyphs 0x80 per row so cell
+ * top-left=fg/pixel+1=bg). BARRACKS is staged through bld_load_raw ->
+ * loop_stage_bld and advanced one yield per frame: the verified bridge
+ * consumes synchronous interpreter events (FE id6 window / FD clear / FA
+ * frame / FC exact inline text) while a separate legacy harness test feeds
+ * BLD_YIELD_TEXT slices (minus the harness trailing '\n') to a local
+ * descriptor-2 window and accounts them against the one-shot pins. */
+#define TW_EV_MAX 32u
+#define TW_EV_TEXT_MAX 160u
+
+typedef struct {
+    BldEvent ev[TW_EV_MAX];
+    char text[TW_EV_MAX][TW_EV_TEXT_MAX];
+    unsigned count;
+} TwEvLog;
+
+static void tw_ev_reset(TwEvLog *log)
+{
+    memset(log, 0, sizeof *log);
+}
+
+static void tw_ev_sink(void *ctx, const BldEvent *ev)
+{
+    TwEvLog *log = (TwEvLog *)ctx;
+    if (!ev || log->count >= TW_EV_MAX)
+        return;
+    {
+        unsigned i = log->count++;
+        log->ev[i] = *ev;
+        log->text[i][0] = '\0';
+        if (ev->str && ev->str_len < (size_t)TW_EV_TEXT_MAX) {
+            if (ev->str_len > 0)
+                memcpy(log->text[i], ev->str, ev->str_len);
+            log->text[i][ev->str_len] = '\0';
+        }
+    }
+}
+
 static void tw_test_put16(u8 *p, u16 v)
 {
     p[0] = (u8)(v & 0xFFu);
     p[1] = (u8)(v >> 8);
+}
+
+static u16 tw_test_get16(const u8 *p)
+{
+    return (u16)((u16)p[0] | ((u16)p[1] << 8));
 }
 
 static void tw_test_record(u8 rec[TEXT_WINDOW_RECORD_SIZE],
@@ -2704,6 +2742,97 @@ static int selftest_text_window(void)
               w.height == 7 && w.fg == 0x0F && w.bg == 0x00 &&
               w.cur_x == 17 && w.cur_y == 7,
               "text: desc live id1")) return 1;
+
+    /* Static EXE descriptor table (file 0x2B9B0, len 0x368,
+     * sha256 2791222f...): defaults FNV and 1E56:0281 select/save-back. */
+    {
+        static TextWindowTable twt;
+        TextWindow selw;
+        u8 orig[TEXT_DESC_TABLE_LEN];
+        static u8 staged[TEXT_DESC_TABLE_LEN];
+        text_descriptors_defaults(&twt);
+        if (check(bld_fnv(twt.records, sizeof twt.records) == 0x2702b38du,
+                  "text: desc table fnv")) return 1;
+        if (check(twt.current_id == 0 && twt.have_current == 0,
+                  "text: desc defaults state")) return 1;
+        if (check(tw_test_get16(twt.records + 2u * 16u + 0) == 1 &&
+                  tw_test_get16(twt.records + 2u * 16u + 2) == 1 &&
+                  tw_test_get16(twt.records + 2u * 16u + 4) == 38 &&
+                  tw_test_get16(twt.records + 2u * 16u + 6) == 23 &&
+                  tw_test_get16(twt.records + 2u * 16u + 8) == 0x0F &&
+                  tw_test_get16(twt.records + 2u * 16u + 10) == 0,
+                  "text: desc static id2 geom")) return 1;
+        if (check(tw_test_get16(twt.records + 6u * 16u + 0) == 14 &&
+                  tw_test_get16(twt.records + 6u * 16u + 2) == 1 &&
+                  tw_test_get16(twt.records + 6u * 16u + 4) == 25 &&
+                  tw_test_get16(twt.records + 6u * 16u + 6) == 23 &&
+                  tw_test_get16(twt.records + 6u * 16u + 8) == 0x0F &&
+                  tw_test_get16(twt.records + 6u * 16u + 10) == 0,
+                  "text: desc static id6 geom")) return 1;
+
+        /* First select must not write back a previous descriptor. */
+        memcpy(orig, twt.records, sizeof orig);
+        if (check(text_window_select(&twt, &selw, 2u) == 1,
+                  "text: select id2")) return 1;
+        if (check(memcmp(orig, twt.records, sizeof orig) == 0 &&
+                  twt.current_id == 2 && twt.have_current == 1,
+                  "text: first select no saveback")) return 1;
+        if (check(selw.left_x == 1 && selw.top_y == 1 &&
+                  selw.width == 38 && selw.height == 23 &&
+                  selw.fg == 0x0F && selw.bg == 0 &&
+                  selw.cur_x == 0 && selw.cur_y == 0,
+                  "text: select id2 load")) return 1;
+
+        /* Invalid ids reject and leave state untouched. */
+        memcpy(orig, twt.records, sizeof orig);
+        if (check(text_window_select(&twt, &selw, 9u) == 0 &&
+                  text_window_select(&twt, &selw, 0xFFFFu) == 0 &&
+                  text_window_select(NULL, &selw, 2u) == 0 &&
+                  text_window_select(&twt, NULL, 2u) == 0 &&
+                  twt.current_id == 2 && twt.have_current == 1 &&
+                  memcmp(orig, twt.records, sizeof orig) == 0,
+                  "text: select bounds guard")) return 1;
+
+        /* Select id6: live id2 fg/bg/cursor words saved at +8/+A/+C/+E. */
+        selw.fg = 0x0A;
+        selw.bg = 0x03;
+        selw.cur_x = 17;
+        selw.cur_y = 9;
+        if (check(text_window_select(&twt, &selw, 6u) == 1,
+                  "text: select id6")) return 1;
+        if (check(tw_test_get16(twt.records + 2u * 16u + 8) == 0x000A &&
+                  tw_test_get16(twt.records + 2u * 16u + 10) == 0x0003 &&
+                  tw_test_get16(twt.records + 2u * 16u + 12) == 17 &&
+                  tw_test_get16(twt.records + 2u * 16u + 14) == 9,
+                  "text: select id2 saveback")) return 1;
+        if (check(selw.left_x == 14 && selw.top_y == 1 &&
+                  selw.width == 25 && selw.height == 23 &&
+                  selw.fg == 0x0F && selw.bg == 0 &&
+                  selw.cur_x == 0 && selw.cur_y == 0,
+                  "text: select id6 load")) return 1;
+        if (check(text_window_select(&twt, &selw, 2u) == 1 &&
+                  selw.left_x == 1 && selw.top_y == 1 &&
+                  selw.width == 38 && selw.height == 23 &&
+                  selw.fg == 0x0A && selw.bg == 0x03 &&
+                  selw.cur_x == 17 && selw.cur_y == 9,
+                  "text: select id2 reload saved")) return 1;
+
+        /* HARNESS override: copy prefix, zero tail, reset current state. */
+        memcpy(staged, twt.records, sizeof staged);
+        staged[2u * 16u + 0] = 0x21;
+        if (check(text_descriptors_stage(&twt, staged, 0x90u) == 1 &&
+                  twt.records[2u * 16u + 0] == 0x21 &&
+                  twt.records[0x90] == 0 && twt.current_id == 0 &&
+                  twt.have_current == 0,
+                  "text: desc stage override")) return 1;
+        if (check(text_descriptors_stage(&twt, staged, 0) == 0 &&
+                  text_descriptors_stage(&twt, staged,
+                                         TEXT_DESC_TABLE_LEN + 1u) == 0 &&
+                  text_descriptors_stage(NULL, staged, 16u) == 0 &&
+                  text_descriptors_stage(&twt, NULL, 16u) == 0,
+                  "text: desc stage guards")) return 1;
+        text_descriptors_defaults(&twt);
+    }
 
     /* Clear (1E56:0388): fill rect with bg + reset cursor. */
     render_clear(0x05);
@@ -2939,11 +3068,172 @@ static int selftest_text_window(void)
     if (check(text_07cb(NULL, "x", 0) == -1 &&
               text_03f5(&w, NULL) == -1, "text: null guard")) return 1;
 
-    /* BARRACKS yield integration: stage BARRACKS through bld_load_raw ->
-     * phase_bld, feed each BLD_YIELD_TEXT slice (minus harness trailing
-     * '\n') to text_03f5 in a live descriptor-2 window (1,1,38x23,
-     * 0F/0), account every yielded byte, assert the corrected opening text,
-     * and keep the corrected FNV pins 0x2889ccb5/0xcd7c09df. */
+    /* Verified synchronous render-event sink: synthetic stream
+     * FE 02 FD FA 00 F0 05 03 FC "AB" 00 FF must emit WINDOW(2), CLEAR,
+     * FRAME(0), CURSOR(5,3), TEXT("AB",2), HALT in both one-shot and
+     * resumable walks without changing legacy text/trace pins. */
+    {
+        static u8 syn_img[BLD_BASE + 13u];
+        static const u8 syn_stream[13] = {
+            0xFEu, 0x02u, 0xFDu, 0xFAu, 0x00u, 0xF0u, 0x05u, 0x03u,
+            0xFCu, 'A', 'B', 0x00u, 0xFFu
+        };
+        static const struct {
+            BldEventKind kind;
+            u8 op;
+            unsigned ip;
+            u16 arg0;
+            u16 arg1;
+            size_t str_len;
+        } EXP[6] = {
+            { BLD_EV_WINDOW, 0xFEu, 0u, 2u, 0u, 0u },
+            { BLD_EV_CLEAR, 0xFDu, 2u, 0u, 0u, 0u },
+            { BLD_EV_FRAME, 0xFAu, 3u, 0u, 0u, 0u },
+            { BLD_EV_CURSOR, 0xF0u, 5u, 5u, 3u, 0u },
+            { BLD_EV_TEXT, 0xFCu, 8u, 0u, 0u, 2u },
+            { BLD_EV_HALT, 0xFFu, 12u, 0u, 0u, 0u }
+        };
+        static TwEvLog log1, log2;
+        BldState st1, st2;
+        BldStatus st;
+        size_t ylen = 0;
+        int nyields = 0;
+        unsigned k;
+        memset(syn_img, 0, sizeof syn_img);
+        memcpy(syn_img + BLD_BASE, syn_stream, sizeof syn_stream);
+
+        bld_state_reset(&st1);
+        tw_ev_reset(&log1);
+        st1.event_sink = tw_ev_sink;
+        st1.event_ctx = &log1;
+        st = bld_run(syn_img, sizeof syn_img, &st1, 100000);
+        if (check(st == BLD_HALT_FF, "bld ev: oneshot halt")) return 1;
+        if (check(log1.count == 6u, "bld ev: oneshot count")) return 1;
+        for (k = 0; k < 6u; k++) {
+            const BldEvent *ev = &log1.ev[k];
+            if (check(ev->kind == EXP[k].kind && ev->op == EXP[k].op &&
+                      ev->ip == EXP[k].ip &&
+                      ev->arg0 == EXP[k].arg0 &&
+                      ev->arg1 == EXP[k].arg1 &&
+                      ev->str_len == EXP[k].str_len,
+                      "bld ev: oneshot fields")) return 1;
+            if (EXP[k].kind == BLD_EV_TEXT) {
+                if (check(ev->str != NULL &&
+                          memcmp(log1.text[k], "AB", 2) == 0 &&
+                          log1.text[k][2] == '\0',
+                          "bld ev: oneshot text ptr/bytes")) return 1;
+            } else if (check(ev->str == NULL,
+                             "bld ev: nontext str null")) return 1;
+        }
+        if (check(st1.text_len == 4u &&
+                  memcmp(st1.text, "\nAB\n", 4) == 0 &&
+                  bld_fnv((const u8 *)st1.text, st1.text_len) ==
+                      0x47607e38u,
+                  "bld ev: oneshot text pin")) return 1;
+        if (check(bld_fnv((const u8 *)st1.trace, st1.trace_len) ==
+                      0xa7177417u,
+                  "bld ev: oneshot trace pin")) return 1;
+
+        bld_state_reset(&st2);
+        tw_ev_reset(&log2);
+        st2.event_sink = tw_ev_sink;
+        st2.event_ctx = &log2;
+        st = bld_resume_walk(syn_img, sizeof syn_img, &st2, 100000,
+                             bld_yieldbuf, &ylen, &nyields);
+        if (check(st == BLD_HALT_FF && nyields > 0,
+                  "bld ev: resume halt/yields")) return 1;
+        if (check(log2.count == 6u, "bld ev: resume count")) return 1;
+        for (k = 0; k < 6u; k++) {
+            const BldEvent *a = &log1.ev[k];
+            const BldEvent *b = &log2.ev[k];
+            if (check(a->kind == b->kind && a->op == b->op &&
+                      a->ip == b->ip && a->arg0 == b->arg0 &&
+                      a->arg1 == b->arg1 && a->str_len == b->str_len &&
+                      (a->str != NULL) == (b->str != NULL),
+                      "bld ev: resume fields match")) return 1;
+            if (a->kind == BLD_EV_TEXT &&
+                check(memcmp(log1.text[k], log2.text[k], a->str_len) == 0,
+                      "bld ev: resume text match")) return 1;
+        }
+        if (check(st2.text_len == st1.text_len &&
+                  memcmp(st2.text, st1.text, st1.text_len) == 0 &&
+                  bld_fnv((const u8 *)st2.text, st2.text_len) ==
+                      0x47607e38u &&
+                  bld_fnv((const u8 *)st2.trace, st2.trace_len) ==
+                      0xa7177417u &&
+                  ylen == 4u && memcmp(bld_yieldbuf, "\nAB\n", 4) == 0,
+                  "bld ev: resume pins unchanged")) return 1;
+    }
+
+    /* Loop render bridge with synthetic font: FE id2, FD clear, FA frame0,
+     * F0 cursor(5,3), FC raw controls (06 0A 'A' 0D 'B') must draw through
+     * text_03f5 unchanged (no injected newline) into the static id2 window
+     * at absolute (1,1,38x23), clearing the window rect first. */
+    {
+        static u8 br_img[BLD_BASE + 16u];
+        static const u8 br_stream[16] = {
+            0xFEu, 0x02u, 0xFDu, 0xFAu, 0x00u, 0xF0u, 0x05u, 0x03u,
+            0xFCu, 0x06u, 0x0Au, 'A', 0x0Du, 'B', 0x00u, 0xFFu
+        };
+        const BldState *ps;
+        const TextWindow *bw;
+        int guard = 0;
+        memset(br_img, 0, sizeof br_img);
+        memcpy(br_img + BLD_BASE, br_stream, sizeof br_stream);
+        render_clear(0x05);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(br_img, sizeof br_img, 100000) == 1,
+                  "text: bridge stage")) return 1;
+        phase_bld();
+        ps = loop_bld_state();
+        bw = loop_bld_window();
+        if (check(loop_bld_status() == BLD_YIELD_TEXT && ps != NULL &&
+                  ps->ip == 9u && ps->yield_op == 0xFCu,
+                  "text: bridge FC yield")) return 1;
+        if (check(bw != NULL && bw->left_x == 1 && bw->top_y == 1 &&
+                  bw->width == 38 && bw->height == 23 &&
+                  bw->fg == 0x0Au && bw->bg == 0x00u &&
+                  bw->cur_x == 1u && bw->cur_y == 4u,
+                  "text: bridge window state")) return 1;
+        if (check(loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_CURSOR) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 0u &&
+                  loop_bld_event_count(BLD_EV_WAIT) == 0u &&
+                  loop_bld_event_count(BLD_EV_DISPATCH) == 0u &&
+                  loop_bld_event_count(BLD_EV_SOUND) == 0u &&
+                  loop_bld_last_frame_id() == 0,
+                  "text: bridge event counts")) return 1;
+        if (check(tw_test_px(bw, 5, 3, 0, 0) == 0x0Au &&
+                  tw_test_px(bw, 5, 3, 1, 0) == 0x00u &&
+                  tw_test_px(bw, 0, 4, 0, 0) == 0x0Au &&
+                  tw_test_px(bw, 0, 3, 0, 0) == 0x00u &&
+                  tw_test_px(bw, 37, 22, 0, 0) == 0x00u &&
+                  g_fb[0] == 0x05u,
+                  "text: bridge F0/controls/clear pixels")) return 1;
+        while (loop_bld_active() && guard++ < 100)
+            phase_bld();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF &&
+                  loop_bld_event_count(BLD_EV_HALT) == 1u,
+                  "text: bridge terminal")) return 1;
+        loop_unstage_bld();
+        if (check(loop_bld_window() == NULL &&
+                  loop_bld_last_frame_id() == -1 &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 0u,
+                  "text: bridge unstage reset")) return 1;
+    }
+
+    /* BARRACKS legacy harness yield + verified render bridge: stage through
+     * bld_load_raw -> loop_stage_bld. The stream starts FE 06 and selects
+     * static descriptor id6 (14,1,25x23,0F/0); the bridge consumes events and
+     * draws the exact inline FC text before the F9 input yield. A separate
+     * LOCAL harness descriptor-2 window (1,1,38x23,0F/0) receives each legacy
+     * BLD_YIELD_TEXT slice (minus the harness trailing '\n') for byte
+     * accounting; that descriptor is NOT the stream-selected id6. Assert
+     * bridge events/geometry/pixels and FNV pins 0x2889ccb5/0xcd7c09df. */
     n = bld_load("BARRACKS");
     if (n == 0) {
         selftest_skip("text window BARRACKS yield integration",
@@ -2952,6 +3242,54 @@ static int selftest_text_window(void)
     }
     staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf, bld_filebuf, n);
     if (check(staged != 0, "text: barracks stage loader")) return 1;
+    /* Direct one-shot event audit: WINDOW id6, CLEAR, FRAME0, exact 133-byte
+     * FC opening slice (5x 0x0D, no injected '\n'), HALT at default 0x0BA9. */
+    {
+        static const u8 opening[] =
+            "You are in the cadet barracks.  This is the place that you call "
+            "\"home.\"\r\rDo you want to:\rLeave barracks\rCatch some "
+            "Z's\rTalk to others";
+        static TwEvLog blog;
+        BldState bst;
+        unsigned crs = 0, j;
+        bld_state_reset(&bst);
+        tw_ev_reset(&blog);
+        bst.event_sink = tw_ev_sink;
+        bst.event_ctx = &blog;
+        if (check(bld_run(bld_imgbuf, staged, &bst, 100000) ==
+                      BLD_HALT_FF,
+                  "text: barracks sink halt")) return 1;
+        if (check(sizeof opening - 1u == 133u && blog.count == 5u &&
+                  blog.ev[0].kind == BLD_EV_WINDOW &&
+                  blog.ev[0].op == 0xFEu && blog.ev[0].ip == 0u &&
+                  blog.ev[0].arg0 == 6u &&
+                  blog.ev[1].kind == BLD_EV_CLEAR &&
+                  blog.ev[1].op == 0xFDu && blog.ev[1].ip == 2u &&
+                  blog.ev[2].kind == BLD_EV_FRAME &&
+                  blog.ev[2].op == 0xFAu && blog.ev[2].ip == 3u &&
+                  blog.ev[2].arg0 == 0u &&
+                  blog.ev[3].kind == BLD_EV_TEXT &&
+                  blog.ev[3].op == 0xFCu && blog.ev[3].ip == 5u &&
+                  blog.ev[3].str_len == 133u &&
+                  blog.ev[4].kind == BLD_EV_HALT &&
+                  blog.ev[4].op == 0xFFu && blog.ev[4].ip == 0x0BA9u,
+                  "text: barracks event sequence")) return 1;
+        for (j = 0; j < 133u; j++) {
+            if ((u8)blog.text[3][j] == 0x0Du)
+                crs++;
+        }
+        if (check(crs == 5u &&
+                  memcmp(blog.text[3], opening, 133u) == 0 &&
+                  blog.text[3][133] == '\0' &&
+                  blog.text[3][132] == 's',
+                  "text: barracks exact FC opening slice")) return 1;
+        if (check(bld_fnv((const u8 *)bst.text, bst.text_len) ==
+                      0x2889ccb5u &&
+                  bld_fnv((const u8 *)bst.trace, bst.trace_len) ==
+                      0xcd7c09dfu,
+                  "text: barracks sink fnv pins")) return 1;
+    }
+    /* Local legacy harness descriptor (separate from bridge's stream id6). */
     tw_test_record(rec, 1, 1, 38, 23, 0x0F, 0x00, 0, 0);
     text_window_load(&w, rec);
     render_clear(0x09);
@@ -2965,6 +3303,7 @@ static int selftest_text_window(void)
         int input_yields = 0;
         int guard = 0;
         int fg_seen = 0;
+        int first_input_checked = 0;
         const BldState *ps = NULL;
         while (loop_bld_active() && guard++ < 100000) {
             BldStatus s;
@@ -3002,6 +3341,34 @@ static int selftest_text_window(void)
                           ps->yield_op == 0xF9u &&
                           ps->yield_text_len == 0,
                           "text: barracks F9 input yield")) return 1;
+                if (!first_input_checked) {
+                    const TextWindow *bw = loop_bld_window();
+                    first_input_checked = 1;
+                    if (check(ps->ip == 0x8Cu &&
+                              bld_imgbuf[BLD_BASE + 0x8Cu] == 0xF9u &&
+                              bld_imgbuf[BLD_BASE + 0x8Du] == 0x13u,
+                              "text: barracks F9 ip/menu")) return 1;
+                    if (check(bw != NULL && bw->left_x == 14 &&
+                              bw->top_y == 1 && bw->width == 25 &&
+                              bw->height == 23 && bw->fg == 0x0Fu &&
+                              bw->bg == 0x00u,
+                              "text: barracks id6 window geom")) return 1;
+                    if (check(loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                              loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                              loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                              loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                              loop_bld_event_count(BLD_EV_CURSOR) == 0u &&
+                              loop_bld_event_count(BLD_EV_WAIT) == 0u &&
+                              loop_bld_event_count(BLD_EV_DISPATCH) == 0u &&
+                              loop_bld_event_count(BLD_EV_HALT) == 0u &&
+                              loop_bld_event_count(BLD_EV_SOUND) == 0u &&
+                              loop_bld_last_frame_id() == 0,
+                              "text: barracks bridge events at F9")) return 1;
+                    if (check(tw_test_px(bw, 0, 0, 0, 0) == 0x0Fu &&
+                              tw_test_px(bw, 0, 0, 1, 0) == 0x00u,
+                              "text: barracks opening drawn at F9"))
+                        return 1;
+                }
                 input_yields++;
             }
         }
@@ -3023,6 +3390,28 @@ static int selftest_text_window(void)
                   0x2889ccb5u, "text: barracks text fnv pin")) return 1;
         if (check(bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
                   0xcd7c09dfu, "text: barracks trace fnv pin")) return 1;
+        if (check(bld_trace_has(ps,
+                                "OP 008C F9 menu=13 idx=0 ->0BA9") &&
+                  bld_trace_has(ps, "OP 0BA9 FF"),
+                  "text: barracks default menu path")) return 1;
+        if (check(loop_bld_last_frame_id() == 0 &&
+                  loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CLEAR) == 1u &&
+                  loop_bld_event_count(BLD_EV_FRAME) == 1u &&
+                  loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 1u &&
+                  loop_bld_event_count(BLD_EV_WAIT) == 0u &&
+                  loop_bld_event_count(BLD_EV_DISPATCH) == 0u &&
+                  loop_bld_event_count(BLD_EV_SOUND) == 0u,
+                  "text: barracks final bridge counts")) return 1;
+        {
+            const TextWindow *fbw = loop_bld_window();
+            if (check(fbw != NULL && fbw->left_x == 14 &&
+                      fbw->top_y == 1 && fbw->width == 25 &&
+                      fbw->height == 23 && fbw->fg == 0x0Fu &&
+                      fbw->bg == 0x00u,
+                      "text: barracks final id6 window")) return 1;
+        }
         for (i = 0; i < SCREEN_N; i++) {
             if (g_fb[i] == 0x0F) {
                 fg_seen = 1;
@@ -3032,6 +3421,10 @@ static int selftest_text_window(void)
         if (check(fg_seen, "text: barracks drew glyphs")) return 1;
     }
     loop_unstage_bld();
+    if (check(loop_bld_window() == NULL &&
+              loop_bld_last_frame_id() == -1 &&
+              loop_bld_event_count(BLD_EV_TEXT) == 0u,
+              "text: barracks bridge unstage reset")) return 1;
     return 0;
 }
 

@@ -3,13 +3,24 @@
  * decrypt, fetch/dispatch loop with absolute _ip, all 28 opcode bodies.
  * Resumable replay API (bld_run_yield/bld_resume) and harness-staged
  * phase_bld (loop_stage_bld) are implemented; raw-file loader bld_load_raw
- * matches fn1F3D_063B + fn0FDC_1D30. Real renderer/menu input/F5 dispatcher
- * remain open. HARNESS-only helpers are marked HARNESS.
+ * matches fn1F3D_063B + fn0FDC_1D30. The verified render path is exposed as
+ * synchronous BldEventSink events (FE/FD/FA/F0/FC/F2/FB/F5/FF/E4), while the
+ * legacy C text accumulator/trace/yield stream is preserved HARNESS state
+ * for the 26 pinned replays. Real menu input/F5 dispatcher bodies remain
+ * open. HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (decrypt staged payload in-place at segment offset 0xA0),
  *   fn0FDC_01C0 (dispatch loop over the decrypted stream, jump table at
  *   0FDC:0x5B1), fn207F_0BC0 (single RNG draw for E8), fn0800_1A13 (Yes/No
  *   prompt for F6 returns 1=Yes 0=No), fn1E56_0B5E (menu index for F9).
+ * Verified 0FDC:01C0 has NO text accumulator/flush: only FC renders inline
+ * NUL-terminated text at base+ip+1 via 1E56:03F5, then advances ip by
+ * strlen+1 (207F:3B9E). E4=PLAY_SOUND (0800:19BF, NOT char), F0=SET_TEXT_CURSOR
+ * (two cbw bytes -> 2A0F:3748/374E, NOT margins), F2=WAIT_DELAY
+ * (1F3D:086A + 0800:2A2B), F5=synchronous 1CD3:0004(case), FA=WINDOW_FRAME
+ * 1E56:0004(id), FB=WAIT_KEY 1F3D:0259, FD=CLEAR_WINDOW 1E56:0388,
+ * FE=SELECT_WINDOW 1E56:0281(id), FF=exit flag (outer 0FDC:0008 calls
+ * 1CD3:0004(0x0E)). E8 width 4, EA 3, ED 5, EF 5, F6 3, F7 4.
  */
 #ifndef BTECH_BLD_H
 #define BTECH_BLD_H
@@ -62,6 +73,47 @@ typedef int (*BldYesNoCb)(void *ctx);
  * callback = default index 0. Original: fn1E56_0B5E(menuId). */
 typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
 
+/* Synchronous verified-render event kinds. One event is emitted at opcode
+ * execution in both one-shot and resumable walks (before a resumable yield):
+ *   TEXT     FC: str points into the image at base+ip+1, str_len excludes NUL
+ *                (bounded by image end if unterminated); text rendered inline
+ *                via 1E56:03F5.
+ *   WINDOW   FE: arg0 = window descriptor id (cbw sign-extended), 1E56:0281.
+ *   CLEAR    FD: 1E56:0388 clear/fill current window.
+ *   FRAME    FA: arg0 = frame/shape id (cbw sign-extended), 1E56:0004 9-patch.
+ *   CURSOR   F0: arg0 = cursorX, arg1 = cursorY, each (u16)(s16)(s8)byte
+ *                per original cbw into 2A0F:3748/374E.
+ *   WAIT     F2 (delay, 1F3D:086A) or FB (key wait, 1F3D:0259); op tells which.
+ *   DISPATCH F5: arg0 = case byte for synchronous 1CD3:0004(case).
+ *   HALT     FF: interpreter exit flag (outer 0FDC:0008 calls dispatch 0x0E).
+ *   SOUND    E4: arg0 = sound id for 0800:19BF (NOT a text character).
+ * ip is the opcode's bytecode offset from BLD_BASE. Callbacks run synchronously
+ * on the interpreter's stack; TEXT str is only borrowed for the callback. */
+typedef enum {
+    BLD_EV_TEXT = 0,
+    BLD_EV_WINDOW,
+    BLD_EV_CLEAR,
+    BLD_EV_FRAME,
+    BLD_EV_CURSOR,
+    BLD_EV_WAIT,
+    BLD_EV_DISPATCH,
+    BLD_EV_HALT,
+    BLD_EV_SOUND,
+    BLD_EV_KIND_COUNT
+} BldEventKind;
+
+typedef struct {
+    BldEventKind kind;
+    u8 op;
+    unsigned ip;
+    u16 arg0;
+    u16 arg1;
+    const u8 *str;
+    size_t str_len;
+} BldEvent;
+
+typedef void (*BldEventSink)(void *ctx, const BldEvent *event);
+
 /* Caller-provided replay state. Fresh boots zero it (bld_state_reset);
  * non-callback fields may be pre-staged (credits, state bytes, flags). */
 typedef struct {
@@ -72,21 +124,27 @@ typedef struct {
     u8 rng[3];              /* 19FC roller bytes (E8 draws here) */
     u16 cursor_x;           /* tA44B (E6 set, E7 compare) */
     u16 cursor_y;           /* tA44D (E6 set) */
-    u8 margin_l;            /* w3748 left margin (F0) */
-    u8 margin_r;            /* w374E right margin (F0) */
+    u8 margin_l;            /* legacy harness F0 operand store (raw byte);
+                             * original F0 writes text cursor 2A0F:3748
+                             * (use BLD_EV_CURSOR for verified values) */
+    u8 margin_r;            /* legacy harness F0 operand store (raw byte);
+                             * original F0 writes text cursor 2A0F:374E */
     u8 training_complete;   /* bD450 story flag (EC gate) */
     u8 milestone;           /* bD451 story flag (EB gate) */
     BldMenuCb menu_cb;      /* F9 index source (NULL = index 0) */
     BldYesNoCb yesno_cb;    /* F6 answer source (NULL = Yes) */
     void *cb_ctx;           /* opaque callback context */
-    /* Outputs: text stream = flushed segments joined by '\n'; trace = one
-     * event per line (TEXT/MODE/OP/HOOK/HALT/ERR, see bld.c). */
+    /* Outputs (legacy HARNESS model, pinned by 26 replays): text stream =
+     * flushed accumulated segments joined by '\n'; trace = one event per
+     * line (TEXT/MODE/OP/HOOK/HALT/ERR, see bld.c). This is NOT the verified
+     * original renderer stream; consume event_sink for FC/FE/FD/FA/F0/... */
     char text[BLD_TEXT_CAP];
     size_t text_len;
     char trace[BLD_TRACE_CAP];
     size_t trace_len;
-    /* Pending-segment accumulator (current text run; flushed by F2/FC/FB/
-     * F5/FF). Exposed so HARNESS dumps stay reproducible. */
+    /* Legacy HARNESS pending-segment accumulator (current text run; flushed
+     * by F2/FC/FB/F5/FF as the old replay model). Exposed so dumps stay
+     * reproducible; original 0FDC:01C0 has no accumulator (FC is inline). */
     char seg[BLD_TEXT_CAP];
     size_t seg_len;
     u8 mode;                /* current narrative mode (BldMode) */
@@ -100,6 +158,11 @@ typedef struct {
     u8 yield_op;            /* opcode byte that caused the last yield */
     size_t yield_text_off;  /* slice in text appended by the last text yield */
     size_t yield_text_len;  /* flushed segment + '\n' (0 on input yield) */
+    /* Verified render event sink (NULL = disabled). Zeroed by
+     * bld_state_reset; preserved across bld_run/bld_run_yield/bld_resume
+     * like the callbacks so callers can attach it before replay. */
+    BldEventSink event_sink;
+    void *event_ctx;
 } BldState;
 
 /* Narrative modes (game-domain markers; recorded as MODE switches).
@@ -129,13 +192,15 @@ typedef enum {
                              * staged inputs: the original would be waiting
                              * for a keypress that never comes (documented
                              * open exit, not a failure) */
-    BLD_YIELD_TEXT = 8,     /* resumable replay flushed a text segment:
-                             * text[yield_text_off .. +yield_text_len) is the
-                             * flushed segment plus its trailing '\n' (same
-                             * bytes one-shot appends to text); ip is already
-                             * past F2/FB/FC/F5/FF (FF has halt_pending set,
-                             * so the next bld_resume returns BLD_HALT_FF).
-                             * F5 already recorded its OP/HOOK trace lines. */
+    BLD_YIELD_TEXT = 8,     /* legacy HARNESS resumable replay flushed a
+                             * text segment: text[yield_text_off ..
+                             * +yield_text_len) is the flushed segment plus
+                             * its trailing '\n' (same bytes one-shot appends
+                             * to text); ip is already past F2/FB/FC/F5/FF
+                             * (FF has halt_pending set, so the next
+                             * bld_resume returns BLD_HALT_FF). F5 already
+                             * recorded its OP/HOOK trace lines. Verified
+                             * render events were emitted before this yield. */
     BLD_YIELD_INPUT = 9     /* resumable replay reached F6/F9 at ip before
                              * consuming the callback; trace is unchanged and
                              * the callback runs on the next bld_resume. */
@@ -185,8 +250,10 @@ int bld_unit_set(BldState *st, unsigned slot,
 int bld_units_load(BldState *st, const u8 *records, unsigned slots);
 const u8 *bld_unit_record(const BldState *st, unsigned slot);
 
-/* Headless replay from _ip=0 over a DECRYPTED image. Text bytes accumulate;
- * F2/FC/FB/F5/FF flush; branches follow staged/default inputs; F5/EA/E9/FA
+/* Headless replay from _ip=0 over a DECRYPTED image. Legacy HARNESS text
+ * model: text bytes accumulate; F2/FC/FB/F5/FF flush. Verified events are
+ * emitted synchronously through st->event_sink (if set) at FE/FD/FA/F0/FC/
+ * F2/FB/F5/FF/E4. Branches follow staged/default inputs; F5/EA/E9/FA bodies
  * only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
  * byte (combat_rng_next) and tests (draw & mask). ED scans the staged 8-slot
  * unit array (empty slots skipped; signed byte >= threshold matches).
@@ -202,7 +269,8 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap);
 /* HARNESS resumable replay (same decrypted image / BldState layout):
  * bld_run_yield starts from ip=0 like bld_run (resets ip, mode, seg_len,
  * pending flags and the interactive-loop guard; leaves text/trace/state
- * append semantics to the caller, who should start from bld_state_reset),
+ * append semantics and event_sink/event_ctx to the caller, who should start
+ * from bld_state_reset and may attach event_sink before replay),
  * then runs until the next yield or terminal status. bld_resume continues an
  * active session from st->ip; it returns BLD_ERR_NULL if no session is
  * active. step_cap is per-call, <=0 means no cap; hitting it is the same

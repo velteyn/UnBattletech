@@ -35,6 +35,8 @@
 
 #include "types.h"
 
+#include <stddef.h>
+
 /* Glyph table geometry (Original: 1F3D:00D5 `and 7Fh` / `shl 3`,
  * blitter prologues `add si,0A661h`). */
 #define FONT_GLYPHS     128u
@@ -200,9 +202,18 @@ void font_table_set(const u8 *src);
  * into the live window words: +0 X (char col), +2 Y (char row), +4 W
  * (chars), +6 H (rows), +8 fg, +0A bg, +0C cursorX, +0E cursorY (all u16
  * little-endian). 0281 also saves the outgoing window's fg/bg/cursor words
- * back into the previous descriptor when [4FA2]!=0; that descriptor-table
- * bookkeeping is caller state and is not modelled by text_window_load. */
+ * back into the previous descriptor when [4FA2]!=0; text_window_load alone
+ * does not model that bookkeeping, text_window_select below does.
+ *
+ * Static EXE descriptor/shape table: file offset 0x2B9B0, length 0x368
+ * (sha256 2791222fa8e7b04d56e3e9860371c5f407bc091b2e275c325b372bbedd33af4f).
+ * Window descriptors are records 0..8 (ids 0..8, 9*16 = 0x90 bytes); menus
+ * start at +0x90 and shapes at +0x320..+0x367. The table bytes are embedded
+ * in font.c and copied by text_descriptors_defaults. */
 #define TEXT_WINDOW_RECORD_SIZE 16u
+#define TEXT_DESC_TABLE_LEN 0x368u
+#define TEXT_DESC_WINDOW_RECORDS 9u
+#define TEXT_DESC_WINDOW_BYTES (TEXT_DESC_WINDOW_RECORDS * TEXT_WINDOW_RECORD_SIZE)
 /* Internal line-buffer capacity (Original 03F5 uses fixed stack buffers;
  * live descriptor widths are <= 40 chars, max screen width 40). Text APIs
  * reject a window whose width is 0 or >= this cap rather than overflow. */
@@ -222,6 +233,34 @@ typedef struct {
 /* Load a 16-byte descriptor record (Original: 1E56:0281). Colours are the
  * low byte of the record's colour words (live values 0x000F/0x0000 etc.). */
 void text_window_load(TextWindow *w, const u8 *rec);
+
+/* Descriptor table state for the 1E56:0281 [4FA2] save-back bookkeeping.
+ * records[] holds the full static table (or a HARNESS override); current_id
+ * is [4600] and have_current mirrors [4FA2] != 0. */
+typedef struct {
+    u8 records[TEXT_DESC_TABLE_LEN];
+    u16 current_id;
+    u8 have_current;
+} TextWindowTable;
+
+/* Copy the embedded EXE table (file 0x2B9B0, len 0x368) into t->records;
+ * current_id=0, have_current=0 (first select must not write back). */
+void text_descriptors_defaults(TextWindowTable *t);
+
+/* HARNESS override: replace t->records with caller bytes. Requires non-NULL
+ * t/records and 1 <= len <= TEXT_DESC_TABLE_LEN; copies len bytes, zero-fills
+ * the remainder (callers should pass at least TEXT_DESC_WINDOW_BYTES=0x90 to
+ * define window ids 0..8), resets current_id=0/have_current=0. Returns 1 on
+ * success, 0 on invalid arguments. */
+int text_descriptors_stage(TextWindowTable *t, const u8 *records, size_t len);
+
+/* Select window descriptor id (Original 1E56:0281, valid ids 0..8). If a
+ * previous selection is active (have_current), writes live fg/bg/cur_x/cur_y
+ * back into the previous record words +8/+0A/+0C/+0E; first select writes
+ * nothing. Then sets current_id=id, have_current=1 and loads the id record
+ * into *live via text_window_load. Returns 1 on success, 0 on NULL or
+ * out-of-range id (state untouched). */
+int text_window_select(TextWindowTable *t, TextWindow *live, u16 id);
 
 /* Clear/fill the window rectangle with w->bg and reset cursor to (0,0).
  * Original: 1E56:0388 -> 1F3D:01FB inclusive pixel rect from
