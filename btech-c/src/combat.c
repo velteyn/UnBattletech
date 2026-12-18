@@ -292,6 +292,13 @@ u8 combat_kick_popcount(u8 kb)
     return n;
 }
 
+u8 combat_target_move_tn(u8 accepted_steps)
+{
+    /* 1AE8:02F6-0321: AL=[bp+target-78h]; CBW; ES=[5656]; AL=ES:[BX+2D1A];
+     * CBW; TN+=AX. Same baked image window as combat_skill_addend. */
+    return (u8)combat_skill_addend(accepted_steps);
+}
+
 u16 combat_target_number(u8 action, int is_kick, u8 skill, u8 move_mode,
                          u8 heat, u8 story_byte)
 {

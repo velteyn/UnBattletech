@@ -113,10 +113,12 @@ typedef struct {
                             * (TN thresholds 8/13/17/24; dissipation target) */
     u8 heat_pool;          /* per-round heat accumulator ([0x92]/[0x8A]) */
     u8 heat_surge;         /* heat-surge counter ([0xD576], Inferno = 3) */
-    u8 round_count;        /* 0FAE:0C63 ptrArg04[slot] = accepted non-zero
-                            * movement count this combat (0..12; original
-                            * first-loop BP-120, incremented at 1465:113F;
-                            * staged until first movement pass is ported) */
+    u8 round_count;        /* per-call accepted non-zero movement count
+                            * ([bp-78h+slot], 0..12; CLEARED at each
+                            * 1AE8:0034 round start, incremented at
+                            * 1465:113F on accepted non-zero steps; feeds
+                            * 0FAE:0C63 jump>3 replacement and 2D1A
+                            * target-move TN) */
     u8 heat_vis;           /* [0x32AE] per-slot byte: TN >>3 (mech) / >>1
                             * (non-mech), tail gate, -4 relief (alias of
                             * 0x55AA/0x5662 OPEN; staged) */
@@ -306,6 +308,18 @@ void battle_order_queue_consume(BattleState *b);
  * battle_mp_budget, writes up to 12 signed (dx,dy) pairs into path_steps. */
 void battle_build_path(BattleState *b, int slot);
 
+/* 1AE8:0034 round-start init: clears per-slot path_index ([562E]:+0x78) and
+ * round_count ([bp-78h+slot], accepted non-zero steps) for all 24 slots.
+ * Called by battle_run_round_ai and manual-plan executors; scripted
+ * battle_run_round_staged keeps its legacy behavior. */
+void battle_round_begin(BattleState *b);
+
+/* 1AE8:0239-0297 firing ammo-gate decrement: for mech slots (party 0-3,
+ * enemy 12-15) and stage < 0xB, decrement ammo_stage[stage] unless 0xFF.
+ * Party gate byte story[+0x27+stage] at 0xC74B verified; enemy runtime
+ * base 0xC363 struct mapping is OPEN — C mirrors the same staged field. */
+void battle_consume_ammo(BattleUnit *u, int stage);
+
 /* Ring 5d-b autonomous round: battle_ai_plan_all + battle_build_path, then
  * 12 passes of movement (consume path_steps pairs via occupancy check),
  * 0x3800 stage firing (heat cap, 10A2 picker, stage-B kick, range band),
@@ -387,6 +401,17 @@ int battle_is_mech_slot(int slot);
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
                             u8 widx, u8 rng[3],
                             const CombatWeapon *weapons);
+
+/* AI/executor shot entry (1AE8:0297-0321): same resolution core as
+ * battle_fire_shot but TN uses the 0F24 range band as base action
+ * (band*2+4, kick still 3+popcounts), actuator bytes +0x24/+0x25 for kick
+ * popcounts, and target accepted-step count round_count for the 2D1A
+ * target-move term. Public battle_fire_shot keeps legacy staged behavior
+ * (a->action, kb=0, a->skill) for corpus compatibility. */
+BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
+                                 u8 widx, u8 rng[3],
+                                 const CombatWeapon *weapons,
+                                 u8 range_band, u8 target_move_steps);
 
 /* A6 kill cleanup (0EC0:0A35, verified 2026-12-17): status alive=0,
  * marker_393c=1, clear all 0x3800 target-table cells equal to slot

@@ -121,6 +121,13 @@ u16 combat_target_number_ex(u8 action, int is_kick, u8 skill, u8 move_mode,
                             u8 kb2);
 /* One 0FAE:1B44 popcount: count of CLEAR bits among kb's low 3 bits. */
 u8 combat_kick_popcount(u8 kb);
+/* DS:0x2D1A target-movement TN addend: 1AE8:02F6/0321 indexes the
+ * [0x5656:0x2D1A] table by the TARGET unit's accepted non-zero move
+ * count ([bp+target-0x78], 0..12) — classic target-movement ladder
+ * 00 00 00 01 01 02 02 03 03 03 04 04 04. (The third parameter of
+ * combat_target_number_ex is this same 2D1A index, historically named
+ * "skill" before the 2026-12-17 correction.) */
+u8 combat_target_move_tn(u8 accepted_steps);
 
 /* Weapon record: byte0=dmg, byte1=count/flags, stride 0x11 stats[6]+name[11].
  * Baked from the runtime-captured table (NOT in image — file shows pointers

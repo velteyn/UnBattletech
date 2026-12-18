@@ -485,9 +485,10 @@ void battle_ai_plan_unit(BattleState *b, int slot)
         mode = (u->heat == 0) ? 1 : 0;
         battle_order_entry0(b, slot, (u8)mode, b->units[target].x,
                              b->units[target].y);
-        if (u->heat >= 0x1E) {
+        if ((s8)u->heat >= 0x1E) {
             /* 0B46 heat cap: order byte0 -> FF, all 12 target cells |= 0x80
-             * (already FF from the 0AA0 clear). */
+             * (already FF from the 0AA0 clear). 03AB:0AC3/0AE1 compares the
+             * sign-extended heat byte (word >= 0x1E), so >=0x80 is negative. */
             b->order_queue[slot][0][0] = 0xFF;
             u->move_mode = 0xFF;
             return;
@@ -1000,9 +1001,11 @@ static void battle_apply_infantry_damage(BattleState *b, BattleUnit *d,
     }
 }
 
-BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
-                            u8 widx, u8 rng[3],
-                            const CombatWeapon *weapons)
+static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
+                                       int target, u8 widx, u8 rng[3],
+                                       const CombatWeapon *weapons,
+                                       u8 tn_action, u8 kb1, u8 kb2,
+                                       u8 target_move)
 {
     BattleShot s;
     BattleUnit *a;
@@ -1025,9 +1028,9 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
      * are unmodeled pool bytes (OPEN, staged 0). Target scratch addend
      * (1465:0924/0771): target [0x32AE] signed >>3 for mech targets
      * 0-3/12-15, >>1 for non-mech targets. */
-    s.tn = combat_target_number_ex(a->action, widx == 0x20,
-                                   a->skill, a->move_mode, a->heat,
-                                   a->story_byte, (u8)attacker, 0, 0);
+    s.tn = combat_target_number_ex(tn_action, widx == 0x20,
+                                   target_move, a->move_mode, a->heat,
+                                   a->story_byte, (u8)attacker, kb1, kb2);
     s.tn = (u16)(s.tn + battle_asr_s8((s8)d->heat_vis,
                                       battle_is_mech_slot(target) ? 3 : 1));
     /* Weapon heat generation (1465:0330-03F6): every shot by a mech slot
@@ -1144,6 +1147,38 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
         s.killed = !d->alive;
         return s;
     }
+}
+
+BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
+                            u8 widx, u8 rng[3],
+                            const CombatWeapon *weapons)
+{
+    BattleUnit *a;
+    if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
+        return battle_fire_shot_core(b, attacker, target, widx, rng,
+                                     weapons, 0, 0, 0, 0);
+    a = &b->units[attacker];
+    /* Legacy/public staged entry preserved byte-for-byte for corpus and
+     * selftest compatibility: a->action base, zero kick bytes, a->skill
+     * as the historical 2D1A index. */
+    return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
+                                 a->action, 0, 0, a->skill);
+}
+
+BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
+                                 u8 widx, u8 rng[3],
+                                 const CombatWeapon *weapons,
+                                 u8 range_band, u8 target_move_steps)
+{
+    BattleUnit *a;
+    if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
+        return battle_fire_shot_core(b, attacker, target, widx, rng,
+                                     weapons, range_band, 0, 0,
+                                     target_move_steps);
+    a = &b->units[attacker];
+    return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
+                                 range_band, a->actuators[0],
+                                 a->actuators[1], target_move_steps);
 }
 
 /* 0FAE:0C63 part 1 (0C6F-0CCE): 24x12 0x3800 table cleanup — skip 0xFF,
@@ -1560,14 +1595,36 @@ int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
     return battle_run_round_staged(b, plan, rng, weapons);
 }
 
+void battle_round_begin(BattleState *b)
+{
+    int i;
+    if (!b)
+        return;
+    /* 1AE8:0034-004C: for slot=0..0x17 clear accepted-step byte [bp-78h+slot]
+     * and path cursor [562E]:[slot+0x78]. */
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        b->units[i].path_index = 0;
+        b->units[i].round_count = 0;
+    }
+}
+
+void battle_consume_ammo(BattleUnit *u, int stage)
+{
+    if (!u || stage < 0 || stage >= 0x0B)
+        return; /* 1AE8:023F/026B: stage < 0xB only */
+    if (!(u->slot < 4 || (u->slot >= 12 && u->slot < 16)))
+        return; /* 1AE8:0239/0265: party mechs 0-3 / enemy mechs 12-15 */
+    if (u->ammo_stage[stage] != 0xFF)
+        u->ammo_stage[stage]--; /* 1AE8:0262/0294 */
+}
+
 int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
 {
     int pass, i, st, shots = 0;
     if (!b || !weapons || !rng)
         return 0;
     b->phase = BATTLE_UNIT_LOOP;
-    for (i = 0; i < BATTLE_UNITS; i++)
-        b->units[i].path_index = 0;
+    battle_round_begin(b);
     battle_ai_plan_all(b);
     for (i = 0; i < BATTLE_UNITS; i++)
         battle_build_path(b, i);
@@ -1608,6 +1665,9 @@ int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
         /* Attack stage loop (1AE8:0DDD-0F03). */
         for (i = 0; i < BATTLE_UNITS; i++) {
             BattleUnit *u = &b->units[i];
+            int band;
+            if (!b->combat_active)
+                break; /* 1AE8:0EDE-0EEA per-unit [014A] guard */
             if (!u->alive || u->fled)
                 continue;
             b->current_unit = i;
@@ -1615,8 +1675,9 @@ int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
                 u8 cell = b->target_table[i][st];
                 int t = (int)cell;
                 int widx;
-                if ((i < 4 || (i >= 12 && i < 16)) && u->heat >= 0x1E)
-                    t = 0xFFFF;
+                if ((i < 4 || (i >= 12 && i < 16)) &&
+                    (s8)u->heat >= 0x1E)
+                    t = 0xFFFF; /* 1AE8:0E1F/0E3F signed jl compare */
                 if (t & 0x80)
                     continue;
                 if (t < 0 || t >= BATTLE_UNITS) {
@@ -1635,24 +1696,26 @@ int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
                             continue;
                         }
                         widx = 0x20;
-                    } else if (st < 10) {
+                    } else {
                         widx = battle_ai_pick_weapon(b, i, st);
                         if (widx == 0xFF) {
                             b->target_table[i][st] = 0xFF;
                             continue;
                         }
-                    } else {
-                        continue; /* stage 0xA stays empty */
                     }
                 } else {
                     widx = (int)u->equipped_weapon;
                 }
                 if (widx & 0x80)
                     continue;
-                if (battle_range_band(b, i, t, widx, weapons) >= 3)
+                band = battle_range_band(b, i, t, widx, weapons);
+                if (band >= 3)
                     continue; /* range band >=3 skips stage, cell unchanged */
-                /* 1631:1BFE LoS is OPEN/not modeled yet: treated as clear. */
-                battle_fire_shot(b, i, t, widx, rng, weapons);
+                /* 1AE8:0239-0297 ammo decrement after LoS/range checks;
+                 * 1BFE LoS is OPEN/not modeled yet: treated as clear. */
+                battle_consume_ammo(u, st);
+                battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
+                                      (u8)band, b->units[t].round_count);
                 shots++;
                 b->target_table[i][st] = (u8)(cell | 0x80);
                 break; /* one action per unit per pass */
@@ -3804,6 +3867,92 @@ static int battle_selftest_v18_ai_round(void)
     return 0;
 }
 
+static int battle_selftest_v19_executor_semantics(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    BattleShot s;
+    u8 rng[3] = { 4, 3, 2 };
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 4, 0);
+    b.units[0].crit_slots[0] = 0x10;
+    b.units[0].ammo_stage[0] = 2;
+    b.units[0].walk_mp = 4;
+    b.units[0].actuators[0] = 0x07; /* bit8 clear -> MP1, no kick */
+    b.units[0].actuators[1] = 0x07;
+    b.units[0].round_count = 3; /* stale; battle_round_begin must clear */
+    b.units[12].walk_mp = 4;
+    b.units[12].heat_vis = 0;
+    if (battle_run_round_ai(&b, rng, combat_weapons) < 1)
+        return bbad("v19 AI round1 fired");
+    if (b.units[0].round_count != 1)
+        return bbad("v19 round_count reset per round (G1)");
+    if (b.units[0].ammo_stage[0] != 1)
+        return bbad("v19 ammo gate decrement (G3)");
+    /* battle_round_begin clears both per-call arrays (1AE8:0034). */
+    b.units[0].round_count = 5;
+    b.units[0].path_index = 3;
+    battle_round_begin(&b);
+    if (b.units[0].round_count != 0 || b.units[0].path_index != 0)
+        return bbad("v19 round_begin clears per-call counters (G1)");
+    b.units[0].round_count = 4; /* stale again; round2 must reset before use */
+    if (battle_run_round_ai(&b, rng, combat_weapons) < 1)
+        return bbad("v19 AI round2 fired");
+    if (b.units[0].ammo_stage[0] != 0)
+        return bbad("v19 ammo gate reaches 0");
+    /* Third round: stage 0 now blocked by ammo_stage[0]==0 (picker FF) and
+     * actuators lack bit8 so stage 0xB kick is skipped -> no shot. */
+    if (battle_run_round_ai(&b, rng, combat_weapons) != 0)
+        return bbad("v19 depleted ammo blocks fire");
+
+    /* Direct exec TN pins: band*2+4 (not a->action), target 2D1A term,
+     * actuator popcounts on kick. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "D", ARM20, ARM20, 4, 0);
+    b.units[0].move_mode = 0; /* Walk: +1 */
+    b.units[0].heat = 0;
+    b.units[0].story_byte = 0;
+    b.units[0].skill = 7; /* exec must ignore legacy a->skill for 2D1A */
+    b.units[12].heat_vis = 0;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot_exec(&b, 0, 12, 0x10, rng, combat_weapons, 1, 4);
+    /* base 1*2+4=6; 2D1A[4]=1; move_mode+1=+1 -> 8 */
+    if (s.tn != 8)
+        return bbad("v19 exec TN band+target-move term (G4/G6)");
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot_exec(&b, 0, 12, 0x10, rng, combat_weapons, 1, 10);
+    /* base 6; 2D1A[10]=4; +1 -> 11 */
+    if (s.tn != 11)
+        return bbad("v19 exec 2D1A ladder index 10 (G6)");
+    b.units[0].move_mode = 0xFF; /* stationary +0 */
+    b.units[0].actuators[0] = 0x00; /* popcount 3 */
+    b.units[0].actuators[1] = 0x00; /* popcount 3 */
+    b.units[12].round_count = 0;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot_exec(&b, 0, 12, 0x20, rng, combat_weapons, 3, 0);
+    /* kick: 3 + 3 + 3 = 9 (+ move_mode 0 + 2D1A[0]=0) */
+    if (s.tn != 9)
+        return bbad("v19 exec kick actuator popcounts (G5)");
+    if (combat_target_move_tn(0) != 0 || combat_target_move_tn(4) != 1 ||
+        combat_target_move_tn(10) != 4 || combat_target_move_tn(12) != 4)
+        return bbad("v19 combat_target_move_tn ladder");
+
+    /* Signed heat cap/plan edge (G7): 0x80 is negative -> not >=0x1E. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20, 0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20, 4, 0);
+    b.units[0].crit_slots[0] = 0x10;
+    b.units[0].ammo_stage[0] = 1;
+    b.units[0].heat = 0x80;
+    battle_ai_plan_unit(&b, 0);
+    if (b.target_table[0][0] != 12)
+        return bbad("v19 signed heat cap edge (G7)");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -3849,6 +3998,8 @@ int selftest_battle(void)
     if (battle_selftest_v17_executor_helpers())
         return 1;
     if (battle_selftest_v18_ai_round())
+        return 1;
+    if (battle_selftest_v19_executor_semantics())
         return 1;
     if (battle_selftest_perturb())
         return 1;
