@@ -292,7 +292,12 @@ FIXTURE OK).
   17,7; id3 cursor 10,10; id6 cursor 6,18; menu1 rows 7/party 8; scratch), not defaults.
   BARRACKS `FE 06` selects static id6 `(14,1,25×23)`, not id2.
 - **v32 (`6f3f41c`):** `battle_present_0e4b` cache helper implemented with selftest; live ev193
-  validation all 24/24/16/16 exact; call-site wiring remains open.
+  validation all 24/24/16/16 exact; **v33 (`abe31b5`)** wires it into executor movement
+  (`1AE8:11DF-1286`) and post-shot (`12C7 -> 1631:1F09`) presentation: 17BB cursor center
+  `C620<8?C620:4`, 1314/1ECE save-restore/18EF base, `c620`/`combat_graphics` defaults,
+  map_window_save 0x240; selftest `v33_present_wiring`; full-loop fixture adds 4554_hex
+  (127,085 B, sha `4bccfb90…`), comparator strict-gates 32AE/3750/45CE/4554/map_base at
+  every checkpoint, 10 negative controls.
 - **Implemented (`f6810ec`):** `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/CURSOR/WAIT/
   DISPATCH/HALT/SOUND) emitted synchronously at verified opcode sites in both one-shot and
   resumable paths; legacy text/trace/FNV/yield streams/pins unchanged. `font.c/.h` embeds static
@@ -353,17 +358,17 @@ FIXTURE OK).
   (`/mnt/data/opencode/full-loop-live4`, 4 rounds + wrap-up; untracked) now exists.
   **Tracked fixture/comparator** `fixtures/runtime/full_loop_game5_v1.json` +
   `tools/playtest/full_loop_diff.py`: **FULL LOOP DIFF OK (strict)** — plan + 4 rounds +
-  wrap exact, 0 known-open notes, 5 negative controls. v31 model fixes: `battle_post_round_rout`
+  wrap exact, 0 known-open notes, 10 negative controls (v33 gates 32AE/3750/45CE/4554/map_base
+  every checkpoint). v31 model fixes: `battle_post_round_rout`
   (`183B:0D6D..0ED2` one draw when no enemy mech active and `[374C]!=0`, `&1`; enemy-mech
   branch clears `[374C]`) and actor-only `396C=FF` clear (`1AE8:1E28-1E34`); enemy planning
   clears `[374C]` (`183B:082F`). Gaps: (a) the 141 live-shot records are checked only for
   internal consistency + RNG reachability, **not** routed through the C shot resolver;
-  (b) `0800:0E4B` cache helper `battle_present_0e4b` implemented v32 (`6f3f41c`) but not yet
-  wired into executor/presentation call sites (sprite queue/324C/327C/painters/C620 cursor
-  centering open; legacy names `heat_vis`/`heat_range` are terrain/cover modifier and raw tile
-  property, not heat; fixture stores/checkpoints values, map refresh UNMODELED); (c) no
-  per-site draw-count ledger for the `1AE8` executor inline path; (d) `PLAN.md` A8
-  (`1000:521D→5847`) draw count unproven. Next: wire 0E4B call sites + per-site draw ledger.
+  (b) `0800:0E4B` cache helper/wiring implemented v32/v33 (`6f3f41c`/`abe31b5`) and
+  32AE/3750/45CE/4554/map_base gated strictly every checkpoint; remaining presentation
+  paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch; (c) no per-site draw-count ledger for the
+  `1AE8` executor inline path; (d) `PLAN.md` A8 (`1000:521D→5847`) draw count unproven.
+  Next: per-site draw ledger / presentation details.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail

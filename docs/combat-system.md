@@ -700,17 +700,22 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   exactly one `19FC:0BC0` draw (`[374C]=draw&1`, odd = "enemy humans fled" → wrap-up);
   `1AE8:1E28-1E34` clears actor-only `396C=FF` after `battle_sync_link45b6`; enemy planning
   clears `[374C]` (`183B:082F`). Full-loop tracked fixture `full_loop_game5_v1.json` now
-  matches live **strictly** (plan + 4 rounds + wrap, 0 known-open notes, 5 negative controls).
+  matches live **strictly** (plan + 4 rounds + wrap + 32AE/3750/45CE/4554/map_base every checkpoint, 0 known-open notes, 10 negative controls).
   **v32:** `battle_present_0e4b(b,cursorX,cursorY)` implements the verified `0800:0E4B`
   cache update (clears `visible`/42F6; infantry 4..11/16..23 then mechs 0..3/12..15; exact
   high-byte/broad windows; DS:0x372 mask table and DS:0x364/0x39E 29-word tables for rx
   0x0B..0x27; writes 32AE `heat_vis`, 3750 `heat_range`, mech `mech_row_above`/45CE and
   `mech_y_parity`/4554; dead slots retain stale; alive offscreen mechs clear 45CE/4554 before
   range rejection; `d346` gate; raw/props bounds guards; live ev193 all 24/24/16/16 values
-  match). Selftest `v32_present_0e4b`. **Not yet wired into executor/presentation call sites**
-  (sprite queue/324C/327C/painters and C620 cursor-centering integration open); replay still
-  loads checkpoints and 32AE/3750 after-round values remain UNMODELED in the comparator.
-  Remaining opens: 0E4B call-site integration/presentation, post-round `09ED`, exotic no-target wrap, 193B past-array-end,
+  match). Selftest `v32_present_0e4b`. **v33 (`abe31b5`):** wired into executor movement
+  (`1AE8:11DF-1286`: `moved_any`, 17BB cursor center `C620<8?C620:4`, 1314 rebuild, 1ECE(0)
+  window save, 18EF base, 0E4B) and post-shot (`1AE8:12C7 -> 1631:1F09`: 1ECE(1) restore,
+  cursor center, 18EF base, 0E4B before kill coord clear); `c620`/`combat_graphics` defaults
+  live values, `map_window_save` 0x240 staging; selftest `v33_present_wiring`. Full-loop
+  fixture updated with `4554_hex` (127,085 B, sha `4bccfb90…`); comparator strict-gates
+  32AE/3750/45CE/4554/`map_base` at every checkpoint with 10 negative controls. Remaining
+  opens: paint/sprite side effects (`240B`/`06C3`/324C/327C), `1AE8:1D0C` E48E room branch,
+  post-round `09ED`, exotic no-target wrap, 193B past-array-end,
   16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
   delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.

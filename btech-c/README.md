@@ -87,17 +87,18 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `1AE8:1E28` actor-only `396C=FF` clear; enemy planning clears `[374C]`.
       **Tracked full-loop fixture:** `full_loop_game5_v1.json` +
       `tools/playtest/full_loop_diff.py` — **FULL LOOP DIFF OK (strict)**:
-      plan + 4 rounds + wrap all match live exactly (0 known-open notes,
-      5 negative controls). `32AE`/`3750` are render-derived terrain/tile
-      caches (legacy `heat_vis`/`heat_range` names), not heat; v32
-      `battle_present_0e4b` implements the cache writer (visible/32AE/3750/
-      45CE/4554, DS:364/39E/372 tables, live ev193 24/24/16/16 match) but
-      call-site/executor integration is still open (replay loads checkpoints).
+      plan + 4 rounds + wrap + 32AE/3750/45CE/4554/map_base all match live
+      exactly (0 known-open notes, 10 negative controls). `32AE`/`3750` are
+      render-derived terrain/tile caches (legacy `heat_vis`/`heat_range` names),
+      not heat; v32 `battle_present_0e4b` writes them and v33 wires it into
+      executor movement (`1AE8:11DF-1286`) and post-shot (`12C7 -> 1631:1F09`)
+      presentation with 17BB cursor centering (`C620<8?C620:4`), 1ECE save/
+      restore and 18EF base updates (selftests v32/v33).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
       micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension
       (`bp-2==0x00FF`); 16AB presentation; 0FAE:0C63 trailing empty-C614 loop
-      `0EA5-0F1F`; 0800:0E4B map renderer/32AE/3750 writer; manual redraw.
+      `0EA5-0F1F`; 0E4B paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch; manual redraw.
       (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target

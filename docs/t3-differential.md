@@ -9,18 +9,19 @@
 > Gap: the 141 live shot records are currently checked by internal consistency +
 > RNG reachability only (`check_shot` in `combat_diff.py`); they do not call the
 > C shot resolver. **Full-loop fixture 2026-12-18:** tracked
-> `fixtures/runtime/full_loop_game5_v1.json` (126,474 B; raw live4 capture:
+> `fixtures/runtime/full_loop_game5_v1.json` (127,085 B; raw live4 capture + 4554_hex:
 > 196 events, plan + 4 rounds `1AE8`/`EXCRET` + wrap `0728`/`WRAPRET`, raw
 > `32AE`/`3750`/`45B6`/`45CE`/`3920`/`396C`) with `tools/playtest/full_loop_diff.py`
 > (`full_loop_replay.c` compiles against battle.c/combat.c). Current result:
 > **FULL LOOP DIFF OK (strict)** — plan, all 4 rounds and wrap-up match live
 > exactly (RNG, x/y/st, orders/target/paths/facing/396C/link45b6/unitrec/story/
-> credits) with **0 known-open notes** and **5 negative controls** rejected.
+> credits + `32AE`/`3750`/`45CE`/`4554`/`map_base` at every checkpoint) with **0 known-open notes** and **10 negative controls** rejected.
 > v31 model fixes: `183B:0EC2` post-round rout RNG draw (`battle_post_round_rout`)
-> and `1AE8:1E28` actor-only 396C clear. Remaining unmodeled/informational:
-> `0800:0E4B` writer for `32AE`/`3750`/`45CE`/`4554` (terrain/cover modifier and
-> tile property — legacy C names `heat_vis`/`heat_range`; replay loads checkpoints,
-> map refresh not simulated), transient `map_base`.
+> and `1AE8:1E28` actor-only 396C clear. v33 wires `0800:0E4B` presentation
+> (`battle_present_0e4b`) into executor movement/post-shot call sites with 17BB cursor
+> centering/1ECE save-restore/18EF base; all `32AE`/`3750`/`45CE`/`4554` and
+> `map_base` now gate strictly at every checkpoint. Remaining unmodeled: paint/sprite
+> side effects (`240B`/`06C3`/324C/327C), `1AE8:1D0C` E48E room branch.
 
 ## Goal (Phase 1)
 
