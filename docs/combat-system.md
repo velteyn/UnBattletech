@@ -377,6 +377,52 @@ boundary/arena exit (`[bp-0x38]==2`, needs `3772≠0`) → `13E2` displays the *
 
 ---
 
+##### §3.5 Manual player move/attack writers (verified 2026-12-18)
+
+**Move orders — `183B:1C1F(slot, sel)`** (sole caller `183B:14C3` dispatch for menu selections
+`<3` on player slots, or enemy menu sel 0; args `[bp+6]=slot`, `[bp+8]=sel`):
+- For `slot < 0x0C` only: if `3994[slot] != 0`, clear the slot's full 48-byte `32C6` row to FF,
+  redraw via `1774(slot,1)`, then set `3994[slot]=0` (settled lifecycle unknown; no setter found
+  in this corpus). Slots `>= 0x0C` skip this clear entirely.
+- Slots `>= 4` bypass the 0..3-only checks (`mode==0xFFFF` exit, `sel==2 && C756[slot]==0`
+  Jump gate, same-mode exit, confirmation UI) and jump straight to the insertion/cursor path.
+- Insertion offset `bp-0A`: scan 4-byte entries `0,4,..,<0x30` for first byte `0xFF`; full row
+  stops at `0x30`. Calls `22BC(slot,sel)` (slot<4) or `2474(slot)`, then `193B(slot)` to rebuild
+  the path-step row. Cursor loop runs only when `[561A]:3770` movement points != 0: Space/Enter
+  exits, arrows move cursor clamped X `0x0D..0x27`, Y `0x00..0x18` (key map via `1E56:0D1D`).
+- Final coordinates after `0800:191B(3778-0x1A, 377A-0x0C)`: `hi = ((Y&0xF000)|(X&0x0F00))>>8`,
+  `xlo=X&0x7F`, `ylo=Y&0x7F`; entry bytes at `0x32C6+0x30*slot+offset` = `{sel, hi, xlo, ylo}`.
+- **Duplicate handling is suppression, not removal:** scans existing entries' `+1..+3` bytes only;
+  on match sets `bp-8=0` and writes `0xFF` at the empty slot `bp-0A`, leaving the existing
+  duplicate intact and writing no new entry. If row is full (`bp-0A==0x30`) and no duplicate, the
+  write lands at `+0x30` (next slot entry 0) — reachability depends on unknown `3994` lifecycle.
+  Cursor restored, `1774(slot,0)` redraws.
+
+**Attack orders — `1543:0004(slot)`** (Use Weapons; Kick uses `183B:2231` → `1543:07CB(slot,
+0x20, 0x0B)`):
+- Clears a 12-byte local weapon list; for `slot < 0x0C` clears `3994[slot]`; `slot >= 4` goes to
+  `05FD` (single equipped weapon from `C5DB[slot*0x11]`, stage 0 cell from `3800+slot*0xC`, waits
+  key, calls `07CB(slot, weapon, 0)`; no order-queue access).
+- Mech path (`slot<4`): scans story crit bytes `+0x33..0x55` (`0x7D*slot`) and stores raw bytes
+  whose `raw&0x7F` is `0x10..0x20` into the local list. **Heat cap:** if `story[slot+0x6E]==0x1E`,
+  ORs `0x80` into all 12 cells `0x3800+0xC*slot+i` and exits.
+- Per-stage loop (`i=0..list len-1`): cell = `3800+0xC*slot+i`; personal weapon (`raw&0x80`) sets
+  cell `0xFF` and skips; ammo byte `story[+0x27+i]` (`0xFF`/0 shown as text, else count); if cell
+  !=FF and target slot `406A[cell&0x7F]==0` (dead) sets cell `0xFF`; if cell !=FF clears
+  consumed bit `cell &= 0x7F`. Stage menu `0B5E(5)` selects stage; confirm sets cell `0xFF` and
+  calls `07CB(slot, raw-1, stage)`. **No order-queue access in 1543.**
+- **`1543:07CB(slot, weapon, stage)` picker:** global target cursor `[2B20]` initialized `0x0C`
+  by `183B:000A`; skips dead `406A`; choice 0 selects → `3800[0xC*slot+stage]=[2B20]` (range
+  0xC..0x17); choice 2 clears cell = `0xFF`; choice 1 advances `[2B20]` wrapping `0x17→0x0C`.
+  Shared `0x3800` target table is consumed by `1465:000C`; `32C6` order queue consumed by
+  `183B:193B` and `1AE8:0F08` (queue shift, reported by executor audit).
+
+**Open/unknown:** lifecycle/setter of `3994`, exact `C756` record field, row-full overflow
+reachability; manual C plan representation (move mode+dest vs attack stage/weapon/target) remains
+a future btech-c slice; candidate selftest vectors F1-F16 are listed in the 2026-12-18 audit
+report (order entry pack `{sel,hi,xlo,ylo}`, dedupe suppression, Jump gate, heat-cap 0x80 OR,
+personal/dead/consume cell transitions, picker select/clear/wrap).
+
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
 **Function:** `ghidra_guess_1000_0934_10934`
