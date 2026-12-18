@@ -1,251 +1,34 @@
 {
   "filename": "FINDIT.BLD",
-  "size": 722,
+  "raw_size": 722,
+  "payload_len": 720,
+  "prefix_hex": "d002",
   "header": {
-    "file_type": 208,
-    "paragraphs": 2,
-    "signature": "eec6ebea",
-    "content_type": "c0ec",
-    "content_type_name": "dialogue/story",
-    "subtype": 135
+    "format": "BLD",
+    "prefix_size": 2,
+    "payload_len": 720,
+    "payload_offset": 2,
+    "decrypt_scope": "payload[0:min(payload_len,9000)]",
+    "decrypt_add": 41,
+    "decrypt_xor": 233,
+    "decrypt_max_bytes": 9000,
+    "has_plaintext_header": false
   },
   "blocks": [
     {
       "offset": 0,
-      "size": 8,
-      "bytes": "d002eec6ebeac0ec",
-      "type": "header",
-      "annotation": "type=d0 paragraphs=2 sig=eec6ebea content=dialogue/story subtype=87"
-    },
-    {
-      "offset": 8,
-      "size": 49,
-      "bytes": "875d73a0585f7663a0665d735e64a05fa05c5f64646372a05c635f64575e65a0745da05fa07163615d5e64a05c6376635c",
-      "type": "text",
-      "decoded": "You have found a ladder leading to a second level"
-    },
-    {
-      "offset": 57,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 58,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 59,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 60,
-      "size": 24,
-      "bytes": "815c575b62575e65a0645d755ea0745863a05c5f64646372",
-      "type": "text",
-      "decoded": "Climbing down the ladder"
-    },
-    {
-      "offset": 84,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 85,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 86,
-      "size": 31,
-      "bytes": "675d73a05f7263a071585d61596364a06267a075585f74a0675d73a0716363",
-      "type": "text",
-      "decoded": "you are shocked by what you see"
-    },
-    {
-      "offset": 117,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 118,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 119,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 120,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 121,
-      "size": 1,
-      "bytes": "f2",
-      "type": "rawmeta",
-      "annotation": "meta_f2"
-    },
-    {
-      "offset": 122,
-      "size": 1,
-      "bytes": "ec",
-      "type": "rawmeta",
-      "annotation": "meta_ec"
-    },
-    {
-      "offset": 123,
-      "size": 1,
-      "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
-    },
-    {
-      "offset": 124,
-      "size": 1,
-      "bytes": "bb",
-      "type": "marker",
-      "annotation": "separator"
-    },
-    {
-      "offset": 125,
-      "size": 43,
-      "bytes": "94585771a05771a05fa058736563a0717362746372725f5e635f5ea071745d7263725d5d5b9ca071745d61",
-      "type": "text",
-      "decoded": "This is a huge subterranean storeroom, utoe"
-    },
-    {
-      "offset": 168,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 169,
-      "size": 22,
-      "bytes": "6364a075577458a074585d73715f5e6471a05d66a0a5",
-      "type": "text",
-      "decoded": "gd Iitx txowucndu of '"
-    },
-    {
-      "offset": 191,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 192,
-      "size": 72,
-      "bytes": "636158a07263705f5772a0705f7274719ca0745d5d5c719ca07263705f5772a0705c5f74665d725b719ca05f5e64a071637663725f5ca066735c5c679b5f7171635b625c6364a0a5",
-      "type": "text",
-      "decoded": "gex rgpcir pcrtu, toolu, rgpcir plctformu, cnd ugvgrcl fwllK-cuugmblgd '"
-    },
-    {
-      "offset": 264,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 265,
-      "size": 29,
-      "bytes": "63615871a0575ea071705d745c637171a0615d5e645774575d5e9ea0a0",
-      "type": "text",
-      "decoded": "gexu in upotlguu eondition.  "
-    },
-    {
-      "offset": 294,
-      "size": 1,
-      "bytes": "77",
-      "type": "transparent",
-      "annotation": "byte_49"
-    },
-    {
-      "offset": 295,
-      "size": 33,
-      "bytes": "74a06557766371a0675d73a05f5ea06363725763a06663635c575e659ca05c5d5d",
-      "type": "text",
-      "decoded": "t yivgu Kow cn ggrig fggliny, loo"
-    },
-    {
-      "offset": 328,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 329,
-      "size": 41,
-      "bytes": "575e65a05f74a05f5c5ca074585771a0575b7072637171577663a05b5f6158575e637267a05f5e64a0",
-      "type": "text",
-      "decoded": "iny ct cll txiu imprguuivg mcexingrK cnd "
-    },
-    {
-      "offset": 370,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 371,
-      "size": 54,
-      "bytes": "5e5d75575e65a074585f74a05774a0585f71a06263635ea0645d725b5f5e74a0665d72a058735e6472636471a05d66a067635f72719e",
-      "type": "text",
-      "decoded": "noIiny txct it xcu bggn dormcnt for xwndrgdu of Kgcru."
-    },
-    {
-      "offset": 425,
-      "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 426,
-      "size": 1,
-      "bytes": "f2",
+      "size": 2,
+      "bytes": "eec6",
       "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
+      "annotation": "SET_FONT op=06",
+      "opcode": 254,
+      "opcode_name": "SET_FONT",
+      "operands": [
+        6
+      ]
     },
     {
-      "offset": 427,
-      "size": 1,
-      "bytes": "e9",
-      "type": "opcode",
-      "annotation": "ADVANCE_INPUT",
-      "opcode": 251,
-      "opcode_name": "ADVANCE_INPUT"
-    },
-    {
-      "offset": 428,
+      "offset": 2,
       "size": 1,
       "bytes": "eb",
       "type": "opcode",
@@ -254,7 +37,19 @@
       "opcode_name": "SET_FONT2"
     },
     {
-      "offset": 429,
+      "offset": 3,
+      "size": 2,
+      "bytes": "eac0",
+      "type": "opcode",
+      "annotation": "DRAW_SPRITE op=00",
+      "opcode": 250,
+      "opcode_name": "DRAW_SPRITE",
+      "operands": [
+        0
+      ]
+    },
+    {
+      "offset": 5,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -263,125 +58,20 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 430,
-      "size": 1,
-      "bytes": "81",
-      "type": "transparent",
-      "annotation": "byte_43"
-    },
-    {
-      "offset": 431,
-      "size": 43,
-      "bytes": "5d5e65725f74735c5f74575d5e719fa0a0875d73a0585f7663a0665d735e64a0745863a058576464635ea0",
+      "offset": 6,
+      "size": 112,
+      "bytes": "875d73a0585f7663a0665d735e64a05fa05c5f64646372a05c635f64575e65a0745da05fa07163615d5e64a05c6376635c9ea0a0815c575b62575e65a0645d755ea0745863a05c5f646463729ca0675d73a05f7263a071585d61596364a06267a075585f74a0675d73a07163639e9e9e",
       "type": "text",
-      "decoded": "onyrctwlctionu!  kow xcvg fownd txg xiddgn "
+      "decoded": "You have found a ladder leading to a second level.  Climbing down the ladder, you are shocked by what you see..."
     },
     {
-      "offset": 474,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 475,
-      "size": 4,
-      "bytes": "745f72a0",
-      "type": "text",
-      "decoded": "tcr "
-    },
-    {
-      "offset": 479,
-      "size": 1,
-      "bytes": "7c",
-      "type": "transparent",
-      "annotation": "byte_4c"
-    },
-    {
-      "offset": 480,
-      "size": 16,
-      "bytes": "635f657363a0615f615863a05d66a0a5",
-      "type": "text",
-      "decoded": "gcywg ecexg of '"
-    },
-    {
-      "offset": 496,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 497,
-      "size": 88,
-      "bytes": "636158a07263705f5772a0705f7274719ea0a0875d7372a05b577171575d5ea05771a05e635f725c67a066735c66575c5c6364aaa0a05f5c5ca0675d73a05e636364a0745da0645da05e5d75a05771a0615d5e745f6174a0",
-      "type": "text",
-      "decoded": "gex rgpcir pcrtu.  kowr miuuion iu ngcrlK fwlfillgd:  cll Kow nggd to do noI iu eontcet "
-    },
-    {
-      "offset": 585,
-      "size": 1,
-      "bytes": "79",
-      "type": "transparent",
-      "annotation": "byte_4b"
-    },
-    {
-      "offset": 586,
-      "size": 14,
-      "bytes": "5f7472575e5fa05d5ea0745863a0",
-      "type": "text",
-      "decoded": "ctrinc on txg "
-    },
-    {
-      "offset": 600,
-      "size": 1,
-      "bytes": "78",
-      "type": "transparent",
-      "annotation": "byte_48"
-    },
-    {
-      "offset": 601,
-      "size": 10,
-      "bytes": "6770637270735c7163a0",
-      "type": "text",
-      "decoded": "Kpgrpwlug "
-    },
-    {
-      "offset": 611,
-      "size": 1,
-      "bytes": "85",
-      "type": "transparent",
-      "annotation": "byte_47"
-    },
-    {
-      "offset": 612,
-      "size": 21,
-      "bytes": "635e63725f745d72a0715da074585f74a0745863a0",
-      "type": "text",
-      "decoded": "gngrctor uo txct txg "
-    },
-    {
-      "offset": 633,
-      "size": 1,
-      "bytes": "81",
-      "type": "transparent",
-      "annotation": "byte_43"
-    },
-    {
-      "offset": 634,
-      "size": 82,
-      "bytes": "5d5b5b5d5e75635f5c7458a0615f5ea071635e64a0575ea05fa05b575c57745f7267a06371615d7274a0745da0656374a0675d73a05f5e64a0745863a0615f615863a05d6666a0745863a0705c5f5e63749e",
-      "type": "text",
-      "decoded": "ommonIgcltx ecn ugnd in c militcrK gueort to ygt Kow cnd txg ecexg off txg plcngt."
-    },
-    {
-      "offset": 716,
+      "offset": 118,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 717,
+      "offset": 119,
       "size": 1,
       "bytes": "f2",
       "type": "opcode",
@@ -390,7 +80,52 @@
       "opcode_name": "ROOM_DESCRIPTION"
     },
     {
-      "offset": 718,
+      "offset": 120,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 121,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 122,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 123,
+      "size": 300,
+      "bytes": "94585771a05771a05fa058736563a0717362746372725f5e635f5ea071745d7263725d5d5b9ca071745d61596364a075577458a074585d73715f5e6471a05d66a0a57b636158a07263705f5772a0705f7274719ca0745d5d5c719ca07263705f5772a0705c5f74665d725b719ca05f5e64a071637663725f5ca066735c5c679b5f7171635b625c6364a0a57b63615871a0575ea071705d745c637171a0615d5e645774575d5e9ea0a07774a06557766371a0675d73a05f5ea06363725763a06663635c575e659ca05c5d5d59575e65a05f74a05f5c5ca074585771a0575b7072637171577663a05b5f6158575e637267a05f5e64a0595e5d75575e65a074585f74a05774a0585f71a06263635ea0645d725b5f5e74a0665d72a058735e6472636471a05d66a067635f72719e",
+      "type": "text",
+      "decoded": "This is a huge subterranean storeroom, stocked with thousands of 'Mech repair parts, tools, repair platforms, and several fully-assembled 'Mechs in spotless condition.  It gives you an eerie feeling, looking at all this impressive machinery and knowing that it has been dormant for hundreds of years."
+    },
+    {
+      "offset": 423,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 424,
+      "size": 1,
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
+    },
+    {
+      "offset": 425,
       "size": 1,
       "bytes": "e9",
       "type": "opcode",
@@ -399,7 +134,56 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 719,
+      "offset": 426,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 427,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 428,
+      "size": 286,
+      "bytes": "815d5e65725f74735c5f74575d5e719fa0a0875d73a0585f7663a0665d735e64a0745863a058576464635ea091745f72a07c635f657363a0615f615863a05d66a0a57b636158a07263705f5772a0705f7274719ea0a0875d7372a05b577171575d5ea05771a05e635f725c67a066735c66575c5c6364aaa0a05f5c5ca0675d73a05e636364a0745da0645da05e5d75a05771a0615d5e745f6174a0795f7472575e5fa05d5ea0745863a0786770637270735c7163a085635e63725f745d72a0715da074585f74a0745863a0815d5b5b5d5e75635f5c7458a0615f5ea071635e64a0575ea05fa05b575c57745f7267a06371615d7274a0745da0656374a0675d73a05f5e64a0745863a0615f615863a05d6666a0745863a0705c5f5e63749e",
+      "type": "text",
+      "decoded": "Congratulations!  You have found the hidden Star League cache of 'Mech repair parts.  Your mission is nearly fulfilled:  all you need to do now is contact Katrina on the Hyperpulse Generator so that the Commonwealth can send in a military escort to get you and the cache off the planet."
+    },
+    {
+      "offset": 714,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 715,
+      "size": 1,
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
+    },
+    {
+      "offset": 716,
+      "size": 1,
+      "bytes": "e9",
+      "type": "opcode",
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 717,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -408,13 +192,13 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 720,
+      "offset": 718,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 721,
+      "offset": 719,
       "size": 1,
       "bytes": "c0",
       "type": "null"

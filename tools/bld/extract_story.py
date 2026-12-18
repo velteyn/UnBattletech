@@ -1,182 +1,112 @@
 #!/usr/bin/env python3
 """
 Extract clean story text from all .BLD files.
-Filters out bytecode noise and shows only narrative text
-in story order, organized by building/script file.
+
+Verified container/decrypt domain (2026-12-18):
+  raw[0:2]       little-endian payload length (== filesize - 2 for all 26)
+  raw[2:2+plen]  encrypted payload copied to 3092:00A0 by fn1F3D_063B
+  fn0FDC_1D30 decrypts min(plen, 0x2328) payload bytes from offset 0:
+      b = ((b + 0x29) & 0xFF) ^ 0xE9
+  fn0FDC_01C0 starts at payload offset 0; decrypted text bytes are literal
+  ASCII (no substitution/cipher mapping after decrypt).
+
+The extractor walks the decrypted payload linearly, skips opcode operands and
+inline F3/F9 target tables, and emits printable literal text runs in stream
+order.  No synthetic narrative markers are invented: line breaks come from
+CR/LF bytes and renderer control pairs (0x06 xx) are skipped.
 """
 
 import os
-import re
 
-# Cipher table
-CIPHER = {
-    0x57: 'i', 0x58: 'h', 0x59: 'k', 0x5A: 'j',
-    0x5B: 'm', 0x5C: 'l', 0x5D: 'o', 0x5E: 'n', 0x5F: 'a',
-    0x60: 'q',
-    0x61: 'c', 0x62: 'b', 0x63: 'e', 0x64: 'd', 0x65: 'g', 0x66: 'f',
-    0x67: 'y', 0x68: 'x', 0x69: 'i', 0x6A: 'z',
-    0x6C: 'l', 0x6D: 'm', 0x6E: 'n', 0x6F: 'o',
-    0x70: 'p', 0x71: 's', 0x72: 'r', 0x73: 'u', 0x74: 't', 0x75: 'w', 0x76: 'v',
-    0x77: 'I', 0x78: 'H', 0x79: 'K', 0x7A: 'J',
-    0x7B: 'M', 0x7C: 'L', 0x7D: 'O', 0x7E: 'N', 0x7F: 'A',
-    0x81: 'C', 0x82: 'B', 0x83: 'E', 0x84: 'D', 0x85: 'G', 0x86: 'F', 0x87: 'Y',
-    0x90: 'P', 0x91: 'S', 0x92: 'R', 0x93: 'U', 0x94: 'T', 0x95: 'W', 0x96: 'V',
+DECRYPT_ADD = 0x29
+DECRYPT_XOR = 0xE9
+DECRYPT_LEN = 0x2328
+PAYLOAD_OFFSET = 2
+
+# operand byte counts following opcode (0xE4-0xFF)
+OPLEN = {
+    0xE4: 1, 0xE5: 2, 0xE6: 4, 0xE7: 4, 0xE8: 3, 0xE9: 1, 0xEA: 2, 0xEB: 2, 0xEC: 2,
+    0xED: 4, 0xEE: 2, 0xEF: 4, 0xF0: 2, 0xF1: 2, 0xF2: 0, 0xF3: 1, 0xF4: 2, 0xF5: 1,
+    0xF6: 2, 0xF7: 3, 0xF8: 2, 0xF9: 1, 0xFA: 1, 0xFB: 0, 0xFC: 0, 0xFD: 0, 0xFE: 1,
+    0xFF: 0,
 }
 
-NARRATIVE_MODE = {
-    0x9E: 'NARRATIVE',
-    0x9C: 'DIALOGUE',
-    0x9B: 'THOUGHT',
-    0x9F: 'DIRECTED',
-    0xA5: 'CONTINUATION',
-}
 
-CONTENT_TYPE = {
-    0xC0EC: 'dialogue/story',
-    0xC0F5: 'shop/service',
-    0xC0F4: 'special',
-    0xC0DA: 'endgame',
-}
+def decrypt_payload(raw):
+    """Return (payload_len, decrypted payload bytes) for a raw .BLD file."""
+    if len(raw) < PAYLOAD_OFFSET:
+        return 0, b''
+    plen = raw[0] | (raw[1] << 8)
+    payload = bytearray(raw[PAYLOAD_OFFSET:PAYLOAD_OFFSET + plen])
+    for i in range(min(len(payload), DECRYPT_LEN)):
+        payload[i] = ((payload[i] + DECRYPT_ADD) & 0xFF) ^ DECRYPT_XOR
+    return plen, bytes(payload)
 
-def cipher(b):
-    return CIPHER.get(b)
 
-def decode_text(data, start, maxlen=9999):
-    """Decode text from data starting at start, until non-text byte."""
-    result = []
-    for i in range(start, min(len(data), start + maxlen)):
-        b = data[i]
-        if b == 0x6B or b == 0x00:
-            break
-        ch = cipher(b)
-        if ch:
-            result.append(ch)
-        elif b == 0xA0:
-            result.append(' ')
-        elif 0x30 <= b <= 0x39:
-            result.append(chr(b))
-        elif b == 0x27: result.append("'")
-        elif b == 0x2C: result.append(',')
-        elif b == 0x2E: result.append('.')
-        elif b == 0x21: result.append('!')
-        elif b == 0x3F: result.append('?')
-        elif b == 0x2D: result.append('-')
-        elif b == 0x28: result.append('(')
-        elif b == 0x29: result.append(')')
-        elif b == 0x5B: result.append('[')
-        elif b == 0x5D: result.append(']')
-        elif b == 0x20: result.append(' ')
-        elif b >= 0x80:
-            break
+def extract_text_runs(payload):
+    """Extract literal-ASCII text runs from a decrypted payload."""
+    runs = []
+    cur = []
+
+    def flush():
+        if not cur:
+            return
+        text = ''.join(cur).replace('\r\n', '\n').replace('\r', '\n')
+        lines = [line.rstrip() for line in text.split('\n')]
+        cleaned = '\n'.join(lines).strip('\n')
+        if cleaned.strip():
+            runs.append(cleaned)
+        cur.clear()
+
+    ip = 0
+    n = len(payload)
+    while ip < n:
+        b = payload[ip]
+        if 0x20 <= b <= 0x7E:
+            cur.append(chr(b))
+            ip += 1
+            continue
+        if b in (0x0D, 0x0A):
+            cur.append('\n')
+            ip += 1
+            continue
+        if b == 0x06 and ip + 1 < n:
+            # Text-renderer colour/attribute control pair (0x06, operand).
+            ip += 2
+            continue
+        if b in (0x02, 0x09, 0x13) and ip + 1 < n:
+            # Renderer controls with one operand byte (bg, cursor-X, pad).
+            ip += 2
+            continue
+        if b < 0x80:
+            # 0x00 string terminator or other control: end current run.
+            flush()
+            ip += 1
+            continue
+
+        flush()
+        if b >= 0xE4:
+            ip += 1
+            if b in (0xF9, 0xF3):
+                ip += 1  # one-byte state/menu operand
+                # Inline absolute-word target table (same heuristic as converter).
+                while ip + 1 < n:
+                    word = payload[ip] | (payload[ip + 1] << 8)
+                    if word >= n:
+                        break
+                    ip += 2
+                continue
+            ip += OPLEN[b]
         else:
-            break
-    return ''.join(result)
+            ip += 1  # structural marker 0x80-0xE3
+    flush()
+    return runs
 
-def is_text_byte(b):
-    """Check if byte is part of cipher text stream."""
-    if b in (0x6B, 0x00):
-        return False
-    if cipher(b) is not None:
-        return True
-    if 0x57 <= b <= 0x7F:
-        return True
-    if b == 0xA0 or b == 0x20:
-        return True
-    if 0x30 <= b <= 0x39:  # digits
-        return True
-    if b in (0x27, 0x2C, 0x2E, 0x21, 0x3F, 0x2D, 0x28, 0x29, 0x5B, 0x5D, 0x22, 0x3A, 0x3B):
-        # punctuation: ' , . ! ? - ( ) [ ] " : ;
-        return True
-    return False
-
-def is_structural_byte(b):
-    """Bytecode structural bytes to skip."""
-    if b in (0xC0, 0xAA, 0xBB, 0xAD, 0xD0, 0xD7, 0x9E, 0x9C, 0x9B, 0x9F, 0xA5):
-        return True
-    if b in (0x84, 0x87, 0x94):
-        return True
-    if 0xAF <= b <= 0xBF:
-        return True  # price encoding
-    if b in (0x9D, 0x9E, 0x9F):  # item counts
-        return True
-    if b in (0x99, 0x9A, 0xB9, 0xBA, 0xBC, 0xBD):
-        return True  # punctuation in bytecode (handled differently than text)
-    if 0xC4 <= b <= 0xFF:
-        return True  # opcodes
-    return False
 
 def extract_dialogue(data):
-    """Extract dialogue in order from a BLD file."""
-    segments = []
-    i = 8  # skip header
-    current_mode = None
-    while i < len(data):
-        b = data[i]
-
-        # Narrative mode markers
-        if b in NARRATIVE_MODE:
-            current_mode = NARRATIVE_MODE[b]
-            i += 1
-            continue
-
-        # Skip structural/opcode bytes
-        if is_structural_byte(b):
-            i += 1
-            continue
-
-        # Cipher text or raw text
-        if is_text_byte(b):
-            text = decode_text(data, i)
-            if len(text) >= 2:
-                segments.append((i, current_mode, text))
-            i += max(len(text), 1) if text else 1
-            continue
-
-        # Anything else: skip
-        i += 1
-    return segments
-
-def format_segments(segments, file_type_name):
-    """Format extracted segments as a readable script."""
-    lines = []
-    parts = []
-    for offset, mode, text in segments:
-        if mode == 'NARRATIVE':
-            prefix = '\n'
-            text = text[0].upper() + text[1:] if text else text
-        elif mode == 'DIALOGUE':
-            prefix = '  "'
-            text = text + '"'
-        elif mode == 'THOUGHT':
-            prefix = '  (' 
-            text = text + ')'
-        elif mode == 'DIRECTED':
-            prefix = '  *'
-        elif mode == 'CONTINUATION':
-            prefix = ' '
-        else:
-            prefix = ' '
-        parts.append((prefix, text))
-
-    # Merge
-    result = ''
-    for prefix, text in parts:
-        if prefix == '\n':
-            if result and not result.endswith('\n'):
-                result += '\n'
-            result += text[0].upper() + text[1:] if text else text
-        elif prefix == ' ':
-            result += text
-        elif prefix == '  "':
-            result += '\n' + prefix + text
-        elif prefix == '  (':
-            result += '\n' + prefix + text
-        elif prefix == '  *':
-            result += '\n' + prefix + text
-        else:
-            result += prefix + text
-
-    return result
+    """Compatibility name: return literal text runs from raw .BLD bytes."""
+    _, payload = decrypt_payload(data)
+    return extract_text_runs(payload)
 
 
 def main():
@@ -215,7 +145,7 @@ def main():
         'HUT.BLD': "Tellhim's hut — Puzzle gauntlet",
         'FINDIT.BLD': 'World map clue search',
         'INSTRUCT.BLD': "Jeremiah's cache instruction note",
-        'VIEWDISK.BLD': 'Jeremiah\'s holodisk (damaged)',
+        'VIEWDISK.BLD': "Jeremiah's holodisk (damaged)",
         'JAIL.BLD': 'Internment center jailbreak',
         'ARENA.BLD': 'Mech combat arena',
         'ENTRANCE.BLD': 'Star League cache entrance',
@@ -223,6 +153,7 @@ def main():
         'WINSCENE.BLD': 'Endgame — Hyperpulse Generator',
     }
 
+    written = 0
     for fname in files_order:
         fpath = os.path.join(bld_dir, fname)
         if not os.path.exists(fpath):
@@ -230,15 +161,13 @@ def main():
         with open(fpath, 'rb') as f:
             data = f.read()
 
-        ct = (data[6] << 8) | data[7] if len(data) > 7 else 0
-        ct_name = CONTENT_TYPE.get(ct, f'type_{ct:04x}')
+        payload_len, payload = decrypt_payload(data)
+        runs = extract_text_runs(payload)
+        text = '\n'.join(runs)
         desc = file_descriptions.get(fname, '')
 
-        segments = extract_dialogue(data)
-        text = format_segments(segments, ct_name)
-
         output.append(f"{'='*72}")
-        output.append(f"  {fname}  ({len(data)} bytes) — {ct_name}")
+        output.append(f"  {fname}  ({len(data)} bytes, payload {payload_len} bytes)")
         if desc:
             output.append(f"  {desc}")
         output.append(f"{'='*72}")
@@ -246,12 +175,13 @@ def main():
         output.append(text)
         output.append('')
         output.append('')
+        written += 1
 
-    story_path = os.path.join(repo_root, 'docs', 'STORY_TEXT.txt')
+    story_path = os.path.join(repo_root, 'docs', 'story', 'STORY_TEXT.txt')
     with open(story_path, 'w') as f:
         f.write('\n'.join(output))
     print(f"Story text extracted to: {story_path}")
-    print(f"Total files: {len([f for f in files_order if os.path.exists(os.path.join(bld_dir, f))])}")
+    print(f"Total files: {written}")
 
 
 if __name__ == '__main__':

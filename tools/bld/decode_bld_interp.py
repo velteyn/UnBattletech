@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-BLD Bytecode Interpreter
-========================
-Interprets BattleTech BLD script files using all 26 opcodes (0xE4-0xFF).
-Derived from Reko decompilation of UNBTECH.EXE segment 0FDC (fn0FDC_01C0).
+STALE / LEGACY BLD INTERPRETER -- DO NOT USE FOR GENERATION OR CONTROL-FLOW.
 
-The fn0FDC_01C0 interpreter processes a bytecode stream:
-  - bytes 0x00-0x7F: transparent (cipher text — passes through)
-  - bytes 0x80-0xC3: no-ops (narrative markers, formatting, prices)
-  - bytes 0xC4-0xE3: undefined (no-ops)
-  - bytes 0xE4-0xFF: opcodes with handlers
-  - 0xC0 is a structural separator (no-op at this layer)
-  - 0x6B is a control byte (string terminator, not text)
+Historical note: this tool walks the RAW file from offset 8 without decrypting
+and treats pre-0xA0 bytes as a plaintext header/metadata.  Verified 2026-12-18:
+the 2-byte prefix is a LE payload length, the payload starts at raw offset 2 and
+is decrypted from payload offset 0 (fn0FDC_1D30), and fn0FDC_01C0 starts at
+payload IP=0.  Decrypted text is literal ASCII.  Its opcode counts, jump targets
+and narrative-marker classifications are therefore wrong; its extracted text is
+also superseded.  Use bld_json_converter.py / opcode_coverage.py /
+extract_story.py instead.
+
+(Kept below only as legacy code for reference.)
 """
 
 import os
@@ -206,6 +206,8 @@ class BldInterpreter:
     # ---- PARSING ----
 
     def parse_header(self):
+        # LEGACY STALE raw-domain parsing: raw[0:2] is actually the LE payload
+        # length and raw[2:8] is ciphertext; these fields are not a real header.
         if len(self.data) < 8:
             return
         self.state.bld_type = self.data[0]

@@ -1,100 +1,77 @@
 {
   "filename": "BARRACK2.BLD",
-  "size": 362,
+  "raw_size": 362,
+  "payload_len": 360,
+  "prefix_hex": "6801",
   "header": {
-    "file_type": 104,
-    "paragraphs": 1,
-    "signature": "eec6ebea",
-    "content_type": "c0ec",
-    "content_type_name": "dialogue/story",
-    "subtype": 135
+    "format": "BLD",
+    "prefix_size": 2,
+    "payload_len": 360,
+    "payload_offset": 2,
+    "decrypt_scope": "payload[0:min(payload_len,9000)]",
+    "decrypt_add": 41,
+    "decrypt_xor": 233,
+    "decrypt_max_bytes": 9000,
+    "has_plaintext_header": false
   },
   "blocks": [
     {
       "offset": 0,
-      "size": 8,
-      "bytes": "6801eec6ebeac0ec",
-      "type": "header",
-      "annotation": "type=68 paragraphs=1 sig=eec6ebea content=dialogue/story subtype=87"
+      "size": 2,
+      "bytes": "eec6",
+      "type": "opcode",
+      "annotation": "SET_FONT op=06",
+      "opcode": 254,
+      "opcode_name": "SET_FONT",
+      "operands": [
+        6
+      ]
     },
     {
-      "offset": 8,
-      "size": 54,
-      "bytes": "875d73a071745f5e64a0575ea0745863a07273575e71a05d66a0675d7372a05d5c64a06f735f7274637271a05f74a0745863a05e5d75",
+      "offset": 2,
+      "size": 1,
+      "bytes": "eb",
+      "type": "opcode",
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
+    },
+    {
+      "offset": 3,
+      "size": 2,
+      "bytes": "eac0",
+      "type": "opcode",
+      "annotation": "DRAW_SPRITE op=00",
+      "opcode": 250,
+      "opcode_name": "DRAW_SPRITE",
+      "operands": [
+        0
+      ]
+    },
+    {
+      "offset": 5,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 6,
+      "size": 172,
+      "bytes": "875d73a071745f5e64a0575ea0745863a07273575e71a05d66a0675d7372a05d5c64a06f735f7274637271a05f74a0745863a05e5d759b64637174725d676364a06157745f64635c9ea0a07b5d7174a05d66a075585f74a0675d73a05d755e6364a0585f71a06263635ea07273575e63649ca0627374a0745863a0585d5c5d64577159a0705c5f676372a072635b5f575e71a05b57725f61735c5d73715c67a0735e745d73615863649ea0a0",
       "type": "text",
-      "decoded": "You stand in the ruins of your old ouarters at the now"
+      "decoded": "You stand in the ruins of your old quarters at the now-destroyed citadel.  Most of what you owned has been ruined, but the holodisk player remains miraculously untouched.  "
     },
     {
-      "offset": 62,
-      "size": 1,
-      "bytes": "9b",
-      "type": "marker",
-      "annotation": "thought"
-    },
-    {
-      "offset": 63,
-      "size": 17,
-      "bytes": "64637174725d676364a06157745f64635c",
-      "type": "text",
-      "decoded": "destroyed citadel"
-    },
-    {
-      "offset": 80,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 81,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 82,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 83,
-      "size": 38,
-      "bytes": "7b5d7174a05d66a075585f74a0675d73a05d755e6364a0585f71a06263635ea07273575e6364",
-      "type": "text",
-      "decoded": "Most of what you owned has been ruined"
-    },
-    {
-      "offset": 121,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 122,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 123,
-      "size": 57,
-      "bytes": "627374a0745863a0585d5c5d64577159a0705c5f676372a072635b5f575e71a05b57725f61735c5d73715c67a0735e745d73615863649ea0a0",
-      "type": "text",
-      "decoded": "but the holodisk player remains miracwlowulK wntowexgd.  "
-    },
-    {
-      "offset": 180,
+      "offset": 178,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 181,
+      "offset": 179,
       "size": 2,
       "bytes": "f3be",
       "type": "opcode",
@@ -106,11 +83,11 @@
       ]
     },
     {
-      "offset": 183,
+      "offset": 181,
       "size": 4,
       "bytes": "f5be99bf",
       "type": "opcode",
-      "annotation": "STATE_COND_CHECK idx=0e jump\u2192[012B]",
+      "annotation": "STATE_COND_CHECK idx=0e jump->[012B]",
       "opcode": 247,
       "opcode_name": "STATE_COND_CHECK",
       "operands": [
@@ -119,7 +96,7 @@
       ]
     },
     {
-      "offset": 187,
+      "offset": 185,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -128,51 +105,30 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 188,
-      "size": 1,
-      "bytes": "78",
-      "type": "transparent",
-      "annotation": "byte_48"
-    },
-    {
-      "offset": 189,
-      "size": 30,
-      "bytes": "5d75637663729ca071575e6163a05f5c5ca0675d7372a0585d5c5d645771",
+      "offset": 186,
+      "size": 109,
+      "bytes": "785d75637663729ca071575e6163a05f5c5ca0675d7372a0585d5c5d6457715971a075637263a064637174725d676364a0575ea0745863a0725f57649ca0675d73a0585f7663a05e5d7458575e65a0745da0755f746158a0715da0675d73a07473725ea0745da05c635f76639e",
       "type": "text",
-      "decoded": "oIgvgr, uineg cll Kowr xolodiu"
+      "decoded": "However, since all your holodisks were destroyed in the raid, you have nothing to watch so you turn to leave."
     },
     {
-      "offset": 219,
+      "offset": 295,
       "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
+      "bytes": "c0",
+      "type": "null"
     },
     {
-      "offset": 220,
-      "size": 77,
-      "bytes": "71a075637263a064637174725d676364a0575ea0745863a0725f57649ca0675d73a0585f7663a05e5d7458575e65a0745da0755f746158a0715da0675d73a07473725ea0745da05c635f76639e",
-      "type": "text",
-      "decoded": "u Igrg dgutroKgd in txg rcid, Kow xcvg notxiny to Ictex uo Kow twrn to lgcvg."
+      "offset": 296,
+      "size": 1,
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
     },
     {
       "offset": 297,
       "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 298,
-      "size": 1,
-      "bytes": "f2",
-      "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
-    },
-    {
-      "offset": 299,
-      "size": 1,
       "bytes": "e9",
       "type": "opcode",
       "annotation": "ADVANCE_INPUT",
@@ -180,7 +136,7 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 300,
+      "offset": 298,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -189,7 +145,7 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 301,
+      "offset": 299,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -198,48 +154,20 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 302,
-      "size": 1,
-      "bytes": "92",
-      "type": "transparent",
-      "annotation": "byte_52"
-    },
-    {
-      "offset": 303,
-      "size": 40,
-      "bytes": "6368a0755f577471a05d737471576463a0715da0675d73a0615f5ea076576375a0745863a0645771",
+      "offset": 300,
+      "size": 54,
+      "bytes": "926368a0755f577471a05d737471576463a0715da0675d73a0615f5ea076576375a0745863a064577159a0575ea0707257765f61679e",
       "type": "text",
-      "decoded": "gH Icitu owtuidg uo Kow ecn vigI txg diu"
+      "decoded": "Rex waits outside so you can view the disk in privacy."
     },
     {
-      "offset": 343,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 344,
-      "size": 1,
-      "bytes": "a0",
-      "type": "control",
-      "annotation": "space"
-    },
-    {
-      "offset": 345,
-      "size": 11,
-      "bytes": "575ea0707257765f61679e",
-      "type": "text",
-      "decoded": "in privceK."
-    },
-    {
-      "offset": 356,
+      "offset": 354,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 357,
+      "offset": 355,
       "size": 1,
       "bytes": "f2",
       "type": "opcode",
@@ -248,7 +176,7 @@
       "opcode_name": "ROOM_DESCRIPTION"
     },
     {
-      "offset": 358,
+      "offset": 356,
       "size": 1,
       "bytes": "e9",
       "type": "opcode",
@@ -257,7 +185,7 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 359,
+      "offset": 357,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -266,13 +194,13 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 360,
+      "offset": 358,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 361,
+      "offset": 359,
       "size": 1,
       "bytes": "c0",
       "type": "null"

@@ -1,627 +1,118 @@
 {
   "filename": "GARAGE.BLD",
-  "size": 1686,
+  "raw_size": 1686,
+  "payload_len": 1684,
+  "prefix_hex": "9406",
   "header": {
-    "file_type": 148,
-    "paragraphs": 6,
-    "signature": "eec6ebea",
-    "content_type": "c0f5",
-    "content_type_name": "shop/service",
-    "subtype": 181
+    "format": "BLD",
+    "prefix_size": 2,
+    "payload_len": 1684,
+    "payload_offset": 2,
+    "decrypt_scope": "payload[0:min(payload_len,9000)]",
+    "decrypt_add": 41,
+    "decrypt_xor": 233,
+    "decrypt_max_bytes": 9000,
+    "has_plaintext_header": false
   },
   "blocks": [
     {
       "offset": 0,
-      "size": 8,
-      "bytes": "9406eec6ebeac0f5",
-      "type": "header",
-      "annotation": "type=94 paragraphs=6 sig=eec6ebea content=shop/service subtype=b5"
-    },
-    {
-      "offset": 8,
-      "size": 1,
-      "bytes": "b5",
-      "type": "marker",
-      "annotation": "price:107"
-    },
-    {
-      "offset": 9,
-      "size": 1,
-      "bytes": "62",
-      "type": "text",
-      "decoded": "b"
-    },
-    {
-      "offset": 10,
-      "size": 1,
-      "bytes": "c3",
-      "type": "marker",
-      "annotation": "noop_c3"
-    },
-    {
-      "offset": 11,
-      "size": 1,
-      "bytes": "f5",
-      "type": "rawmeta",
-      "annotation": "meta_f5"
-    },
-    {
-      "offset": 12,
-      "size": 1,
-      "bytes": "c8",
-      "type": "unknown",
-      "annotation": "u_c8"
-    },
-    {
-      "offset": 13,
-      "size": 1,
-      "bytes": "d0",
-      "type": "unknown",
-      "annotation": "u_d0"
-    },
-    {
-      "offset": 14,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 15,
-      "size": 1,
-      "bytes": "e8",
-      "type": "rawmeta",
-      "annotation": "meta_e8"
-    },
-    {
-      "offset": 16,
-      "size": 1,
-      "bytes": "06",
-      "type": "control",
-      "annotation": "break_06"
-    },
-    {
-      "offset": 17,
-      "size": 1,
-      "bytes": "c2",
-      "type": "marker",
-      "annotation": "noop_c2"
-    },
-    {
-      "offset": 18,
-      "size": 1,
-      "bytes": "f3",
-      "type": "rawmeta",
-      "annotation": "meta_f3"
-    },
-    {
-      "offset": 19,
-      "size": 1,
-      "bytes": "cb",
-      "type": "unknown",
-      "annotation": "u_cb"
-    },
-    {
-      "offset": 20,
-      "size": 1,
-      "bytes": "f5",
-      "type": "rawmeta",
-      "annotation": "meta_f5"
-    },
-    {
-      "offset": 21,
-      "size": 1,
-      "bytes": "d0",
-      "type": "unknown",
-      "annotation": "u_d0"
-    },
-    {
-      "offset": 22,
-      "size": 1,
-      "bytes": "74",
-      "type": "text",
-      "decoded": "t"
-    },
-    {
-      "offset": 23,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 24,
-      "size": 1,
-      "bytes": "ec",
-      "type": "rawmeta",
-      "annotation": "meta_ec"
-    },
-    {
-      "offset": 25,
-      "size": 58,
-      "bytes": "875d73a0705f7171a07458725d736558a0745863a0705f7259575e65a0655f725f6563a05f5e64a05d7374a0745863a066725d5e74a0645d5d72",
-      "type": "text",
-      "decoded": "You pass through the parking garage and out the front door"
-    },
-    {
-      "offset": 83,
-      "size": 1,
-      "bytes": "9c",
-      "type": "marker",
-      "annotation": "dialogue"
-    },
-    {
-      "offset": 84,
-      "size": 1,
-      "bytes": "a0",
-      "type": "marker",
-      "annotation": "space"
-    },
-    {
-      "offset": 85,
-      "size": 20,
-      "bytes": "63685774575e65a0745863a091745f72705d7274",
-      "type": "text",
-      "decoded": "exiting the Starport"
-    },
-    {
-      "offset": 105,
-      "size": 1,
-      "bytes": "9e",
-      "type": "marker",
-      "annotation": "narrative"
-    },
-    {
-      "offset": 106,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 107,
-      "size": 1,
-      "bytes": "f4",
-      "type": "rawmeta",
-      "annotation": "meta_f4"
-    },
-    {
-      "offset": 108,
-      "size": 1,
-      "bytes": "c8",
-      "type": "unknown",
-      "annotation": "u_c8"
-    },
-    {
-      "offset": 109,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 110,
-      "size": 1,
-      "bytes": "e6",
-      "type": "rawmeta",
-      "annotation": "meta_e6"
-    },
-    {
-      "offset": 111,
-      "size": 1,
-      "bytes": "c0",
-      "type": "marker",
-      "annotation": "control_prefix"
-    },
-    {
-      "offset": 112,
-      "size": 1,
-      "bytes": "ba",
-      "type": "marker",
-      "annotation": "rparen"
-    },
-    {
-      "offset": 113,
-      "size": 1,
-      "bytes": "a7",
-      "type": "marker",
-      "annotation": "noop_a7"
-    },
-    {
-      "offset": 114,
-      "size": 1,
-      "bytes": "40",
-      "type": "transparent",
-      "annotation": "byte_40"
-    },
-    {
-      "offset": 115,
-      "size": 1,
-      "bytes": "f2",
-      "type": "rawmeta",
-      "annotation": "meta_f2"
-    },
-    {
-      "offset": 116,
-      "size": 1,
-      "bytes": "e9",
-      "type": "rawmeta",
-      "annotation": "meta_e9"
-    },
-    {
-      "offset": 117,
-      "size": 1,
-      "bytes": "ed",
-      "type": "rawmeta",
-      "annotation": "meta_ed"
-    },
-    {
-      "offset": 118,
-      "size": 1,
-      "bytes": "ec",
-      "type": "rawmeta",
-      "annotation": "meta_ec"
-    },
-    {
-      "offset": 119,
-      "size": 213,
-      "bytes": "945863a0705f7259575e65a0655f725f6563a05b5f5e5f656372a0715f735e74637271a05d766372a0745da0675d73a05f5e64a0585f5e6471a0675d73a0745863a062575c5c9ea0a0875d73a0615d736558a05f71a0675d73a072635f64a0745863a066576573726371a05d5ea0745863a0705f7063729ea0a0875d73a0747267a0745da0585f65655c639ca0627374a05863a071745f5e6471a06657725baaa05f66746372a05f5c5c9ca05863a0645d6371a0585f7663a0675d7372a070725d7063727467a05f71a0615d5c5c5f7463725f5c9e",
-      "type": "text",
-      "decoded": "The parking garage manager saunters over to Kow cnd xcndu Kow txg bill.  kow eowyx cu Kow rgcd txg fiywrgu on txg pcpgr.  kow trK to xcyylg, bwt xg utcndu firm: cftgr cll, xg dogu xcvg Kowr propgrtK cu eollctgrcl."
-    },
-    {
-      "offset": 332,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 333,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 334,
-      "size": 28,
-      "bytes": "95575c5ca0675d73a0705f67a0745863a0666363a05d66a0afb3b0a0",
-      "type": "text",
-      "decoded": "iill Kow pcK txg fgg of 150 "
-    },
-    {
-      "offset": 362,
-      "size": 1,
-      "bytes": "81",
-      "type": "transparent",
-      "annotation": "byte_43"
-    },
-    {
-      "offset": 363,
-      "size": 1,
-      "bytes": "9b",
-      "type": "transparent",
-      "annotation": "byte_2d"
-    },
-    {
-      "offset": 364,
-      "size": 19,
-      "bytes": "62575c5c71a0745da0656374a0675d7372a0a5",
-      "type": "text",
-      "decoded": "billu to ygt Kowr '"
-    },
-    {
-      "offset": 383,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 384,
-      "size": 23,
-      "bytes": "63615871a05d7374a05d66a0745863a0655f725f6563ad",
-      "type": "text",
-      "decoded": "gexu owt of txg ycrcyg?"
-    },
-    {
-      "offset": 407,
-      "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 408,
-      "size": 3,
-      "bytes": "f6febf",
-      "type": "opcode",
-      "annotation": "CHECK_CONDITION \u2192 [01CE]",
-      "opcode": 246,
-      "opcode_name": "CHECK_CONDITION",
-      "operands": [
-        462
-      ]
-    },
-    {
-      "offset": 411,
-      "size": 1,
-      "bytes": "ec",
-      "type": "opcode",
-      "annotation": "RENDER_TEXT",
-      "opcode": 252,
-      "opcode_name": "RENDER_TEXT"
-    },
-    {
-      "offset": 412,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 413,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 414,
-      "size": 1,
-      "bytes": "94",
-      "type": "transparent",
-      "annotation": "byte_54"
-    },
-    {
-      "offset": 415,
-      "size": 42,
-      "bytes": "5863a05b5f5e5f656372a05c5f73655871a05f5e64a0715f67719ca0a2875d73a55c5ca06263a0625f61",
-      "type": "text",
-      "decoded": "xg mcncygr lcwyxu cnd ucKu, \"kow'll bg bce"
-    },
-    {
-      "offset": 457,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 458,
-      "size": 1,
-      "bytes": "9f",
-      "type": "transparent",
-      "annotation": "byte_21"
-    },
-    {
-      "offset": 459,
-      "size": 1,
-      "bytes": "a2",
-      "type": "transparent",
-      "annotation": "byte_22"
-    },
-    {
-      "offset": 460,
-      "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 461,
-      "size": 1,
-      "bytes": "f2",
-      "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
-    },
-    {
-      "offset": 462,
-      "size": 1,
-      "bytes": "e9",
-      "type": "opcode",
-      "annotation": "ADVANCE_INPUT",
-      "opcode": 251,
-      "opcode_name": "ADVANCE_INPUT"
-    },
-    {
-      "offset": 463,
-      "size": 1,
-      "bytes": "ed",
-      "type": "opcode",
-      "annotation": "EXIT",
-      "opcode": 255,
-      "opcode_name": "EXIT"
-    },
-    {
-      "offset": 464,
-      "size": 5,
-      "bytes": "dd56c05fc2",
-      "type": "opcode",
-      "annotation": "CHECK_CREDITS 150 jump\u2192[0261]",
-      "opcode": 239,
-      "opcode_name": "CHECK_CREDITS",
-      "operands": [
-        150,
-        609
-      ]
-    },
-    {
-      "offset": 469,
-      "size": 1,
-      "bytes": "ec",
-      "type": "opcode",
-      "annotation": "RENDER_TEXT",
-      "opcode": 252,
-      "opcode_name": "RENDER_TEXT"
-    },
-    {
-      "offset": 470,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 471,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 472,
-      "size": 1,
-      "bytes": "94",
-      "type": "transparent",
-      "annotation": "byte_54"
-    },
-    {
-      "offset": 473,
-      "size": 31,
-      "bytes": "5863a05b5f5e5f656372a074635c5c71a0675d73a074585f74a0675d7372a0",
-      "type": "text",
-      "decoded": "xg mcncygr tgllu Kow txct Kowr "
-    },
-    {
-      "offset": 504,
-      "size": 1,
-      "bytes": "81",
-      "type": "transparent",
-      "annotation": "byte_43"
-    },
-    {
-      "offset": 505,
-      "size": 1,
-      "bytes": "9b",
-      "type": "transparent",
-      "annotation": "byte_2d"
-    },
-    {
-      "offset": 506,
-      "size": 22,
-      "bytes": "62575c5ca05f61615d735e74a05d5e5c67a0585f71a0",
-      "type": "text",
-      "decoded": "bill ceeownt onlK xcu "
-    },
-    {
-      "offset": 528,
-      "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 529,
       "size": 2,
-      "bytes": "f3ba",
+      "bytes": "eec6",
       "type": "opcode",
-      "annotation": "SHOP_DISPATCH op=0a",
-      "opcode": 245,
-      "opcode_name": "SHOP_DISPATCH",
+      "annotation": "SET_FONT op=06",
+      "opcode": 254,
+      "opcode_name": "SET_FONT",
       "operands": [
-        10
+        6
       ]
     },
     {
-      "offset": 531,
+      "offset": 2,
       "size": 1,
-      "bytes": "ec",
+      "bytes": "eb",
       "type": "opcode",
-      "annotation": "RENDER_TEXT",
-      "opcode": 252,
-      "opcode_name": "RENDER_TEXT"
+      "annotation": "SET_FONT2",
+      "opcode": 253,
+      "opcode_name": "SET_FONT2"
     },
     {
-      "offset": 532,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 533,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 534,
-      "size": 1,
-      "bytes": "78",
-      "type": "transparent",
-      "annotation": "byte_48"
-    },
-    {
-      "offset": 535,
-      "size": 22,
-      "bytes": "63a0755d5ea574a072635c635f7163a0675d7372a0a5",
-      "type": "text",
-      "decoded": "g Ion't rglgcug Kowr '"
-    },
-    {
-      "offset": 557,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 558,
-      "size": 49,
-      "bytes": "63615871a0745da0675d73a0735e74575ca0675d73a0585f7663a0705f5764a0745863a062575c5ca0575ea066735c5c9e",
-      "type": "text",
-      "decoded": "gexu to Kow wntil Kow xcvg pcid txg bill in fwll."
-    },
-    {
-      "offset": 607,
-      "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 608,
-      "size": 1,
-      "bytes": "f2",
+      "offset": 3,
+      "size": 2,
+      "bytes": "eac0",
       "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
-    },
-    {
-      "offset": 609,
-      "size": 1,
-      "bytes": "e9",
-      "type": "opcode",
-      "annotation": "ADVANCE_INPUT",
-      "opcode": 251,
-      "opcode_name": "ADVANCE_INPUT"
-    },
-    {
-      "offset": 610,
-      "size": 1,
-      "bytes": "ed",
-      "type": "opcode",
-      "annotation": "EXIT",
-      "opcode": 255,
-      "opcode_name": "EXIT"
-    },
-    {
-      "offset": 611,
-      "size": 3,
-      "bytes": "de56c0",
-      "type": "opcode",
-      "annotation": "SPEND_CREDITS 96 00",
-      "opcode": 238,
-      "opcode_name": "SPEND_CREDITS",
+      "annotation": "DRAW_SPRITE op=00",
+      "opcode": 250,
+      "opcode_name": "DRAW_SPRITE",
       "operands": [
-        150,
         0
       ]
     },
     {
-      "offset": 614,
+      "offset": 5,
+      "size": 4,
+      "bytes": "f5b562c3",
+      "type": "opcode",
+      "annotation": "STATE_COND_CHECK idx=37 jump->[0562]",
+      "opcode": 247,
+      "opcode_name": "STATE_COND_CHECK",
+      "operands": [
+        55,
+        1378
+      ]
+    },
+    {
+      "offset": 9,
+      "size": 4,
+      "bytes": "f5c8d0c0",
+      "type": "opcode",
+      "annotation": "STATE_COND_CHECK idx=18 jump->[0010]",
+      "opcode": 247,
+      "opcode_name": "STATE_COND_CHECK",
+      "operands": [
+        24,
+        16
+      ]
+    },
+    {
+      "offset": 13,
+      "size": 3,
+      "bytes": "e806c2",
+      "type": "opcode",
+      "annotation": "JUMP_FORWARD -> [02C6]",
+      "opcode": 248,
+      "opcode_name": "JUMP_FORWARD",
+      "operands": [
+        710
+      ]
+    },
+    {
+      "offset": 16,
+      "size": 2,
+      "bytes": "f3cb",
+      "type": "opcode",
+      "annotation": "SHOP_DISPATCH op=1d",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
+      "operands": [
+        29
+      ]
+    },
+    {
+      "offset": 18,
+      "size": 4,
+      "bytes": "f5d074c0",
+      "type": "opcode",
+      "annotation": "STATE_COND_CHECK idx=10 jump->[0074]",
+      "opcode": 247,
+      "opcode_name": "STATE_COND_CHECK",
+      "operands": [
+        16,
+        116
+      ]
+    },
+    {
+      "offset": 22,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -630,34 +121,20 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 615,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 616,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 617,
+      "offset": 23,
       "size": 81,
-      "bytes": "875d73a0705f67a0745863a05c63636158a0575ea066735c5ca05f5e64a0625d5f7264a0675d7372a076635857615c63719ca07558576158a05f7263a0755f5774575e65a05d737471576463a05e5d759e",
+      "bytes": "875d73a0705f7171a07458725d736558a0745863a0705f7259575e65a0655f725f6563a05f5e64a05d7374a0745863a066725d5e74a0645d5d729ca063685774575e65a0745863a091745f72705d72749e",
       "type": "text",
-      "decoded": "kow pcK txg lggex in fwll cnd bocrd Kowr vgxielgu, Ixiex crg Icitiny owtuidg noI."
+      "decoded": "You pass through the parking garage and out the front door, exiting the Starport."
     },
     {
-      "offset": 698,
+      "offset": 104,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 699,
+      "offset": 105,
       "size": 3,
       "bytes": "f4c8c0",
       "type": "opcode",
@@ -670,7 +147,7 @@
       ]
     },
     {
-      "offset": 702,
+      "offset": 108,
       "size": 5,
       "bytes": "e6c0baa740",
       "type": "opcode",
@@ -683,7 +160,7 @@
       ]
     },
     {
-      "offset": 707,
+      "offset": 113,
       "size": 1,
       "bytes": "f2",
       "type": "opcode",
@@ -692,7 +169,7 @@
       "opcode_name": "ROOM_DESCRIPTION"
     },
     {
-      "offset": 708,
+      "offset": 114,
       "size": 1,
       "bytes": "e9",
       "type": "opcode",
@@ -701,7 +178,351 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 709,
+      "offset": 115,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
+    },
+    {
+      "offset": 116,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 117,
+      "size": 213,
+      "bytes": "945863a0705f7259575e65a0655f725f6563a05b5f5e5f656372a0715f735e74637271a05d766372a0745da0675d73a05f5e64a0585f5e6471a0675d73a0745863a062575c5c9ea0a0875d73a0615d736558a05f71a0675d73a072635f64a0745863a066576573726371a05d5ea0745863a0705f7063729ea0a0875d73a0747267a0745da0585f65655c639ca0627374a05863a071745f5e6471a06657725baaa05f66746372a05f5c5c9ca05863a0645d6371a0585f7663a0675d7372a070725d7063727467a05f71a0615d5c5c5f7463725f5c9e",
+      "type": "text",
+      "decoded": "The parking garage manager saunters over to you and hands you the bill.  You cough as you read the figures on the paper.  You try to haggle, but he stands firm: after all, he does have your property as collateral."
+    },
+    {
+      "offset": 330,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 331,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 332,
+      "size": 73,
+      "bytes": "95575c5ca0675d73a0705f67a0745863a0666363a05d66a0afb3b0a0819b62575c5c71a0745da0656374a0675d7372a0a57b63615871a05d7374a05d66a0745863a0655f725f6563ad",
+      "type": "text",
+      "decoded": "Will you pay the fee of 150 C-bills to get your 'Mechs out of the garage?"
+    },
+    {
+      "offset": 405,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 406,
+      "size": 3,
+      "bytes": "f6febf",
+      "type": "opcode",
+      "annotation": "CHECK_CONDITION -> [01CE]",
+      "opcode": 246,
+      "opcode_name": "CHECK_CONDITION",
+      "operands": [
+        462
+      ]
+    },
+    {
+      "offset": 409,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 410,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 411,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 412,
+      "size": 46,
+      "bytes": "945863a05b5f5e5f656372a05c5f73655871a05f5e64a0715f67719ca0a2875d73a55c5ca06263a0625f61599fa2",
+      "type": "text",
+      "decoded": "The manager laughs and says, \"You'll be back!\""
+    },
+    {
+      "offset": 458,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 459,
+      "size": 1,
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
+    },
+    {
+      "offset": 460,
+      "size": 1,
+      "bytes": "e9",
+      "type": "opcode",
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 461,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
+    },
+    {
+      "offset": 462,
+      "size": 5,
+      "bytes": "dd56c05fc2",
+      "type": "opcode",
+      "annotation": "CHECK_CREDITS 150 jump->[0261]",
+      "opcode": 239,
+      "opcode_name": "CHECK_CREDITS",
+      "operands": [
+        150,
+        609
+      ]
+    },
+    {
+      "offset": 467,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 468,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 469,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 470,
+      "size": 56,
+      "bytes": "945863a05b5f5e5f656372a074635c5c71a0675d73a074585f74a0675d7372a0819b62575c5ca05f61615d735e74a05d5e5c67a0585f71a0",
+      "type": "text",
+      "decoded": "The manager tells you that your C-bill account only has "
+    },
+    {
+      "offset": 526,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 527,
+      "size": 2,
+      "bytes": "f3ba",
+      "type": "opcode",
+      "annotation": "SHOP_DISPATCH op=0a",
+      "opcode": 245,
+      "opcode_name": "SHOP_DISPATCH",
+      "operands": [
+        10
+      ]
+    },
+    {
+      "offset": 529,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 530,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 531,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 532,
+      "size": 73,
+      "bytes": "7863a0755d5ea574a072635c635f7163a0675d7372a0a57b63615871a0745da0675d73a0735e74575ca0675d73a0585f7663a0705f5764a0745863a062575c5ca0575ea066735c5c9e",
+      "type": "text",
+      "decoded": "He won't release your 'Mechs to you until you have paid the bill in full."
+    },
+    {
+      "offset": 605,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 606,
+      "size": 1,
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
+    },
+    {
+      "offset": 607,
+      "size": 1,
+      "bytes": "e9",
+      "type": "opcode",
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 608,
+      "size": 1,
+      "bytes": "ed",
+      "type": "opcode",
+      "annotation": "EXIT",
+      "opcode": 255,
+      "opcode_name": "EXIT"
+    },
+    {
+      "offset": 609,
+      "size": 3,
+      "bytes": "de56c0",
+      "type": "opcode",
+      "annotation": "SPEND_CREDITS 96 00",
+      "opcode": 238,
+      "opcode_name": "SPEND_CREDITS",
+      "operands": [
+        150,
+        0
+      ]
+    },
+    {
+      "offset": 612,
+      "size": 1,
+      "bytes": "ec",
+      "type": "opcode",
+      "annotation": "RENDER_TEXT",
+      "opcode": 252,
+      "opcode_name": "RENDER_TEXT"
+    },
+    {
+      "offset": 613,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 614,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 615,
+      "size": 81,
+      "bytes": "875d73a0705f67a0745863a05c63636158a0575ea066735c5ca05f5e64a0625d5f7264a0675d7372a076635857615c63719ca07558576158a05f7263a0755f5774575e65a05d737471576463a05e5d759e",
+      "type": "text",
+      "decoded": "You pay the leech in full and board your vehicles, which are waiting outside now."
+    },
+    {
+      "offset": 696,
+      "size": 1,
+      "bytes": "c0",
+      "type": "null"
+    },
+    {
+      "offset": 697,
+      "size": 3,
+      "bytes": "f4c8c0",
+      "type": "opcode",
+      "annotation": "SET_STATE_VALUE 18 00",
+      "opcode": 244,
+      "opcode_name": "SET_STATE_VALUE",
+      "operands": [
+        24,
+        0
+      ]
+    },
+    {
+      "offset": 700,
+      "size": 5,
+      "bytes": "e6c0baa740",
+      "type": "opcode",
+      "annotation": "SET_CURSOR_XY (2560,-32711)",
+      "opcode": 230,
+      "opcode_name": "SET_CURSOR_XY",
+      "operands": [
+        2560,
+        -32711
+      ]
+    },
+    {
+      "offset": 705,
+      "size": 1,
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
+    },
+    {
+      "offset": 706,
+      "size": 1,
+      "bytes": "e9",
+      "type": "opcode",
+      "annotation": "ADVANCE_INPUT",
+      "opcode": 251,
+      "opcode_name": "ADVANCE_INPUT"
+    },
+    {
+      "offset": 707,
       "size": 2,
       "bytes": "f39e",
       "type": "opcode",
@@ -713,7 +534,7 @@
       ]
     },
     {
-      "offset": 711,
+      "offset": 709,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -722,11 +543,11 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 712,
+      "offset": 710,
       "size": 4,
       "bytes": "f5a5cac6",
       "type": "opcode",
-      "annotation": "STATE_COND_CHECK idx=27 jump\u2192[061A]",
+      "annotation": "STATE_COND_CHECK idx=27 jump->[061A]",
       "opcode": 247,
       "opcode_name": "STATE_COND_CHECK",
       "operands": [
@@ -735,7 +556,7 @@
       ]
     },
     {
-      "offset": 716,
+      "offset": 714,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -744,181 +565,34 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 717,
-      "size": 12,
-      "bytes": "875d73a0585f7663a0755f5c",
+      "offset": 715,
+      "size": 172,
+      "bytes": "875d73a0585f7663a0755f5c596364a0575e745da05fa058736563a0a57b636158a0705f7259575e65a0655f725f65639ea0a091575e6163a0a57b63615871a05f7263a05e5d74a05f5c5c5d756364a0575ea0745863a091745f72705d72749ca05f5e675d5e63a075577458a05fa0a57b636158a075577158575e65a0745da0635e746372a0745863a091745f72705d7274a05b737174a0705f7259a0585771a0a57b636158a0586372639e",
       "type": "text",
-      "decoded": "kow xcvg Icl"
+      "decoded": "You have walked into a huge 'Mech parking garage.  Since 'Mechs are not allowed in the Starport, anyone with a 'Mech wishing to enter the Starport must park his 'Mech here."
     },
     {
-      "offset": 729,
+      "offset": 887,
       "size": 1,
-      "bytes": "59",
+      "bytes": "bb",
       "type": "control",
-      "annotation": "ctrl_6b"
+      "annotation": "cr"
     },
     {
-      "offset": 730,
-      "size": 16,
-      "bytes": "6364a0575e745da05fa058736563a0a5",
-      "type": "text",
-      "decoded": "gd into c xwyg '"
-    },
-    {
-      "offset": 746,
+      "offset": 888,
       "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 747,
-      "size": 7,
-      "bytes": "636158a0705f72",
-      "type": "text",
-      "decoded": "gex pcr"
-    },
-    {
-      "offset": 754,
-      "size": 1,
-      "bytes": "59",
+      "bytes": "bb",
       "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 755,
-      "size": 13,
-      "bytes": "575e65a0655f725f65639ea0a0",
-      "type": "text",
-      "decoded": "iny ycrcyg.  "
-    },
-    {
-      "offset": 768,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 769,
-      "size": 6,
-      "bytes": "575e6163a0a5",
-      "type": "text",
-      "decoded": "ineg '"
-    },
-    {
-      "offset": 775,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 776,
-      "size": 28,
-      "bytes": "63615871a05f7263a05e5d74a05f5c5c5d756364a0575ea0745863a0",
-      "type": "text",
-      "decoded": "gexu crg not clloIgd in txg "
-    },
-    {
-      "offset": 804,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 805,
-      "size": 24,
-      "bytes": "745f72705d72749ca05f5e675d5e63a075577458a05fa0a5",
-      "type": "text",
-      "decoded": "tcrport, cnKong Iitx c '"
-    },
-    {
-      "offset": 829,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 830,
-      "size": 25,
-      "bytes": "636158a075577158575e65a0745da0635e746372a0745863a0",
-      "type": "text",
-      "decoded": "gex Iiuxiny to gntgr txg "
-    },
-    {
-      "offset": 855,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 856,
-      "size": 16,
-      "bytes": "745f72705d7274a05b737174a0705f72",
-      "type": "text",
-      "decoded": "tcrport mwut pcr"
-    },
-    {
-      "offset": 872,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 873,
-      "size": 1,
-      "bytes": "a0",
-      "type": "control",
-      "annotation": "space"
-    },
-    {
-      "offset": 874,
-      "size": 5,
-      "bytes": "585771a0a5",
-      "type": "text",
-      "decoded": "xiu '"
-    },
-    {
-      "offset": 879,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 880,
-      "size": 9,
-      "bytes": "636158a0586372639e",
-      "type": "text",
-      "decoded": "gex xgrg."
+      "annotation": "cr"
     },
     {
       "offset": 889,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 890,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 891,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 892,
+      "offset": 890,
       "size": 2,
       "bytes": "f3cf",
       "type": "opcode",
@@ -930,11 +604,11 @@
       ]
     },
     {
-      "offset": 894,
+      "offset": 892,
       "size": 4,
       "bytes": "f5d0d9c1",
       "type": "opcode",
-      "annotation": "STATE_COND_CHECK idx=10 jump\u2192[03EB]",
+      "annotation": "STATE_COND_CHECK idx=10 jump->[03EB]",
       "opcode": 247,
       "opcode_name": "STATE_COND_CHECK",
       "operands": [
@@ -943,7 +617,7 @@
       ]
     },
     {
-      "offset": 898,
+      "offset": 896,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -952,41 +626,20 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 899,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 900,
-      "size": 84,
-      "bytes": "575e6163a0675d73a05f7263a05d5ea0665d5d749ca0675d73a0705f7171a07458725d736558a0745863a0655f725f6563a0745da0745863a072635f72a0636857749ca05f5e64a05d5ea0575e745da0745863a0",
+      "offset": 897,
+      "size": 94,
+      "bytes": "91575e6163a0675d73a05f7263a05d5ea0665d5d749ca0675d73a0705f7171a07458725d736558a0745863a0655f725f6563a0745da0745863a072635f72a0636857749ca05f5e64a05d5ea0575e745da0745863a091745f72705d72749e",
       "type": "text",
-      "decoded": "ineg Kow crg on foot, Kow pcuu txrowyx txg ycrcyg to txg rgcr gHit, cnd on into txg "
+      "decoded": "Since you are on foot, you pass through the garage to the rear exit, and on into the Starport."
     },
     {
-      "offset": 984,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 985,
-      "size": 8,
-      "bytes": "745f72705d72749e",
-      "type": "text",
-      "decoded": "tcrport."
-    },
-    {
-      "offset": 993,
+      "offset": 991,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 994,
+      "offset": 992,
       "size": 3,
       "bytes": "f4c8bf",
       "type": "opcode",
@@ -999,7 +652,7 @@
       ]
     },
     {
-      "offset": 997,
+      "offset": 995,
       "size": 5,
       "bytes": "e6d4bab340",
       "type": "opcode",
@@ -1012,7 +665,7 @@
       ]
     },
     {
-      "offset": 1002,
+      "offset": 1000,
       "size": 1,
       "bytes": "f2",
       "type": "opcode",
@@ -1021,7 +674,7 @@
       "opcode_name": "ROOM_DESCRIPTION"
     },
     {
-      "offset": 1003,
+      "offset": 1001,
       "size": 1,
       "bytes": "e9",
       "type": "opcode",
@@ -1030,7 +683,7 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 1004,
+      "offset": 1002,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -1039,7 +692,7 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 1005,
+      "offset": 1003,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -1048,73 +701,24 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1006,
-      "size": 1,
-      "bytes": "94",
-      "type": "transparent",
-      "annotation": "byte_54"
-    },
-    {
-      "offset": 1007,
-      "size": 6,
-      "bytes": "5863a0705f72",
+      "offset": 1004,
+      "size": 145,
+      "bytes": "945863a0705f7259575e65a0655f725f6563a05b5f5e5f656372a05f7070725d5f61586371a0675d73a05f5e64a05f715971a0675d73a05766a0675d73a0755f5e74a0745da05c635f7663a0675d7372a076635857615c6371a058637263a0575ea0585771a066575e63a0665f61575c577467a07558575c63a0675d73a0635e746372a0745863a091745f72705d72749e",
       "type": "text",
-      "decoded": "xg pcr"
+      "decoded": "The parking garage manager approaches you and asks you if you want to leave your vehicles here in his fine facility while you enter the Starport."
     },
     {
-      "offset": 1013,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 1014,
-      "size": 40,
-      "bytes": "575e65a0655f725f6563a05b5f5e5f656372a05f7070725d5f61586371a0675d73a05f5e64a05f71",
-      "type": "text",
-      "decoded": "iny ycrcyg mcncygr cpprocexgu Kow cnd cu"
-    },
-    {
-      "offset": 1054,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 1055,
-      "size": 87,
-      "bytes": "71a0675d73a05766a0675d73a0755f5e74a0745da05c635f7663a0675d7372a076635857615c6371a058637263a0575ea0585771a066575e63a0665f61575c577467a07558575c63a0675d73a0635e746372a0745863a0",
-      "type": "text",
-      "decoded": "u Kow if Kow Icnt to lgcvg Kowr vgxielgu xgrg in xiu fing fceilitK Ixilg Kow gntgr txg "
-    },
-    {
-      "offset": 1142,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 1143,
-      "size": 8,
-      "bytes": "745f72705d72749e",
-      "type": "text",
-      "decoded": "tcrport."
-    },
-    {
-      "offset": 1151,
+      "offset": 1149,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 1152,
+      "offset": 1150,
       "size": 3,
       "bytes": "f633c4",
       "type": "opcode",
-      "annotation": "CHECK_CONDITION \u2192 [04B5]",
+      "annotation": "CHECK_CONDITION -> [04B5]",
       "opcode": 246,
       "opcode_name": "CHECK_CONDITION",
       "operands": [
@@ -1122,7 +726,7 @@
       ]
     },
     {
-      "offset": 1155,
+      "offset": 1153,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -1131,34 +735,34 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
+      "offset": 1154,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
+      "offset": 1155,
+      "size": 1,
+      "bytes": "bb",
+      "type": "control",
+      "annotation": "cr"
+    },
+    {
       "offset": 1156,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 1157,
-      "size": 1,
-      "bytes": "bb",
-      "type": "control",
-      "annotation": "cr"
-    },
-    {
-      "offset": 1158,
       "size": 45,
       "bytes": "875d73a0705d5c5774635c67a074635c5ca058575ba05e5da05f5e64a063685774a0745863a0655f725f65639e",
       "type": "text",
-      "decoded": "kow politglK tgll xim no cnd gHit txg ycrcyg."
+      "decoded": "You politely tell him no and exit the garage."
     },
     {
-      "offset": 1203,
+      "offset": 1201,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 1204,
+      "offset": 1202,
       "size": 1,
       "bytes": "f2",
       "type": "opcode",
@@ -1167,7 +771,7 @@
       "opcode_name": "ROOM_DESCRIPTION"
     },
     {
-      "offset": 1205,
+      "offset": 1203,
       "size": 1,
       "bytes": "e9",
       "type": "opcode",
@@ -1176,7 +780,7 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 1206,
+      "offset": 1204,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -1185,7 +789,7 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 1207,
+      "offset": 1205,
       "size": 1,
       "bytes": "eb",
       "type": "opcode",
@@ -1194,7 +798,7 @@
       "opcode_name": "SET_FONT2"
     },
     {
-      "offset": 1208,
+      "offset": 1206,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -1203,62 +807,20 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1209,
-      "size": 16,
-      "bytes": "875d73a06573576463a0675d7372a0a5",
+      "offset": 1207,
+      "size": 165,
+      "bytes": "875d73a06573576463a0675d7372a0a57b63615871a0575e745da0745863a0655f725f6563a05f5e64a0745f5963a0745863a07263616357707471a05d666663726364a0675d739ea0a0875d73a05f7263a0745d5c64a074585f74a0675d73a075575c5ca06263a06368706361746364a0745da0705f67a0665d72a074585771a071637276576163a07558635ea0675d73a05c635f7663a0745863a091745f72705d72749e",
       "type": "text",
-      "decoded": "kow ywidg Kowr '"
+      "decoded": "You guide your 'Mechs into the garage and take the receipts offered you.  You are told that you will be expected to pay for this service when you leave the Starport."
     },
     {
-      "offset": 1225,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 1226,
-      "size": 27,
-      "bytes": "63615871a0575e745da0745863a0655f725f6563a05f5e64a0745f",
-      "type": "text",
-      "decoded": "gexu into txg ycrcyg cnd tc"
-    },
-    {
-      "offset": 1253,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 1254,
-      "size": 111,
-      "bytes": "63a0745863a07263616357707471a05d666663726364a0675d739ea0a0875d73a05f7263a0745d5c64a074585f74a0675d73a075575c5ca06263a06368706361746364a0745da0705f67a0665d72a074585771a071637276576163a07558635ea0675d73a05c635f7663a0745863a0",
-      "type": "text",
-      "decoded": "g txg rgegiptu offgrgd Kow.  kow crg told txct Kow Iill bg gHpgetgd to pcK for txiu ugrvieg Ixgn Kow lgcvg txg "
-    },
-    {
-      "offset": 1365,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 1366,
-      "size": 8,
-      "bytes": "745f72705d72749e",
-      "type": "text",
-      "decoded": "tcrport."
-    },
-    {
-      "offset": 1374,
+      "offset": 1372,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 1375,
+      "offset": 1373,
       "size": 2,
       "bytes": "f3cc",
       "type": "opcode",
@@ -1270,11 +832,11 @@
       ]
     },
     {
-      "offset": 1377,
+      "offset": 1375,
       "size": 3,
       "bytes": "e8e0c1",
       "type": "opcode",
-      "annotation": "JUMP_FORWARD \u2192 [03E0]",
+      "annotation": "JUMP_FORWARD -> [03E0]",
       "opcode": 248,
       "opcode_name": "JUMP_FORWARD",
       "operands": [
@@ -1282,7 +844,7 @@
       ]
     },
     {
-      "offset": 1380,
+      "offset": 1378,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -1291,79 +853,30 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1381,
-      "size": 1,
-      "bytes": "94",
-      "type": "transparent",
-      "annotation": "byte_54"
-    },
-    {
-      "offset": 1382,
-      "size": 94,
-      "bytes": "586367a07174575c5ca0585f76635ea574a0665d72655d7474635ea05f625d7374a0675d7372a0725f5b705f6563a05d66a0715c5f736558746372a05f5e64a06463717472736174575d5ea07558635ea0675d73a071745d5c63a05fa0a5",
+      "offset": 1379,
+      "size": 179,
+      "bytes": "94586367a07174575c5ca0585f76635ea574a0665d72655d7474635ea05f625d7374a0675d7372a0725f5b705f6563a05d66a0715c5f736558746372a05f5e64a06463717472736174575d5ea07558635ea0675d73a071745d5c63a05fa0a57b636158a066725d5ba058637263a0635f725c5763729ea0a07774a0755d735c64a05e5d74a06263a075577163a0745da07263635e746372a0745863a091745f72705d7274a0735e74575ca074586367a0645d9e",
       "type": "text",
-      "decoded": "xgK utill xcvgn't foryottgn cbowt Kowr rcmpcyg of ulcwyxtgr cnd dgutrwetion Ixgn Kow utolg c '"
+      "decoded": "They still haven't forgotten about your rampage of slaughter and destruction when you stole a 'Mech from here earlier.  It would not be wise to reenter the Starport until they do."
     },
     {
-      "offset": 1476,
+      "offset": 1558,
       "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
+      "bytes": "c0",
+      "type": "null"
     },
     {
-      "offset": 1477,
-      "size": 24,
-      "bytes": "636158a066725d5ba058637263a0635f725c5763729ea0a0",
-      "type": "text",
-      "decoded": "gex from xgrg gcrligr.  "
-    },
-    {
-      "offset": 1501,
+      "offset": 1559,
       "size": 1,
-      "bytes": "77",
-      "type": "transparent",
-      "annotation": "byte_49"
-    },
-    {
-      "offset": 1502,
-      "size": 35,
-      "bytes": "74a0755d735c64a05e5d74a06263a075577163a0745da07263635e746372a0745863a0",
-      "type": "text",
-      "decoded": "t Iowld not bg Iiug to rggntgr txg "
-    },
-    {
-      "offset": 1537,
-      "size": 1,
-      "bytes": "91",
-      "type": "transparent",
-      "annotation": "byte_53"
-    },
-    {
-      "offset": 1538,
-      "size": 22,
-      "bytes": "745f72705d7274a0735e74575ca074586367a0645d9e",
-      "type": "text",
-      "decoded": "tcrport wntil txgK do."
+      "bytes": "f2",
+      "type": "opcode",
+      "annotation": "ROOM_DESCRIPTION",
+      "opcode": 242,
+      "opcode_name": "ROOM_DESCRIPTION"
     },
     {
       "offset": 1560,
       "size": 1,
-      "bytes": "c0",
-      "type": "null"
-    },
-    {
-      "offset": 1561,
-      "size": 1,
-      "bytes": "f2",
-      "type": "opcode",
-      "annotation": "ROOM_DESCRIPTION",
-      "opcode": 242,
-      "opcode_name": "ROOM_DESCRIPTION"
-    },
-    {
-      "offset": 1562,
-      "size": 1,
       "bytes": "e9",
       "type": "opcode",
       "annotation": "ADVANCE_INPUT",
@@ -1371,7 +884,7 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 1563,
+      "offset": 1561,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -1380,7 +893,7 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 1564,
+      "offset": 1562,
       "size": 1,
       "bytes": "ec",
       "type": "opcode",
@@ -1389,97 +902,20 @@
       "opcode_name": "RENDER_TEXT"
     },
     {
-      "offset": 1565,
-      "size": 1,
-      "bytes": "94",
-      "type": "transparent",
-      "annotation": "byte_54"
-    },
-    {
-      "offset": 1566,
-      "size": 21,
-      "bytes": "5863a05b5f5e5f656372a05d66a0745863a0705f72",
+      "offset": 1563,
+      "size": 115,
+      "bytes": "945863a05b5f5e5f656372a05d66a0745863a0705f7259575e65a0655f725f65639ca0625f61596364a06267a074755da05b737161735c5f72a074587365719ca074635c5c71a0675d73a074585f74a074586367a0645d5ea574a0705f7259a079737257745fa0a57b63615871a0586372639e",
       "type": "text",
-      "decoded": "xg mcncygr of txg pcr"
+      "decoded": "The manager of the parking garage, backed by two muscular thugs, tells you that they don't park Kurita 'Mechs here."
     },
     {
-      "offset": 1587,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 1588,
-      "size": 15,
-      "bytes": "575e65a0655f725f65639ca0625f61",
-      "type": "text",
-      "decoded": "iny ycrcyg, bce"
-    },
-    {
-      "offset": 1603,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 1604,
-      "size": 55,
-      "bytes": "6364a06267a074755da05b737161735c5f72a074587365719ca074635c5c71a0675d73a074585f74a074586367a0645d5ea574a0705f72",
-      "type": "text",
-      "decoded": "gd bK tIo mwuewlcr txwyu, tgllu Kow txct txgK don't pcr"
-    },
-    {
-      "offset": 1659,
-      "size": 1,
-      "bytes": "59",
-      "type": "control",
-      "annotation": "ctrl_6b"
-    },
-    {
-      "offset": 1660,
-      "size": 1,
-      "bytes": "a0",
-      "type": "control",
-      "annotation": "space"
-    },
-    {
-      "offset": 1661,
-      "size": 1,
-      "bytes": "79",
-      "type": "transparent",
-      "annotation": "byte_4b"
-    },
-    {
-      "offset": 1662,
-      "size": 7,
-      "bytes": "737257745fa0a5",
-      "type": "text",
-      "decoded": "writc '"
-    },
-    {
-      "offset": 1669,
-      "size": 1,
-      "bytes": "7b",
-      "type": "transparent",
-      "annotation": "byte_4d"
-    },
-    {
-      "offset": 1670,
-      "size": 10,
-      "bytes": "63615871a0586372639e",
-      "type": "text",
-      "decoded": "gexu xgrg."
-    },
-    {
-      "offset": 1680,
+      "offset": 1678,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 1681,
+      "offset": 1679,
       "size": 1,
       "bytes": "f2",
       "type": "opcode",
@@ -1488,7 +924,7 @@
       "opcode_name": "ROOM_DESCRIPTION"
     },
     {
-      "offset": 1682,
+      "offset": 1680,
       "size": 1,
       "bytes": "e9",
       "type": "opcode",
@@ -1497,7 +933,7 @@
       "opcode_name": "ADVANCE_INPUT"
     },
     {
-      "offset": 1683,
+      "offset": 1681,
       "size": 1,
       "bytes": "ed",
       "type": "opcode",
@@ -1506,13 +942,13 @@
       "opcode_name": "EXIT"
     },
     {
-      "offset": 1684,
+      "offset": 1682,
       "size": 1,
       "bytes": "c0",
       "type": "null"
     },
     {
-      "offset": 1685,
+      "offset": 1683,
       "size": 1,
       "bytes": "c0",
       "type": "null"

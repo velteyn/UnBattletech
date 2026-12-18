@@ -1,30 +1,41 @@
 #!/usr/bin/env python3
 """
-BLD opcode coverage — CORRECT enumerator.
+BLD opcode coverage -- exact container/decrypt domain enumerator.
 
-Supersedes the opcode/trace part of `decode_bld_interp.py`, which reads the file from
-offset 8 WITHOUT decrypting. The original game decrypts the whole `.BLD` buffer in place
-from offset 0xA0 at load time (Reko `fn0FDC_1D94`: loop `i < 0x2328`,
-`add al,0x29 ; xor al,0xE9`), and the interpreter base is 0xA0. So the authoritative
-bytecode view is:  decrypt(file[0xA0:])  then walk.
+Container (verified 2026-12-18):
+  raw[0:2]       = little-endian payload length (== filesize - 2 for all 26)
+  raw[2:2+plen]  = encrypted payload; fn1F3D_063B copies it to 3092:00A0
+  fn0FDC_1D30 decrypts the first min(plen, 0x2328) payload bytes in place:
+      b = ((b + 0x29) & 0xFF) ^ 0xE9
+  fn0FDC_01C0 starts bytecode IP=0 at payload byte 0 (= raw file offset 2).
 
-Opcode operand sizes come from `docs/formats/bld-bytecode.md` (EB/EC corrected to a 2-byte
-WORD jump target — verified against Reko + r2 machine code).
+The authoritative bytecode view is therefore:
+    decrypt(raw[2:2+min(plen,0x2328)])  then walk from payload offset 0.
 
-This is a *linear* walk: it does not follow jumps / conditional skips, so it counts every
-opcode slot present in the stream (a superset of what a given playthrough executes).
-Report is by opcode, with the files it appears in.
+Decrypted bytes:
+  < 0x80   literal ASCII text / control bytes (no substitution after decrypt)
+  0x80-E3  structural markers (no-ops; includes narrative mode markers)
+  E4-FF    opcodes (operand sizes below, verified against Reko + r2)
+
+F3/F9 are followed by inline absolute-word target tables.  A linear walk cannot
+know the runtime menu/state count, so this tool consumes words while the LE
+word value is inside the payload (same scan-ahead heuristic as the JSON
+converter); this also keeps table data from being counted as opcodes/text.
+
+This is a *linear* walk: it does not follow jumps / conditional skips, so it
+counts every opcode slot present in the stream (a superset of what a given
+playthrough executes). Report is by opcode, with the files it appears in.
 """
 import glob
 import os
 import sys
 import collections
 
-# operand bytes following the opcode (0xE4-0xFF)
+# operand bytes following the opcode (0xE4-0xFF), excluding opcode
 OPLEN = {
     0xE4: 1, 0xE5: 2, 0xE6: 4, 0xE7: 4, 0xE8: 3, 0xE9: 1, 0xEA: 2, 0xEB: 2, 0xEC: 2,
-    0xED: 2, 0xEE: 2, 0xEF: 2, 0xF0: 2, 0xF1: 2, 0xF2: 0, 0xF3: 1, 0xF4: 2, 0xF5: 1,
-    0xF6: 2, 0xF7: 3, 0xF8: 2, 0xF9: 1, 0xFA: 1, 0xFB: 0, 0xFC: -1, 0xFD: 0, 0xFE: 1,
+    0xED: 4, 0xEE: 2, 0xEF: 4, 0xF0: 2, 0xF1: 2, 0xF2: 0, 0xF3: 1, 0xF4: 2, 0xF5: 1,
+    0xF6: 2, 0xF7: 3, 0xF8: 2, 0xF9: 1, 0xFA: 1, 0xFB: 0, 0xFC: 0, 0xFD: 0, 0xFE: 1,
     0xFF: 0,
 }
 NAMES = {
@@ -39,43 +50,47 @@ NAMES = {
     0xFE: "SET_FONT", 0xFF: "STOP_INTERPRETER",
 }
 
-# bytes 0x80-0xE3 that are *text* (uppercase cipher / space); everything else there is structural
-TEXTISH_EXTRA = {0x9B, 0x9C, 0x9E, 0x9F, 0xA5, 0xC0, 0xBA, 0xBB}
+DECRYPT_ADD = 0x29
+DECRYPT_XOR = 0xE9
+DECRYPT_LEN = 0x2328
+PAYLOAD_OFFSET = 2
 
 
-def decrypt_buffer(data: bytearray) -> bytearray:
-    out = bytearray(data)
-    for i in range(0xA0, len(out)):
-        out[i] = ((out[i] + 0x29) & 0xFF) ^ 0xE9
-    return out
+def decrypt_payload(raw: bytes) -> bytes:
+    """Return decrypted payload bytecode view (offset 0 == raw offset 2)."""
+    plen = raw[0] | (raw[1] << 8)
+    payload = bytearray(raw[PAYLOAD_OFFSET:PAYLOAD_OFFSET + plen])
+    for i in range(min(len(payload), DECRYPT_LEN)):
+        payload[i] = ((payload[i] + DECRYPT_ADD) & 0xFF) ^ DECRYPT_XOR
+    return bytes(payload)
 
 
 def walk(path):
-    data = decrypt_buffer(bytearray(open(path, "rb").read()))
-    buf = data[0xA0:]
+    buf = decrypt_payload(open(path, "rb").read())
     ip = 0
     counts = collections.Counter()
     text = []
     while ip < len(buf):
         b = buf[ip]
-        if b < 0x80:                      # decrypted ASCII text
-            text.append(chr(b) if 32 <= b < 127 else " ")
+        if b < 0x80:                      # literal ASCII text / control byte
+            if 0x20 <= b <= 0x7E:
+                text.append(chr(b))
+            elif b in (0x0D, 0x0A):
+                text.append("\n")
             ip += 1
             continue
         if b >= 0xE4:                     # opcode
             counts[b] += 1
-            length = OPLEN[b]
-            if length < 0:               # 0xFC RENDER_TEXT: consume a cipher/text run
-                ip += 1
-                while ip < len(buf) and (
-                    buf[ip] < 0x80 or buf[ip] == 0xA0 or 0x80 < buf[ip] <= 0x96
-                    or buf[ip] in TEXTISH_EXTRA
-                ):
-                    if 32 <= buf[ip] < 127:
-                        text.append(chr(buf[ip]))
-                    ip += 1
+            ip += 1
+            if b in (0xF3, 0xF9):         # operand + inline absolute-word table
+                ip += 1                   # one-byte state/menu operand
+                while ip + 1 < len(buf):
+                    word = buf[ip] | (buf[ip + 1] << 8)
+                    if word >= len(buf):
+                        break
+                    ip += 2
                 continue
-            ip += 1 + length
+            ip += OPLEN[b]
             continue
         ip += 1                            # structural marker (0x80-0xE3)
     return counts, "".join(text)

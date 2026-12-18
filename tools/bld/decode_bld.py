@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """
-Decode ALL .BLD files using the empirically-derived substitution cipher.
-Outputs interleaved binary/text analysis for each file with opcode classification.
+LEGACY / STALE -- DO NOT USE FOR GENERATION OR BYTECODE CLAIMS.
+
+This older analyzer walks RAW encrypted .BLD bytes as if they were text/opcodes
+and treats raw[0:8] as a plaintext header.  Verified 2026-12-18: raw[0:2] is a
+LE u16 payload length, raw[2:] is encrypted payload, decryption applies from
+payload offset 0 (raw offset 2), and raw[6:8] is ciphertext (00 FC/00 F7 after
+decrypt), not a content-type field.  Its output is retained only for history.
+Use bld_json_converter.py, opcode_coverage.py and extract_story.py instead.
 """
 import os
 import sys
@@ -120,6 +126,9 @@ def analyze_bld(data, filename):
     lines.append(f"FILE: {filename}  ({len(data)} bytes)")
     lines.append(f"{'='*70}")
 
+    # LEGACY STALE: the old tool called raw[0:8] a plaintext header.  Verified
+    # 2026-12-18: raw[0:2] is LE payload length and raw[2:8] is ciphertext; the
+    # labels below (type/paragraphs/signature/content type) are not real.
     # Header analysis
     if len(data) >= 8:
         h = [f'{b:02x}' for b in data[:8]]

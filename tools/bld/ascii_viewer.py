@@ -252,41 +252,38 @@ def parse_mtp(path, map_id):
             "npc_pos": npc_p, "bld_names": bld_names, "bld_pos": bld_p}
 
 # ═══════════════════════════════════════════════════════════════
-# BLD Cipher & Text Decoder
+# BLD text decoder (container: LE u16 payload length + encrypted payload)
 # ═══════════════════════════════════════════════════════════════
-CIPHER = {
-    0x57:'i',0x58:'h',0x59:'k',0x5A:'j',0x5B:'m',0x5C:'l',
-    0x5D:'o',0x5E:'n',0x5F:'a',0x60:'q',0x61:'c',0x62:'b',
-    0x63:'e',0x64:'d',0x65:'g',0x66:'f',0x67:'y',0x68:'x',
-    0x69:'i',0x6A:'z',0x6C:'l',0x6D:'m',0x6E:'n',0x6F:'o',
-    0x70:'p',0x71:'s',0x72:'r',0x73:'u',0x74:'t',0x75:'w',
-    0x76:'v',0x77:'I',0x78:'H',0x79:'K',0x7A:'J',0x7B:'M',
-    0x7C:'L',0x7D:'O',0x7E:'N',0x7F:'A',
-    0x81:'C',0x82:'B',0x83:'E',0x84:'D',0x85:'G',0x86:'F',
-    0x87:'Y',0x90:'P',0x91:'S',0x92:'R',0x93:'U',0x94:'T',
-    0x95:'W',0x96:'V',
-}
+def decrypt_bld_payload(data):
+    if len(data) < 2:
+        return b''
+    plen = data[0] | (data[1] << 8)
+    payload = bytearray(data[2:2 + plen])
+    for i in range(min(len(payload), 0x2328)):
+        payload[i] = ((payload[i] + 0x29) & 0xFF) ^ 0xE9
+    return bytes(payload)
 
 def decode_bld(data):
-    r = []
-    for b in data:
-        if b == 0: break
-        if b == 0xA0: r.append(' ')
-        elif 0x20 <= b <= 0x7E: r.append(chr(b))
-        elif b in CIPHER: r.append(CIPHER[b])
-    return ''.join(r)
+    # Legacy helper: now expects a decrypted payload and returns literal ASCII.
+    return ''.join(chr(b) if 0x20 <= b <= 0x7E else (' ' if b == 0 else '') for b in data)
 
 def load_bld_text(path):
     try:
         with open(path, "rb") as f: data = f.read()
     except FileNotFoundError: return None
-    ts = []
-    for start in range(0, min(len(data), 0x2000), 0x10):
-        t = decode_bld(data[start:start+64]).strip()
-        if len(t) > 15:
-            ts.append(t)
-        if len(ts) >= 10: break
-    return ts
+    payload = decrypt_bld_payload(data)
+    runs = []
+    cur = []
+    for b in payload + b'\x00':
+        if 0x20 <= b <= 0x7E:
+            cur.append(chr(b))
+        else:
+            if len(cur) >= 15:
+                runs.append(''.join(cur).strip())
+            cur = []
+        if len(runs) >= 10:
+            break
+    return [r for r in runs if len(r) > 15] or None
 
 # ═══════════════════════════════════════════════════════════════
 # Terminal State
