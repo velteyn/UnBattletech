@@ -326,7 +326,10 @@ int main(int argc, char **argv) {
     load_base(&b, rngv);
     printf("BASE rng=%02x%02x%02x credits=%u\n",
            rngv[0], rngv[1], rngv[2], (unsigned)b.credits);
-    for (i = 0; i < 24; i++)
+    for (i = 0; i < 12; i++)
+        if (b.units[i].alive) battle_ai_plan_unit(&b, i);
+    b.flag_374c = 0; /* 183B:082F before enemy planner */
+    for (i = 12; i < 24; i++)
         if (b.units[i].alive) battle_ai_plan_unit(&b, i);
     check_state("plan", &b, rngv, 1);
     for (r = 0; r < 4; r++) {
@@ -339,10 +342,19 @@ int main(int argc, char **argv) {
             printf("ROUND %d shots=%d kills=%d post_rng=%02x%02x%02x\n",
                    r + 1, shots, b.kills, rngv[0], rngv[1], rngv[2]);
         }
+        /* EXECRET checkpoint is before the outer 183B:0EC2 rout draw. */
         snprintf(tag, sizeof tag, "r%d_post", r + 1);
         check_state(tag, &b, rngv, 0);
+        {
+            int ended = battle_post_round_rout(&b, rngv);
+            printf("ROUT %d ended=%d flag_374c=%02x rng=%02x%02x%02x\n",
+                   r + 1, ended, b.flag_374c, rngv[0], rngv[1], rngv[2]);
+        }
         if (r < 3) {
-            for (i = 0; i < 24; i++)
+            for (i = 0; i < 12; i++)
+                if (b.units[i].alive) battle_ai_plan_unit(&b, i);
+            b.flag_374c = 0; /* 183B:082F before enemy planner */
+            for (i = 12; i < 24; i++)
                 if (b.units[i].alive) battle_ai_plan_unit(&b, i);
         } else {
             check_state("wrap_pre", &b, rngv, 0);

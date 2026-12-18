@@ -130,11 +130,15 @@ typedef struct {
                             * 1465:113F on accepted non-zero steps; feeds
                             * 0FAE:0C63 jump>3 replacement and 2D1A
                             * target-move TN) */
-    u8 heat_vis;           /* [0x32AE] per-slot byte: TN >>3 (mech) / >>1
-                            * (non-mech), tail gate, -4 relief (alias of
-                            * 0x55AA/0x5662 OPEN; staged) */
-    u8 heat_range;         /* [0x3750] per-slot byte: tail 0x10..0x3F,
-                            * -4 relief < 0x10 (alias OPEN; staged) */
+    u8 heat_vis;           /* LEGACY NAME (not heat): [0x32AE] per-slot
+                            * render-derived terrain/cover modifier written by
+                            * 0800:0E4B (0/2/4 infantry, 0/8/0x10 mech):
+                            * TN >>3 (mech) / >>1 (non-mech), tail gate,
+                            * -4 relief (aliases OPEN; staged/fixture-loaded) */
+    u8 heat_range;         /* LEGACY NAME (not heat): [0x3750] per-slot raw
+                            * map tile-property byte map[0x7AD+cell] written
+                            * by 0800:0E4B: tail 0x10..0x3F, relief <0x10,
+                            * stale-retained for dead/offscreen slots */
     u8 story_byte;         /* TN story bit ([0xC79B] nonzero -> +2) */
     u8 link;               /* hitloc link byte (defender-staged; source open) */
     u8 link_base;          /* link table base ([BP-96]; corpus: 0x11) */
@@ -436,6 +440,16 @@ int battle_run_round_exec(BattleState *b, u8 rng[3],
                             const CombatWeapon *weapons);
 int battle_run_round_manual(BattleState *b, u8 rng[3],
                             const CombatWeapon *weapons);
+
+/* Outer combat-loop remainder-rout check after 1AE8:000C returns
+ * (183B:0CDB..0ED2, field battle [bp+6]==0). Scans active enemy slots
+ * 12..23: no enemy -> return 0; [374C]==0 -> return 0; any enemy mech
+ * 12..15 active -> clear [374C]=0 (0DDB) and return 0; otherwise consume
+ * exactly one 19FC draw, store [374C] = draw&1, and return 1 if odd
+ * ("The enemy humans have fled!" -> battle ends to wrap-up), else 0.
+ * Call between battle_run_round_exec and the next AI plan/wrap-up; not
+ * inside the 1AE8 executor core. */
+int battle_post_round_rout(BattleState *b, u8 rng[3]);
 
 /* 1631:10A2 weapon-stage picker: scan crit_slots (story +0x33..+0x55) for
  * raw&0x7F in 0x10..0x20, count matches; on match==stage return (raw-1)

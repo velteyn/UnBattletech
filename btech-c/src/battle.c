@@ -36,8 +36,10 @@
  * 12-stage scan over target_table (0x3800); open micro-items are the
  * 0x3800 producer/AI, first-pass movement unit loop, tile loop and BP-120 counter
  * (see WIP). Tail
- * gate now derives from target heat_vis/heat_range ([0x32AE]/[0x3750]);
- * tn_scratch derives from target heat_vis (>>3 mech / >>1 non-mech).
+ * gate now derives from target [0x32AE]/[0x3750] (legacy C names
+ * heat_vis/heat_range; 32AE is the 0800:0E4B render-derived terrain/cover
+ * modifier, 3750 the raw map tile property — not heat state);
+ * tn_scratch derives from target 32AE (>>3 mech / >>1 non-mech).
  * Live scratch values remain optional confirmation (corpus keeps a
  * +1x2D6 ambiguity on miss rounds until then). Crit/structure handler
  * (0FAE:11AB) models the 2D6 budget, overkill 0x80 crit-band marking,
@@ -1596,6 +1598,10 @@ static void battle_ai_plan_all_ex(BattleState *b, const CombatWeapon *weapons)
     int i;
     if (!b)
         return;
+    /* 183B:082F clears [GAME:374C] before enemy planning (1631:06FA sets it
+     * for enemy infantry in the ±6 vs-mech branch); party slots <0x10
+     * never set it, so clearing before the sweep is equivalent. */
+    b->flag_374c = 0;
     for (i = 0; i < BATTLE_UNITS; i++)
         battle_ai_plan_unit_ex(b, i, weapons);
 }
@@ -2928,6 +2934,11 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                 battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
                                       (u8)band, b->units[t].round_count);
                 battle_sync_link45b6(b, i, t);
+                /* 1AE8:1E28-1E34: after presentation (gated on
+                 * [3858:2E3A]!=0; live capture had combat graphics enabled)
+                 * clear the actor's 396C direction byte to 0xFF. Target
+                 * 396C and 3920/facing are untouched. */
+                b->weapon_map[i] = 0xFF;
                 shots++;
                 b->target_table[i][st] = (u8)(cell | 0x80);
                 break; /* one action per unit per pass */
@@ -2981,6 +2992,54 @@ int battle_run_round_manual(BattleState *b, u8 rng[3],
             battle_build_path(b, i);
     }
     return battle_run_round_exec_core(b, rng, weapons);
+}
+
+/* 183B:0CDB..0ED2 remainder-rout check after 1AE8:000C returns (field
+ * battle arg [bp+6]==0; arena/other callers skip). Returns 1 when the
+ * enemy rout draw is odd ("The enemy humans have fled!") and the battle
+ * ends to wrap-up, 0 to continue to the next planning/round.
+ *
+ * Exact path decoded 2026-12-18 (file offsets: 0x1451D 0D6D flag check,
+ * 0x1453C 0D85 mech scan, 0x1457? 0DB7-0EA0 straggler branch,
+ * 0x14672 0EC2 RNG call):
+ *   - no active enemy slots 12..23 -> no draw, return 0;
+ *   - [374C]==0 -> jump 0EF6, no draw;
+ *   - enemy mech 12..15 active -> 0DDB clears [374C]=0, no 0EC2 draw
+ *     (straggler-rout 0DB7-0EA0 presentation remains unmodeled);
+ *   - otherwise one 19FC draw: [374C] = draw_byte & 1 (word store in
+ *     original); 1 -> return 1, 0 -> continue.
+ */
+int battle_post_round_rout(BattleState *b, u8 rng[3])
+{
+    int any_enemy = 0;
+    int any_enemy_mech = 0;
+    int s;
+    if (!b || !rng)
+        return 0;
+    for (s = 12; s < BATTLE_UNITS; s++) {
+        if (b->units[s].alive && !b->units[s].fled) {
+            any_enemy = 1;
+            if (s < 16)
+                any_enemy_mech = 1;
+        }
+    }
+    if (!any_enemy)
+        return 0;
+    if (b->flag_374c == 0)
+        return 0;
+    if (any_enemy_mech) {
+        /* 183B:0DDB: saving cursor precedes the flag clear; cursor itself
+         * is not changed by this check in C. */
+        b->flag_374c = 0;
+        return 0;
+    }
+    {
+        u8 v = combat_rng_next(rng);
+        b->flag_374c = (u8)(v & 1u);
+        if (b->flag_374c != 0)
+            return 1;
+    }
+    return 0;
 }
 
 /* --- HARNESS below: in-code self-test vectors (not ported behavior) --- */
@@ -6235,6 +6294,68 @@ static int battle_selftest_v29_193b_edges(void)
     return 0;
 }
 
+static int battle_selftest_v31_post_round_rout(void)
+{
+    BattleState b;
+    u8 rng[3], exp[3], seed_even[3], seed_odd[3], v;
+    int i, have_even = 0, have_odd = 0;
+    /* 1) Enemy mech alive: 183B:0DDB clears [374C]=0, no draw. */
+    battle_init(&b);
+    b.units[0].alive = 1; b.units[0].side = SIDE_PARTY;
+    b.units[12].alive = 1; b.units[12].side = SIDE_ENEMY;
+    b.units[16].alive = 1; b.units[16].side = SIDE_ENEMY;
+    b.flag_374c = 1;
+    rng[0] = 0x04; rng[1] = 0x03; rng[2] = 0x02;
+    if (battle_post_round_rout(&b, rng) != 0 || b.flag_374c != 0 ||
+        rng[0] != 0x04 || rng[1] != 0x03 || rng[2] != 0x02)
+        return bbad("v31 enemy-mech clear/no draw");
+    /* 2) Flag zero: no draw, flag remains zero. */
+    b.units[12].alive = 0;
+    b.flag_374c = 0;
+    if (battle_post_round_rout(&b, rng) != 0 || b.flag_374c != 0 ||
+        rng[0] != 0x04 || rng[1] != 0x03 || rng[2] != 0x02)
+        return bbad("v31 flag zero no draw");
+    /* 3) No active enemies: no draw, flag untouched. */
+    b.units[16].alive = 0;
+    b.flag_374c = 1;
+    if (battle_post_round_rout(&b, rng) != 0 || b.flag_374c != 1 ||
+        rng[0] != 0x04 || rng[1] != 0x03 || rng[2] != 0x02)
+        return bbad("v31 no enemy no draw");
+    /* 4) Infantry-only enemy, flag set: exactly one draw; result/flag/rng
+     * match combat_rng_next & 1 for both parity outcomes. */
+    b.units[16].alive = 1;
+    for (i = 0; i < 256 && !(have_even && have_odd); i++) {
+        u8 initial[3];
+        initial[0] = (u8)i; initial[1] = 0x03; initial[2] = 0x02;
+        memcpy(exp, initial, 3);
+        v = combat_rng_next(exp);
+        if ((v & 1u) == 0 && !have_even) {
+            memcpy(seed_even, initial, 3);
+            have_even = 1;
+        } else if ((v & 1u) != 0 && !have_odd) {
+            memcpy(seed_odd, initial, 3);
+            have_odd = 1;
+        }
+    }
+    if (!have_even || !have_odd)
+        return bbad("v31 parity seed search");
+    memcpy(rng, seed_even, 3);
+    b.flag_374c = 1;
+    memcpy(exp, rng, 3);
+    v = combat_rng_next(exp);
+    if ((v & 1u) != 0 || battle_post_round_rout(&b, rng) != 0 ||
+        b.flag_374c != 0 || memcmp(rng, exp, 3) != 0)
+        return bbad("v31 infantry even draw");
+    memcpy(rng, seed_odd, 3);
+    b.flag_374c = 1;
+    memcpy(exp, rng, 3);
+    v = combat_rng_next(exp);
+    if ((v & 1u) == 0 || battle_post_round_rout(&b, rng) != 1 ||
+        b.flag_374c != 1 || memcmp(rng, exp, 3) != 0)
+        return bbad("v31 infantry odd draw/flee");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -6304,6 +6425,8 @@ int selftest_battle(void)
     if (battle_selftest_v29_193b_edges())
         return 1;
     if (battle_selftest_v30_live_row_skill())
+        return 1;
+    if (battle_selftest_v31_post_round_rout())
         return 1;
     if (battle_selftest_perturb())
         return 1;

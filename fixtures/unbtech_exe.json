@@ -434,6 +434,15 @@
       "size": 52989,
       "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, full 1DE9 map segment (1314/13D9 source) + map base trace, 1BFE/193B/03AB/1AE8 breakpoints, RNG 690d0b->788596; ai_diff plan+round+negative control exact (facing 3920/396C stream also matches)",
       "doc": "docs/combat-system.md \u00a73.10 capture v2 / \u00a73.12"
+    },
+    {
+      "id": "full_loop_game5_v1",
+      "local_path": "fixtures/runtime/full_loop_game5_v1.json",
+      "required": true,
+      "sha256": "1c1a1459fcce49470f78defd90c696cf4e1d090bd54fce6ad17fbe85c7cc50e3",
+      "size": 126474,
+      "description": "Live Spice86 GAME5 full-loop capture (plan + 4 rounds 1AE8/EXECRET + wrap 0728/WRAPRET, 196 events, raw 32AE/3750/45B6/45CE/3920/396C); full_loop_diff strict exact on plan+4 rounds+wrap (0 known-open notes after v31 post-round rout draw + 396C clear), 5 negative controls",
+      "doc": "docs/combat-system.md \u00a73.10 / docs/t3-differential.md"
     }
   ]
 }

@@ -14,19 +14,10 @@ combat.c and replays the captured base state through:
 
 Field comparison is per-field (x/y/st/orders/target/paths/flags/facing
 3920/weapon_map 396C/cursor/link45b6 45B6/unitrec/credits/rng/kills and
-active story-slot modeled fields).  Only these explicit known-open C
-residuals are allowed, with printed NOTE lines:
-
-  1. 396C/weapon_map side-channel: live kept FF while C wrote a step
-     direction.  Allowed ONLY for the observed (slot, C value) pairs
-     {(1,0x05),(12,0x01),(23,0x05)} at observed post/plan checkpoints;
-     expected must be FF.  Any other weapon_map mismatch fails.
-  2. Between-round RNG draws outside 1AE8: live draws extra RNG between
-     EXECRET and the next 03AB (ev128 887240->c4e480, ev168 719201->b82402)
-     and between ev193 EXCRET and ev194 0728 (db4023->6d8047).  C has no
-     between-round consumer; allowed ONLY at the exact observed
-     (tag, got, want) pairs from r3_pre onward / wrap; any other RNG
-     mismatch fails.
+active story-slot modeled fields).  All compared fields are **strict exact**
+(no known-open allowances): v31 adds 183B:0EC2 post-round rout RNG draw
+(`battle_post_round_rout`) and 1AE8:1E28 actor-only 396C clear, matching all
+four live rounds and wrap-up RNG/state exactly.
 
 Captured fields NOT gated (C API limitation, reported as INFO/UNMODELED):
   - 32AE heat_vis / 3750 heat_range: BattleState fields exist and are loaded
@@ -79,23 +70,7 @@ STATE_FILE_MAP = {
     "45b6_hex": "45b6", "32ae_hex": "32ae", "3750_hex": "3750",
 }
 
-# Observed known-open 396C/weapon_map side diff: live FF vs C step direction.
-ALLOWED_WM_TAGS = {
-    "r1_post", "r2_pre", "r2_post", "r3_pre", "r3_post",
-    "r4_pre", "r4_post", "wrap_pre", "wrap_post",
-}
-ALLOWED_WM_PAIRS = {(1, 0x05), (12, 0x01), (23, 0x05)}
-
-# Observed live between-round RNG gaps (C has no between-round consumer).
-# tag -> (C got rng, live want rng) from the captured checkpoints on main.
-ALLOWED_RNG = {
-    "r3_pre": (bytes.fromhex("887240"), bytes.fromhex("c4e480")),
-    "r3_post": (bytes.fromhex("e2c900"), bytes.fromhex("719201")),
-    "r4_pre": (bytes.fromhex("e2c900"), bytes.fromhex("b82402")),
-    "r4_post": (bytes.fromhex("b82402"), bytes.fromhex("db4023")),
-    "wrap_pre": (bytes.fromhex("b82402"), bytes.fromhex("6d8047")),
-    "wrap_post": (bytes.fromhex("b82402"), bytes.fromhex("6d8047")),
-}
+# Strict comparator: no known-open field allowances remain (v31).
 
 
 def hx(s):
@@ -175,42 +150,7 @@ def parse_all(line):
 
 
 def classify_known_open(line):
-    """Return (allowed, note). Only the two explicit known-open classes are
-    allowed; any other DIFF returns (False, '')."""
-    m = re.match(r"^CHECK (\S+) (\S+) DIFF ", line)
-    if not m:
-        return False, ""
-    tag, field = m.group(1), m.group(2)
-    allv = parse_all(line)
-    if allv is None:
-        return False, ""
-    if field == "weapon_map":
-        if tag not in ALLOWED_WM_TAGS:
-            return False, ""
-        if not allv:
-            return False, ""
-        for idx, got, want in allv:
-            if want != 0xFF or (idx, got) not in ALLOWED_WM_PAIRS:
-                return False, ""
-        detail = ",".join("%d:%02x>ff" % (idx, got)
-                          for idx, got, _ in allv)
-        return True, ("known-open 396C/weapon_map side diff at %s: %s "
-                      "(C step-direction side-channel, live kept FF)"
-                      % (tag, detail))
-    if field == "rng":
-        exp = ALLOWED_RNG.get(tag)
-        if exp is None:
-            return False, ""
-        n = 3
-        if len(allv) != n:
-            return False, ""
-        got = bytes(v for idx, v, _ in allv if idx < n)
-        want = bytes(w for _, _, w in allv)
-        if got != exp[0] or want != exp[1]:
-            return False, ""
-        return True, ("known-open between-round RNG at %s: C=%s live=%s "
-                      "(extra draws outside 1AE8 not modeled)"
-                      % (tag, got.hex(), want.hex()))
+    """No known-open allowances: every CHECK DIFF is a failure."""
     return False, ""
 
 
@@ -319,8 +259,8 @@ def main(argv):
             print("FULL LOOP DIFF FAIL (%d problem(s))" % len(problems))
             return 1
         print("FULL LOOP DIFF OK (plan+4 rounds+wrap match; "
-              "%d known-open note(s); %d negative control(s))" %
-              (len(notes), len(neg)))
+              "strict 0 known-open notes; %d negative control(s))" %
+              (len(neg),))
         return 0
     finally:
         shutil.rmtree(build_dir, ignore_errors=True)
