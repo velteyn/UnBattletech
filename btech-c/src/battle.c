@@ -53,6 +53,9 @@ void battle_init(BattleState *b)
         b->units[i].slot = i;
         b->units[i].story_79 = 0xFF;
         b->units[i].story_7a = 0xFF;
+        /* 183B:000A clears combat positions 4004/4036 to 0xFFFF. */
+        b->units[i].x = (int)(u16)0xFFFF;
+        b->units[i].y = (int)(u16)0xFFFF;
     }
     memset(b->target_table, 0xFF, sizeof b->target_table);
     memset(b->order_queue, 0xFF, sizeof b->order_queue);
@@ -959,6 +962,20 @@ void battle_step_0006(BattleState *b, int slot, u16 tx, u16 ty,
     }
 }
 
+void battle_map_update_base(BattleState *b)
+{
+    int xt, yt;
+    if (!b)
+        return;
+    /* 207F:1DF8: derive map tile base [09ED] from cursor [A44B]/[A44D]
+     * (low bytes): xt=((x&0xFF)>>1 & 7)+2, yt=((y&0xFF)>>1 & 7)+2,
+     * base = xt + yt*24; also writes [09EF]=xt, [09F1]=yt*24. 1BFE calls
+     * 1314/1DF8 before the E48E/target==0xD check. */
+    xt = (((int)((u16)b->cursor_x & 0xFF) >> 1) & 7) + 2;
+    yt = (((int)((u16)b->cursor_y & 0xFF) >> 1) & 7) + 2;
+    b->map.base = (u16)(xt + yt * 24);
+}
+
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty)
 {
     static const s16 dx_tab[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
@@ -970,6 +987,9 @@ int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty)
     int idx, xpar, ypar;
     if (!b)
         return 0;
+    /* 1BFE:1314/1DF8 run before the E48E dummy-target check; 1DF8
+     * recomputes [09ED] base from cursor. */
+    battle_map_update_base(b);
     if (b->room_active && target_slot == 0x0D)
         return 1; /* E48E dummy early-out */
     cx = (int)b->cursor_x;
@@ -1157,6 +1177,30 @@ static void battle_ai_plan_unit_ex(BattleState *b, int slot,
     mode = is_mech ? ((u->heat == 0) ? 1 : 0) : 0;
     tx = (u16)b->units[target].x;
     ty = (u16)b->units[target].y;
+    /* Range score is computed before the always-executed 1BFE call
+     * (03AB:05BD-0688). */
+    if (is_mech) {
+        int best = 0xFF;
+        int i;
+        for (i = 0; i < 35; i++) {
+            u8 raw = u->crit_slots[i];
+            int v;
+            if (raw == 0 || (raw & 0x80) || raw < 0x10 || raw > 0x20)
+                continue;
+            v = (int)weapons[raw].b3 & 0xE0;
+            if (v < best)
+                best = v;
+        }
+        score = (best == 0xFF) ? 0 : (best >> 3);
+    } else {
+        int w = (int)u->equipped_weapon;
+        score = (w >= 0 && w < 33) ?
+                (((int)weapons[w].b3 >> 5) & 7) : 0;
+    }
+    /* 1BFE is called for every target at 03AB:06A5, before the ±6 branch;
+     * it also runs 1314/1DF8 updating map.base from the actor-centered
+     * cursor. */
+    los = battle_los_1bfe(b, target, tx, ty);
     if (!is_mech && battle_is_mech_slot(target)) {
         /* 06DF +/-6 far-side destination branch; resets score/LoS. */
         destx = tx;
@@ -1186,25 +1230,6 @@ static void battle_ai_plan_unit_ex(BattleState *b, int slot,
         los = 0;
         write_order = 1;
     } else {
-        if (is_mech) {
-            int best = 0xFF;
-            int i;
-            for (i = 0; i < 35; i++) {
-                u8 raw = u->crit_slots[i];
-                int v;
-                if (raw == 0 || (raw & 0x80) || raw < 0x10 || raw > 0x20)
-                    continue;
-                v = (int)weapons[raw].b3 & 0xE0;
-                if (v < best)
-                    best = v;
-            }
-            score = (best == 0xFF) ? 0 : (best >> 3);
-        } else {
-            int w = (int)u->equipped_weapon;
-            score = (w >= 0 && w < 33) ?
-                    (((int)weapons[w].b3 >> 5) & 7) : 0;
-        }
-        los = battle_los_1bfe(b, target, tx, ty);
         if (score == 0 || los == 0) {
             destx = tx;
             desty = ty;
@@ -1794,7 +1819,20 @@ static void battle_apply_infantry_damage(BattleState *b, BattleUnit *d,
         rec[0x0F] = (u8)hp;
     }
     if (rec[0x0F] == 0 && d->alive) {
+        int i, st;
         d->alive = 0;
+        d->marker_393c = 1;      /* 393C[target]=1 (1AE8:1B15) */
+        d->display_409a = 0x7E;  /* 409A[target]=0x7E */
+        d->d55e = 0;             /* D55E[target]=0 */
+        rec[0] = 0xFF;           /* C614 + 0x11*record byte0 = FF */
+        for (i = 0; i < BATTLE_UNITS; i++)
+            for (st = 0; st < BATTLE_TARGET_STAGES; st++)
+                if (b->target_table[i][st] == (u8)target)
+                    b->target_table[i][st] = 0xFF;
+        if (idx < 2)
+            b->combat_active = 0; /* 1AE8:1BD1 */
+        d->x = (int)(u16)0xFFFF;  /* 1AE8:1BE2 clears 4036/4004 */
+        d->y = (int)(u16)0xFFFF;
         b->kills++;
         b->last_killer = (u8)b->current_unit;
         b->last_victim = (u8)target;
@@ -2508,8 +2546,24 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                 band = battle_range_band(b, i, t, widx, weapons);
                 if (band >= 3)
                     continue; /* range band >=3 skips stage, cell unchanged */
-                /* 1AE8:0239-0297 ammo decrement after LoS/range checks;
-                 * 1BFE LoS is OPEN/not modeled yet: treated as clear. */
+                /* 1AE8:011F-01C1: 0971 direction, 17BB centers cursor on
+                 * the attacker, 1BFE LoS(actor,target,tx,ty); blocked ->
+                 * 0D9F restore cursor / no ammo / no fire / cell unchanged.
+                 * 1BFE also runs 1314/1DF8 updating map.base. */
+                {
+                    u16 saved_cx = (u16)b->cursor_x;
+                    u16 saved_cy = (u16)b->cursor_y;
+                    int los;
+                    b->cursor_x = (u16)u->x;
+                    b->cursor_y = (u16)u->y;
+                    los = battle_los_1bfe(b, t, (u16)b->units[t].x,
+                                          (u16)b->units[t].y);
+                    b->cursor_x = saved_cx;
+                    b->cursor_y = saved_cy;
+                    if (!los)
+                        continue;
+                }
+                /* 1AE8:0239-0297 ammo decrement after LoS/range checks. */
                 battle_consume_ammo(u, st);
                 battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
                                       (u8)band, b->units[t].round_count);
@@ -2526,6 +2580,16 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
     }
     b->phase = BATTLE_COMPLETE;
     return shots;
+}
+
+int battle_run_round_exec(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
+{
+    /* 1AE8:000C with the plan/path rows already prepared (no 03AB/193B). */
+    if (!b || !weapons || !rng)
+        return 0;
+    b->phase = BATTLE_UNIT_LOOP;
+    battle_round_begin(b);
+    return battle_run_round_exec_core(b, rng, weapons);
 }
 
 int battle_run_round_ai(BattleState *b, u8 rng[3], const CombatWeapon *weapons)
@@ -4958,9 +5022,12 @@ static int battle_selftest_v21_map_los(void)
     battle_init(&b);
     b.map.len = BATTLE_MAP_MAX;
     b.map.gate = 1;
-    b.map.props[0x96] = 1;
     b.room_active = 1;
     b.cursor_x = 0x1A; b.cursor_y = 0x0C;
+    battle_map_update_base(&b);
+    if (b.map.base != 0xC7)
+        return bbad("v21 1DF8 base");
+    b.map.props[b.map.base + 0x96] = 1;
     if (battle_los_1bfe(&b, 0x0D, 0x1E, 0x0C) != 1)
         return bbad("v21 L1 dummy early-out");
     /* L2 start blocked */
@@ -4968,21 +5035,21 @@ static int battle_selftest_v21_map_los(void)
     if (battle_los_1bfe(&b, 12, 0x1E, 0x0C) != 0)
         return bbad("v21 L2 start blocked");
     /* L3 clear east */
-    b.map.props[0x96] = 0;
+    b.map.props[b.map.base + 0x96] = 0;
     if (battle_los_1bfe(&b, 12, 0x1C, 0x0C) != 1)
         return bbad("v21 L3 clear east");
     /* L4 mid blocked */
-    b.map.props[0x97] = 1;
+    b.map.props[b.map.base + 0x97] = 1;
     if (battle_los_1bfe(&b, 12, 0x1C, 0x0C) != 0)
         return bbad("v21 L4 mid blocked");
-    b.map.props[0x97] = 0;
+    b.map.props[b.map.base + 0x97] = 0;
     /* L5 rowstep */
     if (battle_los_1bfe(&b, 12, 0x1A, 0x0E) != 1)
         return bbad("v21 L5a rowstep clear");
-    b.map.props[0xAE] = 1;
+    b.map.props[b.map.base + 0xAE] = 1;
     if (battle_los_1bfe(&b, 12, 0x1A, 0x0E) != 0)
         return bbad("v21 L5b rowstep blocked");
-    b.map.props[0xAE] = 0;
+    b.map.props[b.map.base + 0xAE] = 0;
     /* L6 carry 0x7F -> 0x100 */
     b.cursor_x = 0x7F; b.cursor_y = 12;
     if (battle_los_1bfe(&b, 12, 0x100, 12) != 1)
@@ -4995,7 +5062,7 @@ static int battle_selftest_v21_map_los(void)
     b.cursor_x = 26; b.cursor_y = 12;
     for (i = 0; i < BATTLE_MAP_MAX; i++)
         b.map.props[i] = 0;
-    b.map.props[0x96] = 5;
+    b.map.props[b.map.base + 0x96] = 5;
     b.map.gate = 5;
     if (battle_los_1bfe(&b, 12, 0x1E, 0x0C) != 0)
         return bbad("v21 blocked iff prop>=gate");
@@ -5339,6 +5406,109 @@ static int battle_selftest_v23_planner_dest(void)
     return 0;
 }
 
+static int battle_selftest_v24_live_round4(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    u8 rng[3] = { 0x69, 0x0D, 0x0B };
+    int i;
+    /* 1DF8 map.base from cursor low bytes (capture4 GAME5 map bases). */
+    battle_init(&b);
+    b.cursor_x = 0x0215; b.cursor_y = 0xC033;
+    battle_map_update_base(&b);
+    if (b.map.base != 0x4C) return bbad("v24 1DF8 base 4c");
+    b.cursor_x = 0x0215; b.cursor_y = 0xC039;
+    battle_map_update_base(&b);
+    if (b.map.base != 0x94) return bbad("v24 1DF8 base 94");
+    b.cursor_x = 0x021F; b.cursor_y = 0xC041;
+    battle_map_update_base(&b);
+    if (b.map.base != 0x39) return bbad("v24 1DF8 base 39");
+    b.cursor_x = 0x0220; b.cursor_y = 0xC041;
+    battle_map_update_base(&b);
+    if (b.map.base != 0x32) return bbad("v24 1DF8 base 32");
+    b.cursor_x = 0x0223; b.cursor_y = 0xC042;
+    battle_map_update_base(&b);
+    if (b.map.base != 0x4B) return bbad("v24 1DF8 base 4b");
+
+    /* 03AB calls 1BFE before the infantry->mech +-6 branch; map.base must
+     * update to the actor-centered base even though score/LoS reset. */
+    battle_init(&b);
+    b.map.len = BATTLE_MAP_MAX; b.map.gate = 1;
+    memset(b.map.props, 0, sizeof b.map.props);
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x0215, 0xC039);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "H", ARM20, ARM20,
+                    0x021F, 0xC041);
+    for (i = 0; i < BATTLE_LOCS; i++) {
+        b.units[1].armor[i] = 20;
+        b.units[1].maxarmor[i] = 20;
+        b.units[16].armor[i] = 20;
+        b.units[16].maxarmor[i] = 20;
+    }
+    b.units[16].equipped_weapon = 7;
+    battle_ai_plan_unit(&b, 16);
+    if (b.map.base != 0x39)
+        return bbad("v24 03AB 1BFE base before +-6 branch");
+
+    /* Path A kill cleanup (1AE8:1B15): active byte FF, hp 0, 393C=1,
+     * 409A=0x7E, D55E=0, target table cell clear, x/y FFFF; idx<2
+     * clears 0x14A combat_active. */
+    battle_init(&b);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "H", ARM20, ARM20,
+                    0x021F, 0xC041);
+    b.units[16].alive = 1;
+    b.infantry_records[8][0] = 1;
+    b.infantry_records[8][0x0E] = 0;
+    b.infantry_records[8][0x0F] = 10;
+    b.target_table[0][0] = 16;
+    b.current_unit = 1;
+    battle_apply_infantry_damage(&b, &b.units[16], 16, 50, 1);
+    if (b.units[16].alive || b.kills != 1 || b.last_killer != 1 ||
+        b.last_victim != 16 || b.infantry_records[8][0] != 0xFF ||
+        b.infantry_records[8][0x0F] != 0 || b.units[16].marker_393c != 1 ||
+        b.units[16].display_409a != 0x7E || b.units[16].d55e != 0 ||
+        (u16)b.units[16].x != 0xFFFF || b.target_table[0][0] != 0xFF)
+        return bbad("v24 Path A kill cleanup");
+    battle_init(&b);
+    battle_add_unit(&b, 4, SIDE_ENEMY, KIND_HUMAN, "H4", ARM20, ARM20,
+                    0x021F, 0xC041);
+    b.units[4].alive = 1;
+    b.infantry_records[0][0] = 1;
+    b.infantry_records[0][0x0E] = 0;
+    b.infantry_records[0][0x0F] = 1;
+    b.current_unit = 0;
+    battle_apply_infantry_damage(&b, &b.units[4], 4, 50, 1);
+    if (b.units[4].alive || b.infantry_records[0][0] != 0xFF ||
+        b.combat_active != 0)
+        return bbad("v24 Path A kill idx<2 clears 014A");
+
+    /* battle_run_round_exec uses the prebuilt plan (no 193B rebuild) and
+     * runs 1BFE before ammo/fire: blocked LoS -> no shot, no rng/ammo. */
+    battle_init(&b);
+    b.map.len = BATTLE_MAP_MAX; b.map.gate = 1;
+    memset(b.map.props, 5, sizeof b.map.props);
+    for (i = 0; i < BATTLE_LOCS; i++) {
+        b.units[1].armor[i] = 20; b.units[1].maxarmor[i] = 20;
+        b.units[16].armor[i] = 20; b.units[16].maxarmor[i] = 20;
+    }
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x0215, 0xC039);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "H", ARM20, ARM20,
+                    0x021F, 0xC041);
+    b.units[1].crit_slots[0] = 0x11;
+    b.units[1].ammo_stage[0] = 1;
+    b.target_table[1][0] = 16;
+    b.order_queue[1][0][0] = 0x00;
+    b.path_steps[1][0] = 0x02;
+    if (battle_run_round_exec(&b, rng, combat_weapons) != 0 ||
+        rng[0] != 0x69 || rng[1] != 0x0D || rng[2] != 0x0B ||
+        b.units[1].ammo_stage[0] != 1 || b.units[16].alive != 1 ||
+        b.path_steps[1][0] != 0x02)
+        return bbad("v24 exec LoS block skips fire");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -5394,6 +5564,8 @@ int selftest_battle(void)
     if (battle_selftest_v22_step_path())
         return 1;
     if (battle_selftest_v23_planner_dest())
+        return 1;
+    if (battle_selftest_v24_live_round4())
         return 1;
     if (battle_selftest_perturb())
         return 1;

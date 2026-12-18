@@ -344,6 +344,7 @@ int battle_unpack_y(u16 w);
 u8 battle_map_prop(const BattleState *b, int idx);
 /* 1631:1BFE LoS ray march: returns 1 clear / 0 blocked. Origin = cursor_x/y;
  * target slot/coords args. Side-effect 1314/1DF8 calls omitted. */
+void battle_map_update_base(BattleState *b);
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty);
 /* 1631:0006 one-step chooser: updates step_cursor_x/y, facing[slot&0x7F],
  * step_dx/step_dy (458E/4590); failure writes none of those (step_dx/dy are
@@ -415,6 +416,8 @@ int battle_picker_step(BattleState *b, int slot, int stage, int choice);
 
 /* Manual round wrapper: battle_round_begin + battle_build_path for slots with
  * a non-FF order entry0 + shared 12-pass executor core (no AI plan_all). */
+int battle_run_round_exec(BattleState *b, u8 rng[3],
+                            const CombatWeapon *weapons);
 int battle_run_round_manual(BattleState *b, u8 rng[3],
                             const CombatWeapon *weapons);
 
