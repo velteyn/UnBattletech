@@ -451,8 +451,10 @@ negative = repeat `-N` (`neg`), zero = LE-word count + 1 repeated byte,
 MAP.ICN `0x7ac22cac`). Its sibling `fn207F_2368` (ASM:5840, Reko C:3158) is the
 column-major twin — same skeleton plus `di += 0xA0`, `bl` column countdown
 (`--bl; if 0 {bl=200; di-=31999}`), i.e. exactly the Python
-`decompress_format_02_robust` walk (BTBORDER.CMP `0xb255aaa9`, BTTITLE.CMP
-`0x0ab25950`). The C# `RleDecompressor.DecompressFormat01` misreads nonzero as a
+`decompress_format_02_robust` walk (BTTITLE.CMP `0x0ab25950`). BTBORDER.CMP is
+format byte 0x01 and uses `22F8` (output FNV `0x06efbe26`); the old
+`0xb255aaa9` result came from a Python decoder bug that treated `0x80..0xFF`
+counts as literals (see `docs/formats/file-formats.md` RLE correction). The C# `RleDecompressor.DecompressFormat01` misreads nonzero as a
 *repeat* count (vs literal) — do not use it as reference. `fn207F_0163`
 (`UNBTECH_207F.asm:280`) is the XLAT expander. **Model proven byte-exact 2026-12-11
 (CGA boot, 4/4 live input→output captures reproduce):** args
@@ -847,14 +849,22 @@ id3 cursor `(10,10)`, live id6 cursor `(6,18)`, live SPACE-menu id1 row count 7
 (party gate 8) and extra scratch at 0x380/0x3D0. BARRACKS selects `FE 06` = static
 id6 `(14,1,25×23)`; id2 is not the default.
 
-- **`1E56:0004(id)` — 9-patch frame**: id indexes far-pointer table `[4FA4]/[4FA6]` (five
-  side pointers to `0x29D8` offsets `0x350`/`0x338`/`0x320`; shape arrays 12 words each; frame
-  ids 0..4). Each shape array is cell indices with **`0x00FF` sentinel** (not `0xFFFF`) ×32 =
-  byte offset into heap page `[56D4]:4066/4068` built from decoded `BTBORDER.CMP` via
-  `1E56:0AE5/0A3B`; corners stamped via `207F:275C` at `(leftX−1,topY−1)`,
-  `(leftX+width,topY−1)`, `(leftX−1,topY+height)`, `(leftX+width,topY+height)`; edges run
-  through `1E56:01E7`. C does not port 0004/01E7/0AE5/275C yet (frame events recorded as
-  documented no-op in BLD render bridge).
+- **`1E56:0004(id)` — 9-patch frame (implemented in C 2026-12-18)**: id indexes five
+  far pointers at `DS:0x4FA4` (file `0x3F154`, segment `0x285B`→0x29D8): ids 0/1/2→shape
+  `0x350`, id3→`0x338`, id4→`0x320`; each 12 words with **`0x00FF` sentinel**. Shapes:
+  0/1/2 `0,1,6,7, 4,FF, 5,FF, 5,FF, 4,FF`; 3 `2,3,6,7,4,FF,5,FF,5,FF,4,FF`; 4
+  `0,1,2,3,4,FF,5,FF,5,FF,4,FF`. Corners at `(leftX−1,topY−1)`,
+  `(leftX+width,topY−1)`, `(leftX−1,topY+height)`, `(leftX+width,topY+height)` via
+  `207F:275C` (adapter-2 planar overwrite); edges via `1E56:01E7` top/bottom dir1 width and
+  left/right dir0 height, skipping/stamping cell 4 (top/bottom) or 5 (left/right) and
+  returning indices 6/8/10/12. Cell page: `BTBORDER.CMP` (287 B, format byte 0x01, sha256
+  `a4095d7e…`) decoded with `207F:22F8` signed-repeat row-major RLE (32000 B, FNV
+  `0x06efbe26`, only top-left 64×8 px = 8 cells non-zero), adapter-2 `0260` nibble→plane
+  expansion, boot `0D27:0278` `1E56:0AE5(246C:244B,0,0,8)`→`0A3B`→`207F:0313` capture:
+  8 cells × 8 rows × 4 plane bytes = 256 B (FNV `0x014f3f93`, sha `76687e2c…`). C embeds
+  this page in `font.c` (`text_frame_cells`) and `text_frame_draw` writes chunky EGA colour
+  indices into `g_fb` (clipped to 40×25; adapter 0/1/3 cell formats not modelled).
+  BLD `FA id` calls this immediately at the FRAME event.
 - **`1E56:01E7(shapeOff,shapeSeg,startIdx,x,y,count,dir)`** — shape-run stamper: stamps
   `count` cells advancing x if dir≠0 else y, cycling shape array and skipping `0x00FF`;
   returns next index. (Not a list/text renderer.)

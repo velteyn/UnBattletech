@@ -216,7 +216,7 @@ FIXTURE OK).
 - **Resolved 2026-12-18:** real loader (`bld_load_raw`), ED unit array, F9 explicit bounds,
   OOB slack investigation (no implicit slack); loop renderer event bridge (`f6810ec`); tools/bld
   converter (`ba707ec`); interactive menus/Yes-No/wait bridge (`198262e`). **Still open:**
-  F5 dispatcher body; shared RNG bridge; FA 9-patch frame pixels; F2 tick timing/FB ip nuance.
+  F5 dispatcher body; shared RNG bridge; F2 tick timing/FB ip nuance.
 - **Gates:** clean make 0 warnings, `--selftest` 11 OK, combat_diff 209/209, ai_diff OK,
   FIXTURE OK.
 
@@ -338,6 +338,26 @@ FIXTURE OK).
   FA 9-patch frame pixels (`0004/01E7/0AE5/275C`), F2 tick timing/FB pause-before-ip limitation,
   F5 `1CD3:0004` body, E4 sound driver, FF outer `1CD3:0004(0x0E)`.
 - Docs/wiki/memory synced.
+
+**Session 2026-12-18 (BLD FA 9-patch frames + BTBORDER cell page; commit 7e412fc):**
+- Verified `1E56:0004/01E7` and `207F:275C`; five `[4FA4]` pointers (file `0x3F154`) map
+  frame ids 0/1/2→shape 0x350, id3→0x338, id4→0x320 (12 words each, sentinel `0x00FF`);
+  corners/edges exact; `01E7` resets to call's startIdx at sentinel (top/bottom repeat cell 4,
+  left/right cell 5, returns 6/8/10/12).
+- `BTBORDER.CMP` correction: header format byte `0x01`, original `207F:22F8` row-major uses
+  `0x80..0xFF` as *negative/repeat* counts (`neg al; dec bx; test bx,1`), not literals. True
+  output 32000 B FNV `0x06efbe26` with only top-left 64×8 px (8 cells) non-zero; old Python
+  decoder/FNV `0xb255aaa9` was legacy bug. Added `decode_row_major_22f8` (legacy decoder kept
+  for pins) + `border_cells_from_decoded`; embedded verified 8-cell page (256 B, FNV
+  `0x014f3f93`, sha `76687e2c…`) in `font.c` (`text_frame_cells`).
+- Implemented `font.c/h` `text_frame_shape_offset/shape/shape_run/draw/cell_pixel`;
+  `loop.c` `BLD_EV_FRAME` now draws immediately via `text_frame_draw` (invalid ids bounded,
+  `last_frame_id` audit preserved); chunky EGA colour index output clipped to 40×25 (adapter
+  0/1/3 formats + original no-clip open). Selftest `selftest_text_frame` = **13 OK groups**;
+  all existing pins/tests pass; BARRACKS frame0/text order verified.
+- Docs updated (file-formats RLE/BTBORDER correction, viewport window/loader, README/PLAN/
+  AGENTS/wiki). Gates: clean make, 13 OK groups, combat_diff 209/209, ai_diff OK, full_loop
+  strict 0 known-open (10 negative controls), FIXTURE OK, verify_bld_tools OK.
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 

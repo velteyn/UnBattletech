@@ -19,11 +19,15 @@ Single authoritative reference for all game file formats.
 
 Two formats used across CMP, ICN, and ANM files.
 
-**Format 0x01** (row-major): Non-zero byte = literal run length; zero byte = extended run (next 2 bytes = 16-bit run length + 1 data byte). Used for full-screen images (BTTITLE, INFOCOM, ENDMECH).
+**Format 0x01** (row-major, `207F:22F8`; verified vs ASM 2026-12-18):
+- `0x01..0x7F` = literal run: copy that many distinct bytes (advance source each byte);
+- `0x80..0xFF` = signed-negative count: `neg al` = `count` repeats of the next byte;
+- `0x00` = extended run: LE u16 count follows, repeat the next byte count times.
+Used for full-screen images (BTTITLE, INFOCOM, ENDMECH, BTBORDER, MAP.ICN).
 
-**Format 0x02** (column-major): Same RLE scheme but column-oriented. Used for sprite sheets (MECHSHAP) and tile sets (BTBORDER).
+**Format 0x02** (column-major, `207F:2368`): Same RLE scheme but column-oriented (`di += 0xA0`, 200 column countdown, wrap `-31999`). Used for sprite sheets (MECHSHAP) and some title assets.
 
-> **Exception observed 2026-12-11:** `BTBORDER.CMP` carries format byte `0x01` (`1d 01 01 f9…`) yet decodes correctly only with the column-major walk (row-major yields vertical-stripe garbage). So the header format byte does **not** reliably distinguish row- vs column-major — verify visually per file.
+> **Correction 2026-12-18:** `BTBORDER.CMP` carries format byte `0x01` (`1d 01 01 f9…`) and is decoded by the original row-major `207F:22F8` path. The old Python-derived "row-major" decoder treated `0x80..0xFF` counts as literal lengths and therefore produced stripes; the true signed-repeat rule decodes BTBORDER to a 32000-byte image with only the top-left 64×8 px (8 cells) populated (FNV-1a `0x06efbe26`). The legacy decoder is kept only for old parity vectors; C added `decode_row_major_22f8`. Header format byte does distinguish row/column paths.
 
 RLE output = 32000 bytes (320x200, 4-bit nibbles) → converted to 1 byte/pixel.
 
@@ -34,7 +38,7 @@ RLE output = 32000 bytes (320x200, 4-bit nibbles) → converted to 1 byte/pixel.
 ## .CMP (Compressed Images)
 
 - **Header**: 3 bytes (2-byte little-endian size + 1-byte format)
-- **Output**: EGA planar, 4 bit-planes (B/G/R/I), scanline-interleaved or full-plane modes
+- **Output**: EGA planar, 4 bit-planes (B/G/R/I), scanline-interleaved or full-plane modes; BTBORDER format 0x01 is row-major signed-repeat (see RLE correction above)
 
 Files: BTTITLE, INFOCOM, ENDMECH, BTSTATS, MECHSHAP, BTBORDER.
 

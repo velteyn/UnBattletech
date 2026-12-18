@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — real menu-input/F5 dispatcher still open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (12 OK groups). **Render event bridge**
+      with BARRACKS yield integration selftest (13 OK groups). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -48,8 +48,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `0800:1A13` Yes/No (`text_yesno_*`, verified prompt strings, `text_03f5_len`),
       staged key queue + interactive mode APIs in `loop.c` (default OFF keeps
       legacy auto-resume/FNV pins; interactive pauses at F9/F6/FB until keys).
-      BARRACKS Down->Enter -> target 0x0094 tested. Open: FA 9-patch pixels,
-      F5 `1CD3:0004` body, E4 sound, FF outer dispatch, F2 tick timing/FB pause nuance.
+      BARRACKS Down->Enter -> target 0x0094 tested. **FA 9-patch frames**
+      (`7e412fc`): `text_frame_*` ports `1E56:0004/01E7`/`207F:275C`, embedded
+      verified BTBORDER 8-cell page (256 B; original `207F:22F8` signed-repeat
+      RLE fixed, FNV `0x06efbe26`), frame ids 0..4 drawn via FRAME event.
+      Open: F5 `1CD3:0004` body, E4 sound, FF outer dispatch, F2 tick timing/
+      FB pause nuance.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
@@ -191,10 +195,10 @@ open('/mnt/data/opencode/ring2/border.ref','wb').write(bytes(ex.decompress_forma
 open('/mnt/data/opencode/ring2/map.ref','wb').write(bytes(ex.decompress_format_01(open('original/icn/MAP.ICN','rb').read(),3)))
 open('/mnt/data/opencode/ring2/title.ref','wb').write(bytes(ex.decompress_format_02_robust(open('original/cmp/BTTITLE.CMP','rb').read(),3)))"
 # expected fingerprints (asserted in --selftest too)
-# BTBORDER.CMP col-major: 276 bytes written, FNV 0xb255aaa9
-#   NOTE (Ring-3b correction): the game itself loads BTBORDER via the 22F8
-#   ROW-major path (live fmt byte 0x01; format_01 FNV 0x5c000dc5) — the
-#   col-major vector above is decoder-parity only, not the loader product.
+# BTBORDER.CMP col-major: 276 bytes written, FNV 0xb255aaa9 (legacy Python decoder bug)
+#   NOTE (corrected 2026-12-18): BTBORDER.CMP is format byte 0x01 and the game uses
+#   fn207F_22F8 row-major signed-repeat RLE (0x80..0xFF = repeat count, not literal):
+#   true output 32000 bytes, FNV 0x06efbe26, top-left 64x8 = 8 frame cells.
 # MAP.ICN      row-major: 32000 bytes written, FNV 0x7ac22cac
 # BTTITLE.CMP  col-major: 32000 bytes written, FNV 0x0ab25950
 ```
