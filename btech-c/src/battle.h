@@ -209,6 +209,66 @@ typedef struct {
     u8 d_inf[BATTLE_CRIT_LOG]; /* Path A pool dice in draw order */
 } BattleShot;
 
+/* --- Optional draw ledger (HARNESS instrumentation; disabled by default) ---
+ * Records raw 19FC:0BC0 state advances grouped by the resolved draw site in
+ * battle.c.  When disabled (g_battle_draw_ledger == NULL) every wrapper calls
+ * combat_rng_next/die directly and observes no state.  Per-site counts are
+ * RAW 0BC0 draws (a 19F3 die may consume multiple raw draws on rejection).
+ * The executor inline path sites are HITLOC/KICK/CLUSTER/TOHIT/TAIL/
+ * CRIT_ROLL/CRIT_DIE/CRIT_MARK/PATH_A_POOL/PATH_A_CONFIRM; ROUT is the
+ * post-round 183B:0EC2 draw outside 1AE8:000C; WRAP_SCRAP is 0DAB:042A.
+ * `shot` is a 1-based battle_fire_shot_core invocation counter (0 outside a
+ * shot).  events[] is ordered; events_dropped counts overflow (site_draws/
+ * site_calls/total_draws remain exact even when events overflow).
+ * Known open: original 1AE8 post-shot presentation may call 0800:48B7
+ * (1AE8:0D32/0D6E/1AD6) whose entry always draws one raw 0BC0 byte; this C
+ * presentation path does not call it (live4 round2 shot1 exercises one such
+ * draw -- see tools/playtest/round_ledger.py). */
+#define BATTLE_DRAW_MAX_EVENTS 8192
+typedef enum {
+    BATTLE_DRAW_HITLOC = 0,      /* 1465:0971 Path B hitloc 2D6 */
+    BATTLE_DRAW_KICK,            /* 1465:09D9 kick raw 0BC0 */
+    BATTLE_DRAW_CLUSTER,         /* 1465:0A1A cluster 2D6 */
+    BATTLE_DRAW_TOHIT,           /* 1465:0A42 Path B to-hit 2D6 */
+    BATTLE_DRAW_TAIL,            /* 1465:1E52 tail 2D6 (both paths) */
+    BATTLE_DRAW_CRIT_ROLL,       /* 1465:0BDE/0C8D -> 0FAE:11AB 2D6 */
+    BATTLE_DRAW_CRIT_DIE,        /* 0FAE:11AB inline 19F3 effect die */
+    BATTLE_DRAW_CRIT_MARK,       /* 0FAE:163E raw 0BC0 mark */
+    BATTLE_DRAW_PATH_A_POOL,     /* 1465:13601/1364A pool 19F3 dice */
+    BATTLE_DRAW_PATH_A_CONFIRM,  /* 1465:13659 Path A confirm 2D6 */
+    BATTLE_DRAW_ROUT,            /* 183B:0EC2 post-round rout raw */
+    BATTLE_DRAW_WRAP_SCRAP,      /* 0DAB:042A wrap scrap raw */
+    BATTLE_DRAW_SITE_COUNT
+} BattleDrawSite;
+
+typedef struct {
+    u8 site;   /* BattleDrawSite */
+    u8 kind;   /* 0=raw 0BC0 byte, 1=19F3 die */
+    u8 draws;  /* raw 0BC0 advances consumed (1..255) */
+    u8 value;  /* returned raw byte or die face */
+    u16 shot;  /* 1-based fire-core invocation, 0 outside a shot */
+} BattleDrawEvent;
+
+typedef struct {
+    u32 site_draws[BATTLE_DRAW_SITE_COUNT];
+    u32 site_calls[BATTLE_DRAW_SITE_COUNT];
+    u32 total_draws;
+    u32 total_calls;
+    u32 shot_count;
+    u32 event_count;
+    u32 events_dropped;
+    BattleDrawEvent events[BATTLE_DRAW_MAX_EVENTS];
+} BattleDrawLedger;
+
+/* Enable (and zero/reset) a caller-owned ledger, or disable with NULL.
+ * reset() zeroes the counters of the currently enabled ledger; get() returns
+ * the active ledger pointer (NULL when disabled).  Behavior-neutral: enabling
+ * never changes RNG values/order or battle outcomes. */
+void battle_draw_ledger_set(BattleDrawLedger *ledger);
+void battle_draw_ledger_reset(void);
+const BattleDrawLedger *battle_draw_ledger_get(void);
+const char *battle_draw_site_name(int site);
+
 /* Staged tile-property map for 1631:1BFE/0006 and 183B:193B (2026-12-18).
  * props[] mirrors the [5588]:0x7AD array window; lookup uses
  * props[base + idx] where base = [5586]:0x09ED word and idx follows the
@@ -574,6 +634,17 @@ BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
                                  u8 widx, u8 rng[3],
                                  const CombatWeapon *weapons,
                                  u8 range_band, u8 target_move_steps);
+
+/* HARNESS/replay entry: same resolution core as battle_fire_shot_exec (live
+ * Path B hitloc row mode enabled, draws identical) but the final compared TN
+ * is the explicitly supplied tn_override instead of being computed from
+ * attacker/weapon/target state.  Used by observed-TN live-shot differential
+ * records where only the TN value (not its staging inputs) is recorded.
+ * Does not change any normal battle path (existing entries pass no override). */
+BattleShot battle_fire_shot_replay(BattleState *b, int attacker, int target,
+                                   u8 widx, u8 rng[3],
+                                   const CombatWeapon *weapons,
+                                   u16 tn_override);
 
 /* A6 kill cleanup (0EC0:0A35, verified 2026-12-17): status alive=0,
  * marker_393c=1, clear all 0x3800 target-table cells equal to slot

@@ -29,6 +29,77 @@
 static char g_dir[1024];
 static int g_base_alive;
 static u8 g_active_story[8];
+static BattleDrawLedger g_ledger;
+static int g_ledger_mode;
+
+static void ledger_init(void)
+{
+    battle_draw_ledger_set(&g_ledger);
+}
+
+static void print_ledger_counts(const char *tag, int round)
+{
+    const BattleDrawLedger *l = battle_draw_ledger_get();
+    int i;
+    if (!l || !g_ledger_mode)
+        return;
+    printf("LEDGER %s %d total_draws=%u total_calls=%u shot_count=%u "
+           "events=%u dropped=%u\n",
+           tag, round, (unsigned)l->total_draws,
+           (unsigned)l->total_calls, (unsigned)l->shot_count,
+           (unsigned)l->event_count, (unsigned)l->events_dropped);
+    for (i = 0; i < BATTLE_DRAW_SITE_COUNT; i++) {
+        if (l->site_calls[i] == 0)
+            continue;
+        printf("LEDGER_SITE %s %d %s %u %u\n", tag, round,
+               battle_draw_site_name(i),
+               (unsigned)l->site_draws[i],
+               (unsigned)l->site_calls[i]);
+    }
+    if (!strcmp(tag, "round")) {
+        u32 k, e;
+        for (k = 1; k <= l->shot_count; k++) {
+            u32 draws = 0;
+            u32 site_draws[BATTLE_DRAW_SITE_COUNT];
+            u32 site_calls[BATTLE_DRAW_SITE_COUNT];
+            int first = 1;
+            memset(site_draws, 0, sizeof site_draws);
+            memset(site_calls, 0, sizeof site_calls);
+            for (e = 0; e < l->event_count; e++) {
+                const BattleDrawEvent *ev = &l->events[e];
+                if (ev->shot == (u16)k) {
+                    draws += ev->draws;
+                    if (ev->site < BATTLE_DRAW_SITE_COUNT) {
+                        site_draws[ev->site] += ev->draws;
+                        site_calls[ev->site]++;
+                    }
+                }
+            }
+            printf("LEDGER_SHOT %d %u draws=%u sites=", round, (unsigned)k,
+                   (unsigned)draws);
+            for (i = 0; i < BATTLE_DRAW_SITE_COUNT; i++) {
+                if (!site_draws[i])
+                    continue;
+                if (!first)
+                    putchar(',');
+                printf("%s:%u:%u", battle_draw_site_name(i),
+                       (unsigned)site_draws[i],
+                       (unsigned)site_calls[i]);
+                first = 0;
+            }
+            if (first)
+                putchar('-');
+            putchar('\n');
+        }
+        for (e = 0; e < l->event_count; e++) {
+            const BattleDrawEvent *ev = &l->events[e];
+            printf("LEDGER_EVENT %d %u %s %u %u %u\n", round,
+                   (unsigned)ev->shot, battle_draw_site_name(ev->site),
+                   (unsigned)ev->kind, (unsigned)ev->draws,
+                   (unsigned)ev->value);
+        }
+    }
+}
 
 static u8 *readf(const char *prefix, const char *name, size_t *len) {
     char path[1400]; FILE *f; u8 *buf; long n;
@@ -222,7 +293,7 @@ static void check_story_modeled(const char *tag, BattleState *b,
 static void check_state(const char *tag, BattleState *b, u8 *rngv) {
     size_t n; int i;
     u8 tmp[12288];
-    u8 *buf[17];
+    u8 *buf[19];
     const char *names[] = {
         "story", "unitrec", "x", "y", "st", "orders", "target", "paths",
         "facing", "weapon_map", "flags", "cursor", "rng", "45b6",
@@ -305,13 +376,16 @@ int main(int argc, char **argv) {
     char tag[64];
     int r, i;
     if (argc < 3) {
-        fprintf(stderr, "usage: %s run DIR\n", argv[0]);
+        fprintf(stderr, "usage: %s run|ledger DIR\n", argv[0]);
         return 2;
     }
-    if (strcmp(argv[1], "run")) {
+    if (strcmp(argv[1], "run") && strcmp(argv[1], "ledger")) {
         fprintf(stderr, "unknown mode %s\n", argv[1]);
         return 2;
     }
+    g_ledger_mode = !strcmp(argv[1], "ledger");
+    if (g_ledger_mode)
+        ledger_init();
     snprintf(g_dir, sizeof g_dir, "%s", argv[2]);
     load_base(&b, rngv);
     printf("BASE rng=%02x%02x%02x credits=%u\n",
@@ -322,23 +396,36 @@ int main(int argc, char **argv) {
     for (i = 12; i < 24; i++)
         if (b.units[i].alive) battle_ai_plan_unit(&b, i);
     check_state("plan", &b, rngv);
+    if (g_ledger_mode) {
+        /* Planning is draw-free; report any unexpected draws as a ledger. */
+        print_ledger_counts("plan", 0);
+        battle_draw_ledger_reset();
+    }
     for (r = 0; r < 4; r++) {
         snprintf(tag, sizeof tag, "r%d_pre", r + 1);
         check_state(tag, &b, rngv);
         printf("ROUND %d pre_rng=%02x%02x%02x\n",
                r + 1, rngv[0], rngv[1], rngv[2]);
+        if (g_ledger_mode)
+            battle_draw_ledger_reset();
         {
             int shots = battle_run_round_exec(&b, rngv, combat_weapons);
             printf("ROUND %d shots=%d kills=%d post_rng=%02x%02x%02x\n",
                    r + 1, shots, b.kills, rngv[0], rngv[1], rngv[2]);
         }
+        if (g_ledger_mode)
+            print_ledger_counts("round", r + 1);
         /* EXECRET checkpoint is before the outer 183B:0EC2 rout draw. */
         snprintf(tag, sizeof tag, "r%d_post", r + 1);
         check_state(tag, &b, rngv);
+        if (g_ledger_mode)
+            battle_draw_ledger_reset();
         {
             int ended = battle_post_round_rout(&b, rngv);
             printf("ROUT %d ended=%d flag_374c=%02x rng=%02x%02x%02x\n",
                    r + 1, ended, b.flag_374c, rngv[0], rngv[1], rngv[2]);
+            if (g_ledger_mode)
+                print_ledger_counts("rout", r + 1);
         }
         if (r < 3) {
             for (i = 0; i < 12; i++)
@@ -348,10 +435,14 @@ int main(int argc, char **argv) {
                 if (b.units[i].alive) battle_ai_plan_unit(&b, i);
         } else {
             check_state("wrap_pre", &b, rngv);
+            if (g_ledger_mode)
+                battle_draw_ledger_reset();
             battle_wrap_up(&b, OUTCOME_VICTORY, rngv);
             check_state("wrap_post", &b, rngv);
             printf("WRAP rng=%02x%02x%02x credits=%u\n",
                    rngv[0], rngv[1], rngv[2], (unsigned)b.credits);
+            if (g_ledger_mode)
+                print_ledger_counts("wrap", 0);
         }
     }
     return 0;

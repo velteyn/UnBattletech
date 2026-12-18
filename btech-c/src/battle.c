@@ -47,6 +47,100 @@
  * text/flag presentation omitted; bands/actuators/aux loaded from story).
  * Scripted dice order here = the verified order above. */
 
+/* --- Optional draw ledger (HARNESS; disabled by default) ---
+ * Wraps the library's combat_rng_next/die calls so every raw 0BC0 advance is
+ * attributed to its resolved draw site without changing RNG values/order. */
+static BattleDrawLedger *g_battle_draw_ledger;
+
+static void battle_ledger_record(int site, int kind, int draws, u8 value)
+{
+    BattleDrawLedger *l = g_battle_draw_ledger;
+    if (!l || site < 0 || site >= BATTLE_DRAW_SITE_COUNT)
+        return;
+    l->site_calls[site]++;
+    l->site_draws[site] += (u32)draws;
+    l->total_calls++;
+    l->total_draws += (u32)draws;
+    if (l->event_count < BATTLE_DRAW_MAX_EVENTS) {
+        BattleDrawEvent *e = &l->events[l->event_count++];
+        e->site = (u8)site;
+        e->kind = (u8)kind;
+        e->draws = (u8)(draws > 255 ? 255 : draws);
+        e->value = value;
+        e->shot = (u16)(l->shot_count > 0xFFFFu ? 0xFFFFu : l->shot_count);
+    } else {
+        l->events_dropped++;
+    }
+}
+
+static u8 battle_draw_raw(u8 rng[3], int site)
+{
+    u8 v;
+    if (!g_battle_draw_ledger)
+        return combat_rng_next(rng);
+    v = combat_rng_next(rng);
+    battle_ledger_record(site, 0, 1, v);
+    return v;
+}
+
+static u8 battle_draw_die(u8 rng[3], int site)
+{
+    u8 before[3], shadow[3], v;
+    int n;
+    if (!g_battle_draw_ledger)
+        return combat_rng_die(rng);
+    memcpy(before, rng, 3);
+    v = combat_rng_die(rng);
+    /* Count raw advances by replaying the roller on a shadow copy until it
+     * matches the post-call state; fall back to the verified rejection rule. */
+    memcpy(shadow, before, 3);
+    for (n = 1; n <= 255; n++) {
+        (void)combat_rng_next(shadow);
+        if (memcmp(shadow, rng, 3) == 0)
+            break;
+    }
+    if (n > 255) {
+        memcpy(shadow, before, 3);
+        for (n = 1; n <= 255; n++) {
+            u8 t = (u8)(combat_rng_next(shadow) & 7);
+            if (t <= 5)
+                break;
+        }
+    }
+    battle_ledger_record(site, 1, n, v);
+    return v;
+}
+
+void battle_draw_ledger_set(BattleDrawLedger *ledger)
+{
+    g_battle_draw_ledger = ledger;
+    if (ledger)
+        memset(ledger, 0, sizeof *ledger);
+}
+
+void battle_draw_ledger_reset(void)
+{
+    if (g_battle_draw_ledger)
+        memset(g_battle_draw_ledger, 0, sizeof *g_battle_draw_ledger);
+}
+
+const BattleDrawLedger *battle_draw_ledger_get(void)
+{
+    return g_battle_draw_ledger;
+}
+
+const char *battle_draw_site_name(int site)
+{
+    static const char *const names[BATTLE_DRAW_SITE_COUNT] = {
+        "hitloc", "kick", "cluster", "tohit", "tail",
+        "crit_roll", "crit_die", "crit_mark",
+        "path_a_pool", "path_a_confirm", "rout", "wrap_scrap"
+    };
+    if (site < 0 || site >= BATTLE_DRAW_SITE_COUNT)
+        return "?";
+    return names[site];
+}
+
 void battle_init(BattleState *b)
 {
     int i;
@@ -2057,8 +2151,8 @@ static int battle_tail_armed(const BattleUnit *d, u8 widx)
 static void battle_fire_tail(BattleState *b, BattleShot *s, u8 rng[3])
 {
     (void)b;
-    s->d_tail[0] = combat_rng_die(rng);
-    s->d_tail[1] = combat_rng_die(rng);
+    s->d_tail[0] = battle_draw_die(rng, BATTLE_DRAW_TAIL);
+    s->d_tail[1] = battle_draw_die(rng, BATTLE_DRAW_TAIL);
     s->tail_fired = 1;
 }
 
@@ -2103,7 +2197,7 @@ static int battle_crit_mark_one(BattleUnit *d, u8 start, u8 len, u8 rng[3])
     int i;
     if (battle_crit_unprotected(d, start, len) == 0)
         return 0;
-    i = (int)(combat_rng_next(rng) & 3);
+    i = (int)(battle_draw_raw(rng, BATTLE_DRAW_CRIT_MARK) & 3);
     for (;;) {
         u8 *p;
         if (i >= (int)len)
@@ -2127,8 +2221,8 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
     if (loc < 0x1C || loc > 0x23)
         return 0;
     overkill = (d->structure[loc - 0x1C] == 0);
-    d1 = combat_rng_die(rng);
-    d2 = combat_rng_die(rng);
+    d1 = battle_draw_die(rng, BATTLE_DRAW_CRIT_ROLL);
+    d2 = battle_draw_die(rng, BATTLE_DRAW_CRIT_ROLL);
     roll = (u8)(d1 + d2);
     if (s->crit_calls < BATTLE_CRIT_LOG) {
         s->crit_dice[s->crit_calls][0] = d1;
@@ -2171,7 +2265,7 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
                 budget = 0;
                 break;
             }
-            r = combat_rng_die(rng);
+            r = battle_draw_die(rng, BATTLE_DRAW_CRIT_DIE);
             if (r < 3 || (d->actuators[ai] & 0xF0) == 0)
                 budget -= battle_crit_mark_one(d, band, 7, rng);
             else if ((d->actuators[ai] & battle_crit_hi_mask[r]) == 0)
@@ -2199,7 +2293,7 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
                 budget = 0;
                 break;
             }
-            r = combat_rng_die(rng);
+            r = battle_draw_die(rng, BATTLE_DRAW_CRIT_DIE);
             if (r < 3 || (d->actuators[ai] & 0x0F) == 0)
                 budget -= battle_crit_mark_one(d, band, 2, rng);
             else if ((d->actuators[ai] & battle_crit_lo_mask[r]) == 0)
@@ -2211,7 +2305,7 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
             break;
         }
         case 3: { /* 0x1F: aux 0x78/0x77, +0x55 mark, head destruction */
-            u8 r = combat_rng_die(rng);
+            u8 r = battle_draw_die(rng, BATTLE_DRAW_CRIT_DIE);
             if (r == 1 || r == 6) {
                 if (d->crit_aux[3] == 0)
                     break; /* retry */
@@ -2232,11 +2326,11 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
             break;
         }
         case 4: { /* 0x20: aux 0x76/0x75 counters, +0x53 mark, CT destroy */
-            u8 r1 = combat_rng_die(rng);
+            u8 r1 = battle_draw_die(rng, BATTLE_DRAW_CRIT_DIE);
             if (r1 > 3) {
                 budget -= battle_crit_mark_one(d, 0x53, 2, rng);
             } else {
-                u8 r2 = combat_rng_die(rng);
+                u8 r2 = battle_draw_die(rng, BATTLE_DRAW_CRIT_DIE);
                 if (r2 <= 3) {
                     budget--;
                     d->crit_aux[1]++;
@@ -2328,7 +2422,7 @@ static u16 battle_path_a_pool(const CombatWeapon *w, BattleShot *s, u8 rng[3])
         int i;
         pool = (u16)(w->dmg & 0x0F);
         for (i = 0; i < count; i++) {
-            u8 die = combat_rng_die(rng);
+            u8 die = battle_draw_die(rng, BATTLE_DRAW_PATH_A_POOL);
             if (s->inf_dice < BATTLE_CRIT_LOG)
                 s->d_inf[s->inf_dice] = die;
             s->inf_dice++;
@@ -2441,7 +2535,8 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
                                        int target, u8 widx, u8 rng[3],
                                        const CombatWeapon *weapons,
                                        u8 tn_action, u8 kb1, u8 kb2,
-                                       u8 target_move, int live_row)
+                                       u8 target_move, int live_row,
+                                       int tn_override)
 {
     BattleShot s;
     BattleUnit *a;
@@ -2453,6 +2548,8 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         target >= BATTLE_UNITS || widx >= 33 || !weapons) {
         return s;
     }
+    if (g_battle_draw_ledger)
+        g_battle_draw_ledger->shot_count++;
     a = &b->units[attacker];
     d = &b->units[target];
     w = &weapons[widx];
@@ -2464,33 +2561,37 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
      * are unmodeled pool bytes (OPEN, staged 0). Target scratch addend
      * (1465:0924/0771): target [0x32AE] signed >>3 for mech targets
      * 0-3/12-15, >>1 for non-mech targets. */
-    s.tn = combat_target_number_ex(tn_action, widx == 0x20,
-                                   target_move, a->move_mode, a->heat,
-                                   a->story_byte, (u8)attacker, kb1, kb2);
-    s.tn = (u16)(s.tn + battle_asr_s8((s8)d->heat_vis,
-                                      battle_is_mech_slot(target) ? 3 : 1));
-    /* Pilot skill subtraction (1AE8:071B-0747): weapon record +0x10 is a
-     * skill class (0 blades,1 pistol,2 rifle,3 gunnery,4 kick); read the
-     * pilot/infantry record byte +4+class from the 16x0x11 array at C614
-     * and subtract it from TN before the Path A/B fork. Record index:
-     * mechs (0-3/12-15) use story slot +0x79 (owned-unit slot), party
-     * infantry 4-11 -> slot-4, enemy infantry 16-23 -> slot-8. The struct
-     * field `heat` in combat_weapons holds this +0x10 skill class; the
-     * +0x0D heat byte is `b2`. */
-    {
-        int ridx = -1;
-        if (attacker >= 0 && attacker < BATTLE_UNITS) {
-            if (attacker < 4 || (attacker >= 12 && attacker < 16))
-                ridx = (int)a->story_79;
-            else if (attacker >= 4 && attacker < 12)
-                ridx = attacker - 4;
-            else if (attacker >= 16)
-                ridx = attacker - 8;
-        }
-        if (ridx >= 0 && ridx < BATTLE_INFANTRY_RECORDS) {
-            int sc = (int)w->heat; /* +0x10 skill class */
-            if (sc >= 0 && sc <= 4)
-                s.tn = (u16)(s.tn - b->infantry_records[ridx][4 + sc]);
+    if (tn_override >= 0) {
+        s.tn = (u16)tn_override; /* replay harness: observed final TN */
+    } else {
+        s.tn = combat_target_number_ex(tn_action, widx == 0x20,
+                                       target_move, a->move_mode, a->heat,
+                                       a->story_byte, (u8)attacker, kb1, kb2);
+        s.tn = (u16)(s.tn + battle_asr_s8((s8)d->heat_vis,
+                                          battle_is_mech_slot(target) ? 3 : 1));
+        /* Pilot skill subtraction (1AE8:071B-0747): weapon record +0x10 is
+         * a skill class (0 blades,1 pistol,2 rifle,3 gunnery,4 kick); read
+         * the pilot/infantry record byte +4+class from the 16x0x11 array at
+         * C614 and subtract it from TN before the Path A/B fork. Record
+         * index: mechs (0-3/12-15) use story slot +0x79 (owned-unit slot),
+         * party infantry 4-11 -> slot-4, enemy infantry 16-23 -> slot-8.
+         * The struct field `heat` in combat_weapons holds this +0x10 skill
+         * class; the +0x0D heat byte is `b2`. */
+        {
+            int ridx = -1;
+            if (attacker >= 0 && attacker < BATTLE_UNITS) {
+                if (attacker < 4 || (attacker >= 12 && attacker < 16))
+                    ridx = (int)a->story_79;
+                else if (attacker >= 4 && attacker < 12)
+                    ridx = attacker - 4;
+                else if (attacker >= 16)
+                    ridx = attacker - 8;
+            }
+            if (ridx >= 0 && ridx < BATTLE_INFANTRY_RECORDS) {
+                int sc = (int)w->heat; /* +0x10 skill class */
+                if (sc >= 0 && sc <= 4)
+                    s.tn = (u16)(s.tn - b->infantry_records[ridx][4 + sc]);
+            }
         }
     }
     /* Weapon heat generation (1465:0330-03F6): every shot by a mech slot
@@ -2518,8 +2619,8 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
             row = combat_link_row(combat_link_rows, d->link, d->link_base,
                                   d->link_fallback);
         }
-        d1 = combat_rng_die(rng);
-        d2 = combat_rng_die(rng);
+        d1 = battle_draw_die(rng, BATTLE_DRAW_HITLOC);
+        d2 = battle_draw_die(rng, BATTLE_DRAW_HITLOC);
         s.d_hit[0] = d1;
         s.d_hit[1] = d2;
         s.hitloc = combat_hitloc(combat_hitloc_table, row, d1, d2);
@@ -2529,7 +2630,7 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
          * (defender link/5; OPEN dividend note in battle.h) feeds
          * presentation only. Damage pool comes from attacker tonnage/5. */
         if (widx == 0x20) {
-            u8 raw = combat_rng_next(rng);
+            u8 raw = battle_draw_raw(rng, BATTLE_DRAW_KICK);
             u8 eff = (d->link == 0xFF) ? d->link_fallback : d->link;
             s.kick_raw = raw;
             s.kick_quot = (u8)(eff / 5);
@@ -2552,8 +2653,8 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         if (col <= 1) {
             total = w->dmg; /* JBE single-shot path: no draw */
         } else {
-            d1 = combat_rng_die(rng);
-            d2 = combat_rng_die(rng);
+            d1 = battle_draw_die(rng, BATTLE_DRAW_CLUSTER);
+            d2 = battle_draw_die(rng, BATTLE_DRAW_CLUSTER);
             s.d_clu[0] = d1;
             s.d_clu[1] = d2;
             total = combat_cluster_total(combat_cluster_table, w->dmg,
@@ -2562,8 +2663,8 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         /* (5) To-hit 2D6 AFTER hitloc/cluster dice (order fix). Hit iff
          * sum >= TN (replay_corpus check_shot rule). */
         b->phase = BATTLE_TOHIT;
-        d1 = combat_rng_die(rng);
-        d2 = combat_rng_die(rng);
+        d1 = battle_draw_die(rng, BATTLE_DRAW_TOHIT);
+        d2 = battle_draw_die(rng, BATTLE_DRAW_TOHIT);
         s.d_tn[0] = d1;
         s.d_tn[1] = d2;
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
@@ -2593,8 +2694,8 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
      * TN-roll position (0x13659). */
     {
         u16 pool = battle_path_a_pool(w, &s, rng);
-        u8 d1 = combat_rng_die(rng);
-        u8 d2 = combat_rng_die(rng);
+        u8 d1 = battle_draw_die(rng, BATTLE_DRAW_PATH_A_CONFIRM);
+        u8 d2 = battle_draw_die(rng, BATTLE_DRAW_PATH_A_CONFIRM);
         s.d_tn[0] = d1;
         s.d_tn[1] = d2;
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
@@ -2624,13 +2725,13 @@ BattleShot battle_fire_shot(BattleState *b, int attacker, int target,
     BattleUnit *a;
     if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
         return battle_fire_shot_core(b, attacker, target, widx, rng,
-                                     weapons, 0, 0, 0, 0, 0);
+                                     weapons, 0, 0, 0, 0, 0, -1);
     a = &b->units[attacker];
     /* Legacy/public staged entry preserved byte-for-byte for corpus and
      * selftest compatibility: a->action base, zero kick bytes, a->skill
      * as the historical 2D1A index. */
     return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
-                                 a->action, 0, 0, a->skill, 0);
+                                 a->action, 0, 0, a->skill, 0, -1);
 }
 
 BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
@@ -2642,11 +2743,27 @@ BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
     if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
         return battle_fire_shot_core(b, attacker, target, widx, rng,
                                      weapons, range_band, 0, 0,
-                                     target_move_steps, 1);
+                                     target_move_steps, 1, -1);
     a = &b->units[attacker];
     return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
                                  range_band, a->actuators[0],
-                                 a->actuators[1], target_move_steps, 1);
+                                 a->actuators[1], target_move_steps, 1, -1);
+}
+
+BattleShot battle_fire_shot_replay(BattleState *b, int attacker, int target,
+                                   u8 widx, u8 rng[3],
+                                   const CombatWeapon *weapons,
+                                   u16 tn_override)
+{
+    BattleUnit *a;
+    if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
+        return battle_fire_shot_core(b, attacker, target, widx, rng,
+                                     weapons, 0, 0, 0, 0, 1,
+                                     (int)tn_override);
+    a = &b->units[attacker];
+    return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
+                                 0, a->actuators[0], a->actuators[1], 0, 1,
+                                 (int)tn_override);
 }
 
 /* 0FAE:0C63 part 1 (0C6F-0CCE): 24x12 0x3800 table cleanup — skip 0xFF,
@@ -2920,7 +3037,7 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3])
         if (!rng)
             return; /* HARNESS guard; scrap requires RNG */
         for (i = 0; i < (int)wrecks; i++)
-            sum = (u16)(sum + ((u16)(combat_rng_next(rng) & 0x7F) + 0x5A));
+            sum = (u16)(sum + ((u16)(battle_draw_raw(rng, BATTLE_DRAW_WRAP_SCRAP) & 0x7F) + 0x5A));
         total = (u16)((u16)holder * sum); /* imul low word */
         b->credits += (u32)(s32)(s16)total; /* cwd + add/adc to D370 */
     }
@@ -3347,7 +3464,7 @@ int battle_post_round_rout(BattleState *b, u8 rng[3])
         return 0;
     }
     {
-        u8 v = combat_rng_next(rng);
+        u8 v = battle_draw_raw(rng, BATTLE_DRAW_ROUT);
         b->flag_374c = (u8)(v & 1u);
         if (b->flag_374c != 0)
             return 1;
@@ -7003,6 +7120,243 @@ static int battle_selftest_v33_present_wiring(void)
     return 0;
 }
 
+/* V34: optional draw ledger.  Verifies per-site raw 0BC0 counts, ordered
+ * events, shot indexing, reset/disable neutrality and known selftest-vector
+ * totals against their pinned RNG end states.  Full-loop strict state/RNG
+ * parity is gated externally by tools/playtest/full_loop_diff.py (ledger
+ * instrumentation is behavior-neutral; the same RNG ends are asserted here
+ * with the ledger enabled).  HARNESS. */
+static int battle_selftest_v34_draw_ledger(void)
+{
+    BattleState b;
+    BattleDrawLedger l;
+    BattleShot s;
+    u8 rng[3];
+    u8 test[3];
+    static const u8 ARM20[BATTLE_LOCS] = {
+        20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20
+    };
+    static const u8 ARM18[BATTLE_LOCS] = {
+        18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18
+    };
+    if (battle_draw_ledger_get() != NULL)
+        return bbad("v34 ledger disabled by default");
+    if (strcmp(battle_draw_site_name(BATTLE_DRAW_HITLOC), "hitloc") != 0 ||
+        strcmp(battle_draw_site_name(BATTLE_DRAW_ROUT), "rout") != 0)
+        return bbad("v34 site names");
+    battle_draw_ledger_set(&l);
+    if (battle_draw_ledger_get() != &l)
+        return bbad("v34 ledger set/get");
+
+    /* 1) Path B ML hit (nat_r1-style seed {24,3,2}): HITLOC 2D6 then
+     * TOHIT 2D6, no cluster/tail/crit; 4 raw draws, RNG -> {17,48,35}. */
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    rng[0] = 24; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 12, 0x10, rng, combat_weapons);
+    if (!s.hit || rng[0] != 17 || rng[1] != 48 || rng[2] != 35)
+        return bbad("v34 pathB shot");
+    if (l.total_draws != 4 || l.total_calls != 4 || l.shot_count != 1 ||
+        l.event_count != 4 || l.events_dropped != 0)
+        return bbad("v34 pathB totals");
+    if (l.site_draws[BATTLE_DRAW_HITLOC] != 2 ||
+        l.site_calls[BATTLE_DRAW_HITLOC] != 2 ||
+        l.site_draws[BATTLE_DRAW_TOHIT] != 2 ||
+        l.site_calls[BATTLE_DRAW_TOHIT] != 2)
+        return bbad("v34 pathB site counts");
+    if (l.events[0].site != BATTLE_DRAW_HITLOC || l.events[0].value != 3 ||
+        l.events[1].site != BATTLE_DRAW_HITLOC || l.events[1].value != 3 ||
+        l.events[2].site != BATTLE_DRAW_TOHIT || l.events[2].value != 4 ||
+        l.events[3].site != BATTLE_DRAW_TOHIT || l.events[3].value != 2 ||
+        l.events[0].shot != 1 || l.events[3].shot != 1)
+        return bbad("v34 pathB event order/values");
+
+    /* 2) Kick vector (v3 {4,3,2}): HITLOC, raw KICK, TOHIT; 5 draws,
+     * RNG -> {208,96,72}, raw byte 88 at event 2 (kind 0). */
+    battle_draw_ledger_reset();
+    if (battle_draw_ledger_get()->total_draws != 0)
+        return bbad("v34 reset");
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].action = 2;
+    b.units[12].move_mode = 0xFF;
+    b.units[0].link = 0x12;
+    b.units[0].link_base = 0x11;
+    b.units[0].link_fallback = 0x15;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 12, 0, 0x20, rng, combat_weapons);
+    if (s.hit || rng[0] != 208 || rng[1] != 96 || rng[2] != 72)
+        return bbad("v34 kick shot");
+    if (l.total_draws != 5 || l.total_calls != 5 || l.shot_count != 1 ||
+        l.site_draws[BATTLE_DRAW_KICK] != 1 ||
+        l.site_calls[BATTLE_DRAW_KICK] != 1)
+        return bbad("v34 kick totals");
+    if (l.events[2].site != BATTLE_DRAW_KICK || l.events[2].kind != 0 ||
+        l.events[2].value != 88 || l.events[2].draws != 1)
+        return bbad("v34 kick raw event");
+
+    /* 3) Tail miss vector (v4): hitloc+tohit then tail 2D6; 6 draws,
+     * RNG -> {232,192,144}. */
+    battle_draw_ledger_reset();
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].action = 2;
+    b.units[12].move_mode = 0xFF;
+    b.units[0].link = 0x12;
+    b.units[0].link_base = 0x11;
+    b.units[0].link_fallback = 0x15;
+    b.units[0].heat_vis = 4;
+    b.units[0].heat_range = 0x20;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
+    if (s.hit || !s.tail_fired ||
+        rng[0] != 232 || rng[1] != 192 || rng[2] != 144)
+        return bbad("v34 tail shot");
+    if (l.total_draws != 6 || l.total_calls != 6 ||
+        l.site_draws[BATTLE_DRAW_TAIL] != 2 ||
+        l.site_calls[BATTLE_DRAW_TAIL] != 2 ||
+        l.events[4].site != BATTLE_DRAW_TAIL ||
+        l.events[5].site != BATTLE_DRAW_TAIL ||
+        l.events[4].value != 1 || l.events[5].value != 1)
+        return bbad("v34 tail ledger");
+
+    /* 4) Path A confirm (v5-style seed {4,3,2}): confirm 2D6 only;
+     * 2 draws, RNG -> {129,12,9}. */
+    battle_draw_ledger_reset();
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].move_mode = 0xFF;
+    b.infantry_records[8][0x0E] = 10;
+    b.infantry_records[8][0x0F] = 20;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
+    if (s.path_b || !s.hit ||
+        rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
+        return bbad("v34 pathA shot");
+    if (l.total_draws != 2 || l.total_calls != 2 || l.event_count != 2 ||
+        l.site_draws[BATTLE_DRAW_PATH_A_CONFIRM] != 2 ||
+        l.site_calls[BATTLE_DRAW_PATH_A_CONFIRM] != 2 ||
+        l.site_draws[BATTLE_DRAW_PATH_A_POOL] != 0 ||
+        l.events[0].value != 5 || l.events[1].value != 6)
+        return bbad("v34 pathA ledger");
+
+    /* 5) Cluster vector (srm_r2 seed {0,1,2}): HITLOC, CLUSTER, TOHIT;
+     * 6 draws, RNG -> {252,64,128}. */
+    battle_draw_ledger_reset();
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "LOCUST", ARM18, ARM18,
+                    0, 0);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM18, ARM18,
+                    5, 0);
+    rng[0] = 0; rng[1] = 1; rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 12, 0x1D, rng, combat_weapons);
+    if (!s.hit || rng[0] != 252 || rng[1] != 64 || rng[2] != 128)
+        return bbad("v34 cluster shot");
+    if (l.total_draws != 6 || l.total_calls != 6 ||
+        l.site_draws[BATTLE_DRAW_CLUSTER] != 2 ||
+        l.site_calls[BATTLE_DRAW_CLUSTER] != 2 ||
+        l.events[2].site != BATTLE_DRAW_CLUSTER ||
+        l.events[3].site != BATTLE_DRAW_CLUSTER ||
+        l.events[2].value != 1 || l.events[3].value != 1)
+        return bbad("v34 cluster ledger");
+
+    /* 6) Crit transfer vector (v7a): 2 crit-flag 2D6 rolls (one rejected
+     * raw draw) + crit effect draw; 9 raw draws, 8 events, RNG -> {53,0,35}. */
+    battle_draw_ledger_reset();
+    battle_init(&b);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM20, ARM20,
+                    5, 0);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    b.units[12].action = 0;
+    b.units[12].move_mode = 0xFF;
+    b.units[0].armor[0] = 2;
+    b.units[0].armor[1] = 1;
+    b.units[0].structure[0] = 1;
+    b.units[0].structure[1] = 2;
+    rng[0] = 16; rng[1] = 2; rng[2] = 0;
+    s = battle_fire_shot(&b, 12, 0, 0x10, rng, combat_weapons);
+    if (!s.hit || s.crit_calls != 2 ||
+        rng[0] != 53 || rng[1] != 0 || rng[2] != 35)
+        return bbad("v34 crit shot");
+    if (l.total_draws != 9 || l.total_calls != 8 || l.event_count != 8 ||
+        l.site_draws[BATTLE_DRAW_CRIT_ROLL] != 5 ||
+        l.site_calls[BATTLE_DRAW_CRIT_ROLL] != 4 ||
+        l.events[6].site != BATTLE_DRAW_CRIT_ROLL ||
+        l.events[6].draws != 2 || l.events[6].value != 4)
+        return bbad("v34 crit ledger rejection count");
+
+    /* 7) Post-round rout site (183B:0EC2): exactly one raw draw, shot=0. */
+    battle_init(&b);
+    b.units[0].alive = 1; b.units[0].side = SIDE_PARTY;
+    b.units[16].alive = 1; b.units[16].side = SIDE_ENEMY;
+    b.flag_374c = 1;
+    {
+        int i, found = 0;
+        for (i = 0; i < 256 && !found; i++) {
+            test[0] = (u8)i; test[1] = 0x03; test[2] = 0x02;
+            rng[0] = test[0]; rng[1] = test[1]; rng[2] = test[2];
+            {
+                u8 exp[3];
+                memcpy(exp, test, 3);
+                if ((combat_rng_next(exp) & 1u) != 0)
+                    found = 1;
+            }
+        }
+        if (!found)
+            return bbad("v34 rout seed search");
+    }
+    battle_draw_ledger_reset();
+    {
+        u8 exp[3];
+        u8 v;
+        memcpy(exp, rng, 3);
+        v = combat_rng_next(exp);
+        if (battle_post_round_rout(&b, rng) != 1 ||
+            rng[0] != exp[0] || rng[1] != exp[1] || rng[2] != exp[2])
+            return bbad("v34 rout rng");
+        if (l.total_draws != 1 || l.total_calls != 1 ||
+            l.shot_count != 0 || l.event_count != 1 ||
+            l.site_draws[BATTLE_DRAW_ROUT] != 1 ||
+            l.events[0].site != BATTLE_DRAW_ROUT ||
+            l.events[0].kind != 0 || l.events[0].value != v ||
+            l.events[0].shot != 0)
+            return bbad("v34 rout ledger");
+    }
+
+    /* 8) Disable -> getter NULL and no observation, RNG behavior unchanged. */
+    battle_draw_ledger_set(NULL);
+    if (battle_draw_ledger_get() != NULL)
+        return bbad("v34 ledger disable");
+    battle_init(&b);
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "WASP", ARM20, ARM20,
+                    0, 0);
+    battle_add_unit(&b, 16, SIDE_ENEMY, KIND_HUMAN, "HUMAN", ARM20, ARM20,
+                    5, 0);
+    b.units[0].action = 2;
+    b.units[0].move_mode = 0xFF;
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    s = battle_fire_shot(&b, 0, 16, 0x10, rng, combat_weapons);
+    if (!s.hit || rng[0] != 129 || rng[1] != 12 || rng[2] != 9)
+        return bbad("v34 disabled behavior neutral");
+    if (l.total_draws != 1)
+        return bbad("v34 disabled wrote active ledger");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -7078,6 +7432,8 @@ int selftest_battle(void)
     if (battle_selftest_v32_present_0e4b())
         return 1;
     if (battle_selftest_v33_present_wiring())
+        return 1;
+    if (battle_selftest_v34_draw_ledger())
         return 1;
     if (battle_selftest_perturb())
         return 1;
