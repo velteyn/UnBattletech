@@ -1,6 +1,7 @@
 /* BattleTech CHI C recreation — 1E56:03F5 text-path font renderer.
  * See font.h for the glyph model, provenance, and the OPEN glyph-data note. */
 #include "font.h"
+#include "render.h"
 
 #include <string.h>
 
@@ -206,4 +207,409 @@ FontCellPos font_cell_pos(u16 adapter, u16 col, u16 row)
     /* l1F3D_010A: line base = row * 0x140 in all paths. */
     p.y_base = (u16)(row * 0x0140u);
     return p;
+}
+
+/* ------------------------------------------------------------------ */
+/* Text-window engine (1E56:0281/0388/03F5/07CB).                      */
+/* Original: reko UNBTECH_1E56.asm/.c; see font.h and viewport.md.      */
+/* Framebuffer: g_fb 320x200 chunky indices via font_blit8_chunky and   */
+/* font_table (the recreation's single-plane/chunky convention).        */
+/* ------------------------------------------------------------------ */
+
+static u16 tw_rd16(const u8 *p)
+{
+    return (u16)((u16)p[0] | ((u16)p[1] << 8));
+}
+
+void text_window_load(TextWindow *w, const u8 *rec)
+{
+    if (!w || !rec)
+        return;
+    /* Original 1E56:0281: copies descriptor +0..+E into live window words.
+     * The [4FA2] save-back of the outgoing window is caller state, not here. */
+    w->left_x = tw_rd16(rec + 0);
+    w->top_y = tw_rd16(rec + 2);
+    w->width = tw_rd16(rec + 4);
+    w->height = tw_rd16(rec + 6);
+    w->fg = (u8)tw_rd16(rec + 8);
+    w->bg = (u8)tw_rd16(rec + 10);
+    w->cur_x = tw_rd16(rec + 12);
+    w->cur_y = tw_rd16(rec + 14);
+}
+
+/* Fill an exclusive-end pixel rect with a colour, clipped to the screen.
+ * Inferred safety: the original 01FB assumes the caller passes in-range
+ * inclusive pixel endpoints. */
+static void tw_fill_rect(u32 x0, u32 y0, u32 x1, u32 y1, u8 color)
+{
+    u32 y;
+    if (x0 >= SCREEN_W || y0 >= SCREEN_H || x0 >= x1 || y0 >= y1)
+        return;
+    if (x1 > SCREEN_W)
+        x1 = SCREEN_W;
+    if (y1 > SCREEN_H)
+        y1 = SCREEN_H;
+    for (y = y0; y < y1; y++)
+        memset(g_fb + y * SCREEN_W + x0, color, (size_t)(x1 - x0));
+}
+
+void text_window_clear(TextWindow *w)
+{
+    if (!w)
+        return;
+    /* Original 1E56:0388: 1F3D:01FB from (leftX*8,topY*8) to
+     * ((leftX+width)*8-1,(topY+height)*8-1) in bg, then zero the text cursor
+     * [56E2]:3748 / [56E4]:374E. */
+    if (w->width != 0 && w->height != 0) {
+        u32 x0 = (u32)w->left_x * 8u;
+        u32 y0 = (u32)w->top_y * 8u;
+        u32 x1 = ((u32)w->left_x + (u32)w->width) * 8u;
+        u32 y1 = ((u32)w->top_y + (u32)w->height) * 8u;
+        tw_fill_rect(x0, y0, x1, y1, w->bg);
+    }
+    w->cur_x = 0;
+    w->cur_y = 0;
+}
+
+/* One glyph cell at absolute character cell (col,row), clipped to 40x25. */
+static void tw_blit_cell(u16 col, u16 row, u8 ch, u8 fg, u8 bg)
+{
+    u16 off;
+    if (col >= SCREEN_W / 8u || row >= SCREEN_H / 8u)
+        return;
+    off = (u16)((u32)row * 8u * SCREEN_W + (u32)col * 8u);
+    /* 22A5-model blitter: 8 rows, 320-px stride, fg/bg indices. */
+    font_blit8_chunky(g_fb, off, font_table, ch, fg, bg);
+}
+
+/* 00D5-style line draw: bytes until NUL, 0x0D resets column to the start
+ * column and advances the row, other bytes draw glyph (byte & 0x7F).
+ * start_col/start_row are relative to the window's top-left cell.
+ * Clipping (inferred safety) mirrors the original's selector/adapter split
+ * simplified to the recreation's fixed 320x200 chunky screen. */
+static void tw_draw_line(const TextWindow *w, const u8 *s,
+                         u16 start_col, u16 start_row)
+{
+    u16 col = start_col;
+    u16 row = start_row;
+    while (*s != 0) {
+        u8 ch = *s++;
+        if (ch == 0x0Du) {
+            col = start_col;
+            row++;
+            continue;
+        }
+        tw_blit_cell((u16)(w->left_x + col),
+                     (u16)(w->top_y + row), ch, w->fg, w->bg);
+        col++;
+    }
+}
+
+/* Scroll window content up one 8-px text row, then clear the bottom 8-px
+ * row with bg. Original 1E56:07CB calls 207F:245C (adapter-dependent
+ * A000/A000-0xA00/B800 copy) then 1F3D:01FB on the bottom row. In g_fb the
+ * same operation is a row memmove + bg fill, clipped to the screen. */
+static void tw_scroll_up(const TextWindow *w)
+{
+    u32 x0 = (u32)w->left_x * 8u;
+    u32 x1 = ((u32)w->left_x + (u32)w->width) * 8u;
+    u32 y0 = (u32)w->top_y * 8u;
+    u32 hpx = (u32)w->height * 8u;
+    u32 y;
+    if (x0 >= SCREEN_W || y0 >= SCREEN_H || x0 >= x1 || hpx == 0)
+        return;
+    if (x1 > SCREEN_W)
+        x1 = SCREEN_W;
+    if (y0 + hpx > SCREEN_H)
+        hpx = SCREEN_H - y0;
+    {
+        size_t row_bytes = (size_t)(x1 - x0);
+        if (hpx > 8u) {
+            for (y = 0; y < hpx - 8u; y++)
+                memmove(g_fb + (y0 + y) * SCREEN_W + x0,
+                        g_fb + (y0 + y + 8u) * SCREEN_W + x0, row_bytes);
+        }
+        /* Clear the bottom text row (last min(8,hpx) scanlines). */
+        {
+            u32 clear_from = (hpx >= 8u) ? (hpx - 8u) : 0u;
+            for (y = clear_from; y < hpx; y++)
+                memset(g_fb + (y0 + y) * SCREEN_W + x0, w->bg,
+                       row_bytes);
+        }
+    }
+}
+
+int text_07cb(TextWindow *w, const char *line, int linefeed)
+{
+    size_t len;
+    if (!w || !line)
+        return -1;
+    if (w->width == 0 || w->height == 0 ||
+        w->width >= TEXT_WINDOW_LINE_CAP)
+        return -1;
+    len = strlen(line);
+
+    if (w->cur_y < w->height) {
+        /* Non-scroll path (Original 1E56:09AB): draw inline at
+         * (leftX+curX, topY+curY), no padding. */
+        tw_draw_line(w, (const u8 *)line, w->cur_x, w->cur_y);
+        if (linefeed != 0) {
+            w->cur_x = 0;
+            w->cur_y++;
+        } else {
+            w->cur_x = (u16)(w->cur_x + len);
+            if (w->cur_x >= w->width) {
+                w->cur_x = 0;
+                w->cur_y++;
+            }
+        }
+    } else {
+        /* Scroll path (Original 1E56:07ED): pad/truncate the display copy
+         * to exactly width chars, scroll up one text row, clear the bottom
+         * row with bg, draw padded line at bottom row. The original does
+         * this in place on the caller's line buffer and finally sets
+         * line[0]=0; this const API keeps that mutation internal. */
+        char pad[TEXT_WINDOW_LINE_CAP];
+        size_t i;
+        for (i = 0; i < (size_t)w->width; i++)
+            pad[i] = (i < len) ? line[i] : ' ';
+        pad[w->width] = '\0';
+
+        tw_scroll_up(w);
+        tw_draw_line(w, (const u8 *)pad, 0, (u16)(w->height - 1));
+
+        if (linefeed != 0) {
+            /* Original 1E56:0985 -> 0A1F: cur_x=0, cur_y++ (from the
+             * existing >= height value), no clamp to height-1. */
+            w->cur_x = 0;
+            w->cur_y++;
+        } else {
+            /* Original 1E56:098C: cur_x += ORIGINAL strlen(line),
+             * cur_y = height-1, then the shared 0A0C width check. */
+            w->cur_x = (u16)(w->cur_x + len);
+            w->cur_y = (u16)(w->height - 1);
+            if (w->cur_x >= w->width) {
+                w->cur_x = 0;
+                w->cur_y++;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Bounded append of a C string (no NUL copied): dst[dlen..] += src. */
+static int tw_append(char *dst, size_t *dlen, const char *src, size_t slen)
+{
+    if (*dlen + slen >= TEXT_WINDOW_LINE_CAP)
+        return 0;
+    if (slen > 0)
+        memcpy(dst + *dlen, src, slen);
+    *dlen += slen;
+    dst[*dlen] = '\0';
+    return 1;
+}
+
+int text_03f5(TextWindow *w, const u8 *str)
+{
+    char chunk[TEXT_WINDOW_LINE_CAP];
+    char line[TEXT_WINDOW_LINE_CAP];
+    size_t chunk_len = 0, line_len = 0;
+    size_t pos = 0;
+    /* Original locals: [bp-8] chunk len, [bp-32] accumulated line,
+     * [bp-5E] current chunk, [bp-6] input index, [bp-60] line anchor
+     * (line start col + accumulated line length), [bp-2] stop flag. */
+    u16 line_col;
+    int stop = 0;
+
+    if (!w || !str)
+        return -1;
+    if (w->width == 0 || w->height == 0 ||
+        w->width >= TEXT_WINDOW_LINE_CAP)
+        return -1;
+
+    chunk[0] = '\0';
+    line[0] = '\0';
+    line_col = w->cur_x; /* 1E56:0419 anchor initialized from cursorX */
+
+    for (;;) {
+        u8 c;
+        if (stop)
+            break;
+        if (str[pos] == 0)
+            break;
+        c = str[pos++];
+        /* 1E56:0428: bit7 -> clear bit, set stop-after-this-char. */
+        if ((c & 0x80u) != 0) {
+            c = (u8)(c & 0x7Fu);
+            stop = 1;
+        }
+
+        if (c == 0x0Du) {
+            /* 0x0D newline/flush (1E56:043D): if chunk fits on the line,
+             * append to line and flush linefeed=1; else flush line then
+             * chunk both linefeed=1. Anchor resets to 0. */
+            chunk[chunk_len] = '\0';
+            if ((u32)line_col + (u32)chunk_len <= (u32)w->width) {
+                if (!tw_append(line, &line_len, chunk, chunk_len))
+                    return -1;
+                if (text_07cb(w, line, 1) != 0)
+                    return -1;
+                line_len = 0; line[0] = '\0';
+            } else {
+                if (text_07cb(w, line, 1) != 0)
+                    return -1;
+                line_len = 0; line[0] = '\0';
+                if (text_07cb(w, chunk, 1) != 0)
+                    return -1;
+            }
+            chunk_len = 0; chunk[0] = '\0';
+            line_col = 0;
+            continue;
+        }
+
+        if (c == 0x02u || c == 0x06u || c == 0x09u) {
+            /* 0x02/0x06/0x09 flush (linefeed=0, overflow linefeed=1 then
+             * chunk linefeed=0), then consume next byte as bg/fg/cursorX. */
+            const int is_bg = (c == 0x02u);
+            const int is_fg = (c == 0x06u);
+            u8 op;
+            chunk[chunk_len] = '\0';
+            if ((u32)line_col + (u32)chunk_len <= (u32)w->width) {
+                if (!tw_append(line, &line_len, chunk, chunk_len))
+                    return -1;
+                if (text_07cb(w, line, 0) != 0)
+                    return -1;
+                line_len = 0; line[0] = '\0';
+            } else {
+                if (text_07cb(w, line, 1) != 0)
+                    return -1;
+                line_len = 0; line[0] = '\0';
+                if (text_07cb(w, chunk, 0) != 0)
+                    return -1;
+            }
+            chunk_len = 0; chunk[0] = '\0';
+            line_col = w->cur_x;
+            if (str[pos] == 0)
+                break; /* malformed truncated control (safe stop) */
+            op = str[pos++];
+            if (is_bg) {
+                w->bg = op;
+            } else if (is_fg) {
+                w->fg = op;
+            } else {
+                w->cur_x = (u16)op;
+                /* 1E56:0622: >= width wraps cursorX/anchor to 0. */
+                if (w->cur_x >= w->width) {
+                    w->cur_x = 0;
+                    line_col = 0;
+                } else {
+                    line_col = w->cur_x;
+                }
+            }
+            continue;
+        }
+
+        if (c == 0x13u) {
+            /* 0x13 pad-to-column (1E56:0631). If cursorX >= target, skip
+             * entirely (pending chunk stays); else pad spaces to target,
+             * append chunk to line and advance anchor by its length. */
+            u16 target;
+            if (str[pos] == 0)
+                break; /* malformed truncated control (safe stop) */
+            target = (u16)str[pos++];
+            if (w->cur_x < target) {
+                u32 n = (u32)target - (u32)w->cur_x;
+                if ((u32)chunk_len + n >= TEXT_WINDOW_LINE_CAP)
+                    return -1;
+                while (n-- > 0)
+                    chunk[chunk_len++] = ' ';
+                chunk[chunk_len] = '\0';
+                if (!tw_append(line, &line_len, chunk, chunk_len))
+                    return -1;
+                line_col = (u16)(line_col + chunk_len);
+                chunk_len = 0; chunk[0] = '\0';
+            }
+            continue;
+        }
+
+        if (c == 0x20u) {
+            /* 0x20 word wrap (1E56:0693). si = anchor + chunk_len. */
+            u32 si = (u32)line_col + (u32)chunk_len;
+            if ((u32)w->width >= si) {
+                if ((u32)w->width != si && si != 0) {
+                    if (chunk_len + 1 >= TEXT_WINDOW_LINE_CAP)
+                        return -1;
+                    chunk[chunk_len++] = ' ';
+                    chunk[chunk_len] = '\0';
+                }
+                if (!tw_append(line, &line_len, chunk, chunk_len))
+                    return -1;
+                line_col = (u16)(line_col + chunk_len);
+                chunk_len = 0; chunk[0] = '\0';
+            } else {
+                /* Overflow: append space to chunk, flush accumulated line
+                 * linefeed=1, anchor=0, copy chunk to line, skip following
+                 * input spaces, anchor += chunk_len, chunk=0 (0685). */
+                if (chunk_len + 1 >= TEXT_WINDOW_LINE_CAP)
+                    return -1;
+                chunk[chunk_len++] = ' ';
+                chunk[chunk_len] = '\0';
+                if (text_07cb(w, line, 1) != 0)
+                    return -1;
+                line_len = 0; line[0] = '\0';
+                line_col = 0;
+                memcpy(line, chunk, chunk_len + 1);
+                line_len = chunk_len;
+                while (str[pos] == 0x20u)
+                    pos++;
+                line_col = (u16)(line_col + chunk_len);
+                chunk_len = 0; chunk[0] = '\0';
+            }
+            continue;
+        }
+
+        /* Ordinary character. 1E56:070C: width-1 > chunk_len -> append;
+         * else flush a full/off-edge chunk. */
+        if ((u32)(w->width - 1u) > (u32)chunk_len) {
+            if (chunk_len + 1 >= TEXT_WINDOW_LINE_CAP)
+                return -1;
+            chunk[chunk_len++] = (char)c;
+            chunk[chunk_len] = '\0';
+        } else {
+            if (line_len != 0) {
+                if (text_07cb(w, line, 1) != 0)
+                    return -1;
+                line_len = 0; line[0] = '\0';
+            }
+            if (chunk_len + 1 >= TEXT_WINDOW_LINE_CAP)
+                return -1;
+            chunk[chunk_len++] = (char)c;
+            chunk[chunk_len] = '\0';
+            if (!tw_append(line, &line_len, chunk, chunk_len))
+                return -1;
+            if (text_07cb(w, line, 1) != 0)
+                return -1;
+            line_len = 0; line[0] = '\0';
+            chunk_len = 0; chunk[0] = '\0';
+            line_col = 0;
+        }
+    }
+
+    /* End flush (1E56:0768): if chunk or line not empty, fits -> append and
+     * 07CB(line, linefeed=0); overflow -> 07CB(line,1) then 07CB(chunk,0). */
+    if (chunk_len != 0 || line_len != 0) {
+        chunk[chunk_len] = '\0';
+        if ((u32)line_col + (u32)chunk_len <= (u32)w->width) {
+            if (!tw_append(line, &line_len, chunk, chunk_len))
+                return -1;
+            if (text_07cb(w, line, 0) != 0)
+                return -1;
+        } else {
+            if (text_07cb(w, line, 1) != 0)
+                return -1;
+            if (text_07cb(w, chunk, 0) != 0)
+                return -1;
+        }
+    }
+    return (int)pos;
 }

@@ -63,6 +63,7 @@ static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
+static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -241,6 +242,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
     if (selftest_bld() != 0) return 1;
     printf("selftest: OK (ring4a: BLD interpreter core green)\n");
+    if (selftest_text_window() != 0) return 1;
+    printf("selftest: OK (phaseB: text window 03F5/07CB + BARRACKS yields green)\n");
     if (selftest_scene() != 0) return 1;
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (g_selftest_skipped)
@@ -2161,6 +2164,410 @@ static int selftest_bld(void)
         if (check(bld_resume(tiny2, sizeof tiny2, &bld_res_st, 100) ==
                   BLD_ERR_NULL, "bld: resume terminal inactive")) return 1;
     }
+    return 0;
+}
+
+/* --- Phase B text-window engine (1E56:0281/0388/03F5/07CB) + resumable
+ * BARRACKS yield integration. HARNESS-only tests (not ported behavior):
+ * synthetic glyph table for pixel checks (space glyph zero, all other
+ * glyphs 0x80 per row so cell top-left=fg/pixel+1=bg), then BARRACKS
+ * decrypted and advanced through phase_bld one yield per frame. The
+ * harness appends '\n' per flushed segment; that trailing byte is stripped
+ * before feeding the slice bytes to text_03f5, and every yield slice is
+ * accounted against the one-shot text stream/FNV pins. */
+static void tw_test_put16(u8 *p, u16 v)
+{
+    p[0] = (u8)(v & 0xFFu);
+    p[1] = (u8)(v >> 8);
+}
+
+static void tw_test_record(u8 rec[TEXT_WINDOW_RECORD_SIZE],
+                           u16 x, u16 y, u16 w, u16 h,
+                           u8 fg, u8 bg, u16 cx, u16 cy)
+{
+    tw_test_put16(rec + 0, x);
+    tw_test_put16(rec + 2, y);
+    tw_test_put16(rec + 4, w);
+    tw_test_put16(rec + 6, h);
+    tw_test_put16(rec + 8, fg);
+    tw_test_put16(rec + 10, bg);
+    tw_test_put16(rec + 12, cx);
+    tw_test_put16(rec + 14, cy);
+}
+
+static void tw_test_reset(TextWindow *w, u16 x, u16 y, u16 width,
+                          u16 height, u8 fg, u8 bg)
+{
+    w->left_x = x;
+    w->top_y = y;
+    w->width = width;
+    w->height = height;
+    w->fg = fg;
+    w->bg = bg;
+    w->cur_x = 0;
+    w->cur_y = 0;
+    text_window_clear(w);
+}
+
+static u8 tw_test_px(const TextWindow *w, u16 col, u16 row,
+                     u16 dx, u16 dy)
+{
+    u32 x = ((u32)w->left_x + (u32)col) * 8u + (u32)dx;
+    u32 y = ((u32)w->top_y + (u32)row) * 8u + (u32)dy;
+    return g_fb[(size_t)y * SCREEN_W + x];
+}
+
+static int selftest_text_window(void)
+{
+    static u8 tw_font[FONT_TABLE_SIZE];
+    static char tw_seg[BLD_TEXT_CAP + 1u];
+    TextWindow w;
+    u8 rec[TEXT_WINDOW_RECORD_SIZE];
+    unsigned g, r;
+    size_t n;
+    int i;
+
+    /* Deterministic synthetic glyphs: 8x8 rows, bit7 = leftmost pixel.
+     * Space (0x20) is all zero -> draws bg across the cell; every other
+     * glyph is 0x80 per row -> leftmost pixel fg, remaining seven bg. */
+    memset(tw_font, 0, sizeof tw_font);
+    for (g = 0; g < FONT_GLYPHS; g++) {
+        if (g == 0x20u)
+            continue;
+        for (r = 0; r < FONT_GLYPH_SIZE; r++)
+            tw_font[g * FONT_GLYPH_SIZE + r] = 0x80u;
+    }
+    font_table_set(tw_font);
+
+    /* Descriptor load (1E56:0281): 16-byte LE record fields. */
+    tw_test_record(rec, 2, 3, 10, 4, 0x0E, 0x01, 5, 2);
+    text_window_load(&w, rec);
+    if (check(w.left_x == 2 && w.top_y == 3 && w.width == 10 &&
+              w.height == 4, "text: desc geom")) return 1;
+    if (check(w.fg == 0x0E && w.bg == 0x01 && w.cur_x == 5 &&
+              w.cur_y == 2, "text: desc colors/cursor")) return 1;
+    /* Live id1 record values from viewport.md: 14,13,25x7,0F/0,17,7. */
+    tw_test_record(rec, 14, 13, 25, 7, 0x0F, 0x00, 17, 7);
+    text_window_load(&w, rec);
+    if (check(w.left_x == 14 && w.top_y == 13 && w.width == 25 &&
+              w.height == 7 && w.fg == 0x0F && w.bg == 0x00 &&
+              w.cur_x == 17 && w.cur_y == 7,
+              "text: desc live id1")) return 1;
+
+    /* Clear (1E56:0388): fill rect with bg + reset cursor. */
+    render_clear(0x05);
+    text_window_clear(&w);
+    if (check(w.cur_x == 0 && w.cur_y == 0, "text: clear cursor")) return 1;
+    if (check(g_fb[(size_t)(13u * 8u) * SCREEN_W + 14u * 8u] == 0x00 &&
+              g_fb[(size_t)(13u * 8u + 55u) * SCREEN_W +
+                   14u * 8u + 199u] == 0x00 &&
+              g_fb[(size_t)(13u * 8u) * SCREEN_W + 14u * 8u - 1u] == 0x05 &&
+              g_fb[(size_t)(13u * 8u - 1u) * SCREEN_W + 14u * 8u] == 0x05 &&
+              g_fb[(size_t)(13u * 8u + 56u) * SCREEN_W + 14u * 8u] == 0x05,
+              "text: clear fill/bounds")) return 1;
+
+    /* 03F5 plain text: draw at cursor, end flush linefeed=0 advances. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    if (check(text_03f5(&w, (const u8 *)"AB") == 2,
+              "text: plain ret")) return 1;
+    if (check(w.cur_x == 2 && w.cur_y == 0, "text: plain cursor")) return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 0, 0, 1, 0) == 2 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 1, 0) == 2 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 2,
+              "text: plain pixels")) return 1;
+
+    /* 0x0D newline/flush. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 'A', 0x0D, 'B', 0 };
+        if (check(text_03f5(&w, s) == 3, "text: 0D ret")) return 1;
+    }
+    if (check(w.cur_x == 1 && w.cur_y == 1, "text: 0D cursor")) return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 0, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 1, 0, 0) == 2,
+              "text: 0D pixels")) return 1;
+
+    /* 0x02 bg change after flush. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 'A', 0x02, 4, 'B', 0 };
+        if (check(text_03f5(&w, s) == 4, "text: 02 ret")) return 1;
+    }
+    if (check(w.cur_x == 2 && w.cur_y == 0 && w.bg == 4,
+              "text: 02 state")) return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 0, 0, 1, 0) == 2 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 1, 0) == 4,
+              "text: 02 pixels")) return 1;
+
+    /* 0x06 fg change after flush. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 0x06, 14, 'B', 0 };
+        if (check(text_03f5(&w, s) == 3, "text: 06 ret")) return 1;
+    }
+    if (check(w.cur_x == 1 && w.cur_y == 0 && w.fg == 14,
+              "text: 06 state")) return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 14 &&
+              tw_test_px(&w, 0, 0, 1, 0) == 2,
+              "text: 06 pixels")) return 1;
+
+    /* 0x09 cursorX set, and >= width wrap to 0. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 'A', 0x09, 5, 'B', 0 };
+        if (check(text_03f5(&w, s) == 4, "text: 09 ret")) return 1;
+    }
+    if (check(w.cur_x == 6 && w.cur_y == 0, "text: 09 cursor")) return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 4, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 5, 0, 0, 0) == 15,
+              "text: 09 pixels")) return 1;
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 0x09, 10, 'B', 0 };
+        if (check(text_03f5(&w, s) == 3, "text: 09 wrap ret")) return 1;
+    }
+    if (check(w.cur_x == 1 && w.cur_y == 0 &&
+              tw_test_px(&w, 0, 0, 0, 0) == 15,
+              "text: 09 wrap to 0")) return 1;
+
+    /* 0x13 pad-to-column: pads to column 6 then B lands at col 6. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 0x13, 6, 'B', 0 };
+        if (check(text_03f5(&w, s) == 3, "text: 13 ret")) return 1;
+    }
+    if (check(w.cur_x == 7 && w.cur_y == 0, "text: 13 cursor")) return 1;
+    for (i = 0; i < 6; i++) {
+        if (check(tw_test_px(&w, (u16)i, 0, 0, 0) == 2,
+                  "text: 13 pad bg")) return 1;
+    }
+    if (check(tw_test_px(&w, 6, 0, 0, 0) == 15,
+              "text: 13 col6")) return 1;
+    /* target <= cursorX skips the pad/append entirely. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    w.cur_x = 4;
+    {
+        static const u8 s[] = { 0x13, 2, 'B', 0 };
+        if (check(text_03f5(&w, s) == 3, "text: 13 skip ret")) return 1;
+    }
+    if (check(w.cur_x == 5 && w.cur_y == 0 &&
+              tw_test_px(&w, 4, 0, 0, 0) == 15,
+              "text: 13 skip branch")) return 1;
+
+    /* 0x20 word wrap: fits on same line, then overflow flushes at width. */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    if (check(text_03f5(&w, (const u8 *)"AB CD") == 5,
+              "text: 20 fit ret")) return 1;
+    if (check(w.cur_x == 5 && w.cur_y == 0 &&
+              tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 3, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 4, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 5, 0, 0, 0) == 2,
+              "text: 20 fit wrap")) return 1;
+    tw_test_reset(&w, 1, 2, 5, 5, 15, 2);
+    if (check(text_03f5(&w, (const u8 *)"AB CDEF GH") == 10,
+              "text: 20 wrap ret")) return 1;
+    if (check(w.cur_x == 2 && w.cur_y == 2, "text: 20 wrap cursor"))
+        return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 3, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 3, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 4, 1, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 2, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 2, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 2, 0, 0) == 2,
+              "text: 20 wrap pixels")) return 1;
+
+    /* Character-level wrap when chunk reaches width-1. */
+    tw_test_reset(&w, 1, 2, 4, 4, 15, 2);
+    if (check(text_03f5(&w, (const u8 *)"ABCDE") == 5,
+              "text: charwrap ret")) return 1;
+    if (check(w.cur_x == 1 && w.cur_y == 1 &&
+              tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 3, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 0, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 1, 0, 0) == 2,
+              "text: charwrap pixels")) return 1;
+
+    /* bit7: mask to 7 bits, process char, then stop (C not processed). */
+    tw_test_reset(&w, 1, 2, 10, 4, 15, 2);
+    {
+        static const u8 s[] = { 'A', (u8)('B' | 0x80u), 'C', 0 };
+        if (check(text_03f5(&w, s) == 2, "text: bit7 ret")) return 1;
+    }
+    if (check(w.cur_x == 2 && w.cur_y == 0 &&
+              tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 2,
+              "text: bit7 stop")) return 1;
+
+    /* 07CB non-scroll: inline draw, advance, linefeed, width wrap. */
+    tw_test_reset(&w, 2, 1, 10, 4, 15, 2);
+    if (check(text_07cb(&w, "AB", 0) == 0, "text: 07cb ret")) return 1;
+    if (check(w.cur_x == 2 && w.cur_y == 0 &&
+              tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 2,
+              "text: 07cb advance")) return 1;
+    if (check(text_07cb(&w, "CD", 1) == 0, "text: 07cb lf ret")) return 1;
+    if (check(w.cur_x == 0 && w.cur_y == 1 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 3, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 4, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 1, 0, 0) == 2,
+              "text: 07cb linefeed")) return 1;
+    tw_test_reset(&w, 2, 1, 5, 4, 15, 2);
+    w.cur_x = 3;
+    if (check(text_07cb(&w, "AB", 0) == 0, "text: 07cb wrap ret"))
+        return 1;
+    if (check(w.cur_x == 0 && w.cur_y == 1 &&
+              tw_test_px(&w, 3, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 4, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 0, 0, 0, 0) == 2,
+              "text: 07cb width wrap")) return 1;
+
+    /* 07CB scroll path: pad, scroll one 8-px text row, clear bottom row
+     * with bg, draw at bottom; linefeed=0 uses original strlen for cursor
+     * advance and pins cur_y=height-1. */
+    render_clear(0x05);
+    tw_test_reset(&w, 1, 1, 6, 3, 15, 2);
+    if (check(text_07cb(&w, "A", 1) == 0 &&
+              text_07cb(&w, "BB", 1) == 0 &&
+              text_07cb(&w, "CCC", 1) == 0,
+              "text: scroll prep")) return 1;
+    if (check(w.cur_x == 0 && w.cur_y == 3,
+              "text: scroll prep cursor")) return 1;
+    if (check(text_07cb(&w, "D", 0) == 0, "text: scroll ret")) return 1;
+    if (check(w.cur_x == 1 && w.cur_y == 2, "text: scroll cursor"))
+        return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 3, 1, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 2, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 2, 0, 0) == 2 &&
+              tw_test_px(&w, 5, 2, 0, 0) == 2,
+              "text: scroll rows/pad")) return 1;
+    if (check(g_fb[(size_t)(1u * 8u) * SCREEN_W + 1u * 8u - 1u] == 0x05 &&
+              g_fb[(size_t)(1u * 8u - 1u) * SCREEN_W + 1u * 8u] == 0x05,
+              "text: scroll outside bounds")) return 1;
+    /* Decoded 07CB quirk: scroll path with linefeed!=0 increments the
+     * existing cur_y (3 -> 4) rather than clamping to height-1. */
+    w.cur_x = 0;
+    w.cur_y = 3;
+    if (check(text_07cb(&w, "E", 1) == 0, "text: scroll lf ret"))
+        return 1;
+    if (check(w.cur_x == 0 && w.cur_y == 4, "text: scroll lf cursor"))
+        return 1;
+    if (check(tw_test_px(&w, 0, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 2, 0, 0, 0) == 15 &&
+              tw_test_px(&w, 3, 0, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 1, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 1, 0, 0) == 2 &&
+              tw_test_px(&w, 0, 2, 0, 0) == 15 &&
+              tw_test_px(&w, 1, 2, 0, 0) == 2,
+              "text: scroll lf rows")) return 1;
+    if (check(text_07cb(NULL, "x", 0) == -1 &&
+              text_03f5(&w, NULL) == -1, "text: null guard")) return 1;
+
+    /* BARRACKS yield integration: stage decrypted BARRACKS through
+     * phase_bld, feed each BLD_YIELD_TEXT slice (minus harness trailing
+     * '\n') to text_03f5 in a live descriptor-2 window (1,1,38x23,
+     * 0F/0), account every yielded byte, and keep the pinned FNV
+     * 0x64233b9a/0xbed6fbc6. */
+    n = bld_load("BARRACKS");
+    if (n == 0) {
+        selftest_skip("text window BARRACKS yield integration",
+                      "original/bld/BARRACKS.BLD");
+        return 0;
+    }
+    bld_decrypt(bld_filebuf, n);
+    tw_test_record(rec, 1, 1, 38, 23, 0x0F, 0x00, 0, 0);
+    text_window_load(&w, rec);
+    render_clear(0x09);
+    text_window_clear(&w);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(bld_filebuf, n, 100000) == 1,
+              "text: barracks stage")) return 1;
+    {
+        size_t seen = 0;
+        int yields = 0;
+        int guard = 0;
+        int fg_seen = 0;
+        const BldState *ps = NULL;
+        while (loop_bld_active() && guard++ < 100000) {
+            BldStatus s;
+            phase_bld();
+            s = loop_bld_status();
+            ps = loop_bld_state();
+            if (s == BLD_YIELD_TEXT) {
+                size_t off, len, seglen;
+                if (check(ps != NULL, "text: barracks state")) return 1;
+                off = ps->yield_text_off;
+                len = ps->yield_text_len;
+                if (check(off == seen && off <= ps->text_len &&
+                          len <= ps->text_len - off,
+                          "text: barracks slice tiling")) return 1;
+                if (check(len > 0, "text: barracks text yield len"))
+                    return 1;
+                memcpy(tw_seg, ps->text + off, len);
+                tw_seg[len] = '\0';
+                seglen = len;
+                if (seglen > 0 && tw_seg[seglen - 1u] == '\n') {
+                    seglen--;
+                    tw_seg[seglen] = '\0';
+                }
+                if (check(text_03f5(&w, (const u8 *)tw_seg) ==
+                          (int)seglen, "text: barracks 03F5 consume")) {
+                    fprintf(stderr,
+                            "selftest: text: BARRACKS slice %d len %zu\n",
+                            yields, seglen);
+                    return 1;
+                }
+                seen += len;
+                yields++;
+            } else if (s == BLD_YIELD_INPUT) {
+                if (check(0, "text: barracks unexpected input yield"))
+                    return 1;
+            }
+        }
+        if (check(!loop_bld_active(), "text: barracks terminal")) return 1;
+        if (check(loop_bld_status() == BLD_HALT_FF,
+                  "text: barracks halt ff")) return 1;
+        if (check(ps != NULL, "text: barracks final state")) return 1;
+        if (check(yields > 0 && seen == ps->text_len,
+                  "text: barracks every yield accounted")) return 1;
+        if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                  0x64233b9au, "text: barracks text fnv pin")) return 1;
+        if (check(bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                  0xbed6fbc6u, "text: barracks trace fnv pin")) return 1;
+        for (i = 0; i < SCREEN_N; i++) {
+            if (g_fb[i] == 0x0F) {
+                fg_seen = 1;
+                break;
+            }
+        }
+        if (check(fg_seen, "text: barracks drew glyphs")) return 1;
+    }
+    loop_unstage_bld();
     return 0;
 }
 

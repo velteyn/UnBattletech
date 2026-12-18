@@ -184,4 +184,87 @@ void font_blit8_2251(u8 *plane, const u8 *table, u8 ch,
 extern u8 font_table[FONT_TABLE_SIZE];
 void font_table_set(const u8 *src);
 
+/* --- Text-window engine (1E56:0281/0388/03F5/07CB) ---
+ * Library port of the original 1E56 window/menu text path (see
+ * docs/engine/viewport.md "Window/menu UI engine" and reko
+ * UNBTECH_1E56.asm/.c). The engine draws into this rebuild's shared 320x200
+ * chunky-index framebuffer g_fb (render.h) through the 8x8 chunky glyph
+ * blitter font_blit8_chunky (22A5 model) and the global font_table. The
+ * original adapter-2 live path routed 00D5 -> 2251 planar writes directly
+ * into A000; the C recreation uses one chunky framebuffer for all operations
+ * (no adapter selection here, no new game data required). Callers load
+ * glyphs with font_table_set (selftests install a synthetic table when the
+ * vendored live font is not used).
+ *
+ * Descriptor record (Original: 1E56:0281): 16-byte record at id<<4 copied
+ * into the live window words: +0 X (char col), +2 Y (char row), +4 W
+ * (chars), +6 H (rows), +8 fg, +0A bg, +0C cursorX, +0E cursorY (all u16
+ * little-endian). 0281 also saves the outgoing window's fg/bg/cursor words
+ * back into the previous descriptor when [4FA2]!=0; that descriptor-table
+ * bookkeeping is caller state and is not modelled by text_window_load. */
+#define TEXT_WINDOW_RECORD_SIZE 16u
+/* Internal line-buffer capacity (Original 03F5 uses fixed stack buffers;
+ * live descriptor widths are <= 40 chars, max screen width 40). Text APIs
+ * reject a window whose width is 0 or >= this cap rather than overflow. */
+#define TEXT_WINDOW_LINE_CAP 256u
+
+typedef struct {
+    u16 left_x;   /* left char column (0..39) */
+    u16 top_y;    /* top char row (0..24) */
+    u16 width;    /* window width in chars */
+    u16 height;   /* window height in rows */
+    u8 fg;        /* foreground EGA colour index */
+    u8 bg;        /* background EGA colour index */
+    u16 cur_x;    /* text cursor X (chars, relative to window) */
+    u16 cur_y;    /* text cursor Y (rows, relative to window) */
+} TextWindow;
+
+/* Load a 16-byte descriptor record (Original: 1E56:0281). Colours are the
+ * low byte of the record's colour words (live values 0x000F/0x0000 etc.). */
+void text_window_load(TextWindow *w, const u8 *rec);
+
+/* Clear/fill the window rectangle with w->bg and reset cursor to (0,0).
+ * Original: 1E56:0388 -> 1F3D:01FB inclusive pixel rect from
+ * (leftX*8,topY*8) to ((leftX+width)*8-1,(topY+height)*8-1), then zero
+ * [56E2]:3748 and [56E4]:374E. Screen-clipped (inferred safety; live
+ * descriptors are inside 40x25). */
+void text_window_clear(TextWindow *w);
+
+/* 1E56:03F5 control-code text interpreter over a NUL-terminated string.
+ * Documented controls (viewport.md; verified against UNBTECH_1E56.asm):
+ *   0x0D newline/flush (linefeed=1 line(s), anchor reset to col 0)
+ *   0x02 flush, then next byte -> bg
+ *   0x06 flush, then next byte -> fg
+ *   0x09 flush, then next byte -> cursorX; >= width wraps to 0
+ *   0x13 pad with spaces to absolute column operand
+ *   0x20 word wrap (space; flushes at width and moves the overlong word)
+ *   0x00 end (flush pending line with linefeed=0)
+ *   bit7 mask byte to 7 bits, process it, then stop after this char
+ *   other chars append/wrap; matches [bp-5E] chunk + [bp-32] line buffers.
+ * Buffer bounds: internal 256-byte buffers; inputs whose width/line exceeds
+ * the cap, or malformed truncated controls, return -1 without OOB access.
+ * Returns the number of source bytes consumed before the NUL/stop (a
+ * HARNESS API result; the original function's AL return is not a documented
+ * interface). The original CBW sign-extension of colour/cursor operand bytes
+ * (0x80..0xFF -> sign-extended word) is simplified to the low byte/u16
+ * value; live descriptors/scripts use 0x00..0x7F values. */
+int text_03f5(TextWindow *w, const u8 *str);
+
+/* 1E56:07CB line flush/draw primitive (linefeed != 0 means line-feed).
+ * - cur_y < height: draw line unpadded at (left_x+cur_x, top_y+cur_y) using
+ *   00D5 conventions (0x0D resets col to start, row++; glyphs mask 0x7F),
+ *   then either linefeed (cur_x=0, cur_y++) or advance cur_x by strlen(line)
+ *   (wrapping to cur_x=0, cur_y++ at width).
+ * - cur_y >= height: pad/truncate the display copy with spaces to width,
+ *   scroll the window up one 8-px text row, clear the bottom text row with
+ *   w->bg (01FB), draw the padded line at bottom (top_y+height-1). Linefeed
+ *   then sets cur_x=0 and increments the existing cur_y (decoded quirk:
+ *   after scroll cur_y can stay >= height and every later call scrolls
+ *   again); linefeed==0 adds the ORIGINAL strlen to cur_x, sets cur_y to
+ *   height-1 and wraps to (0,height) when cur_x >= width.
+ * The original pads/truncates and finally zeroes the caller's mutable line
+ * buffer in place; this const API uses an internal display copy and leaves
+ * the caller string untouched. Returns 0 on success, -1 on invalid args. */
+int text_07cb(TextWindow *w, const char *line, int linefeed);
+
 #endif /* BTECH_FONT_H */
