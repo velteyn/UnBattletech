@@ -460,17 +460,20 @@ After 12 passes: `1631:0C63(&[bp-78h])` heat dissipation once.
 `0xFF`, next stage). `weapon & 0x80` → skip stage. Dead target (`406A[target*2]==0`) → cell
 `0xFF`, next. `1631:0F24(target_slot, weapon_idx)` returns range band (0 short / 1 medium /
 2 long / 3 out of range; not threat class); `>=3` → skip. `0971` direction →
-`[bp-58]`; restore cursor via `17BB`; `1631:1BFE` LoS == 0 → skip. Target class 4-11/≥16 →
-Path A (`091D`), else Path B (`0758`) firing resolution. On completion calls `12C7`
+`[bp-58]`; restore cursor via `17BB`; `1631:1BFE` LoS == 0 → skip. Target slot class fork
+at `1AE8:0744-0755`: mech targets (0-3/12-15) → `091D` (C Path B hitloc path); infantry
+targets (4-11/≥16) → `0758` (C Path A pool/confirm path). On completion calls `12C7`
 presentation, sets stage cell `|=0x80`, sets `[bp-42]=0xC` (exit stage loop), clears
 `[5676]:3986=0`; dead-target path writes `0xFF` to stage cell; restores cursor; stage++.
 `[bp-48]` weapon, `[bp-28]` target, `[bp-30]` TN, `[bp-58]` direction.
 
 **`183B:193B` path builder (verified):** clears `[55D8]:slot*0x18+40B4` 24 bytes to `0x02`;
 saves cursor into `[5614]:E486`/`[5616]:E488`; scans order entries as 4-byte cells
-`{mode,high,xlow,ylow}` from row start (`bp-20` incrementing by 4; `0xFF` mode increments
-`bp-0C` and skips; row loop ends when `bp-0C != 0` = 12 FF cells seen — no explicit 0x30 bound).
-Target X = `(s8)low | (high&0xF0)<<4`, Y = `(s8)lowY | (high&0x0F)<<8`. Facing recompute for
+`{mode,high,xlow,ylow}` from row start (`bp-20` incrementing by 4; a `0xFF` mode increments
+`bp-0C` and the loop exits on the FIRST such FF-mode entry at `1C01` (`bp-0C != 0`), so the
+scan stops at the first empty cell; no explicit 0x30 bound if no FF is present). Packed
+unpack at `19DC-1A2E`: X = `xlow | (high&0x0F)<<8`, Y = `ylow | (high&0xF0)<<8` (high low
+nibble = X bits8-11, high nibble = Y bits12-15). Facing recompute for
 `slot<0xC` when `3994`/`3920` conditions hold via `0971`. While `[561A]:3770` MP budget > 0 and
 cursor != target and `[0D57E]==0`: call `1631:0006(slot,tx,ty,x,y,0)`, add returned advances
 `[561C]:458E/[561E]:4590`, append pair into 40B4, compute tile cost via `[5622]:7AD + [09ED] +
@@ -521,15 +524,20 @@ against slot 0x17. Wrap path can extend past 0x17 (no end re-check). Reachabilit
   dist, step while old > score); each step adds fixed sx/sy with carry fixes (x s=-1 → &=F7F,
   s=+1 → +=0x80; y s=-1 → &=F07F, s=+1 → +=0xF80); after loop `08AF` writes entry0 from final
   pos. Back-edge does not recompute direction; mixed-axis targets overshoot (as coded).
-  Packed logical: X word=hi*0x100+lo, logical X=hi*0x80+lo; Y word=hi*0x1000+lo, logical
-  Y=hi*0x80+lo; hi=bits7..10, lo=low7.
+  Packed: X word = xlo | ((high & 0x0F) << 8) (X bits8-11 in high&0x0F), Y word =
+  ylo | ((high & 0xF0) << 8) (Y bits12-15 in high&0xF0); unpacked logical X = (Xword>>8)*0x80
+  + (Xword&0x7F), Y = (Yword>>12)*0x80 + (Yword&0x7F) (base-128 encoded; carry fixes keep
+  bit7 clear, e.g. 0x007F+1 -> 0x0100).
 - **`1BFE` ray march:** origin=cursor; special `E48E!=0 && target==0xD` returns 1. Tile index
   base `[5586]:[09ED]+0x96`; start check direction `0971(cursor,target)`; blocked if
   `t0150 <= [5588]:[idx+0x7AD]` returns 0. Ray march rotates old dir toward new by ±1
   (`diff&7<5`→+1 else −1), steps via DS tables `328A` dx / `329A` dy with `32AA`/`32BA` bit7
   carry fixes, tile index advances with `32CA[dir]` on y-parity flip and dx on x-parity flip;
   blocked tile snaps pos to target and returns 0; reaching target returns current result
-  (started 1). No iteration cap. Tables 328A-32CA values not in this corpus.
+  (started 1). No iteration cap. Tables `328A/329A/32AA/32BA/32CA` are pinned in
+  `fixtures/unbtech_exe.json` (`DS_328A_1BFE_dx` ... `DS_32CA_1BFE_rowstep`): dx
+  `[0,1,1,1,0,-1,-1,-1]`, dy `[-1,-1,0,1,1,1,0,-1]`, xcarry `[0,128,128,128,0,-128,-128,-128]`,
+  ycarry `[-3968,-3968,0,3968,3968,3968,0,-3968]`, rowstep `[-24,-24,0,24,24,24,0,-24]`.
 
 **Plan fill / heat cap (confirmed):** infantry 090B writes only `3800[slot*0xC+0]=target`
 (0xFF if enemy D333/D331 special) and skips 10A2/heatcap. Mech path clears row 0..0xB to FF,
@@ -562,7 +570,8 @@ effects open.
   with turn-lerp (`diff&7<5` → +1 else −1); loops k=7..0 over direction table `310A`, computes
   candidate X/Y from tables `311A/312A` + carry fixes `313A/314A`, tile index
   `(ty>>1)*0x18 + ((tx-0x0D)>>1)` with parity adjustments; rejects blocked tile
-  `7AD < 0150`; for mechs rechecks parity-adjusted neighbor; if `slot<0x80` temporarily sets
+  (blocked iff `7AD >= 0150`; passable iff `7AD < 0150`); for mechs rechecks parity-adjusted
+  neighbor; if `slot<0x80` temporarily sets
   cursor (`A44B/A44D`) and calls `16AB(slot,dx,dy,0)`; blocked and at target sets `[558C]:0D57E=1`;
   on success stores candidate into `E486/E488`, facing `3920`, and advances
   `[557C]:458E = dx`, `[557A]:4590 = dy` (read via `[561C]/[561E]`). No return contract (AX
@@ -586,27 +595,43 @@ effects open.
 
 - **`battle_build_path(b, slot)`** (193B structure): clears `path_steps[slot]` to 0x02; if
   `order_queue[slot][0][0]!=0xFF`, gets `battle_mp_budget(b,slot,move_mode)` and walks
-  `order_queue` entries to unpacked target coords
-  (`tx=e[2]|((e[1]&0x0F)<<8)`, `ty=e[3]|((e[1]&0xF0)<<8)`), appending signed dx,dy pairs up to
-  12 or MP exhausted. **Open/simplified:** tile 7AD/`t0150` cost 1/2/3, `0006` parity step
-  selection/tables 310A–314A, unbounded original row overflow (C clamps 12).
-- **`battle_run_round_ai(b,rng,weapons)`**: resets per-slot path cursor, `battle_ai_plan_all`,
-  builds paths; 12 passes with `[0x14A]` guard; movement loop consumes pair at
-  `path_index` (skip 02/00), occupancy-only blocker, updates x/y, increments `path_index` and
-  `round_count` on non-zero step; attack loop per slot/stage reads `target_table`, heat cap
-  override (party mech<4 / enemy mech 12-15 heat>=0x1E), skips bit0x80, dead target→cell FF,
-  10A2 weapon pick stages 0..9 (FF→cell FF), stage 0xA skip, stage 0xB kick actuator bit3 else
-  cell FF, infantry equipped weapon staged, range band `>=3` skip stage (cell unchanged),
-  LoS treated clear (**OPEN**, 1BFE not modeled), `battle_fire_shot`, cell `|=0x80`, break
-  one action/unit/pass; after attack loop `battle_order_queue_consume` (rows 0..0xB); after
-  12 passes `battle_dissipate_heat` (which clears 0x80 marks per 0FAE:0C63).
-- **`v18_ai_round`** selftest covers plan → path → one-step move → fire/consume → cleanup
-  (target cell returns to live slot after 0x80 clear). Scripted `battle_run_round_staged`
-  remains unchanged for the 209-record combat corpus.
-- **Open approximations:** 16AB exact adjacency/kill branch, 1BFE LoS, 0F24 mech sub-tile
-  nudge, 03AB destination parity (±6/range-step/exclusions/no-target slot 0x17), bit7 special
-  weapon routing, tile/LoS map model for 0006/193B, manual plan executor; C order-entry pack
-  fixed to `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
+  `order_queue` entries to unpacked target coords (`tx=e[2]|((e[1]&0x0F)<<8)`,
+  `ty=e[3]|((e[1]&0xF0)<<8)`), appending signed dx,dy pairs up to 12 or MP exhausted.
+  **Open/simplified:** tile 7AD/`t0150` gate + cost 1/2/3, `0006` parity step selection/tables
+  310A–314A (tables byte-pinned in fixture; algorithm §3.8), unbounded original row overflow
+  (C clamps 12).
+- **`battle_round_begin(b)`** (1AE8:0034): clears `path_index` and per-call `round_count`
+  for all 24 slots at every round start.
+- **`battle_consume_ammo(u, stage)`** (1AE8:0239-0297): mech slots (party 0-3, enemy 12-15),
+  stage < 0xB, decrement `ammo_stage[stage]` unless 0xFF. Party gate byte story +0x27+stage
+  (0xC74B) verified; enemy runtime base 0xC363 struct mapping remains OPEN (C mirrors the
+  staged field).
+- **`battle_fire_shot_exec(...)`** (1AE8:0297-0321): same resolution core as `battle_fire_shot`
+  but TN uses the `0F24` range band as base `band*2+4` (kick still `3 + popcounts`), actuator
+  bytes +0x24/+0x25 for kick popcounts, and the target unit's accepted-step `round_count` for
+  the DS:2D1A target-movement addend (`combat_target_move_tn`). Public `battle_fire_shot` keeps
+  legacy staged `(a->action, kb=0, a->skill)` inputs so the 209-record corpus/selftests stay
+  byte-identical.
+- **`battle_run_round_ai(b,rng,weapons)`**: `battle_round_begin` + `battle_ai_plan_all` +
+  build paths; 12 passes with `[0x14A]` pass guard and per-unit `[0x14A]` guard in the attack
+  loop; movement consumes pair at `path_index` (skip 02/00), occupancy-only blocker, updates
+  x/y, increments `path_index` and `round_count` on non-zero step; attack loop per slot/stage
+  reads `target_table`, signed heat cap override (party mech<4 / enemy mech 12-15 heat>=0x1E
+  as s8), skips bit0x80, dead target→cell FF, mech stages except 0xB use `10A2` picker (FF→cell
+  FF; stage 0xA also goes through picker, kick actuator bit3 gate at 0xB), infantry equipped
+  weapon staged, range band `>=3` skip stage (cell unchanged), ammo decrement then
+  `battle_fire_shot_exec`, cell `|=0x80`, one action/unit/pass; order-queue consume rows 0..0xB;
+  after 12 passes `battle_dissipate_heat` (clears 0x80 marks per 0FAE:0C63).
+- **`v18_ai_round` / `v19_executor_semantics`** selftests cover plan → path → movement → fire
+  → cleanup, per-call round_count reset, ammo decrement/depletion, exec TN band + 2D1A ladder +
+  kick popcounts, and signed heat-cap edge. Scripted `battle_run_round_staged` unchanged
+  (209/209 corpus).
+- **Open approximations:** 16AB exact adjacency/kill branch, 1BFE LoS (treated clear), 193B
+  terrain/0006 parity step/cost, 0F24 mech sub-tile nudge, 03AB destination parity ±6/07EB/
+  1BFE/exclusions/no-target slot 0x17, manual plan `1C1F`/`1543:0004/07CB` API, bit7 special
+  weapon routing, map tile/LoS model, enemy ammo base mapping, 0FAE:0C63 enemy-group
+  accepted-count quirk. C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`; 193B scan
+  stops at first FF.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 

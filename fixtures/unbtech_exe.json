@@ -254,7 +254,7 @@
       "length": 16,
       "bytes_hex": "07fa05fc03fe0100f906fb04fd02ff00",
       "sha256": "42da2f1ae609f2ab2930387a4830d650b46a857f84bd98bad52dc6ecf2a557c6",
-      "description": "0006 turn-offset table (16 signed bytes; first 8 = parity0 +7..0, next 8 = parity8 -7..0)",
+      "description": "0006 turn-offset table (16 signed bytes): parity0 +7,-6,+5,-4,+3,-2,+1,0; parity8 -7,+6,-5,+4,-3,+2,-1,0 (cumulative scan = d, d+1, d-1, d+2, d-2, d+3, d-3, d+4; parity8 reverses)",
       "doc": "docs/combat-system.md \u00a73.8"
     },
     {
@@ -384,6 +384,15 @@
       "size": 28617,
       "description": "Live mode-13h world-map screenshot (64000/64000 recombination proof)",
       "doc": "docs/engine/viewport.md MCGA/mode-13h path"
+    },
+    {
+      "id": "ai_round_game5_v1",
+      "local_path": "fixtures/runtime/ai_round_game5_v1.json",
+      "required": true,
+      "sha256": "8e7a5a7afac6117f136d7dbfb91050c00ab238c84f979ca9ec3a3e414bbe3835",
+      "size": 33826,
+      "description": "Live Spice86 GAME5 battle capture: 03AB plan + 1AE8:000C round execution pre/post state (orders, targets, paths, unit X/Y/status, RNG; rounds 1-2)",
+      "doc": "docs/combat-system.md \u00a73.10"
     }
   ]
 }

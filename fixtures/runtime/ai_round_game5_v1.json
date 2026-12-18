@@ -1,0 +1,328 @@
+{
+ "fixture_id": "ai_round_game5_v1",
+ "schema": 1,
+ "captured": "2026-12-18",
+ "source": "live Spice86 MCP rig (port 8086) + HTTP API (port 20000)",
+ "binary_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+ "save": {
+  "name": "GAME5 slot Five",
+  "md5_prefix": "471b7840",
+  "credits": 57
+ },
+ "route": [
+  "adapter 3 (EGA)",
+  "drive 3",
+  "first-time N",
+  "SPACE through intro",
+  "SPACE menu -> Load Game (Down x4) -> Enter -> Five (Down x4) -> Enter",
+  "walk down to encounter (Attacking force: 3 humans)",
+  "Engage in combat? Yes -> Enter",
+  "computer fights for you? No (manual capture; see note)",
+  "Combat messages Verbose -> Enter; See combat graphics Yes -> Enter",
+  "seed RNG 04 03 02 at 0x3858:0x4FC0 (physical 0x3D540) readback verified"
+ ],
+ "note": "Manual-mode capture ([0x2A0F:0x0090]=0). Party plans generated with Computer command (03AB); Begin fight invokes 03AB for planned units + 1AE8:000C for the round. Unit coordinates are the packed words at 0x2A0F:0x4004 / 0x4036; coordinate packing/order entries are raw bytes.",
+ "game_state_segment": "0x2A0F",
+ "ui_segment": "0x3858",
+ "live_module_addresses": {
+  "note": "Located by prologue byte-signature search in live RAM; this run maps code segments link-0x683 (1631 module base linear 0xFAE0, 1AE8 module base linear 0x14650, 183B runtime seg 0x11B8). Verified via read_memory.",
+  "1631_base_linear": "0xFAE0",
+  "1631_0006_linear": "0xFAE6",
+  "1631_03AB_linear": "0xFE8B",
+  "1631_1BFE_linear": "0x116DE",
+  "1AE8_base_linear": "0x14650",
+  "1AE8_000C_linear": "0x1465C",
+  "183B_runtime_seg": "0x11B8"
+ },
+ "breakpoints": [
+  {
+   "id": "03AB",
+   "linear": "0xFE8B",
+   "type": "CPU_EXECUTION_ADDRESS",
+   "prologue_hex": "558BECB83A009ADC2F"
+  },
+  {
+   "id": "1AE8_000C",
+   "linear": "0x1465C",
+   "type": "CPU_EXECUTION_ADDRESS",
+   "prologue_hex": "558BECB880009ADC2F"
+  },
+  {
+   "id": "EXECRET",
+   "linear": "0x1240E",
+   "type": "CPU_EXECUTION_ADDRESS",
+   "note": "return address 0x11B8:0x088E after call far 1AE8:000C"
+  }
+ ],
+ "states": {
+  "pre_battle_menu": {
+   "rng_hex": "040302",
+   "unit_x_hex": "15021502ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2402ffffffff2502ffff2602ffff",
+   "unit_y_hex": "3ac040c0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff46c0ffffffff46c0ffff46c0ffff",
+   "unit_status_hex": "010001000000000000000000000000000000000000000000000000000000000000000100000000000100000001000000",
+   "target_table_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "order_queue_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "path_steps_hex": "020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202"
+  },
+  "round1_at_executor_entry": {
+   "rng_hex": "040302",
+   "unit_x_hex": "15021502ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2402ffffffff2502ffff2602ffff",
+   "unit_y_hex": "3ac040c0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff46c0ffffffff46c0ffff46c0ffff",
+   "unit_status_hex": "010001000000000000000000000000000000000000000000000000000000000000000100000000000100000001000000",
+   "target_table_hex": "111111111111111111ffff11111111ffffffffffffffff11ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffff",
+   "order_queue_hex": "01c22045ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01c21e49ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22a4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22b4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22c4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "path_steps_hex": "010101010101010101010101010102020202020202020202010101010101020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202",
+   "units": [
+    {
+     "slot": 0,
+     "x": "0x215",
+     "y": "0xc03a",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "111111111111111111ffff11",
+     "order_row0_hex": "01c22045ffffffff",
+     "path_row_hex": "010101010101010101010101010102020202020202020202"
+    },
+    {
+     "slot": 1,
+     "x": "0x215",
+     "y": "0xc040",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "111111ffffffffffffffff11",
+     "order_row0_hex": "01c21e49ffffffff",
+     "path_row_hex": "010101010101020202020202020202020202020202020202"
+    },
+    {
+     "slot": 17,
+     "x": "0x224",
+     "y": "0xc046",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "01ffffffffffffffffffffff",
+     "order_row0_hex": "00c22a4cffffffff",
+     "path_row_hex": "010101010202020202020202020202020202020202020202"
+    },
+    {
+     "slot": 20,
+     "x": "0x225",
+     "y": "0xc046",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "01ffffffffffffffffffffff",
+     "order_row0_hex": "00c22b4cffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    },
+    {
+     "slot": 22,
+     "x": "0x226",
+     "y": "0xc046",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "01ffffffffffffffffffffff",
+     "order_row0_hex": "00c22c4cffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    }
+   ]
+  },
+  "round2_at_executor_entry": {
+   "rng_hex": "401812",
+   "unit_x_hex": "1c021802ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2902ffff2a02ffff",
+   "unit_y_hex": "41c043c0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff4ac0ffff4ac0ffff",
+   "unit_status_hex": "010001000000000000000000000000000000000000000000000000000000000000000000000000000100000001000000",
+   "target_table_hex": "141414141414141414ffff14141414ffffffffffffffff14ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffffffffffffffffffff",
+   "order_queue_hex": "01c22348ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01c2234effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22a4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22f50ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c23050ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "path_steps_hex": "010101010101020202020202020202020202020202020202010102020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202",
+   "units": [
+    {
+     "slot": 0,
+     "x": "0x21c",
+     "y": "0xc041",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "141414141414141414ffff14",
+     "order_row0_hex": "01c22348ffffffff",
+     "path_row_hex": "010101010101020202020202020202020202020202020202"
+    },
+    {
+     "slot": 1,
+     "x": "0x218",
+     "y": "0xc043",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "141414ffffffffffffffff14",
+     "order_row0_hex": "01c2234effffffff",
+     "path_row_hex": "010102020202020202020202020202020202020202020202"
+    },
+    {
+     "slot": 20,
+     "x": "0x229",
+     "y": "0xc04a",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "00ffffffffffffffffffffff",
+     "order_row0_hex": "00c22f50ffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    },
+    {
+     "slot": 22,
+     "x": "0x22a",
+     "y": "0xc04a",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "00ffffffffffffffffffffff",
+     "order_row0_hex": "00c23050ffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    }
+   ],
+   "timing": "dumped at 03AB/1AE8 breakpoint trip: immediately before 1AE8:000C entry"
+  },
+  "round2_after_round": {
+   "rng_hex": "ba0240",
+   "unit_x_hex": "1f021902ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2e02ffff",
+   "unit_y_hex": "44c044c0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff4ec0ffff",
+   "unit_status_hex": "010001000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000",
+   "target_table_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffffffffffffffffffff",
+   "order_queue_hex": "01c22348ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01c2234effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22a4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22f50ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c23050ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "path_steps_hex": "010101010101020202020202020202020202020202020202010102020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202",
+   "units": [
+    {
+     "slot": 0,
+     "x": "0x21f",
+     "y": "0xc044",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "ffffffffffffffffffffffff",
+     "order_row0_hex": "01c22348ffffffff",
+     "path_row_hex": "010101010101020202020202020202020202020202020202"
+    },
+    {
+     "slot": 1,
+     "x": "0x219",
+     "y": "0xc044",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "ffffffffffffffffffffffff",
+     "order_row0_hex": "01c2234effffffff",
+     "path_row_hex": "010102020202020202020202020202020202020202020202"
+    },
+    {
+     "slot": 22,
+     "x": "0x22e",
+     "y": "0xc04e",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "00ffffffffffffffffffffff",
+     "order_row0_hex": "00c23050ffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    }
+   ],
+   "timing": "dumped at breakpoint on return address 0x11B8:0x088E right after 1AE8:000C returned (clean executor output, before post-return code)"
+  },
+  "round1_menu_after_round": {
+   "rng_hex": "401812",
+   "unit_x_hex": "1c021802ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2902ffff2a02ffff",
+   "unit_y_hex": "41c043c0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff4ac0ffff4ac0ffff",
+   "unit_status_hex": "010001000000000000000000000000000000000000000000000000000000000000000000000000000100000001000000",
+   "target_table_hex": "141414141414141414ffff14ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffff01ffffffffffffffffffffffffffffffffffffffffffffff",
+   "order_queue_hex": "01c22348ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01c21e49ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22a4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22b4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00c22c4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "path_steps_hex": "010101010101020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202010101010101010102020202020202020202020202020202020202020202020202020202020202020202020202020202",
+   "units": [
+    {
+     "slot": 0,
+     "x": "0x21c",
+     "y": "0xc041",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "141414141414141414ffff14",
+     "order_row0_hex": "01c22348ffffffff",
+     "path_row_hex": "010101010101020202020202020202020202020202020202"
+    },
+    {
+     "slot": 1,
+     "x": "0x218",
+     "y": "0xc043",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "ffffffffffffffffffffffff",
+     "order_row0_hex": "01c21e49ffffffff",
+     "path_row_hex": "020202020202020202020202020202020202020202020202"
+    },
+    {
+     "slot": 20,
+     "x": "0x229",
+     "y": "0xc04a",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "01ffffffffffffffffffffff",
+     "order_row0_hex": "00c22b4cffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    },
+    {
+     "slot": 22,
+     "x": "0x22a",
+     "y": "0xc04a",
+     "status": "0x1",
+     "alive": 1,
+     "target_row_hex": "01ffffffffffffffffffffff",
+     "order_row0_hex": "00c22c4cffffffff",
+     "path_row_hex": "010101010101010102020202020202020202020202020202"
+    }
+   ],
+   "timing": "paused at command menu after round1 let run to menu; includes any post-return path/plan refresh (row0 target already updated to slot 20)"
+  }
+ },
+ "round2_breakpoint_trace": [
+  {
+   "step": 0,
+   "phys": "0xfe8b",
+   "ret": "11b8:07cb",
+   "arg1": 0,
+   "arg2": 0
+  },
+  {
+   "step": 1,
+   "phys": "0xfe8b",
+   "ret": "11b8:07cb",
+   "arg1": 1,
+   "arg2": 0
+  },
+  {
+   "step": 2,
+   "phys": "0xfe8b",
+   "ret": "11b8:14b2",
+   "arg1": 20,
+   "arg2": 0
+  },
+  {
+   "step": 3,
+   "phys": "0x1465c",
+   "ret": "11b8:088e",
+   "arg1": 0,
+   "arg2": 130
+  }
+ ],
+ "story_capture_after_round1": {
+  "story_c724_hex": "4348414d454c454f4e20202020202000320a0a0c09100a0a0c0203020000000101000000ffff00ffffffffffffff5a5a0006061100000000000010102222220000121100000000001010222222000022a222221818000a0a0c09100a0a0c0203020000000101000000ffffffffffffffffff646400000000010002c800434f4d4d414e444f20202020202020001906000005080106060304030403030308040606f5ff06ff080400000000000000060011000000000000a22200000000001f000000000000222200000000000000000020000006060806080606080304030406060308040606ffffff190f000000000000000000000101ff0300ff54494e4745522020202020202020001404060504060406050204020305040306030504ffff0464ff64000000000000000606180000000000002222220000000011180000000000222222000000000000000000000004060504060406050204020305040306030504ffff64ff64000000000000000000000102ff0200ff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffff0000ff4f435553542020202020202020200014040808080a0408080202020305040306030504cfcf066464ff0000000000000008001800000000000022000000000000180000000000002200000000000022002200110000040808080a0408080202020305040306030504cfcf6464ff000000000000000000000100ff0000ff54494e4745522020202020202020001404060504060406050204020305040306030504ffff0464ff64000000000000000606180000000000002222220000000011180000000000222222000000000000000000000004060504060406050204020305040306030504ffff64ff64000000000000000000000100ff0200ff454e4e45522020202020202020200023040806070a040806040304060808030b060808cfcf0affffffff190000000000070511110000000000000000000000001111000000000000000000000000000000001f0000040806070a040806040304060808030b060808cfcfffffffff1900000000000000000100ff0900ff454e4e45522020202020202020200023040806070a040806040304060808030b060808cfcf0affffffff190000000000070511110000000000000000000000001111000000000000000000000000000000001f0000040806070a040806040304060808030b060808cfcfffffffff1900000000000000000100ff0900",
+  "unitrec_c614_hex": "00080907010103010401010b0002285003010c0908010302040401000801022878000309050801010100000003080000005a00ff00000000000000000000000800000000ff00000000000000000000000800000000ff00000000000000000000000800000000ff00000000000000000000000800000000ff00000000000000000000000800000000ff060900030302030301030608020c3c00ff09020001000100030101080800000000ff090a0002010201000103070801115a00ff070600000300030303010708010f460001040400020001030301030308010c2800ff060900020300020201030208020d3c0001040a0003010300000000070802122800ff070a0001030103010102080802000000",
+  "facing_3920_hex": "0303ffffffffffffffffffffffffffffff03ffff03ff03ff",
+  "flags_3994_hex": "010100000000000000000000",
+  "timing": "captured after round1 while paused at menu; crit/ammo-gate/actuator/heat bytes for plan validation"
+ },
+ "observations": {
+  "rng_before_round1": "040302",
+  "rng_after_round1": "401812",
+  "rng_after_round2": "ba0240",
+  "plan_consumes_rng": false,
+  "slot0_target_row": "11 x9, ff, ff, 11 (stage9 blocked by ammo gate story+0x27+9==0)",
+  "slot1_target_row": "11 x3, ff x8, 11 (3 weapon crit bytes: 11,1f,20)",
+  "infantry_target_stage0": "01 in round1, 00 in round2 (nearest party mech changed after move)",
+  "order_destination_examples": {
+   "slot0_run_round1": "01 c2 20 45 -> dest 0x0220,0xC045 (target slot17 0x0224,0xC046; 07EB range-step branch)",
+   "slot1_run_round2": "01 c2 23 4e -> dest 0x0223,0xC04E (target slot20 0x0229,0xC04A)",
+   "slot17_infantry_walk": "00 c2 2a 4c -> dest 0x022A,0xC04C (cursor 0x0224,0xC046; infantry \u00b16 branch)"
+  },
+  "round1_result": "slot0 0x021C,0xC041; slot1 0x0218,0xC043; enemy17 dead; 20 0x0229,0xC04A; 22 0x022A,0xC04A",
+  "round2_result": "slot0 0x021F,0xC044; slot1 0x0219,0xC044; enemy20 dead (x/y FFFF); 22 0x022E,0xC04E; dead-slot target cells cleared to FF"
+ }
+}

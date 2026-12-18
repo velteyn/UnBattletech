@@ -72,7 +72,10 @@ Binary is **gitignored** under `original/`; the manifest pins its identity:
 | `/mnt/data/opencode/ui-window/live_descriptors.bin` (optional) | live `1E56` window/menu descriptor table, ids 0–8 + menu1 |
 | `/mnt/data/opencode/viewport-live/mode13_palette.json` (optional) | mode-13h DAC palette proof, 64000/64000 recombination |
 | `/mnt/data/opencode/viewport-live/mode13_shot2.png` (optional) | live mode-13h world-map screenshot reference |
+| `fixtures/runtime/ai_round_game5_v1.json` (tracked, required) | live GAME5 battle: 03AB plan + round 1/2 pre/post tables, unit coords, RNG, breakpoint trace |
 
 New golden runtime captures should be listed here and in the manifest, with the
 exact save/boot state, input sequence and observed address values in
-`docs/WIP.md` or the owning canonical doc.
+`docs/WIP.md` or the owning canonical doc. Capture detail for `ai_round_game5_v1`
+(manual-mode GAME5, RNG seed 04 03 02, live 1631/1AE8/183B code addresses by
+signature search) is in `docs/combat-system.md` §3.10.
