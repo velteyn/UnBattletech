@@ -40,10 +40,15 @@ BARRACKS raw[0xA0:] decrypts mid-sentence "don't really feel like sleeping…",
 whereas payload[0] is `FE 06 FD FA 00 FC "You are in the cadet barracks…"`). The
 old C harness had the same off-by-0x9E error and skipped the first 0x9E payload
 bytes; `btech-c` now stages payload at `BLD_BASE=0xA0` faithfully (see
-`bld_load_raw`). The JSON/coverage tools (`bld_json_converter.py`,
-`opcode_coverage.py`) still carry the old raw-0xA0 base / `rawmeta` handling and
-must be fixed before their opcode streams are authoritative again; those
-`rawmeta` blocks are actually real encrypted payload bytes, not metadata.
+`bld_load_raw`), with all 26 replay pins regenerated. The JSON/coverage/story
+tools were also fixed 2026-12-18 (`tools/bld/bld_json_converter.py`,
+`opcode_coverage.py`, `extract_story.py`; verify with
+`python3 tools/bld/verify_bld_tools.py`): they decrypt payload from raw offset 2,
+parse from payload offset 0 (no `rawmeta`), use truthful container metadata
+(`raw_size`/`payload_len`/`prefix_hex`, `has_plaintext_header:false`), and
+round-trip all 26 files byte-identically. F3/F9 inline table lengths still use
+the scan-ahead heuristic (`LE word < payload length`); exact runtime table
+length depends on menu/state and is not statically proven.
 
 ## Core Architecture
 
@@ -53,21 +58,20 @@ must be fixed before their opcode streams are authoritative again; those
 > the payload start with `b = ((b + 0x29) & 0xFF) ^ 0xE9`. The interpreter
 > (`fn0FDC_01C0`, jump table at `0FDC:0x5B1` = file `0xB771`) and every table
 > below operate on **decrypted (game-domain)** payload bytes, with `_ip` offset
-> from payload start (raw file offset 2). **Text warning (2026-12-15):** the JSON
-> `decoded` fields and `docs/story/STORY_TEXT.txt` still apply the RAW cipher
-> table to *decrypted* bytes (double-map) and garble text (`equipment` →
-> `gswipmgnt`, `quite` → tool `ouite`); decrypted text bytes are literal ASCII
-> (see `file-formats.md` § Text decoding). Do not cite any `decoded` text —
-> decrypt from payload start AND read literally. Converter-only artifacts from
-> the old tools: inline F3 jump tables are not table-scanned, so table bytes
-> spill into spurious text runs (TRAINING @014E, REPAIR @0363, ARENA @0B70);
-> old raw-0xA0 decrypt boundaries also half double-mapped runs and dropped the
-> first 0x9E payload bytes. Gaps at F5 `0x24`/`0x26` sites (`It seems that … was a
-> Kuritan…`, JAIL) are runtime name insertions, and MAYOR's newspaper reads
-> interleaved only because two printed columns linearize — all complete in-game.
-> F9 jump tables decode to explicit `jumptable` blocks with absolute LE targets
-> (same scan-ahead rule as the rebuild). Historical converter note: before the
-> decrypt fix the converter walked raw bytes, so raw `F3`→game `F5`
+> from payload start (raw file offset 2). **Text decoding rule (2026-12-15):**
+> decrypted bytes `<0x80` are literal ASCII (see `file-formats.md` § Text
+> decoding); the old post-decrypt substitution table was the decrypt function
+> tabulated and is dead. The converter, coverage, and story extractor were fixed
+> 2026-12-18 to decrypt raw[2:] and read literal ASCII; `STORY_TEXT.txt` now has
+> clean openings and correct spellings (`equipment`, `quite`, `request`,
+> `question`; no `gswipmgnt`/`ouite`/`reouest`). Old converter artifacts from
+> the raw-0xA0 tooling (unscanned inline F3/F9 table bytes, half double-mapped
+> runs, dropped first 0x9E payload bytes) are retired. Gaps at F5 `0x24`/`0x26`
+> sites (`It seems that … was a Kuritan…`, JAIL) are runtime name insertions, and
+> MAYOR's newspaper reads interleaved only because two printed columns
+> linearize — all complete in-game. F9 jump tables decode to explicit `jumptable`
+> blocks (scan-ahead heuristic; see caveat above). Historical converter note:
+> before the decrypt fix the converter walked raw bytes, so raw `F3`→game `F5`
 > (SHOP_DISPATCH), raw `E7`→game `F9` (JUMP_INDEXED), raw `E9`→game `FB`
 > (wait-key), raw `F5`→game `F7` (STATE_COND_CHECK), raw `F7..FF`→game markers
 > `C9..C1`. Decrypt first (`dec(b) = ((b+0x29)&0xFF)^0xE9`, from raw offset 2),
@@ -157,7 +161,7 @@ Works as:
 | `e5` | -27 | `~0x1A` | ADD_CREDITS | 2 bytes (LE) | Add signed value to `tD370` (C-Bill credit counter). Uses `fn0FDC_19F6` for sign-extension. Calls `fn1631_1FDF` (state update). |
 | `e6` | -26 | `~0x19` | SET_CURSOR_XY | 2×2 bytes (LE) | Set cursor X (`tA44B`) and Y (`tA44D`). Each is a 2-byte signed value from buffer. Uses `fn0FDC_19F6` for sign-extension. |
 | `e7` | -25 | `65511` | CMP_CURSOR_X | 4 bytes (2×LE) | Read 2-byte comparison value from buffer, compare with `tA44B` (cursor X = menu selection). If equal: read next 2 bytes as LE jump target (absolute offset in BLD data buffer) and jump. If NOT equal: skip 2 bytes (advance past jump target). Used in shop menu option dispatching. Typically preceded by `c0` structural byte. |
-| `e8` | -24 | `~0x17` | RNG_CHECK | 1 byte | Call `fn207F_0BC0` (RNG). Mask result with operand byte. If `(RNG() & operand) == 0`, skip next opcode. Random conditional. |
+| `e8` | -24 | `~0x17` | RNG_CHECK | 3 bytes (mask + LE target) | Call `fn207F_0BC0` (RNG). Mask result with operand byte; if `(draw & mask) != 0`, jump to the 2-byte LE target (C checks target <= end), else advance 4 bytes total (`0FDC:04E2`). |
 | `e9` | -23 | `~0x16` | CALL_ROOM_HANDLER | 1 byte | Read 1-byte operand, call `fn11B8_0D58` with it. Room/unit interaction handler. |
 | `ea` | -22 | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | Read cond byte, if `w3938 == 0`, read action byte and call `fn0800_48B7(cond, action)`. |
 | `eb` | -21 | `65515` | CHECK_FLAG_EB | 2 bytes (LE target) | Check `bD451`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |

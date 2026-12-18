@@ -251,8 +251,10 @@ vs state-check scripts). Memory-relative interpreter base is `0xA0` in segment
 conflated segment offset `0xA0` with raw file offset `0xA0`; raw `file[0xA0]` is
 payload offset `0x9E` (mid-stream, e.g. BARRACKS mid-sentence) and must not be
 used as base. `btech-c` stages payload at `BLD_BASE=0xA0` via `bld_load_raw`.
-The JSON/coverage tools in `tools/bld/` still carry the old raw-0xA0 base /
-`rawmeta` handling and need the same correction. See docs/formats/bld-bytecode.md.
+The JSON/coverage/story tools in `tools/bld/` were corrected 2026-12-18 to
+decrypt raw[2:] / parse from payload offset 0 (26/26 byte-identical JSON
+round-trip; `python3 tools/bld/verify_bld_tools.py`). See
+docs/formats/bld-bytecode.md.
 
 ### Byte Ranges (AFTER decryption; offsets from payload start = loaded 0xA0 / raw file offset 2)
 
@@ -269,7 +271,7 @@ The JSON/coverage tools in `tools/bld/` still carry the old raw-0xA0 base /
 
 **0x81-0x96 in the RAW domain**: raw bytes `0x81`–`0x87`/`0x90`–`0x96` decrypt to capitals (`0x81`→`'C'`, `0x82`→`'B'`, `0x83`→`'E'`, `0x84`→`'D'`, `0x85`→`'G'`, `0x86`→`'F'`, `0x87`→`'Y'`, `0x90`→`'P'`, `0x91`→`'S'`, `0x92`→`'R'`, `0x93`→`'U'`, `0x94`→`'T'`, `0x95`→`'W'`, `0x96`→`'V'`) — i.e. the old table is the decrypt tabulated. After decrypt these arrive as plain ASCII capitals; **decrypted** bytes in `0x81`–`0x96` are NOT letters (corpus: only opcode operands / jump-table bytes). `Godot CipherDecoder` / the JSON converter apply the raw table post-decrypt (double-map) — known bug, do not port that behavior into C.
 
-**Nearly typo-free game text**: `equipment`, `quite`, `request`, `question` are spelled correctly (decrypted bytes verified across ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON). The `eouipment`/`ouite`/`reouest` spellings in `docs/story/STORY_TEXT.txt` and JSON `decoded` fields are **stale tool garble**, not 1988 typos. Two REAL typos verified 2026-12-15: `craftmanship` (ARMOR), `proprieter` ×7 (WEAPON, CLOTHES). Survey verdicts live in `docs/formats/file-formats.md` § Text decoding.
+**Nearly typo-free game text**: `equipment`, `quite`, `request`, `question` are spelled correctly (decrypted bytes verified across ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON). The old `eouipment`/`ouite`/`reouest` spellings in `docs/story/STORY_TEXT.txt` and JSON `decoded` fields were **stale tool garble**, fixed by the 2026-12-18 tool loader/domain correction; not 1988 typos. Two REAL typos verified 2026-12-15: `craftmanship` (ARMOR), `proprieter` ×7 (WEAPON, CLOTHES). Survey verdicts live in `docs/formats/file-formats.md` § Text decoding.
 
 ### Key Opcodes
 
@@ -686,9 +688,9 @@ These scripts work on raw binary data (not r2-pipe):
 |--------|---------|
 | `decode_bld_interp.py` | BLD bytecode interpreter + text extract. **Stale for opcodes/control-flow** (walks raw file from offset 8, no decrypt) — use `opcode_coverage.py` for opcode coverage (see `docs/formats/bld-opcode-coverage.md`) |
 | `decode_bld.py` | BLD cipher decoder |
-| `bld_json_converter.py` | Round-trip BLD ↔ JSON converter (walks decrypted stream; `F9` tables → `jumptable` blocks, `ED` = 4B, `F7` = 1+3). **Known stale base bug (2026-12-18):** decrypts raw `0xA0` / emits `rawmeta` for pre-`0xA0`; true loader copies payload `raw[2:]` to `3092:00A0`, so first 0x9E payload bytes are dropped and `rawmeta` is encrypted payload bytes; fix pending |
+| `bld_json_converter.py` | Round-trip BLD ↔ JSON converter (fixed 2026-12-18): raw 2-byte payload prefix + payload raw[2:] decrypt/parse from payload offset 0, no rawmeta; truthful container metadata (`raw_size`/`payload_len`/`prefix_hex`, `has_plaintext_header:false`); inline F3/F9 table blocks; 26/26 byte-identical round-trip, verified by `tools/bld/verify_bld_tools.py` |
 | `extract_bld_text.py` | Extract cipher-decoded text from BLD files |
-| `extract_story.py` | Extract full narrative → `STORY_TEXT.txt` |
+| `extract_story.py` | Extract full narrative → `STORY_TEXT.txt` (payload raw[2:] decrypt + literal ASCII extraction; regenerated 2026-12-18) |
 | `ascii_viewer.py` | ASCII viewer for BLD content |
 
 ## Spice86 MCP — BattleTech Runtime Introspection Tools

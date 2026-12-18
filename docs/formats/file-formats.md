@@ -158,10 +158,11 @@ to `'C'`, raw `0x5F` to `'a'`); it must never touch decrypted bytes:
 **Corrections to old claims:** `0x6B` is NOT a control byte / terminator —
 decrypted `0x6B` is plain `'k'`. The game spells `equipment`, `quite`,
 `request`, `question` **correctly** (decrypted bytes verified in
-ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON); the `eouipment`/`ouite`/`reouest`
-spellings in `docs/story/STORY_TEXT.txt` and the JSON `decoded` fields are
-**stale tool garble** from the double-map bug (table applied post-decrypt),
-not 1988 typos. Two REAL 1988 typos survive byte-verification (literal
+ARMOR/COMSTAR/HUT/JAIL/PARTY/WEAPON); the old `eouipment`/`ouite`/`reouest`
+spellings in `docs/story/STORY_TEXT.txt` and JSON `decoded` fields were tool
+double-map garble, **fixed 2026-12-18** when tools switched to payload offset 2
+and literal ASCII (`verify_bld_tools.py` checks clean openings/spellings and
+26/26 byte-identical round-trip), not 1988 typos. Two REAL 1988 typos survive byte-verification (literal
 decrypted bytes, the game displays them as-is): `craftmanship` (ARMOR @02C5,
 missing s) and `proprieter` ×7 (WEAPON @027D/@0A4C/@0B60/@0CDF/@0F35/@1019,
 CLOTHES @016B, for "proprietor"). Everything else a 2026-12-15 survey

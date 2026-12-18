@@ -253,6 +253,23 @@ FIXTURE OK).
   full_loop strict, FIXTURE OK). Docs formats/AGENTS updated; tools/bld converter still stale
   base (separate worktree launched).
 
+**Session 2026-12-18 (BLD tools loader/domain correction; commit ba707ec):**
+- `tools/bld/bld_json_converter.py`: raw 2-byte length prefix + payload raw[2:] decrypt/parse from
+  payload offset 0 (no 0xA0 base/rawmeta); truthful container metadata (`raw_size`/`payload_len`/
+  `prefix_hex`, `has_plaintext_header:false`); corrected operand handling (EA 2, ED 4, EF 4, E8 3,
+  etc.) and inline F3/F9 target blocks; 26/26 JSON round-trip byte-identical.
+- `opcode_coverage.py`: regenerated payload-offset-0 walk; total **1827** slots, distinct **27/28**
+  (only E7 unobserved); docs table updated (notably FA 6/5→31/26, FE 16/6→39/26, FC 389/26→426/26,
+  F7 64/18→88/20, E8 7/4→2/2).
+- `extract_story.py`/`extract_bld_text.py`/`ascii_viewer.py` fixed payload decrypt; `decode_bld.py`/
+  `decode_bld_interp.py` marked STALE/LEGACY. `docs/story/STORY_TEXT.txt` regenerated (old 2319
+  lines/90451 B → 895 lines/87528 B; clean openings, `equipment`/`quite`/`request`/`question` present,
+  stale garble strings absent). New `tools/bld/verify_bld_tools.py` passes all checks + roundtrip.
+- Docs/wiki updated (bld-bytecode byte-domain/text/tools/opcode rows incl. E8 operand 3; coverage
+  counts/method; file-formats text decoding; AGENTS tool table). Remaining caveat: F3/F9 inline
+  table lengths use scan-ahead heuristic (`LE word < payload length`), exact runtime length depends
+  on menu/state.
+
 ## Open items (deduplicated — canonical details live in the linked docs)
 
 ### btech-c Ring 5c ([`btech-c/README.md`](../btech-c/README.md), [`btech-c/PLAN.md`](../btech-c/PLAN.md))

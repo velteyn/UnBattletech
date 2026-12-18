@@ -1,6 +1,6 @@
 # BLD Opcode Coverage
 
-> Audit (2026-09-28) of which `.BLD` bytecode opcodes the **26 shipped scripts actually contain**,
+> Audit (2026-09-28; counts regenerated 2026-12-18 from corrected payload loader) of which `.BLD` bytecode opcodes the **26 shipped scripts actually contain**,
 > versus what the docs specify and what the Godot interpreter implements.
 > Generator: `tools/bld/opcode_coverage.py`.
 
@@ -9,10 +9,9 @@
 1. **Load + decrypt**: raw file bytes 0-1 are LE payload length; bytes 2.. are copied to
    `3092:00A0` by `fn1F3D_063B`, then `fn0FDC_1D30` decrypts `0x2328` bytes at loaded
    segment offset `0xA0` (`((b + 0x29) & 0xFF) ^ 0xE9`). Loaded payload start = raw file
-   offset 2; `fn0FDC_01C0` starts at `3092:00A0` (memory base `0xA0`). **Corrected
-   2026-12-18:** the generator below still reads/decrypts raw `0xA0` and treats raw
-   `0..0x9F` as `rawmeta`; its counts are stale until updated to decrypt `raw[2:]` and
-   walk from payload start.
+   offset 2; `fn0FDC_01C0` starts at `3092:00A0` (memory base `0xA0`). **Generator
+   updated 2026-12-18:** `tools/bld/opcode_coverage.py` now decrypts `raw[2:]` and walks
+   from payload start; counts below are the regenerated results (total 1827 slots).
 2. **Linear walk** from loaded payload start (raw offset 2): bytes `< 0x80` = ASCII text;
    `0x80–0xE3` = structural marker (skip); `0xE4–0xFF` = opcode (+ operand bytes, table below).
 3. Count each opcode slot and the files it appears in.
@@ -28,33 +27,33 @@ Operand sizes verified against Reko `fn0FDC_01C0` (+ r2 machine code); see
 | Op | Name | Operand | Seen | #Files | C# `ExecuteOpcode` |
 |----|------|---------|-----:|-------:|--------------------|
 | `0xE4` | WRITE_CHAR | 1 | 33 | 3 | impl |
-| `0xE5` | ADD_CREDITS | 2 | 3 | 2 | impl |
-| `0xE6` | SET_CURSOR_XY | 4 | 4 | 3 | impl |
+| `0xE5` | ADD_CREDITS | 2 | 1 | 1 | impl |
+| `0xE6` | SET_CURSOR_XY | 4 | 3 | 1 | impl |
 | `0xE7` | CMP_CURSOR_X | 4 | **0** | **0** | impl |
-| `0xE8` | RNG_CHECK | 3 | 7 | 4 | impl |
-| `0xE9` | CALL_ROOM_HANDLER | 1 | 4 | 4 | impl |
-| `0xEA` | COND_STATE_ACTION | 2 | 20 | 9 | impl |
+| `0xE8` | RNG_CHECK | 3 | 2 | 2 | impl |
+| `0xE9` | CALL_ROOM_HANDLER | 1 | 3 | 3 | impl |
+| `0xEA` | COND_STATE_ACTION | 2 | 20 | 8 | impl |
 | `0xEB` | CHECK_FLAG_EB | 2 | 1 | 1 | impl |
 | `0xEC` | CHECK_FLAG_EC | 2 | 1 | 1 | impl |
-| `0xED` | UNIT_CHECK_LOOP | 2 | 7 | 3 | impl |
+| `0xED` | UNIT_CHECK_LOOP | 4 | 6 | 3 | impl |
 | `0xEE` | SPEND_CREDITS | 2 | 8 | 5 | impl |
-| `0xEF` | CHECK_CREDITS | 2 | 9 | 6 | impl |
-| `0xF0` | SET_TEXT_MARGINS | 2 | 16 | 6 | impl |
-| `0xF1` | ADD_TO_STATE | 2 | 7 | 4 | impl |
-| `0xF2` | ROOM_DESCRIPTION | 0 | 201 | 26 | impl (`FlushText`) |
-| `0xF3` | SHOP_INTERACTION | 1 | 10 | 4 | impl |
-| `0xF4` | SET_STATE_VALUE | 2 | 73 | 18 | impl |
-| `0xF5` | SHOP_DISPATCH | 1 | 89 | 19 | impl |
-| `0xF6` | CHECK_CONDITION | **2** | 16 | 10 | impl (predicate TODO) |
-| `0xF7` | STATE_COND_CHECK | **3** | 64 | 18 | impl |
-| `0xF8` | JUMP_FORWARD | 2 | 164 | 17 | impl |
-| `0xF9` | JUMP_INDEXED | 1 | 26 | 13 | impl |
-| `0xFA` | DRAW_SPRITE | 1 | 6 | 5 | impl |
-| `0xFB` | ADVANCE_INPUT | 0 | 234 | 26 | impl |
-| `0xFC` | RENDER_TEXT | variable | 389 | 26 | impl |
-| `0xFD` | SET_FONT2 | 0 | 208 | 25 | **no-op** |
-| `0xFE` | SET_FONT | 1 | 16 | 6 | **no-op** |
-| `0xFF` | STOP_INTERPRETER | 0 | 75 | 26 | impl |
+| `0xEF` | CHECK_CREDITS | 4 | 9 | 6 | impl |
+| `0xF0` | SET_TEXT_MARGINS | 2 | 13 | 5 | impl |
+| `0xF1` | ADD_TO_STATE | 2 | 5 | 3 | impl |
+| `0xF2` | ROOM_DESCRIPTION | 0 | 200 | 26 | impl (`FlushText`) |
+| `0xF3` | SHOP_INTERACTION | 1 | 8 | 4 | impl |
+| `0xF4` | SET_STATE_VALUE | 2 | 74 | 20 | impl |
+| `0xF5` | SHOP_DISPATCH | 1 | 93 | 20 | impl |
+| `0xF6` | CHECK_CONDITION | **2** | 17 | 11 | impl (predicate TODO) |
+| `0xF7` | STATE_COND_CHECK | **3** | 88 | 20 | impl |
+| `0xF8` | JUMP_FORWARD | 2 | 167 | 17 | impl |
+| `0xF9` | JUMP_INDEXED | 1 | 28 | 14 | impl |
+| `0xFA` | DRAW_SPRITE | 1 | 31 | 26 | impl |
+| `0xFB` | ADVANCE_INPUT | 0 | 236 | 26 | impl |
+| `0xFC` | RENDER_TEXT | variable | 426 | 26 | impl |
+| `0xFD` | SET_FONT2 | 0 | 237 | 26 | **no-op** |
+| `0xFE` | SET_FONT | 1 | 39 | 26 | **no-op** |
+| `0xFF` | STOP_INTERPRETER | 0 | 78 | 26 | impl |
 
 **Distinct seen: 27 / 28.** Only `0xE7` (CMP_CURSOR_X) was not observed. It is implemented in the
 original (`l0FDC_0504`) and in the C# interpreter, but the shipped scripts do not appear to use it
@@ -82,13 +81,12 @@ original (`l0FDC_0504`) and in the C# interpreter, but the shipped scripts do no
      when `D30C[index] != 0`, else skip. `bld-bytecode.md` said "1 byte"; the C# read the index but
      **never consumed the target word** on the true branch (misalignment). Fixed.
 
-4. **`tools/bld/decode_bld_interp.py` is stale for opcodes/control-flow.** It walks the **raw** file
+4. **`tools/bld/decode_bld_interp.py` is STALE/LEGACY.** It walks the **raw** file
    from **raw offset 8** *without decrypting*, so it treats encrypted payload bytes as
-   bytecode and dispatches on **encrypted** opcode bytes. Its extracted **text is still fine** (the
-   `CIPHER` table applied to raw bytes equals the decrypted ASCII), but its opcode counts, jump
-   targets and `CHECK_FLAG`/`RNG` traces are **false positives** (e.g. it reported jump targets like
-   `0xEBD1`, far beyond the file). Use `opcode_coverage.py` for opcode/control-flow analysis; do not
-   trust the old tool's trace for control flow.
+   bytecode and dispatches on **encrypted** opcode bytes. Do not use it for opcodes, jump
+   targets or traces; use `opcode_coverage.py` (fixed 2026-12-18 to decrypt `raw[2:]` /
+   walk payload offset 0, skipping inline F3/F9 tables) and `bld_json_converter.py`
+   (26/26 byte-identical round-trip; `verify_bld_tools.py`).
 
 5. **The Godot interpreter's `default` branch is unreachable** for `0xE4–0xFF` (all 28 are
    `BldOpcode` members), so the README's "unknown opcodes are silently skipped" is imprecise: the
