@@ -22,14 +22,18 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       in the original); pinned by `--selftest` (branch/args,
       SI=0xA17F/DI=0x1F74/DX=0 finals, 21600/5400-byte geometry, no strays).
 - [x] Ring 4 — BLD interpreter core (`0FDC_01C0` + `1CD3` dispatch table).
-      `src/bld.h/.c` (loader decrypt, absolute-`_ip` fetch/dispatch, all 28
-      opcode bodies) + **resumable replay** (`bld_run_yield`/`bld_resume`,
-      `BldState.ip`, yields at F2/FB/FC/F5/FF text flushes and F6/F9 input
-      callbacks; one-shot `bld_run` unchanged); pinned by `--selftest`
-      (26-script replay, resumable BARRACKS/FROB equivalence, perturbation).
+      `src/bld.h/.c` (raw-file loader `bld_load_raw`: 2-byte LE payload length +
+      payload copied to staged `BLD_BASE=0xA0` and decrypted; original
+      `fn1F3D_063B`+`fn0FDC_1D30`; absolute-`_ip` fetch/dispatch, all 28
+      opcode bodies, ED 8-slot signed unit check, F9 explicit bounds, F3
+      `ip+2` table base, no implicit OOB slack) + **resumable replay**
+      (`bld_run_yield`/`bld_resume`, `BldState.ip`, yields at F2/FB/FC/F5/FF
+      text flushes and F6/F9 input callbacks; one-shot `bld_run` unchanged);
+      pinned by `--selftest` (26 corrected replay pins, resumable
+      BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — real loader/rendering/menu-input/F5 dispatcher still open.
+      is a no-op — real menu-input/F5 dispatcher still open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
       with BARRACKS yield integration selftest (11 OK); loop renderer bridge
@@ -70,16 +74,22 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       edge; `193B` cross-row reads/writes; Path B hit-location row
       (`[0x2D11][link - dir]` + `45B6` fallback, `battle_hitloc_row_live`/
       `battle_sync_link45b6`); pilot skill subtraction (`1AE8:071B-0747`);
-      weapon heat `+0x0D` low nibble; dead-unit x/y clear. Live full-loop
-      capture raw `/mnt/data/opencode/full-loop-live4` (4 rounds + wrap-up):
-      plan exact; rounds 1–2 match live exactly; rounds 3–4 state matches
-      (residual between-round RNG draws outside `1AE8`, `396C`/weapon_map
-      side-channel diffs; full-loop fixture pending).
+      weapon heat `+0x0D` low nibble; dead-unit x/y clear. **v31 (full-loop
+      audit):** `battle_post_round_rout` (`183B:0D6D..0ED2` post-round
+      remainder-rout RNG draw `&1`, enemy-mech branch clears `[374C]`) and
+      `1AE8:1E28` actor-only `396C=FF` clear; enemy planning clears `[374C]`.
+      **Tracked full-loop fixture:** `full_loop_game5_v1.json` +
+      `tools/playtest/full_loop_diff.py` — **FULL LOOP DIFF OK (strict)**:
+      plan + 4 rounds + wrap all match live exactly (0 known-open notes,
+      5 negative controls). `32AE`/`3750` are render-derived terrain/tile
+      caches (legacy `heat_vis`/`heat_range` names), not heat; their
+      `0800:0E4B` writer is unmodeled (loaded from checkpoints).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
       micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension
       (`bp-2==0x00FF`); 16AB presentation; 0FAE:0C63 trailing empty-C614 loop
-      `0EA5-0F1F`; between-round RNG draws; manual redraw. (MaxStructure loaded;
+      `0EA5-0F1F`; 0800:0E4B map renderer/32AE/3750 writer; manual redraw.
+      (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target
       `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;

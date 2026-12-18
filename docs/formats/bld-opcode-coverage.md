@@ -6,11 +6,15 @@
 
 ## Method
 
-1. **Decrypt** the buffer from offset `0xA0` (`((b + 0x29) & 0xFF) ^ 0xE9`). The original game
-   decrypts the whole `.BLD` buffer in place at load time — Reko `fn0FDC_1D94`:
-   `loop i < 0x2328 { buffer[0xA0+i] += 0x29; ^= 0xE9 }`. The interpreter base is `0xA0`.
-2. **Linear walk** from `0xA0`: bytes `< 0x80` = ASCII text; `0x80–0xE3` = structural marker (skip);
-   `0xE4–0xFF` = opcode (+ operand bytes, table below).
+1. **Load + decrypt**: raw file bytes 0-1 are LE payload length; bytes 2.. are copied to
+   `3092:00A0` by `fn1F3D_063B`, then `fn0FDC_1D30` decrypts `0x2328` bytes at loaded
+   segment offset `0xA0` (`((b + 0x29) & 0xFF) ^ 0xE9`). Loaded payload start = raw file
+   offset 2; `fn0FDC_01C0` starts at `3092:00A0` (memory base `0xA0`). **Corrected
+   2026-12-18:** the generator below still reads/decrypts raw `0xA0` and treats raw
+   `0..0x9F` as `rawmeta`; its counts are stale until updated to decrypt `raw[2:]` and
+   walk from payload start.
+2. **Linear walk** from loaded payload start (raw offset 2): bytes `< 0x80` = ASCII text;
+   `0x80–0xE3` = structural marker (skip); `0xE4–0xFF` = opcode (+ operand bytes, table below).
 3. Count each opcode slot and the files it appears in.
 
 Because it is a linear walk (no jump/conditional following), counts are a **superset** of what a given
@@ -79,7 +83,7 @@ original (`l0FDC_0504`) and in the C# interpreter, but the shipped scripts do no
      **never consumed the target word** on the true branch (misalignment). Fixed.
 
 4. **`tools/bld/decode_bld_interp.py` is stale for opcodes/control-flow.** It walks the **raw** file
-   from **offset 8** (the pre-`0xA0` metadata region) *without decrypting*, so it treats metadata as
+   from **raw offset 8** *without decrypting*, so it treats encrypted payload bytes as
    bytecode and dispatches on **encrypted** opcode bytes. Its extracted **text is still fine** (the
    `CIPHER` table applied to raw bytes equals the decrypted ASCII), but its opcode counts, jump
    targets and `CHECK_FLAG`/`RNG` traces are **false positives** (e.g. it reported jump targets like

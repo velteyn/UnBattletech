@@ -1,58 +1,78 @@
 # .BLD Bytecode Specification
 
-## File Header (8-12 bytes)
+## File Layout (corrected 2026-12-18)
 
-| Offset | Size | Description |
-|--------|------|-------------|
-| 0 | 1 | File type/ID (varies: 0x18, 0x33, 0x68, 0xb1, 0xc8, 0xd0, 0xd6, 0xd8...) |
-| 1 | 1 | Interaction/paragraph count (0x01-0x21, 1-33 observed) |
-| 2-5 | 4 | Signature `ee c6 eb ea` (0xEAEBC6EE) |
-| 6-7 | 2 | Content type code |
-| 8+ | varies | Subtype/data (content-dependent) |
+All 26 shipped `.BLD` files have the same real layout:
 
-### Content Type Codes
+```
+raw file offset 0..1 : LE u16 payload length (== filesize - 2 for all 26 files)
+raw file offset 2..  : encrypted payload; decrypts byte-for-byte to the
+                       bytecode stream + inline text
+```
 
-| Bytes | Type | Files |
-|-------|------|-------|
-| `c0 ec` | Dialogue/Story | TRAINING, CITADEL, BARRACKS, BARRACK2, COMSTAR, FINDIT, FROB, HUT, INSTRUCT, JAIL, LOUNGE, MAYOR, PARTY, THEATER, VIEWDISK, WINSCENE, ENDMECH, CLOTHES |
-| `c0 f5` | Shop/Service | ARMOR, ENTRANCE, GARAGE, HOSPITAL, REPAIR, WEAPON, WEAPON2, ARENA |
-| `c0 f4` | Special | menu/special action sequences |
-| `c0 da` | Endgame | WINSCENE |
+There is **no plaintext header/signature/content-type field.** What older notes
+called an 8-byte header (`ee c6 eb ea` at raw 2-5, `c0 ec`/`c0 f5` at raw 6-7)
+is simply ciphertext: decrypting from raw offset 2 yields the common prologue
+`FE 06 FD FA 00` (window-6 load `1E56:0281(6)`, window clear `0388`, frame
+`0004(0)`), followed by `FC` (render text) or `F7` etc. `EE C6 EB EA` decrypts
+to `FE 06 FD FA`; `C0 EC`/`C0 F5` decrypt to `00 FC`/`00 F7`.
+
+**Loader chain (verified against Reko + raw bytes):**
+
+1. `fn1F3D_063B` (`1F3D:063B`, `reko/segments/UNBTECH_1F3D.asm:1071-1119`) opens
+   the file, reads 2 bytes into a local length word, then reads that many bytes
+   from raw offset 2 into destination `3092:00A0` (`fn0FDC_1D30` passes dest
+   offset `0xA0`, segment `3092`).
+2. `fn0FDC_1D30` (`0FDC:1D30`, `reko/segments/UNBTECH_0FDC.asm:3246-3335`)
+   decrypts `0x2328` (9000) bytes starting at **loaded segment offset 0xA0**
+   (`es=[54B4]; mov al,es:[bx+0xA0]`) with
+   `dec(b) = ((b + 0x29) & 0xFF) ^ 0xE9`. Because the loaded payload starts at
+   3092:00A0, this decrypts the payload from **raw file offset 2**, not raw file
+   offset 0xA0. All 26 payloads are <= 8499 bytes; the original's loop also
+   reads 0x2328 bytes past short files (stale segment memory).
+3. `fn0FDC_0008` (`0FDC:0008`) calls the interpreter `fn0FDC_01C0` with pointer
+   `3092:00A0` (`mov ax,0A0h; mov dx,3092h`). `_ip = 0` is therefore payload
+   start = **raw file offset 2**.
+
+**Critical correction:** older notes conflated memory/segment offset `0xA0` with
+raw file offset `0xA0`. Raw `file[0xA0]` is payload offset `0x9E` (mid-stream:
+BARRACKS raw[0xA0:] decrypts mid-sentence "don't really feel like sleeping…",
+whereas payload[0] is `FE 06 FD FA 00 FC "You are in the cadet barracks…"`). The
+old C harness had the same off-by-0x9E error and skipped the first 0x9E payload
+bytes; `btech-c` now stages payload at `BLD_BASE=0xA0` faithfully (see
+`bld_load_raw`). The JSON/coverage tools (`bld_json_converter.py`,
+`opcode_coverage.py`) still carry the old raw-0xA0 base / `rawmeta` handling and
+must be fixed before their opcode streams are authoritative again; those
+`rawmeta` blocks are actually real encrypted payload bytes, not metadata.
 
 ## Core Architecture
 
-> **Byte domains — read this first (pinned 2026-11-04).** BLD files on disk are
-> **encrypted** past offset `0xA0`. At load, `fn0FDC_1D30` decrypts `0x2328` bytes
-> in place with `b = ((b + 0x29) & 0xFF) ^ 0xE9`
-> (`UNBTECH_all.asm:18051-18066`; the rebuild's `BldLoader` does the same). The
-> interpreter (`fn0FDC_01C0`, jump table at `0FDC:0x5B1` = file `0xB771`) and every
-> table below operate on **decrypted (game-domain)** bytes. Our JSON tools
-> (`bld_json_converter.py`, `extract_bld_text.py`) walk the **decrypted** stream
-> since the 2026-12-11 fix (decrypt `0xA0+` per file, pre-`0xA0` bytes kept raw
-> for the byte-identical round-trip): `bytes` fields are raw file bytes, while
-> `type`/`annotation`/`operands` are game-domain. Pre-`0xA0` `rawmeta` blocks are
-> *not* opcodes (never interpreted). **Text warning (2026-12-15):** the JSON
+> **Byte domains (updated 2026-12-18).** On disk, raw bytes from offset 2 onward
+> are **encrypted**; bytes 0-1 are the LE payload length. At load the payload is
+> copied to `3092:00A0` and `fn0FDC_1D30` decrypts `0x2328` bytes in place from
+> the payload start with `b = ((b + 0x29) & 0xFF) ^ 0xE9`. The interpreter
+> (`fn0FDC_01C0`, jump table at `0FDC:0x5B1` = file `0xB771`) and every table
+> below operate on **decrypted (game-domain)** payload bytes, with `_ip` offset
+> from payload start (raw file offset 2). **Text warning (2026-12-15):** the JSON
 > `decoded` fields and `docs/story/STORY_TEXT.txt` still apply the RAW cipher
 > table to *decrypted* bytes (double-map) and garble text (`equipment` →
 > `gswipmgnt`, `quite` → tool `ouite`); decrypted text bytes are literal ASCII
 > (see `file-formats.md` § Text decoding). Do not cite any `decoded` text —
-> decrypt first AND read literally. Two more converter-only artifacts, game
-> unaffected (surveyed 2026-12-15): text runs crossing the `0xA0` decrypt
-> boundary get half double-mapped (`miraculously untouched` →
-> `miracwlowulK wntowexgd`, ARENA `fun and` → `fwn cnd`); inline F3 jump
-> tables are not table-scanned, so table bytes spill into spurious text runs
-> (TRAINING @014E, REPAIR @0363, ARENA @0B70). Gaps at F5 `0x24`/`0x26` sites
-> (`It seems that … was a Kuritan…`, JAIL) are runtime name insertions, and
-> MAYOR's newspaper reads interleaved only because two printed columns
-> linearize — all complete in-game. F9 jump tables decode to explicit
-> `jumptable` blocks with absolute LE targets (same scan-ahead rule as the
-> rebuild). Historical note: before the fix the converter walked raw bytes, so
-> raw `F3`→game `F5` (SHOP_DISPATCH),
-> raw `E7`→game `F9` (JUMP_INDEXED), raw `E9`→game `FB` (wait-key),
-> raw `F5`→game `F7` (STATE_COND_CHECK), raw `F7..FF`→game markers `C9..C1`.
-> Never cite JSON opcode names, operands, or jump targets; decrypt first
-> (`dec(b) = ((b+0x29)&0xFF)^0xE9`). Game-domain `F5` cases re-derived by
-> decrypt-scan (all ≤ 47): ARMOR 9,10,12-14,31,32; HOSPITAL 10,12-14,21-26 (incl. heal
+> decrypt from payload start AND read literally. Converter-only artifacts from
+> the old tools: inline F3 jump tables are not table-scanned, so table bytes
+> spill into spurious text runs (TRAINING @014E, REPAIR @0363, ARENA @0B70);
+> old raw-0xA0 decrypt boundaries also half double-mapped runs and dropped the
+> first 0x9E payload bytes. Gaps at F5 `0x24`/`0x26` sites (`It seems that … was a
+> Kuritan…`, JAIL) are runtime name insertions, and MAYOR's newspaper reads
+> interleaved only because two printed columns linearize — all complete in-game.
+> F9 jump tables decode to explicit `jumptable` blocks with absolute LE targets
+> (same scan-ahead rule as the rebuild). Historical converter note: before the
+> decrypt fix the converter walked raw bytes, so raw `F3`→game `F5`
+> (SHOP_DISPATCH), raw `E7`→game `F9` (JUMP_INDEXED), raw `E9`→game `FB`
+> (wait-key), raw `F5`→game `F7` (STATE_COND_CHECK), raw `F7..FF`→game markers
+> `C9..C1`. Decrypt first (`dec(b) = ((b+0x29)&0xFF)^0xE9`, from raw offset 2),
+> then read literal ASCII. Game-domain `F5` cases re-derived by decrypt-scan
+> (all ≤ 47): ARMOR 9,10,12-14,31,32; HOSPITAL 10,12-14,21-26 (incl. heal
 > `0x17`+`0x18`); REPAIR 10,12-20,29,44 (incl. mod buys `0x0F`); ARENA
 > 12,14,17,27,29,33-35; COMSTAR 6,7,8,12; TRAINING 1,2,3,12,43; THEATER 42
 > (`0x2A` position save — theater-only ✓; TRAINING 43=`0x2B` restore — training-only); ENDMECH 45; WEAPON2 14,41; WEAPON 10-12;
@@ -142,19 +162,19 @@ Works as:
 | `ea` | -22 | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | Read cond byte, if `w3938 == 0`, read action byte and call `fn0800_48B7(cond, action)`. |
 | `eb` | -21 | `65515` | CHECK_FLAG_EB | 2 bytes (LE target) | Check `bD451`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `ec` | -20 | `65516` | CHECK_FLAG_EC | 2 bytes (LE target) | Check `bD450`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
-| `ed` | -19 | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (`aC614`, stride `0x11`): skip empties (`C614==0xFF`); match if `C618[slot·0x11+idx] ≥ thresh` (i.e. unit-record byte `+4+idx` — `idx=5`→`+9` Tech, `idx=6`→`+10` Medical). **Match → jump to LE target; no-match → continue past target.** Verified across HUT/HOSPITAL/REPAIR (S10): HOSPITAL `[6,1],[6,3],[4,244],[6,3]`, HUT `[5,4],[6,4]`, REPAIR `[5,3]` (decrypted-domain sweep 2026-12-11 — no MAYOR case exists). Thresholds ≥244 are unmeetable (values are small) → effectively NOP/disabled checks. Rebuild gap (2026-12-11): `BldInterpreter` `UnitCheckLoop` reads only a WORD and drops the jump — the 4-byte consume + conditional branch are unimplemented, so hospital/hut/repair ED sites desync the rebuild's interpreter. Do not "fix" by reading 4 bytes without the branch; the match predicate and post-jump flow need original-side verification first. |
+| `ed` | -19 | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (`aC614`, stride `0x11`): skip empties (`C614==0xFF`); compare **signed** `C618[slot·0x11+idx]` (record byte `+4+idx`) against signed `thresh` (`0FDC:041A..0473`, bytes: `mov al,es:[bx+0C618h]; cbw; cmp ax,[bp-4h]; jl` at file `0xb61a`). **Match → jump to LE target; no-match → continue past target** (target is not validated on no-match). Verified sites HUT/HOSPITAL/REPAIR: HOSPITAL `[6,1],[6,3],[4,244],[6,3]`, HUT `[5,4],[6,4]`, REPAIR `[5,3]`; thresholds ≥244 act as disabled checks. C `btech-c` implements 8-slot staging (`bld_units_clear/set/load`, `bld_unit_record`) and signed predicate; `BldInterpreter` rebuild gap (reads only WORD, drops branch) remains a Godot Track-2 note. |
 | `ee` | -18 | `~0x11` | SPEND_CREDITS | 2 bytes (LE) | Read 2-byte signed value. Deduct from `tD370`. If `tD372` (credit high word) < 0 or (=0 and value > tD370), set all to 0. Calls `fn1631_1FDF`. |
 | `ef` | -17 | `~0x10` | CHECK_CREDITS | 2 bytes value + 2-byte LE target (verified vs Reko `case ~0x10`: value word, then 32-bit `tD372:tD370` compare via helper; affordable → jump to target, else +2 skip) | Read 2-byte signed value. Compare 32-bit `tD372:tD370`: `tD372 < 0`, or (`tD372 == 0` and value > `tD370`) → skip the 2-byte target (insufficient funds); else jump to LE target. Rebuild gap (2026-12-11): `BldInterpreter` reads only the value word and never branches (logs FAIL) — same desync class as ED. |
 | `f0` | -16 | `~0x0F` | SET_TEXT_MARGINS | 2 bytes | Read 2 operand bytes. Set `w3748` (left margin) from byte1, `w374E` (right margin) from byte2. |
 | `f1` | -15 | `~0x0E` | ADD_TO_STATE | 2 bytes | Read 2 bytes: byte1=index into state array at `D30C`, byte2=value to add. `state[index] += value`. State array is indexed by byte from `DS:0x545C->bD30C` offset. |
 | `f2` | -14 | `~0x0D` | ROOM_DESCRIPTION | 0 bytes | Call `fn1F3D_086A` to render room description text. |
-| `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`. Multiply by 2, use as offset into current buffer. Indirect dispatch. |
+| `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
 | `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read 1 byte operand. Call `fn1CD3_0004` with it as the case number. Dispatches to the room interaction handler. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
-| `f9` | -7 | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, call `fn1E56_0B5E(menuId)` → returns selection index. Read WORD at `base + operand_pos + 1 + index*2` → new IP (absolute). Jump table entries are WORDs right after operand byte. Tables decode to explicit `jumptable` blocks (26 F9 in 13 files, matching `opcode_coverage.py` exactly). Table length is found by scan-ahead (first word with low byte ≥ 0xE4 ends the table) — the same rule the rebuild uses at runtime, including its fallback clamp (`maxEntries`, default 9) when no table follows. 11 F9 sites have no table words (e.g. HOSPITAL@632 menu 0x19, WEAPON@227/927/2899/4112); FROB@695 has a single-entry table `[02BB]`. Whether these are truly table-less menus or scan-ahead truncation is OPEN — it needs each menuId's option count (`fn1E56_0B5E` semantics). The original performs no bounds check (Reko), so a longer-than-scanned table would diverge from the rebuild's clamp. |
+| `f9` | -7 | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, call `fn1E56_0B5E(menuId)` → selection index. Read WORD at `base + ip + 2 + index*2` (`0FDC:0268..028C`, file `0xb428..0xb457`: call `0B5E` at `0xb436`, word read via `05F7` at `0xb44f`) → new IP (absolute). **Original performs no table-length scan, no `maxEntries` clamp, no bounds check**; scan-ahead is only a rebuild/converter rule. C `btech-c` keeps explicit image bounds only: entry must fit in `[ip+2,end)` else `BLD_ERR_TRUNC` (overflow-safe huge-index guard), target `<= end` else `BLD_ERR_OOB`, and resumable `BLD_YIELD_INPUT` defers callback/table checks. Table-less sites (HOSPITAL@632, WEAPON etc) are not scan-ahead truncation in the original. |
 | `fa` | -6 | `~0x05` | DRAW_SPRITE | 1 byte | Read 1 byte sprite ID. Call `fn1E56_0004(operand)` to draw a sprite. |
 | `fb` | -5 | `~0x04` | ADVANCE_INPUT | 0 bytes | Call `fn1F3D_0259` to advance text input/wait for key. |
 | `fc` | -4 | `~0x03` | RENDER_TEXT | N bytes | **RENDER TEXT**. Calculate string offset from current buffer position. Call `fn1E56_03F5(string_ptr)` to display text with word wrapping. After call, advance past the string (uses `fn207F_3B9E` to get string length). |
@@ -183,7 +203,7 @@ f8             ;   goto end; (skip past else)
 
 ### Shop Item Data Blocks (`c0 e7`)
 
-In shop/service BLD content (type `c0 f5`), each menu item uses a `c0 e7` block for selection dispatch:
+In shop/service scripts (raw bytes 6-7 `c0 f5` = decrypted `00 F7`, the old misnamed "shop/service content type"), each menu item uses a `c0 e7` block for selection dispatch:
 
 ```
 aa bb          menu option start marker

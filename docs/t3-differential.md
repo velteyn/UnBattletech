@@ -8,11 +8,19 @@
 > a key script = full scripted play, mid-game). Emulator stopped/ports free.
 > Gap: the 141 live shot records are currently checked by internal consistency +
 > RNG reachability only (`check_shot` in `combat_diff.py`); they do not call the
-> C shot resolver. **Full-loop capture 2026-12-18 (raw `/mnt/data/opencode/full-loop-live4`):**
-> 4 rounds + wrap-up `0728:0002` captured on GAME5 auto-pilot (RNG `52c876`, breakpoints
-> 03AB/1C49/193B/1AE8/EXCRET/0728/WRAPRET); C plan matches exact and v30 rounds 1–2 match
-> exact (RNG/state), rounds 3–4 state matches with residual between-round RNG draws outside
-> `1AE8` and `396C`/weapon_map side diffs. Tracked full-loop fixture/comparator still pending.
+> C shot resolver. **Full-loop fixture 2026-12-18:** tracked
+> `fixtures/runtime/full_loop_game5_v1.json` (126,474 B; raw live4 capture:
+> 196 events, plan + 4 rounds `1AE8`/`EXCRET` + wrap `0728`/`WRAPRET`, raw
+> `32AE`/`3750`/`45B6`/`45CE`/`3920`/`396C`) with `tools/playtest/full_loop_diff.py`
+> (`full_loop_replay.c` compiles against battle.c/combat.c). Current result:
+> **FULL LOOP DIFF OK (strict)** — plan, all 4 rounds and wrap-up match live
+> exactly (RNG, x/y/st, orders/target/paths/facing/396C/link45b6/unitrec/story/
+> credits) with **0 known-open notes** and **5 negative controls** rejected.
+> v31 model fixes: `183B:0EC2` post-round rout RNG draw (`battle_post_round_rout`)
+> and `1AE8:1E28` actor-only 396C clear. Remaining unmodeled/informational:
+> `0800:0E4B` writer for `32AE`/`3750`/`45CE`/`4554` (terrain/cover modifier and
+> tile property — legacy C names `heat_vis`/`heat_range`; replay loads checkpoints,
+> map refresh not simulated), transient `map_base`.
 
 ## Goal (Phase 1)
 
@@ -109,7 +117,7 @@ currently runs two independent streams. Route BLD through `CombatRng` in P2.
   **correction (live 2026-11-08):** `0x5654`/`0x5662`/`0x5416`/`0x563C`/`0x5666`/`0x5648`/`0x5412` = `0x2A0F` (story/live; combat order/heat state zeros at field).
 - TN formula (all shapes verified vs rebuild `ComputeTargetNumber`): base action×2+4, kick→3,
   + skill (`[0x5656]` table: `00 00 00 01 01 02 02 03 03 03 04 04 04…`, or `1B44`×2 for kick),
-  + attacker movement mode (`[0x5654]:32C6` order byte0 +1: stationary 0/walk +1/run +2/jump +3), + target movement (`0x2D1A[target moved steps]` = 00 00 00 01 01 02 02 03 03 03 04 04 04), + target heat scratch (`[0x32AE]` signed: `>>3` mech targets 0-3/12-15, `>>1` non-mech; `1465:0924/0771`), + story (+2 on nonzero byte).
+  + attacker movement mode (`[0x5654]:32C6` order byte0 +1: stationary 0/walk +1/run +2/jump +3), + target movement (`0x2D1A[target moved steps]` = 00 00 00 01 01 02 02 03 03 03 04 04 04), + target terrain/cover modifier (`[0x32AE]` signed: `>>3` mech targets 0-3/12-15, `>>1` non-mech; legacy field heat_vis; `1465:0924/0771`), + story (+2 on nonzero byte).
 - Wrap-up callers (both in `11B8:000A` scan): per-unit restore `0728:0002` (verified spec in
   `combat-system.md` §25.6.13: enemy-armor pool `[0x393C]`-gated, min-need descending, Tech gates;
   NO rout-gate — rout restores too, presumably; E4 optional); crit path `0728:04F9` UNRECOVERED.

@@ -143,7 +143,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 - **CombatState.cs**: Twin 12×24 fog grids, 24 unit slots, phase tracking, kill chain state. Methods: `InitFogGrids()`, `ClearFogForUnit()`, `ResetFogForUnit()`, `KillUnit()`, `AnyEnemiesAlive()`
 - **CombatManager.cs**: Main loop — 12-phase state machine (Init→UnitLoop→Movement→Targeting→ToHit→Fire→PostFire→HeatDissipation→Complete). Maps to `ghidra_guess_1000_458C_1458C`. Features:
   - Movement: approach toward target if out of weapon range, 1 tile/tick, collision + bounds check, fog clearing on move
-  - To-hit: full 2D6 formula (pilot skill byte subtracted via weapon skill class/unit record, attacker move mode, target movement, heat thresholds, story penalty, target heat scratch)
+  - To-hit: full 2D6 formula (pilot skill byte subtracted via weapon skill class/unit record, attacker move mode, target movement, heat thresholds, story penalty, target terrain/cover modifier 0x32AE)
   - Damage: hit location table, armour→structure flow, critical hits, ammo decrement, kill chain
   - Cluster weapons: LRM/SRM per-missile damage via cluster hits table
   - Combat end: story state update, encounter rate reduction, world map restore
@@ -233,30 +233,33 @@ session 2026-06-08.
 
 ## BLD Format Notes
 
-### File Layout
+### File Layout (corrected 2026-12-18)
 
 ```
-0x00-0x07: Header (8 bytes)
-  [0] file_type  [1] paragraph_count  [2-5] signature (ee c6 eb ea)  [6-7] content_type
-0x08-0x9F: Raw (unencrypted) metadata / cipher text — NOT bytecode
-0xA0+:     Encrypted data — decrypted by BldLoader via ((b+41)&0xFF)^233, then processed as bytecode + cipher text
+raw 0x00-0x01: LE u16 payload length (== filesize - 2 for all 26 shipped files)
+raw 0x02..   : encrypted payload; fn1F3D_063B reads the length then copies that
+               many bytes from raw offset 2 to 3092:00A0; fn0FDC_1D30 decrypts
+               0x2328 bytes at loaded segment offset 0xA0 via
+               ((b+0x29)&0xFF)^0xE9; fn0FDC_01C0 starts at 3092:00A0.
 ```
 
-**CRITICAL**: `InterpreterBase = 0xA0` (verified from Reko decompilation of `fn0FDC_01C0`
-at `UNBTECH_0FDC.asm:92-98`: `mov ax,0A0h; mov dx,3092h; push dx; push ax; call 01C0h`).
-The bytecode interpreter reads from base `0xA0` within the BLD buffer — bytecode
-position 0 = file offset 0xA0. The pre-0xA0 region (0x08-0x9F) is metadata/cipher text
-that is NEVER interpreted as bytecode by the original game. Opcode-like byte values
-(e.g. 0xF5 at offset 0x0B) in this region are **false positives** — they happen to
-match opcode values but are NOT part of the actual bytecode stream. See docs/formats/bld-bytecode.md
-for full explanation.
+There is **no plaintext header/signature/content-type field**. Raw bytes 2-5
+`ee c6 eb ea` are ciphertext of decrypted `FE 06 FD FA` (window-6 load, clear,
+frame 0); raw `c0 ec` / `c0 f5` at 6-7 decrypt to `00 FC` / `00 F7` (render-text
+vs state-check scripts). Memory-relative interpreter base is `0xA0` in segment
+`3092`, but that is **loaded payload start = raw file offset 2**. Older notes
+conflated segment offset `0xA0` with raw file offset `0xA0`; raw `file[0xA0]` is
+payload offset `0x9E` (mid-stream, e.g. BARRACKS mid-sentence) and must not be
+used as base. `btech-c` stages payload at `BLD_BASE=0xA0` via `bld_load_raw`.
+The JSON/coverage tools in `tools/bld/` still carry the old raw-0xA0 base /
+`rawmeta` handling and need the same correction. See docs/formats/bld-bytecode.md.
 
-### Byte Ranges (AFTER decryption for 0xA0+; running from base 0xA0)
+### Byte Ranges (AFTER decryption; offsets from payload start = loaded 0xA0 / raw file offset 2)
 
 | Range (offset from base) | Type | Description |
 |-------|------|-------------|
 | 0x00-0x7F | Literal text (decrypted ASCII) | Rendered as-is (`0x6B`=`'k'`, `0x59`=`'Y'`); `0x00` skip, `0x0D` CR. NO table applies post-decrypt (see `docs/formats/file-formats.md` § Text decoding). |
-| 0x80-0xE3 | Structural markers | **Skipped** by the interpreter (narrative modes, separators, price codes, sentence/para markers). The old `CipherDecoder.IsMapped()` letter-mapping for `0x81-0x87`/`0x90-0x96` is dead/wrong in this domain — every post-`0xA0` occurrence in the corpus is an opcode operand or jump-table byte, never text. |
+| 0x80-0xE3 | Structural markers | **Skipped** by the interpreter (narrative modes, separators, price codes, sentence/para markers). The old `CipherDecoder.IsMapped()` letter-mapping for `0x81-0x87`/`0x90-0x96` is dead/wrong in this domain — every occurrence in the decrypted payload is an opcode operand or jump-table byte, never text. |
 | 0xE4-0xFF | Opcodes | See `BldOpcode` enum |
 
 **Narrative markers** (subset of 0x80-0xE3, handled before decoder):
@@ -683,7 +686,7 @@ These scripts work on raw binary data (not r2-pipe):
 |--------|---------|
 | `decode_bld_interp.py` | BLD bytecode interpreter + text extract. **Stale for opcodes/control-flow** (walks raw file from offset 8, no decrypt) — use `opcode_coverage.py` for opcode coverage (see `docs/formats/bld-opcode-coverage.md`) |
 | `decode_bld.py` | BLD cipher decoder |
-| `bld_json_converter.py` | Round-trip BLD ↔ JSON converter (walks the *decrypted* stream since 2026-12-11; `F9` tables → `jumptable` blocks, `ED` = 4B, `F7` = 1+3, pre-`0xA0` → `rawmeta`) |
+| `bld_json_converter.py` | Round-trip BLD ↔ JSON converter (walks decrypted stream; `F9` tables → `jumptable` blocks, `ED` = 4B, `F7` = 1+3). **Known stale base bug (2026-12-18):** decrypts raw `0xA0` / emits `rawmeta` for pre-`0xA0`; true loader copies payload `raw[2:]` to `3092:00A0`, so first 0x9E payload bytes are dropped and `rawmeta` is encrypted payload bytes; fix pending |
 | `extract_bld_text.py` | Extract cipher-decoded text from BLD files |
 | `extract_story.py` | Extract full narrative → `STORY_TEXT.txt` |
 | `ascii_viewer.py` | ASCII viewer for BLD content |

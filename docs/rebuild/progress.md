@@ -49,7 +49,7 @@ Legend: **✅** verified · **⚠️** partial/approximate/silent gaps · **❓*
 - **Core**: game loop, 3-layer state machine, input, EGA palette, `StateManager`.
 - **Maps**: `MapLoader` (MTP), `WorldMapView`/`LocalMapView`, `MapCursor`, `LocationMapper`,
   `DispatchTables`, fog/visibility — load real `.MTP`.
-- **BLD**: `BldLoader` (runtime decrypt from 0xA0), `BldInterpreter` (28 opcode slots),
+- **BLD**: `BldLoader` (frozen Godot decrypts raw 0xA0; corrected loader is 2-byte length prefix + payload raw[2:] copied to 3092:00A0, decrypted from loaded 0xA0 — C fixed, Godot frozen), `BldInterpreter` (28 opcode slots),
   `Fn1CD3Dispatcher` (47 cases), `CipherDecoder`, `DialogueBox`, `ShopScreen`, `ShopRegistry`.
 - **Combat**: `CombatManager` (12-phase loop), `CombatResolver`, `AiController`, `CombatState`,
   `CombatView`, `CombatHUD`, `MechPortrait` — **re-implementation, not a verified port**.

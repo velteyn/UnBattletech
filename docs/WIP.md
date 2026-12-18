@@ -213,11 +213,45 @@ FIXTURE OK).
   covers descriptor/clear, all 03F5 controls, 07CB advance/linefeed/wrap/scroll, and
   BARRACKS yield integration (strip trailing harness `\n`, consume all `BLD_YIELD_TEXT`
   slices, preserve text/trace FNV pins `0x64233b9a`/`0xbed6fbc6`).
-- **Still open:** loop renderer bridge from `phase_bld` yields to `text_03f5/07cb`; real
-  BLD loader; F6/F9 menu/input bridge; F5 dispatcher; ED unit array; F9 table length;
-  ERR_OOB slack; shared RNG bridge.
+- **Resolved 2026-12-18:** real loader (`bld_load_raw`), ED unit array, F9 explicit bounds,
+  OOB slack investigation (no implicit slack). **Still open:** loop renderer bridge from
+  `phase_bld` yields to `text_03f5/07cb`; F6/F9 menu/input bridge; F5 dispatcher; shared RNG
+  bridge; tools/bld converter stale loader base.
 - **Gates:** clean make 0 warnings, `--selftest` 11 OK, combat_diff 209/209, ai_diff OK,
   FIXTURE OK.
+
+**Session 2026-12-18 (full-loop audit v31: post-round rout draw + 396C clear; strict full-loop exact; BLD loader correction):**
+- **Live4 audit (subagent, primary-verified):** between-round RNG is exactly one draw in the outer
+  `183B:0D6D..0ED2` remainder-rout check after `1AE8:000C` returns (file `0x1451D..0x1469x`,
+  draw call `183B:0EC2` = file `0x14672` `9A C0 0B 7F 18`): scan active enemies 12..23; skip if
+  none or `[374C]==0`; if enemy mech 12..15 active, `0DDB` clears `[374C]=0` (no draw); else one
+  `19FC:0BC0` draw, `[374C] = draw & 1`, odd -> "The enemy humans have fled!" and wrap-up. Live
+  round2/3/4: `887240->c4e480`, `719201->b82402`, `db4023->6d8047`; round1 enemy mech alive -> no
+  draw; wrap consumes 0. C `battle_post_round_rout` implements this (field battle; straggler-rout
+  `0DB7-0EA0` remains unmodeled); `battle_ai_plan_all_ex` clear is equivalent to `183B:082F`.
+- **396C side diff cause:** C never ran `12C7` end clear `1AE8:1E28-1E34` (actor-only
+  `396C[actor]=FF` when `[3858:2E3A]!=0`; target/3920 untouched). Added after
+  `battle_sync_link45b6` in `battle_run_round_exec_core`.
+- **32AE/3750 semantics corrected:** these are render-derived caches, not heat. `0800:0E4B`
+  writes `3750[slot]=map[0x7AD+cell]` raw tile prop, mech `45CE=map[0x795+cell]`/`4554` Y parity,
+  and `32AE` terrain/cover modifier (infantry 0/2/4, mech 0/8/0x10; DS tables 0x372/0x364/0x39E;
+  `D346==0`, `prop<0xF6`, `(prop&mask)!=0`, `(prop&0xF0)<0x30`); dead/offscreen skipped retaining
+  stale values (live ev193 validates mech formula). C legacy field names `heat_vis`/`heat_range`
+  kept but documented; 0E4B writer itself remains unported (fixture stages values).
+- **Result:** full-loop fixture/comparator now strict: plan + all 4 rounds + wrap exact, 0
+  known-open notes, 5 negative controls. v31 selftest `v31_post_round_rout`. Gates: make clean, --selftest 11 OK groups (incl. v31), combat_diff 209/209, ai_diff OK, full_loop_diff strict OK, FIXTURE OK.
+- **BLD loader + protocol hardening landed** (`ad43de2`, `b3e6d38`): ED unit array implemented
+  (8×0x11 staged via `bld_units_clear/set/load`, signed C618 compare, empty skip, match jump);
+  F9 explicit image bounds only (original has no table scan/clamp; overflow-safe huge index);
+  no implicit zero-filled OOB slack (old LOUNGE/TRAINING/WEAPON `ERR_OOB` pins were artifacts of
+  the wrong loader base; they now resolve to `HALT_LOOP`/`HALT_FF`/`HALT_FF`). `bld_load_raw`
+  reads the 2-byte LE length prefix, copies payload raw[2..] to `BLD_BASE=0xA0`, decrypts staged
+  payload; all 26 replay pins regenerated (status + text/trace FNV; BARRACKS starts
+  "You are in the cadet barracks…"). Corrected stream exposed F3 table base bug: table word is
+  `base+ip+2+state*2` (`0FDC:0311`), fixed. Selftests cover loader, ED/F9/OOB boundaries, F3
+  regression, BARRACKS yield/opening text; gates clean (11 OK groups, 209/209, ai_diff,
+  full_loop strict, FIXTURE OK). Docs formats/AGENTS updated; tools/bld converter still stale
+  base (separate worktree launched).
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 
@@ -231,8 +265,10 @@ FIXTURE OK).
   `battle_run_round_ai`, `battle_run_round_manual`, `battle_run_round_exec` sharing
   `battle_run_round_exec_core`); `03AB` destination/melee `097C`/D333/D331 done in v21–v23.
   **Open residual:** executor approximations in `combat-system.md` §3.9 (post-round `09ED`,
-  between-round RNG draws outside `1AE8`, `396C`/weapon_map side-channel diffs, residual
-  no-target wrap extension, `16AB` presentation, 0C63 trailing C614 loop, manual redraw).
+  residual no-target wrap extension, `16AB` presentation, 0C63 trailing C614 loop, manual
+  redraw) and `0800:0E4B` renderer (`32AE`/`3750` terrain/tile caches — legacy C names
+  `heat_vis`/`heat_range` — plus `45CE`/`4554`, not simulated; checkpoints staged). v31
+  closed between-round rout draw `183B:0EC2` and `396C` actor clear `1AE8:1E28`.
 - **A6 kill cleanup** — ported (`battle_kill_cleanup`, `v14_kill_cleanup`, spec
   [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
   (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
@@ -253,20 +289,25 @@ FIXTURE OK).
   [`formats/memory-map.md`](formats/memory-map.md#mech-data-format-125-bytes-each-stride-07d).
 - **A4 halve** — static audit: scratch-only, no reachable halved story write (high confidence);
   listing gap `07EB-084A` and optional live watchpoint sweep still unprobed.
-- **Optional live confirmations** — tail/heat scratch values; gap-11 live damage delta.
+- **Optional live confirmations** — `32AE`/`3750` infantry branch and `D346!=0` star-map branch have no live nonzero sample; gap-11 live damage delta; `45CE`/`4554` presentation state.
 
 ### Rebuild / Track 1 ([`rebuild/roadmap.md`](rebuild/roadmap.md), [`economy.md`](economy.md))
 - **T3 end-to-end differential (audited 2026-12-18):** current coverage = 209-record corpus
   (68 rule-level + 141 live shots; `combat_diff.py` 209/209) + one live AI plan+round fixture
   (`ai_round_game5_v2`, `ai_diff.py`, 0 known-open notes). **Full-loop raw capture live4**
-  (`/mnt/data/opencode/full-loop-live4`, 4 rounds + wrap-up; untracked) now exists; C plan
-  exact and v30 rounds 1–2 match exact, rounds 3–4 state matches. Gaps: (a) the 141 live-shot
-  records are checked only for internal consistency + RNG reachability, **not** routed through
-  the C shot resolver; (b) full-loop tracked fixture/comparator still pending and between-round
-  RNG draws outside 1AE8 + `396C`/weapon_map diffs remain; (c) no per-site draw-count ledger
-  for the `1AE8` executor inline path; (d) `PLAN.md` A8 (`1000:521D→5847`) draw count unproven.
-  Proposed next harness slice: turn live4 into tracked fixture with checkpoint states + per-site
-  draw ledger + negative controls.
+  (`/mnt/data/opencode/full-loop-live4`, 4 rounds + wrap-up; untracked) now exists.
+  **Tracked fixture/comparator** `fixtures/runtime/full_loop_game5_v1.json` +
+  `tools/playtest/full_loop_diff.py`: **FULL LOOP DIFF OK (strict)** — plan + 4 rounds +
+  wrap exact, 0 known-open notes, 5 negative controls. v31 model fixes: `battle_post_round_rout`
+  (`183B:0D6D..0ED2` one draw when no enemy mech active and `[374C]!=0`, `&1`; enemy-mech
+  branch clears `[374C]`) and actor-only `396C=FF` clear (`1AE8:1E28-1E34`); enemy planning
+  clears `[374C]` (`183B:082F`). Gaps: (a) the 141 live-shot records are checked only for
+  internal consistency + RNG reachability, **not** routed through the C shot resolver;
+  (b) `0800:0E4B` renderer for `32AE`/`3750`/`45CE`/`4554` unported (legacy names
+  `heat_vis`/`heat_range` are terrain/cover modifier and raw tile property, not heat;
+  fixture stores/checkpoints values, map refresh UNMODELED); (c) no per-site draw-count
+  ledger for the `1AE8` executor inline path; (d) `PLAN.md` A8 (`1000:521D→5847`) draw
+  count unproven. Next: port 0E4B presentation writes + per-site draw ledger.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
@@ -340,7 +381,17 @@ FIXTURE OK).
   scrap credits `(holder * Σ((RNG&0x7F)+90))`; quirks (count not gating Tech2, holder 0 skips
   scrap) replicated — [`combat-system.md`](combat-system.md) §25.6.13.
 - BLD decrypted text is literal ASCII (no post-decrypt mapping); real typos only `craftmanship`,
-  `proprieter` — [`formats/file-formats.md`](formats/file-formats.md).
+  `proprieter` — [`formats/file-formats.md`](formats/file-formats.md). **Loader/base correction
+  (2026-12-18):** raw `.BLD` = 2-byte LE payload length + encrypted payload from raw offset 2;
+  payload loads at `3092:00A0` (decrypt 0x2328 at loaded 0xA0 = raw offset 2), interpreter base
+  `3092:00A0`; no plaintext 8-byte header/signature/content-type (raw `ee c6 eb ea` is ciphertext
+  of `FE 06 FD FA`). Old raw-offset-0xA0 model skipped first 0x9E payload bytes.
+- Full-loop v31: post-round remainder-rout RNG draw `183B:0D6D..0ED2` (`battle_post_round_rout`,
+  one draw `&1` when no enemy mech active and `[374C]!=0`; odd = enemy humans flee -> wrap),
+  actor-only `396C=FF` clear `1AE8:1E28-1E34`; full-loop fixture strict exact (0 known-open).
+- `32AE` (legacy C `heat_vis`) = `0800:0E4B` render-derived terrain/cover modifier; `3750`
+  (legacy C `heat_range`) = raw map tile property `map[0x7AD+cell]`; NOT heat. `45CE`/`4554` are
+  mech row-above tile and Y-parity render caches. Dead/offscreen slots stale-retain.
 - Stats/status (2026-12-17): View A 3D40/3FAE = 24×40 overhead map stamp + 3×3 map-cell blocks (no BTSTATS); View B 1467/1AFE = BTSTATS background + exact fields/bars; `174C(x,y,armor,aux)` bottom aux (colour4) + upper armor (colour2); `1858` lights from fill onward; View A sets `[014C]` (not w014A).
 - Window/menu UI (1E56, 2026-12-17): descriptor table `[56DE]=0x29D8` live; 16B window recs id*16 (x,y,w,h,fg,bg,cursorX,cursorY); menu recs `0x90+id*16` (Yoff,width,rows,sel,colour); `0281` load, `0388` clear/cursor reset, `0004` 9-patch via [4FA4]+`01E7` shape-run/`275C` corners, `03F5` controls (02/06 next bg/fg, 09 next cursorX, 13 column pad, bit7 mask+stop), `07CB` scroll via 245C, `0AE5/0A3B` heap 8×8 cells, `0B5E` highlight menu (Enter/Space confirm, ESC ignored), `0D1D` aliases (W/A/D/X/Q/E/Z/C/numpad; S unmapped), `1543:0CDE` numeric editor. SPACE menu: 7 rows fresh (Load present), party slot 0–3 non-FF → **8 rows inserting Allocate** (Load still present; live descriptor proof `0C/08/08`).
 - Engine map (2026-12-17): `207F:2FDC` = alloca/`__chkstk`; `33D0/3580/366A` = MS C stdio; `38FD/3874/38E2` = heap; `3EC4` = 32-bit shift; `3BDC` = kbhit; `1F3D:0525` = palette loader (not anim); `135D` = 13 funcs, no DISP/LOAD/INIT/CLEAR table; `1F3D:0FEE` absent (`207F:0FEE` DAC palette); no EMS/XMS/INT33; input = `207F:0B8A` negate → `1F3D:0259` buffer/ticks → `0800:218F` dispatch; sound = `1FC5:0002` sequencer + `204B` IRQ0 PWM; TITAN-shared 25 funcs = MS C runtime + Westwood planar/text. Canonical docs: `engine/README.md`, `engine/fingerprint-mines-of-titan.md`, `formats/memory-map.md`.

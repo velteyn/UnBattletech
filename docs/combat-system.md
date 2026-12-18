@@ -35,7 +35,7 @@ Re-checked the core formulas against the recovered/regenerated decompilation. **
 | **RNG (rotate-through-carry)** | §16 algorithm, state `384B:4FC0` | `DS=0x1DDC; ES=0x384B; SI=0x4FC0; AL=S0>>2; RCL S2; RCL S1; CMC; SBB AL,S0; SHR AL,1; RCR S0; AL=S0^S1` (`19EF:0BC0`) ✓ |
 | **Hit location A** | `RNG & 0x8` → `[0x566A]:0x2E43` → `[BP-0x60]` | `AND BX,0x8; ES=[0x566A]; AL=ES:[BX+0x2E43]` (`1000:4F60`) ✓ |
 | **Cluster weapons** | skip table if col ≤ 1; `2D6*7 + col` → `[0x566C]:0x2E5E` | `CMP ES:[SI+0x2EE4],1; JBE skip; CALL 30DD; IMUL 7; BX=col+2D6*7; ES=[0x566C]; AL=ES:[BX+0x2E5E]` (`1000:4F92`) ✓ |
-| **Heat dissipation** | pool→penalty via `wLoc06` (order-mode+1: stationary 0/walk 1/run 2/jump 3 or move-count if jump>3; aux/actuator/0x22 terms, signed pool); surge `+6`/counter--; relief `-4` if `heat_vis!=0 && heat_range<0x10`; clamps 0..`0x1E` (group-index quirk) | `0FAE:0C63` (old label `1000:07D2`–`0883`), §24.2 ✓ |
+| **Heat dissipation** | pool→penalty via `wLoc06` (order-mode+1: stationary 0/walk 1/run 2/jump 3 or move-count if jump>3; aux/actuator/0x22 terms, signed pool); surge `+6`/counter--; relief `-4` if `32AE!=0 && 3750<0x10` (legacy C names `heat_vis`/`heat_range`; 32AE = render-derived terrain/cover modifier, 3750 = raw tile property — not heat); clamps 0..`0x1E` (group-index quirk) | `0FAE:0C63` (old label `1000:07D2`–`0883`), §24.2 ✓ |
 | **Damage slot-advance** | `[0x11..0x18] → +0xB`; else internal jump table | `CMP arg,0x11 / 0x18 → ADD AX,0xB` (`1000:0B3D`) ✓ |
 | **AI targeting** | scan story props `0x33..0x55`: `0x7D·unit + prop`, `[0x558E]:0xC724`, mask `0x7F`, keep `0x10..0x20` | `[BP-4]=0x33; IMUL 0x7D; ES=[0x558E]; AL=ES:[BX+0xC724]; AND AX,0x7F; range 0x10..0x20` (`1000:0AC9`) ✓ |
 
@@ -123,7 +123,7 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
      │     │     │   │   + story state penalty (+2 if 0xC79B != 0)
      │     │     │   │   + heat penalty (thresholds 8/13/17/24 → +1 each)
      │     │     │   │   - pilot skill byte (1AE8:071B-0747: weapon +0x10 skill class → unit record [4+class] at C614)
-     │     │     │   │   + target heat scratch (0x32AE signed >>3 mech / >>1 infantry, added in Path A/B)
+     │     │     │   │   + target terrain/cover modifier (0x32AE signed >>3 mech / >>1 infantry; legacy field heat_vis)
      │     │     │   │
      │     │     │   ├─► Heat generation: weapon heat (0x2EE5 & 0xF) added to unit heat pool
      │     │     │   │   Player units → ES:[BX+0x92], Enemy units → ES:[BX+0x8A]
@@ -690,17 +690,22 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
   uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
   `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
-- **Open approximations (updated 2026-12-18, full-loop capture fixes):** `1BFE`
+- **Open approximations (updated 2026-12-18, full-loop audit fixes):** `1BFE`
   `1314`/`1DF8` map side effects and 1AE8 facing animation stream are modeled; v27–v29
-  closed C363/no-target/193B-in-array. **v30 (post full-loop capture):** Path B hit-location
-  row `[2D11][link-dir]` + 45B6 fallback implemented (`battle_hitloc_row_live`,
-  `battle_sync_link45b6`); pilot skill subtraction (`1AE8:071B-0747`) and weapon +0x0D
-  heat byte fixed; dead slots clear x/y FFFF. Live full-loop rounds 1–2 now match CS/RNG
-  and state exactly; residuals: between-round RNG draws outside 1AE8 (live round2 post
-  `887240` -> round3 pre `c4e480`), weapon_map/396C side-channel diffs (slot1 FF live vs C
-  05), post-round `09ED`, exotic no-target wrap, 193B past-array-end, 16AB presentation
-  (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC` delays,
-  `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
+  closed C363/no-target/193B-in-array. **v30:** Path B hit-location row `[2D11][link-dir]`
+  + 45B6 fallback (`battle_hitloc_row_live`, `battle_sync_link45b6`); pilot skill subtraction
+  (`1AE8:071B-0747`); weapon +0x0D heat byte; dead slots clear x/y FFFF. **v31 (full-loop
+  audit):** `battle_post_round_rout` implements `183B:0D6D..0ED2` — after `1AE8:000C`
+  returns, enemy-active scan, `[374C]==0` skip, enemy-mech branch clears `[374C]`, otherwise
+  exactly one `19FC:0BC0` draw (`[374C]=draw&1`, odd = "enemy humans fled" → wrap-up);
+  `1AE8:1E28-1E34` clears actor-only `396C=FF` after `battle_sync_link45b6`; enemy planning
+  clears `[374C]` (`183B:082F`). Full-loop tracked fixture `full_loop_game5_v1.json` now
+  matches live **strictly** (plan + 4 rounds + wrap, 0 known-open notes, 5 negative controls).
+  Remaining opens: `0800:0E4B` writer for `32AE`/`3750`/`45CE`/`4554` unported (replay loads
+  plan/checkpoint values; live map refresh unmodeled; current `heat_vis`/`heat_range` field
+  names are legacy misnomers), post-round `09ED`, exotic no-target wrap, 193B past-array-end,
+  16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
+  delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
@@ -1198,9 +1203,14 @@ if (status_byte >= 24) TN += 1
 enemy mechs (slots 12-15); infantry slots 4-11 and 16-23 get base + skill + the two movement modifiers only (no heat/story terms).
 The heat compares are signed 8-bit (`jl`, thresholds 8 / `0x0D` / `0x11` / `0x18`).
 
-**Target heat scratch (TN addend)** — the target's `[0x32AE]` (heat_vis) signed byte is
-arithmetic-shifted and added to the shooter's TN: `>>3` for mech targets (0-3/12-15), `>>1` for
-non-mech targets (4-11/16-23) — `1465:0924/0771`; implemented in `battle_fire_shot`.
+**Target terrain/cover modifier (TN addend; legacy name "heat scratch")** — the target's
+`[0x32AE]` (`BattleUnit.heat_vis`, legacy misnomer) signed byte is arithmetic-shifted and added
+to the shooter's TN: `>>3` for mech targets (0-3/12-15), `>>1` for non-mech targets
+(4-11/16-23) — `1465:0924/0771`; implemented in `battle_fire_shot`/`battle_fire_shot_exec`.
+`[0x32AE]` is **not heat**: `0800:0E4B` derives it from the target cell's raw map tile property
+`[0x3750]` plus cursor parity (infantry 0/2/4; mechs 0/8/0x10) when `[D346]==0`, `prop<0xF6`,
+`(prop & mask)!=0`, `(prop & 0xF0)<0x30`; dead/offscreen slots retain stale values. See §24.2
+and the live4 audit (2026-12-18).
 
 #### 6.3 Heat Generation per Shot
 
@@ -1229,8 +1239,8 @@ The heat pool offset differs between player (`0x92`) and enemy (`0x8A`) units, a
 **Canonical: §24.2.** The end-of-round dissipation runs once per round for party mechs
 (0-3) and enemy mechs (12-15) via story slots 0-3/4-7: pool is added to the penalty through the
 full `wLoc06` formula, pool cleared, surge `+6`/counter--, relief `-4` when
-`heat_vis != 0 && heat_range < 0x10`, lower clamp 0, upper clamp `0x1E` (with the original
-group-index quirk). The earlier description here — `1000:0673`, "enemy pool/penalty never
+`(s8)32AE != 0 && 3750 < 0x10` (legacy C field names `heat_vis`/`heat_range`), lower clamp 0,
+upper clamp `0x1E` (with the original group-index quirk). The earlier description here — `1000:0673`, "enemy pool/penalty never
 cleared", and the "-4 weapon-range check" wording — was superseded by the verified `0FAE:0C63`
 decode (2026-12-17).
 
@@ -1336,10 +1346,10 @@ if (roll >= TN) → HIT
 - Display miss message (string at segment 0x3EDE)
 - Set damage = 0
 - Check if unit has returning fire capability
-- **Miss tail gate** (`1465:0A64/0839`): target `heat_vis != 0` && weapon index in
-  `{0x0B,0x10,0x11,0x12}` && target `heat_range` in unsigned `0x10..0x3F` → consume one 2D6
-  (roll 5..9 no-op, else presentation/position call — open). Implemented as
-  `battle_tail_armed`/`battle_fire_tail`.
+- **Miss tail gate** (`1465:0A64/0839`): target `32AE != 0` (C legacy field `heat_vis`) &&
+  weapon index in `{0x0B,0x10,0x11,0x12}` && target `3750` (raw map tile property, C legacy
+  field `heat_range`) in unsigned `0x10..0x3F` → consume one 2D6 (roll 5..9 no-op, else
+  presentation/position call — open). Implemented as `battle_tail_armed`/`battle_fire_tail`.
 
 **On HIT** (line 4953-4985):
 - Display hit message (string at segment 0x3EE7)
@@ -1960,7 +1970,7 @@ The game implements a simplified version of the tabletop BattleTech rules:
 | **Initiative** | Slot-based turn order (sequential 0..23) rather than dice-off. Player mechs 0-3 + player infantry 4-11; enemy mechs 12-15 + enemy infantry 16-23 (fork boundaries + live slot-5 trace; §23.4) | Confirmed |
 | **Movement** | Direction calculation via `unknown_19EF_0971_1A861`. Walk/Jump MP fields (offsets unverified; memory-map) | Confirmed |
 | **Weapon Attack** | Per-body-part weapon mounts checked via 9-location loop (0x564 stride 0x40) | Confirmed |
-| **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + attacker movement mode (order byte0 at 0x32C6 +1: stationary 0/walk +1/run +2/jump +3) + target movement (table 0x2D1A[target moved steps]) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked) − pilot skill byte (weapon +0x10 skill class → unit record [4+class], 1AE8:071B-0747) + target heat scratch (0x32AE signed >>3 mech / >>1 infantry). Kick sets base 3 + actuator popcounts; roll < TN = miss | CONFIRMED v30 (full-loop capture; no terrain TN term) |
+| **To-Hit Roll** | 2D6 roll via `ghidra_guess_0000_30DD_030DD` (rejection-sampled D6 1-6). TN = base (action_code*2+4) + attacker movement mode (order byte0 at 0x32C6 +1: stationary 0/walk +1/run +2/jump +3) + target movement (table 0x2D1A[target moved steps]) + heat (thresholds at 8/13/17/24 → +1 each) + story state (+2 if citadel attacked) − pilot skill byte (weapon +0x10 skill class → unit record [4+class], 1AE8:071B-0747) + target terrain/cover modifier (0x32AE signed >>3 mech / >>1 infantry; legacy heat_vis name). Kick sets base 3 + actuator popcounts; roll < TN = miss | CONFIRMED v30/v31 (full-loop capture; no terrain TN term beyond 0x32AE) |
 | **Hit Location** | 9 body part pairs processed in `unknown_19EF_1886_1B776` (RA, RL, RT, HD, CT, LA, LL, LT, CTR). RNG & 0x8 selects 1 of 2 hit location variants | Confirmed |
 | **Damage** | Full pipeline: weapon definition load → per-missile damage → cluster hits table (2D6×7 + col → segment 0x566C:0x2E5E) → total = hits × per-missile → armor subtraction at `C724 + unit_id*125 + offset` → overflow to next slot | Fully mapped (§7) |
 | **Critical Hits** | Grid adjacency `unknown_19EF_11BB_1B0AB` handles slot→slot transfer | Confirmed |
@@ -3375,8 +3385,8 @@ for <4, record `C3B5`/`+2`-if-`C3B3` for `0xC`–`0x10`) feeding the own-skill d
 `TN −= C618[roster·0x11+skillclass]` (`1000:4C9B`); on a miss, targets in 4–11/≥0x10
 skip the mech-aim tracer block (`1000:5028` → `524A`, bypassing the `5040`
 `45CE`-vs-`[0x150]` check + `4279` projectile queue), with return-fire setup in
-`4FE4`–`5028` (visibility `[0x32AE]` + weapon class `0x10`–`0x12` + `[0x3750]` range
-→ `1000:63C6`).
+`4FE4`–`5028` (terrain/cover modifier `[0x32AE]` + weapon class `0x10`–`0x12` +
+raw tile property `[0x3750]` in `0x10..0x3F` → `1000:63C6`).
 
 **Combat slot map (reconciled):** 0–3 player mechs, **4–11 player infantry** (records
 0–7), 12–15 enemy mechs, **16–23 enemy infantry** (records 8–15) — from the fork
@@ -3416,9 +3426,26 @@ slots 0-3) and enemy slots 12-15 (story slots 4-7):
 pool(0x92, seg 0x55A6)  ──►  penalty(0x6E, seg 0x5598)   # penalty += pool + (u8)wLoc06
 pool = 0                                                  # pool cleared
 if (counter(0xD576, seg 0x55A8) != 0): penalty += 6; counter--   # heat "surge" carry-over
-if (heat_vis != 0 && heat_range < 0x10): penalty -= 4        # cooling relief
+if ((s8)32AE != 0 && (u8)3750 < 0x10): penalty -= 4  # C legacy names heat_vis/heat_range; not heat
 penalty = max(0, penalty); penalty = min(penalty, 0x1E)      # clamp 0..30
 ```
+
+**`32AE`/`3750` provenance (verified 2026-12-18, live4 audit):** these are render-derived
+map caches, not heat. `0800:0E4B` (combat overlay renderer; called after movement
+`1AE8:127C`, after shot presentation `1AE8:14EC→1631:1F69`, and `1AE8:1D0C`) zeroes
+`42F6[0..23]`, then for visible live units computes the cell offset from unit/cursor
+coordinates and `[GAME:09ED]` (`map[0x7AD+cell]`):
+- infantry `4..11/16..23`: `3750[slot] = prop`; `32AE[slot] = 0`, else `2` (or `4` if
+  `(prop&0xF0)==0x20`) when `D346==0`, `prop<0xF6`, `(prop & table372[idx])!=0`,
+  `(prop&0xF0)<0x30`; `table372 = {09,03,0C,06}`, `idx=2*((ry^cursorY)&1)+((d^cursorX)&1)`.
+- mechs `0..3/12..15`: `45CE[slot]=map[0x795+cell]`, `4554[slot]=((ry^cursorY)&1)`,
+  `3750[slot]=prop`; `32AE[slot]=0`, else `8` (or `0x10` when class `0x00/0x20` and
+  low nibble `0x0F`) under the same `D346/prop/mask/class` guards with `mask = 4` if
+  `4554` else `1`; DS:0x364/0x39E tables select the cell column.
+Dead/offscreen slots (`X==FFFF`) are skipped and retain stale values (`32AE[12]` stays
+`08` after slot12 dies). `0800:051B` refreshes only party `32AE` out of combat; init
+`183B:0122` clears `32AE` and `3920=FF`. Computed values: ev193 live check slot0 prop
+`42`→`3750=42, 45CE=46, 32AE=0`; slot1 prop `2C`→`3750=2C, 45CE=42, 32AE=8`.
 
 `wLoc06` (verified in `0FAE:0C63` 2026-12-17; mode-byte interpretation corrected 2026-12-17)
 starts at `(s8)order_mode + 1` — the same order-queue byte0 used by the attacker TN term:

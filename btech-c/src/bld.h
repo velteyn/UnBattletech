@@ -2,10 +2,11 @@
  * Mechanical transliteration of the verified interpreter model: loader
  * decrypt, fetch/dispatch loop with absolute _ip, all 28 opcode bodies.
  * Resumable replay API (bld_run_yield/bld_resume) and harness-staged
- * phase_bld (loop_stage_bld) are implemented; real loader/renderer/menu
- * input/F5 dispatcher remain open. HARNESS-only helpers are marked HARNESS.
+ * phase_bld (loop_stage_bld) are implemented; raw-file loader bld_load_raw
+ * matches fn1F3D_063B + fn0FDC_1D30. Real renderer/menu input/F5 dispatcher
+ * remain open. HARNESS-only helpers are marked HARNESS.
  *
- * Original: fn0FDC_1D94 (loader decrypt, in-place from 0xA0),
+ * Original: fn0FDC_1D94 (decrypt staged payload in-place at segment offset 0xA0),
  *   fn0FDC_01C0 (dispatch loop over the decrypted stream, jump table at
  *   0FDC:0x5B1), fn207F_0BC0 (single RNG draw for E8), fn0800_1A13 (Yes/No
  *   prompt for F6 returns 1=Yes 0=No), fn1E56_0B5E (menu index for F9).

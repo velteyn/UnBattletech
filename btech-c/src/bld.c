@@ -262,13 +262,13 @@ size_t bld_load_raw(u8 *dst, size_t cap, const u8 *raw, size_t raw_len)
 
 /* Decrypted-domain bytes 0x81-0x87 / 0x90-0x96: KEPT as a no-effect
  * fallback (returns a letter), but a 26-file sweep (2026-12-15) shows every
- * post-0xA0 occurrence is an opcode operand or jump-table byte (COMSTAR
- * 0x37e/0x3e4 = F9-table words, HOSPITAL 0x262 = ED target, TRAINING F9
- * tables, etc.) — never a text character. The interpreter consumes those
+ * occurrence in the decrypted payload is an opcode operand or jump-table byte
+ * (COMSTAR 0x37e/0x3e4 = F9-table words, HOSPITAL 0x262 = ED target, TRAINING
+ * F9 tables, etc.) — never a text character. The interpreter consumes those
  * as operands, so this path never fires on real text; decrypted
  * structural bytes (0x84/0x87/0x94 markers etc.) must be SKIPPED, not
  * letter-mapped. Original: none (dead fallback, do not extend).
- *   Full meta-domain table below is the RAW (pre-0xA0, pre-decrypt) map —
+ *   Full meta-domain table below is the RAW (pre-decrypt; raw file[2+]) map —
  * rows 0x57-0x5F, 0x60, 0x61-0x6A, 0x6C-0x7F turn raw bytes like 0x87 into
  * 'Y' ("You are standing..."). Applying those rows to DECRYPTED bytes
  * scrambles plain English (decrypted 0x59 in "Youngblood" must stay 'Y',

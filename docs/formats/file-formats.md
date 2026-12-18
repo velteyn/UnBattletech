@@ -94,27 +94,31 @@ For the complete BLD bytecode opcode reference, see [bld-bytecode.md](bld-byteco
 ### File List
 26 files at `../../../*.BLD`: TRAINING, CITADEL, BARRACKS, BARRACK2, COMSTAR, FINDIT, FROB, GARAGE, HOSPITAL, HUT, INSTRUCT, JAIL, LOUNGE, MAYOR, PARTY, REPAIR, THEATER, VIEWDISK, WEAPON, WEAPON2, WINSCENE, CLOTHES, ARMOR, ENTRANCE, ARENA, ENDMECH.
 
-### File Layout
+### File Layout (corrected 2026-12-18)
 ```
-0x00-0x07: Header (8 bytes)
-  [0] file_type  [1] paragraph_count  [2-5] signature (ee c6 eb ea)  [6-7] content_type
-0x08-0x9F: Raw (unencrypted) metadata / cipher text — NOT bytecode
-0xA0+:     Encrypted data — decrypted via ((b+41)&0xFF)^233, then processed as bytecode + cipher text
+0x00-0x01: LE u16 payload length (== filesize - 2 for all 26 files)
+0x02..   : encrypted payload -> loaded at 3092:00A0, decrypted 0x2328 bytes
+           from loaded payload start (raw file offset 2)
 ```
+There is **no plaintext 8-byte header/signature/content-type field.** Raw bytes
+2-5 `ee c6 eb ea` are ciphertext of decrypted `FE 06 FD FA` (window 6 load /
+clear / frame 0); raw `c0 ec` / `c0 f5` at 6-7 decrypt to `00 FC` / `00 F7`
+(render-text vs state-check scripts). The loader chain is `fn1F3D_063B`
+(reads the 2-byte length, then `length` bytes from raw offset 2 to
+`3092:00A0`) + `fn0FDC_1D30` (decrypts `0x2328` bytes at loaded segment offset
+`0xA0` with `((b+0x29)&0xFF)^0xE9`); `fn0FDC_0008` calls the interpreter at
+`3092:00A0`, so `_ip=0` is raw file offset 2. The previous "file offset 0xA0"
+reading conflated segment offset 0xA0 with raw file offset 0xA0 (raw offset
+0xA0 is payload offset 0x9E, mid-stream). See [`bld-bytecode.md`](bld-bytecode.md).
 
-### Content Types
-- `c0 ec` = dialogue/story
-- `c0 f5` = shop/service
-- `c0 f4` = special
-- `c0 da` = endgame
+### Text decoding (two domains — read this first, corrected 2026-12-18)
 
-### Text decoding (two domains — read this first, corrected 2026-12-15)
-
-BLD bytes live in **two domains**. On disk past offset `0xA0` they are
-**encrypted**; at load `fn0FDC_1D30` decrypts in place with
-`dec(b) = ((b + 0x29) & 0xFF) ^ 0xE9` (decrypts `0x2328` bytes from `0xA0`).
-Everything below describes the **decrypted (game-domain)** bytes unless
-marked RAW.
+BLD bytes live in **two domains**. Raw file bytes 0-1 are the payload length;
+raw bytes from offset 2 onward are **encrypted**. At load `fn0FDC_1D30` decrypts
+the loaded payload from `3092:00A0` (raw file offset 2) with
+`dec(b) = ((b + 0x29) & 0xFF) ^ 0xE9` (0x2328 bytes, clamped in C to payload
+length). Everything below describes the **decrypted (game-domain)** payload
+bytes unless marked RAW.
 
 **Decrypted-domain rule (proven against screenshots + byte proofs): text
 bytes are literal ASCII.** No substitution table applies after decrypt:
@@ -131,8 +135,8 @@ bytes are literal ASCII.** No substitution table applies after decrypt:
   `0xAF–0xBF`, sentence/para markers). They are skipped by `fn0FDC_01C0`,
   never rendered as letters.
 - The `0x81–0x87 / 0x90–0x96` letter-mapping some code carries (C→B→E…)
-  is **dead in the decrypted domain**: every post-`0xA0` occurrence in the
-  26-file corpus is an opcode operand or jump-table byte (e.g. COMSTAR
+  is **dead in the decrypted domain**: every occurrence in the decrypted
+  payload of the 26-file corpus is an opcode operand or jump-table byte (e.g. COMSTAR
   `0x37e/0x3e4` are F9-table words, HOSPITAL `0x262` is an ED target), never
   a text character. Do not apply it.
 
@@ -189,7 +193,8 @@ The same double-map lives in `BattleTechCHI` (`BldLoader` decrypts, then
 
 ### Decryption
 ```
-decrypted[0xA0 + bx] = ((raw[0xA0 + bx] + 41) & 0xFF) ^ 233
+loaded[0xA0 + bx] = ((raw[2 + bx] + 41) & 0xFF) ^ 233
+  (bx = 0..min(payload_len, 0x2328)-1; loaded payload start 3092:00A0 = raw[2])
 ```
 
 ### Interpreter Architecture

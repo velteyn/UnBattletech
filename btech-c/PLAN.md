@@ -98,13 +98,15 @@ live runs where stateful, corpus records always):
   attribution — see `docs/economy.md`).
 - **C4 BLD interpreter core** (Ring 4 proper): `0FDC_01C0` + `F9`
   jump tables + all 26 files replayed headless with text-output compare.
-  **Status 2026-12-18:** core done (26 reconstructed files pinned; resumable
-  `bld_run_yield`/`bld_resume`, harness-staged `phase_bld` in v26-era commits).
-  Text-window library `1E56:03F5/07CB/0281/0388` landed (font.c/.h, commit
-  4179684; selftest 11 OK) but loop renderer bridge still pending. Still open:
-  loop renderer bridge, real loader/menu input/F5 dispatcher, ED unit array,
-  F9 table length, ERR_OOB slack, shared RNG bridge. Unlocks scripted
-  everything (menus, shops, story).
+  **Status 2026-12-18:** core + corrected loader done: raw file = 2-byte LE
+  payload length + payload raw[2..] staged at `BLD_BASE=0xA0`/decrypted
+  (`bld_load_raw`), 26 replay pins regenerated, ED unit array/staging,
+  F9 explicit image bounds, F3 table `ip+2` fix, no implicit OOB slack
+  (`ad43de2`, `b3e6d38`). Text-window library `1E56:03F5/07CB/0281/0388`
+  landed (font.c/.h, commit 4179684; selftest 11 OK) but loop renderer bridge
+  still pending. Still open: loop renderer bridge, real menu input/F5
+  dispatcher, shared RNG bridge, tools/bld converter stale loader base.
+  Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.
@@ -126,7 +128,7 @@ not fresh guesses.
 ## 6. Standing open items (triage, not blockers)
 
 - Halve trigger (sar/08xx): scratch-side hypothesis; A4 static audit scratch-only (live sweep optional).
-- Draw-order census gaps: 1AE8 executor inline path per-site counts (A9), A8 `1000:521D→5847`, tail gate scratch; single-shot rule draws pinned (`0971`/`09D9`/`0A12`/`0A1A`/`0A42`/`1E52`). Full-loop `live4` residuals: between-round RNG draws outside `1AE8` (live round2 post `887240`→round3 pre `c4e480`; round3 post `719201`→round4 pre `b82402`), `396C`/weapon_map side-channel diffs, full-loop fixture/comparator pending.
+- Draw-order census gaps: 1AE8 executor inline path per-site counts (A9), A8 `1000:521D→5847`, tail gate scratch; single-shot rule draws pinned (`0971`/`09D9`/`0A12`/`0A1A`/`0A42`/`1E52`). Full-loop fixture `full_loop_game5_v1.json` + `full_loop_diff.py` tracked: **FULL LOOP DIFF OK strict** (plan+4 rounds+wrap exact; 0 known-open; 5 negative controls). v31 closes post-round rout draw `183B:0EC2` (`battle_post_round_rout`) and actor `396C` clear `1AE8:1E28`. Open: `0800:0E4B` renderer writer for `32AE`/`3750`/`45CE`/`4554` (legacy `heat_vis`/`heat_range` names are terrain/tile-property caches, not heat), map-refresh transient `map_base`; per-site draw ledger next.
 - Slot-swap timing; phantom-hit D3s; E5 per-battle (not per-shot) shapes;
   composer-table population source; `1E37`/`28EB` non-2-adapter behavior.
 - Rule: any work order that touches these must leave them *more* pinned
