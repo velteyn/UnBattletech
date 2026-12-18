@@ -423,6 +423,67 @@ a future btech-c slice; candidate selftest vectors F1-F16 are listed in the 2026
 report (order entry pack `{sel,hi,xlo,ylo}`, dedupe suppression, Jump gate, heat-cap 0x80 OR,
 personal/dead/consume cell transitions, picker select/clear/wrap).
 
+##### §3.6 Autonomous round executor — `1465:000C` (`1AE8:000C`) verified 2026-12-18
+
+**Entry:** sole caller `183B:0889` (`call far 1AE8:000C`, arg `[bp+6]=>0`). Saves cursor
+`[562A]:A44B`/`[562C]:A44D` to `[bp-3E]`/`[bp-4A]`; clears 24-byte `[bp-78h]` per-slot
+accepted-move array and `[562E]:[slot+78h]` indexes.
+
+**Outer pass loop:** `[bp-4]=0..0xB` (12 passes), each guarded by `[5630]:014A != 0` (zero pass
+still increments). Per pass:
+1. **Movement loop** `[bp-2]=0..0x17` (`100E-11D3`): reads pair
+   `path_steps[slot][ [562E]:[slot+78] ]` from `[5634]:40B4` (dx,dy at +0/+1; skip if either
+   `0x02` or both zero). Saves cursor, moves cursor to unit pos (`0800:186F` + `0800:191B`),
+   calls `1631:16AB(slot, dx, dy, 1)`; if return == 0 accept: sets `moved_any=1`, increments
+   `[562E]:[slot+78]`, commits new cursor into unit X/Y (`[5638]:4004`, `[5636]:4036`), increments
+   per-slot accepted-step count `[bp+slot-78]` only when dx||dy nonzero (`1984-1985`), updates
+   display/facing (`1732`, `[5642]:409A`, `[5644]:3920` from `396C`), restores cursor.
+2. **Optional presentation** gated on `moved_any` (`bp-44`: set on pass 0 or accepted move).
+3. **Attack loop** `[bp-2]=0..0x17`, inner **stage** `[bp-42]=0..0xB` (`0DDD-0F03`).
+4. **Order-queue consume** rows `[bp-5A]=0..0xB` (`0F08-0FF3`): if entry0 mode != FF and
+   bytes `32C7..C9` match the unit's packed current X/Y, shift 44 bytes `+32CA → +32C6` (drop
+   entry0, advance queue) and set entry11 byte0 at row offset `+0x2C` (`32F2`) to `0xFF`.
+   Trigger is coordinate equality only, not a move event.
+After 12 passes: `1631:0C63(&[bp-78h])` heat dissipation once.
+
+**Stage consumption (`0DDD-0F03`, verified):** reset `[bp-3A]/[bp-2C]/[bp-6]`, `564A:E484=0`,
+`564C:4586=0`; `target = (s8)3800[0xC*slot+stage]`; **heat-cap override**: party mech slot<4
+`[5650]:[slot+6E]>=0x1E` or enemy mech 0xC..0xF `[+66]>=0x1E` → target=0xFFFF. `target & 0x80`
+→ next stage. Save cursor, snap to actor pos. Slot class fork (4-11/16-23 → equipped weapon
+`C5DB[slot*0x11]`/`C597[...]`; mechs continue stage path): stage 0xB mech → if actuators
+`C748/C749` both bit3 then weapon 0x20 else weapon 0x80 + cell `0xB` set `0xFF`; other stages
+`10A2(mapped slot, stage)` → `[bp-48]` (mapped slot = slot<4 ? slot : slot-8; `0xFF` → cell
+`0xFF`, next stage). `weapon & 0x80` → skip stage. Dead target (`406A[target*2]==0`) → cell
+`0xFF`, next. `1631:0F24(weapon,target)` returns band/result; `>=3` → skip. `0971` direction →
+`[bp-58]`; restore cursor via `17BB`; `1631:1BFE` LoS == 0 → skip. Target class 4-11/≥16 →
+Path A (`091D`), else Path B (`0758`) firing resolution. On completion calls `12C7`
+presentation, sets stage cell `|=0x80`, sets `[bp-42]=0xC` (exit stage loop), clears
+`[5676]:3986=0`; dead-target path writes `0xFF` to stage cell; restores cursor; stage++.
+`[bp-48]` weapon, `[bp-28]` target, `[bp-30]` TN, `[bp-58]` direction.
+
+**`183B:193B` path builder (verified):** clears `[55D8]:slot*0x18+40B4` 24 bytes to `0x02`;
+saves cursor into `[5614]:E486`/`[5616]:E488`; scans order entries as 4-byte cells
+`{mode,high,xlow,ylow}` from row start (`bp-20` incrementing by 4; `0xFF` mode increments
+`bp-0C` and skips; row loop ends when `bp-0C != 0` = 12 FF cells seen — no explicit 0x30 bound).
+Target X = `(s8)low | (high&0xF0)<<4`, Y = `(s8)lowY | (high&0x0F)<<8`. Facing recompute for
+`slot<0xC` when `3994`/`3920` conditions hold via `0971`. While `[561A]:3770` MP budget > 0 and
+cursor != target and `[0D57E]==0`: call `1631:0006(slot,tx,ty,x,y,0)`, add returned advances
+`[561C]:458E/[561E]:4590`, append pair into 40B4, compute tile cost via `[5622]:7AD + [09ED] +
+(dy>>1)*0x18 + ((dx-0xD)>>1)`, parity masks `3B12[(dy&1)*2+(dx&1)]` XOR 0xA/0x5 for
+cursor-parity cases, cost 1 default / 2 if prop<0x40 and mask set / 3 if `(prop&0xF0)==0x20`
+and mask set; subtract from `[3770]` floor 0. As-coded `3920` writeback at exit can clobber
+the direction stored earlier (open). `[3994]` = per-slot flag gate for facing recompute /
+`03AB` vs `1774`; `[396C]` = weapon→body-part map (stream FD).
+
+**C `battle_run_round_staged` gaps (2026-12-18):** it currently fills target_table from scripted
+`BattleOrder plan` and uses `plan.weapon_stats_idx`, `battle_move_toward` one Manhattan step,
+Manhattan `range`, no `193B` path build, no `path_steps` pair consumption/`16AB` validation, no
+`[slot+0x78]`/accepted-count updates, no order-queue shift, no per-stage heat cap, no `1BFE` LoS,
+no `0F24` band, and an extra same-side guard absent in 1AE8. It does correctly model the 12×24×12
+pass/unit/stage shape, `0x80` consume, dead-target `0xFF`, one action/unit/pass, stage-0xB
+kick/skip, `combat_active` guard, and heat once. Remaining helpers in flight: `16AB`/`0F24`/
+`0006` exact semantics; `03AB` movement destination/melee/`1BFE` exact; `3920`/`3994` polarity.
+
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
 **Function:** `ghidra_guess_1000_0934_10934`
