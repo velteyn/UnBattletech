@@ -72,7 +72,8 @@ static void load_table_state(BattleState *b, const char *prefix) {
     memcpy(b->order_queue, orders, 24*48);
     memcpy(b->target_table, target, 24*12);
     memcpy(b->path_steps, paths, 24*24);
-    memcpy(b->facing, facing, 0x74);
+    memcpy(b->facing, facing, 24); /* 3920..3937 facing[24] */
+    memcpy(b->weapon_map, facing + 0x4C, 24); /* 396C 24-byte side-channel */
     memcpy(b->order_clear_flag, flags, 12);
     b->map.len = 0x800; b->map.gate = 0x55;
     if (map_n >= BATTLE_MAP_RAW_MAX) {
@@ -108,7 +109,8 @@ static int do_plan(void) {
     cmp("plan orders", &b.order_queue[0][0][0], orders, 24*48);
     cmp("plan target", &b.target_table[0][0], target, 24*12);
     cmp("plan paths", &b.path_steps[0][0], paths, 24*24);
-    cmp("plan facing", b.facing, facing, 0x74);
+    cmp("plan facing", b.facing, facing, 24);
+    cmp("plan weapon_map", b.weapon_map, facing + 0x4C, 24);
     cmp("plan flags", b.order_clear_flag, flags, 12);
     {
         int want_base = map[0x9ED] | (map[0x9EE] << 8);
@@ -169,7 +171,8 @@ static int do_round(void) {
           }
           cmp("round story_party", tmp, expv, 38);
         }
-        cmp("round facing(live, known-open)", b.facing, facing, 0x74);
+        cmp("round facing", b.facing, facing, 24);
+        cmp("round weapon_map", b.weapon_map, facing + 0x4C, 24);
         (void)want;
     }
     bad += 0;

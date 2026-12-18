@@ -86,6 +86,26 @@
       ],
       "description": "207F:0971 direction table (16 signed bytes): ff 06 02 ff 04 05 03 ff 00 07 01 ff ff ff ff ff; index = comparison-code byte built from packed coord deltas; returns direction 0..7 or -1 (same/none).",
       "doc": "docs/combat-system.md \u00a73.8 / \u00a73.12"
+    },
+    {
+      "id": "FACING_STREAMS_16x8",
+      "file_offset": "0x2b4f0",
+      "length": 128,
+      "bytes_hex": "fd0000010203fe05fd0104050607fe05fd0206070405fe05fd0305060704fe05fd0408090a0bfe05fd050c0d0e0ffe05fd060f0c0d0efe05fd070e0f0c0dfe05fd0018191a1bfe05fd0114151617fe05fd0214151617fe05fd0314151617fe05fd0410111213fe05fd051c1d1e1ffe05fd061c1d1e1ffe05fd071c1d1e1ffe05",
+      "sha256": "92ce3a05c1bcbe5bfe62c41cae9613cf75b261e19777515cdf9933aa82f4e8e8",
+      "description": "1AE8 facing animation streams (16x8 bytes; 1732 control ops FD val / FE N / FF; frames returned to 409A; FD writes 396C)",
+      "aliases": "{\"runtime\": \"seg 0x2965 offsets 0x270..0x2EF; table 0x3858:0x25A\"}",
+      "doc": "docs/combat-system.md \u00a73.10/\u00a73.12"
+    },
+    {
+      "id": "TABLE_2ED1_STEPDIR",
+      "file_offset": "0x3d07c",
+      "length": 11,
+      "bytes_hex": "0700010006000200050403",
+      "sha256": "1d25344c26c3f07207c313735a0049d15331a2a075fe2bcfd2d7591d64584eab",
+      "description": "1AE8 accepted-step direction table at 0x3858:2ED1 centered index dy*4+dx (-5..+5); 8 dirs N=0..NW=7",
+      "aliases": "{\"runtime\": \"DS:0x3858:0x2ED1 (base is center; 11 bytes from 0x2ECC)\"}",
+      "doc": "docs/combat-system.md \u00a73.6/\u00a73.12"
     }
   ],
   "data_fixtures": [
@@ -410,9 +430,9 @@
       "id": "ai_round_game5_v2",
       "local_path": "fixtures/runtime/ai_round_game5_v2.json",
       "required": true,
-      "sha256": "2bc33fa21de11deb8e600cac4be0aa0772e14509580f21e16e94d85f30cdbd2b",
-      "size": 52967,
-      "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, full 1DE9 map segment (1314/13D9 source) + map base trace, 1BFE/193B/03AB/1AE8 breakpoints, RNG 690d0b->788596; ai_diff plan+round with negative control (all exact except known-open 1AE8 facing animation stream)",
+      "sha256": "04d9c51f6262e27df1e00fd02970aa352a439971db3328b1567479ff8bc664c4",
+      "size": 52989,
+      "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, full 1DE9 map segment (1314/13D9 source) + map base trace, 1BFE/193B/03AB/1AE8 breakpoints, RNG 690d0b->788596; ai_diff plan+round+negative control exact (facing 3920/396C stream also matches)",
       "doc": "docs/combat-system.md \u00a73.10 capture v2 / \u00a73.12"
     }
   ]

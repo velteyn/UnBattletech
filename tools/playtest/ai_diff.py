@@ -11,8 +11,9 @@ and compares:
   round : 1AE8:000C via battle_run_round_exec -> post x/y/status/orders/
           target/paths/flags/RNG/unitrec/party story armor
 
-Known open delta surfaced (not silently accepted):
-  - round facing: 1AE8 updates 3920 via 0800:1732 animation stream
+All compared fields expected exact (plan+round, including 3920 facing and 396C
+weapon_map via the 0800:1732 animation stream); a negative control verifies
+rejection of perturbed expected data.
 Any other mismatch fails the gate.  A built-in negative control perturbs
 the expected plan orders and asserts the comparator rejects it.
 

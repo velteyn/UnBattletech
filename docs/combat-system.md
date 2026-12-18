@@ -674,12 +674,11 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   band` packed 0BB5 + 0F24 nudge; `battle_distance_octile` packed unpack; executor movement
   uses `0800:191B` packed carry step + 16AB flag=1. `combat_weapons` regenerated from live
   `DS:0x2ED8` 33×0x11 table (names Cudgel..Kick, index32 Kick dmg10).
-- **Open approximations (updated 2026-12-18 v25):** `1BFE` `1314`/`1DF8` map side effects are
-  both modeled: `1DF8` `[09ED]` base from cursor + `1314/13D9` dynamic 24×24 property-window
-  rebuild (v25; live snapshots 0 diffs; plan paths 576/576 including slot16). Residual live/C
-  deltas are **1AE8 facing update** (`396C[slot] -> 3920[slot]` after accepted move via
-  `0800:1732` animation script streams; C does not model the script pointer table),
-  post-round `09ED` (live `0xc8` outside 1DF8), 03AB no-target slot 0x17 wrap edge
+- **Open approximations (updated 2026-12-18 v26):** `1BFE` `1314`/`1DF8` map side effects and
+  1AE8 facing animation stream are modeled: `1DF8` `[09ED]` base from cursor; `1314/13D9`
+  dynamic 24×24 property-window rebuild (v25; live snapshots 0 diffs; plan paths 576/576);
+  `0800:1732` facing streams (v26; live round facing 3920 + 396C match). Residual live/C
+  deltas are post-round `09ED` (live `0xc8` outside 1DF8), 03AB no-target slot 0x17 wrap edge
   (C bounds to 2 phases), 16AB presentation/text side effects (`1DAB`, `183B:27C9`, delays)
   omitted, enemy ammo base `C363` mapping, 0FAE:0C63 enemy-group accepted-count quirk,
   manual plan presentation redraw. C order-entry packing is
@@ -782,8 +781,17 @@ round start `69 0d 0b`; planning consumes no RNG. Live addresses matched previou
   kill cleanup side effects verified: `393C=1`, `409A=0x7E`, `D55E=0`, target table cells
   cleared, x/y `FFFF`, `0x14A=0` if record idx<2. Only residual round diff is **facing**
   (`3920` updated from `396C` via `0800:1732` animation script stream on accepted move;
-  all moved units become 3; C leaves base facing), known-open in fixture. Post-round
-  `[09ED]=0xc8` changes outside 1DF8 model (presentation/refresh), not compared.
+  all moved units become 3; C leaves base facing). **v26 resolution:** `0800:1732` stream
+  scripts were captured (table `0x3858:0x25A` 16 far pointers -> `0x2965:0x270+8*i`, 128
+  bytes; static EXE file `0x2B4F0`; dir table `0x3858:2ED1` file `0x3D07C` 11 bytes). Ops:
+  `FD <val>` stores `396C[slot]=val` (C `weapon_map[]`), `FE <N>` rewinds pointer by N
+  (`0xFF` backs up one; `0x80..0xFC` skipped), non-negative byte returned to `409A`. 1AE8
+  accepted nonzero step computes `dir=table2ED1[dy*4+dx]`; if `396C!=dir` selects stream
+  `dir` (mech slots 0-3/12-15) or `dir+8` (infantry 4-11/16-23) and loads pointer; calls
+  1732, stores AL to `409A`, copies `396C` to `3920[slot]`. C ported (`battle_anim_1732`,
+  `battle_step_direction`, per-unit `anim_ptr`); live round now matches **facing 3920 and
+  396C/weapon_map** (2 moves slot0: frames 5 then 6). Post-round `[09ED]=0xc8` changes
+  outside 1DF8 model (presentation/refresh), not compared.
 
 ##### §3.11 Manual player plan C API (implemented 2026-12-18; v20 selftest)
 
@@ -886,13 +894,17 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
     transforms (grid codes negative direct copy / 0x70 from 209D / template patterns via
     211D/213D/20DD), return code `grid1|grid2` at `7A4..7AC`; copies `raw[7AD..FAD]` to
     `props`. Live snapshot check: 0 props/scratch/neigh diffs for ev024 & ev034. v25 selftest.
+  - **Facing animation stream (v26):** `battle_facing_streams[16][8]` (static EXE file
+    `0x2B4F0`; anchor `FACING_STREAMS_16x8`), `battle_step_direction` (table 0x2ED1; anchor
+    `TABLE_2ED1_STEPDIR`), `battle_anim_1732` and per-unit `anim_ptr`/`weapon_map` (=396C)
+    /`display_409a`; executor accepted-move block now performs the 1AE8:113C-1191 dir compare,
+    stream pointer load (dir or dir+8), 1732 call, 409A store and `3920=facing` copy. v26
+    selftest.
   - Live fixture gate: `python3 tools/playtest/ai_diff.py` replays
     `fixtures/runtime/ai_round_game5_v2.json` (full 1DE9 map segment in fixture; plan 576/576
-    paths + round + negative control).
-- **Open (updated 2026-12-18 v25):** 1AE8 facing update via 0800:1732 animation stream
-  (`396C[slot]->3920[slot]`, table `[563E]:25A` dir/dir+8 pointers), post-round `[09ED]`
-  change; 16AB presentation; no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual
-  redraw.
+    paths + round 3920/396C + negative control; **0 known-open notes**).
+- **Open (updated 2026-12-18 v26):** post-round `[09ED]` change; 16AB presentation;
+  no-target wrap; enemy ammo C363; 0C63 enemy-group quirk; manual redraw.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
