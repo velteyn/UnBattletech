@@ -214,9 +214,9 @@ FIXTURE OK).
   BARRACKS yield integration (strip trailing harness `\n`, consume all `BLD_YIELD_TEXT`
   slices, preserve text/trace FNV pins `0x64233b9a`/`0xbed6fbc6`).
 - **Resolved 2026-12-18:** real loader (`bld_load_raw`), ED unit array, F9 explicit bounds,
-  OOB slack investigation (no implicit slack). **Still open:** loop renderer bridge from
-  `phase_bld` yields to `text_03f5/07cb`; F6/F9 menu/input bridge; F5 dispatcher; shared RNG
-  bridge; tools/bld converter stale loader base.
+  OOB slack investigation (no implicit slack); loop renderer event bridge (`f6810ec`); tools/bld
+  converter (`ba707ec`). **Still open:** F6/F9 menu/input bridge; F5 dispatcher body; shared RNG
+  bridge; FA 9-patch frame pixels.
 - **Gates:** clean make 0 warnings, `--selftest` 11 OK, combat_diff 209/209, ai_diff OK,
   FIXTURE OK.
 
@@ -292,11 +292,21 @@ FIXTURE OK).
   17,7; id3 cursor 10,10; id6 cursor 6,18; menu1 rows 7/party 8; scratch), not defaults.
   BARRACKS `FE 06` selects static id6 `(14,1,25×23)`, not id2.
 - **v32 (`6f3f41c`):** `battle_present_0e4b` cache helper implemented with selftest; live ev193
-  validation all 24/24/16/16 exact; call-site wiring remains open. **Pending implementation:** event sink (`BldEvent`/`BldEventSink`) wired into `TextWindow`
-  table/select/clear/03F5 via loop bridge; FA remains recorded no-op until 0004/01E7/0AE5/275C
-  port; F6/F9 menu/YesNo input remains open. Fixture anchor `TABLE_WINDOW_DESCRIPTORS` added
-  (file `0x2B9B0`, len `0x368`). Docs updated (bld-bytecode, opcode-coverage, story-system,
-  fn1cd3-diff, memory-map, viewport, WIP).
+  validation all 24/24/16/16 exact; call-site wiring remains open.
+- **Implemented (`f6810ec`):** `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/CURSOR/WAIT/
+  DISPATCH/HALT/SOUND) emitted synchronously at verified opcode sites in both one-shot and
+  resumable paths; legacy text/trace/FNV/yield streams/pins unchanged. `font.c/.h` embeds static
+  EXE table `0x2B9B0` len `0x368` (sha `2791222f…`, FNV `0x2702b38d`) and adds `TextWindowTable`,
+  `text_descriptors_defaults/stage`, `text_window_select` (1E56:0281 save-back + load). Loop
+  bridge registers sink on `loop_stage_bld`, drives select/clear/cursor/text_03f5 from events
+  (not legacy yield slices), records frame id and per-kind counts; audit APIs `loop_bld_window`,
+  `loop_bld_last_frame_id`, `loop_bld_event_count`. BARRACKS test verifies events WINDOW id6,
+  CLEAR, FRAME0, exact 133-byte FC opening slice (5×0x0D), id6 geometry `(14,1,25x23)` and
+  opening drawn at F9 yield (`ip=0x8C`, menu 0x13) before default menu 0 -> 0x0BA9 HALT_FF;
+  synthetic event/save-back/control tests added. Fixture anchor `TABLE_WINDOW_DESCRIPTORS`
+  (file `0x2B9B0`, len `0x368`) pinned. **Still open:** FA 9-patch frame pixels
+  (0004/01E7/0AE5/275C), WAIT timing/key-read, F5 `1CD3:0004` body, E4 sound driver, FF outer
+  `1CD3:0004(0x0E)`, F6/F9 menu/YesNo input callbacks. Docs/wiki synced.
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 

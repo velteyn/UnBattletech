@@ -157,7 +157,7 @@ Works as:
 
 | Byte | Signed | Reko Case | Name | Operand | Description |
 |------|--------|-----------|------|---------|-------------|
-| `e4` | -28 | `~0x1B` | PLAY_SOUND | 1 byte | Read byte operand (`cbw`), call `0800:19BF(id)` → `1FC5:0002(id)` iff `[015C]!=0` (sound sequencer), not a text character (`0FDC:0599`). Current C harness still labels E4 WRITE_CHAR and appends operand to text; event sink fix pending. |
+| `e4` | -28 | `~0x1B` | PLAY_SOUND | 1 byte | Read byte operand (`cbw`), call `0800:19BF(id)` → `1FC5:0002(id)` iff `[015C]!=0` (sound sequencer), not a text character (`0FDC:0599`). Current C harness still labels E4 WRITE_CHAR and appends operand to legacy text (pins); verified path emits `BLD_EV_SOUND` via event sink (loop bridge records no-op, sound driver not ported). |
 | `e5` | -27 | `~0x1A` | ADD_CREDITS | 2 bytes (LE) | Add signed value to `tD370` (C-Bill credit counter). Uses `fn0FDC_19F6` for sign-extension. Calls `fn1631_1FDF` (state update). |
 | `e6` | -26 | `~0x19` | SET_CURSOR_XY | 2×2 bytes (LE) | Set cursor X (`tA44B`) and Y (`tA44D`). Each is a 2-byte signed value from buffer. Uses `fn0FDC_19F6` for sign-extension. |
 | `e7` | -25 | `65511` | CMP_CURSOR_X | 4 bytes (2×LE) | Read 2-byte comparison value from buffer, compare with `tA44B` (cursor X = menu selection). If equal: read next 2 bytes as LE jump target (absolute offset in BLD data buffer) and jump. If NOT equal: skip 2 bytes (advance past jump target). Used in shop menu option dispatching. Typically preceded by `c0` structural byte. |
@@ -189,11 +189,14 @@ Works as:
 > **Original vs C harness render stream (verified 2026-12-18).** Original `0FDC:01C0` has no
 > text accumulator and no text flush at F2/FB/F5/FF; only `FC` renders inline NUL-terminated
 > text via `1E56:03F5` and advances past it. `FE`/`FD`/`FA`/`F0` are window select/clear/frame/
-> text-cursor ops, `F5` is a synchronous `1CD3:0004` call. `btech-c`'s current `bld_run`/`bld_run_yield`
+> text-cursor ops, `F5` is a synchronous `1CD3:0004` call. `btech-c`'s `bld_run`/`bld_run_yield`
 > text/trace/FNV/yield stream is a legacy **harness model** (kept for existing pins/equivalence);
-> a synchronous event sink (`BldEvent`/`BldEventSink` in `bld.h`) + `TextWindow` bridge is the
-> verified render path being added. Do not treat harness `BLD_YIELD_TEXT` slices as original
-> `03F5` call boundaries (e.g. BARRACKS emits `FE 06 FD FA 00 FC "You are..."`; original renders
+> the verified render path is implemented as a synchronous event sink (`BldEvent`/`BldEventSink`
+> in `bld.h`: TEXT/WINDOW/CLEAR/FRAME/CURSOR/WAIT/DISPATCH/HALT/SOUND) bridged in `loop.c` to
+> the embedded static `TextWindowTable` + `TextWindow` (`text_window_select/clear/03f5`).
+> `FRAME` ids are recorded only (9-patch pixels/0004/01E7/0AE5/275C open); WAIT/DISPATCH/SOUND/HALT
+> are audit counters; F6/F9 still use harness callbacks. Do not treat harness `BLD_YIELD_TEXT`
+> slices as original `03F5` call boundaries (e.g. BARRACKS emits `FE 06 FD FA 00 FC "You are..."`; original renders
 > that inline string before the F9 input).
 >
 > **Window descriptor table:** static EXE table at file `0x2B9B0` (= runtime linear `0x29D80`,

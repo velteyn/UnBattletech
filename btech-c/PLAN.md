@@ -103,10 +103,12 @@ live runs where stateful, corpus records always):
   (`bld_load_raw`), 26 replay pins regenerated, ED unit array/staging,
   F9 explicit image bounds, F3 table `ip+2` fix, no implicit OOB slack
   (`ad43de2`, `b3e6d38`). Text-window library `1E56:03F5/07CB/0281/0388`
-  landed (font.c/.h, commit 4179684; selftest 11 OK) but loop renderer bridge
-  still pending. Still open: loop renderer bridge, real menu input/F5
-  dispatcher, shared RNG bridge, tools/bld converter stale loader base.
-  Unlocks scripted everything (menus, shops, story).
+  landed (4179684; selftest 11 OK); render event bridge landed (`f6810ec`):
+  `BldEvent`/`BldEventSink`, embedded static descriptor table `0x2B9B0`/`0x368`
+  + `TextWindowTable`/`text_window_select`, loop bridge driving window/cursor/
+  03F5 (BARRACKS opening in id6 before F9 yield). Still open: FA 9-patch pixels
+  (0004/01E7/0AE5/275C), WAIT/F5/sound/FF bodies, F6/F9 interactive input
+  callbacks, shared RNG bridge. Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.

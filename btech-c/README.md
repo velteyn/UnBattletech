@@ -36,8 +36,15 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — real menu-input/F5 dispatcher still open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (11 OK); loop renderer bridge
-      still pending.
+      with BARRACKS yield integration selftest (11 OK). **Render event bridge**
+      (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
+      CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
+      legacy harness text/yield/FNV stream stays pinned; embedded static
+      descriptor table `0x2B9B0`/`0x368` + `TextWindowTable`/`text_window_select`
+      save-back; `loop.c` bridge drives window select/clear/cursor/`text_03f5`
+      and records frame id/event counts. BARRACKS opening draws in static id6
+      before F9 yield. Open: FA 9-patch pixels, WAIT/F5/sound/FF bodies, F6/F9
+      interactive input callbacks.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
