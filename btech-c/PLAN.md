@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`): clean `make`, `--selftest` 29 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`): clean `make`, `--selftest` 30 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -131,10 +131,16 @@ live runs where stateful, corpus records always):
   parse/write/anchors, GAME1..6 byte-exact round-trip, `selftest_savegame` → 28 OK groups
   then). BLD UI small slice landed (`cb0b264`: menu17 selection sync, `11B8:1441` 0/5/10/5
   ledger, `0800:2DA8` state subset, `1543:0CDE` internal editor; `selftest_bld_ui_small` →
-  **29 OK groups**). Unlocks scripted everything (menus, shops, story). Next: L-AI-1
-  `phase_combat` autonomous AI executor wiring, 11B8:104E prefix/tail after roster decision,
-  outer 0FDC:0008 cleanup, exact world step/scroll/wrap/formation/passability/deep-water,
-  save loading into loop, world tile rendering/interior art, strict dispatch pause.
+  29 OK groups then). L-AI-1 `phase_combat` optional AI plan landed (`42681e1`:
+  LoopCombatPlan default SCRIPTED/AI, formation deltas file 0x3DBC6 + explicit positions,
+  records staging, 3AB/193B/1AE8 via `battle_run_round_ai` + `battle_post_round_rout`,
+  credits sync, combat before economy; `selftest_loop_combat_ai` → **30 OK groups**;
+  derived 6/6/472F07/694 seed9 5/5/D7E421/641; audit probe 1/7/f88978 unreproduced OPEN).
+  Unlocks scripted everything (menus, shops, story). Next: L-AI-2 map/props staging, L-AI-3
+  story/credits/party-wipe writeback, C1 spawner 0DAB:0D3D, 11B8:104E prefix/tail after
+  roster decision, outer 0FDC:0008 cleanup, exact world step/scroll/wrap/formation/
+  passability/deep-water, save loading into loop, world tile rendering/interior art,
+  strict dispatch pause.
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.

@@ -2785,6 +2785,34 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
 7. **Lines 254-303**: Prints encounter strings directly via `1E56:03F5` (`ds:0x3402`, `0x3414`, `0x341B`, `0x3421`, `0x3428`…), displays enemy count UI, asks messages/graphics options (`24F0`/`2556`) and transitions into combat. No BLD script `0x33FC` reference exists in `183B:000A` (stale claim)
 8. **Line 804**: Sets `bD330 = 0x7F` to reduce re-encounter probability during/after combat
 
+### 20.3b Formation tables + L-AI-1 loop wiring (verified 2026-12-19)
+
+- **Formation delta tables:** `DS:0x3A16/0x3A1E/0x3A26/0x3A2A` = file `0x3DBC6` in the frozen
+  `UNBTECH.exe` (fixture `DS_3A16_formation_deltas`, 24 bytes, sha `11edf046…`): signed bytes
+  party dx `[0,0,0,1,-1,1,-1,1]`, party dy `[0,-1,1,0,0,-1,1,1]`, enemy dx `[0,0,3,-3]`,
+  enemy dy `[-2,4,1,1]`. `183B:000A` applies each delta to the saved cursor through packed
+  `0800:191B` stepping (`battle_coord_step`) and restores cursor per unit; 8-party/4-enemy loop
+  shape. C `combat_stage_positions` applies these around `g.cursor_x/y`; the formation
+  index→slot mapping is a documented HARNESS assumption (position-array identities
+  `0x55D2/55D6/55E0` OPEN).
+- **C loop wiring (`42681e1`):** `LoopCombatPlan` default `LOOP_COMBAT_PLAN_SCRIPTED` (legacy
+  staged orders/`battle_run_round` unchanged) vs `LOOP_COMBAT_PLAN_AI` (`battle_run_round_ai`
+  + `battle_post_round_rout` under rounds<64 / `combat_active` / side-alive); staging APIs
+  `loop_set_combat_plan`/`loop_combat_plan`, `loop_stage_combat_positions`,
+  `loop_stage_combat_records`; audit `loop_combat_start/last/rounds/shots`; `phase_combat`
+  syncs `b.credits = g.credits` before and `g.credits = b.credits` after `battle_wrap_up`
+  (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
+  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: party-wipe
+  game-over/story writeback (L-AI-3), map/props staging (L-AI-2), enemy spawner `0DAB:0D3D`
+  (C1), `D330=0x7F` write, loop rout reachability without enemy infantry.
+- **Selftest group `selftest_loop_combat_ai` (30 OK groups):** deterministic derived pins with
+  explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
+  LargeLaser crit, record 1 Tech 5, seed `08 C6 1C`: 6 rounds / 6 shots / RNG `472F07` /
+  credits 694; seed `09 C6 1C`: 5 rounds / 5 shots / RNG `D7E421` / credits 641; twin
+  identical. The audit's unrecorded probe expectations (seed 8: 1 round/7 shots/`f88978`;
+  seed 9: 2 rounds/9 shots/`fafa06`) did not reproduce with this staging and remain OPEN
+  (not fitted).
+
 ### 20.4 Encounter flow summary (combat branch)
 
 ```
@@ -3646,9 +3674,10 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > bit 3, `combat_active` = `[0x14A]` pass+epilogue guard, heat once after passes); `0FAE:0C63`
 > part 1 target-table cleanup (`cell &= 0x7F`, dead target → `0xFF`, before dissipation) is in
 > `battle_dissipate_heat`; `battle_run_round` is a legacy wrapper placing each per-unit order at
-> stage 0 so single-shot scripted vectors are unchanged. **Open:** `0x3800` producer/AI targeting
-> C2, first movement unit loop (`100E-11D3`, `BP-120`/movement table), tile-update loop
-> (`0F03-0FF3` order rows `0x32C6`), epilogue `17BB`/detail calls, full `0FAE:10A2` weapon picker.
+> stage 0 so single-shot scripted vectors are unchanged. **Later slices closed the runner gaps**
+> (`battle_run_round_ai`/`manual`/`exec` in §3.9/§3.11; L-AI-1 loop wiring in §20.3b).
+> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases, L-AI-2/3
+> map/story staging and party-wipe game-over.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.

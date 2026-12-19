@@ -614,6 +614,35 @@ FIXTURE OK).
   Gates clean/29 OK data+no-data/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
   fixture/bld_tools green. Docs bld-bytecode/story-system/viewport/WIP/README/PLAN/AGENTS/
   wiki/memory synced.
+- **L-AI-1 `phase_combat` AI plan landed (`c643341` cherry-pick `42681e1`):** loop.h/c,
+  battle.h/c, main.c (+410/-35). `LoopCombatPlan` (default `LOOP_COMBAT_PLAN_SCRIPTED`,
+  optional `LOOP_COMBAT_PLAN_AI`), `loop_set_combat_plan`/`loop_combat_plan`,
+  `loop_stage_combat_positions(party[4],enemy[4])`, `loop_stage_combat_records(16x0x11)`,
+  audit `loop_combat_start/last/rounds/shots`; `battle_coord_step` (0800:191B) made public.
+  `phase_combat`: scripted path unchanged byte-identical legacy orders/`battle_run_round`;
+  AI path stages positions/records then per round `battle_run_round_ai` +
+  `battle_post_round_rout` under rounds<64 / `combat_active` / side-alive;
+  `b.credits=g.credits` before, `g.credits=b.credits` after `battle_wrap_up` (A7 scrap);
+  `loop_run` order now timer->combat->economy to match `0800:0287..02B5` (183B:000A before
+  economy 0800:02FE). Verified formation tables DS:3A16/3A1E/3A26/3A2A file 0x3DBC6
+  (fixture `DS_3A16_formation_deltas`, sha `11edf046…`): signed party dx
+  [0,0,0,1,-1,1,-1,1], party dy [0,-1,1,0,0,-1,1,1], enemy dx [0,0,3,-3], enemy dy
+  [-2,4,1,1], applied around saved cursor via packed 191B stepping. HARNESS: plan/staging
+  APIs, 64-round cap, side-alive termination, explicit positions, formation index->slot
+  mapping assumption (original position arrays 0x55D2/55D6/55E0 OPEN). New
+  `selftest_loop_combat_ai` group **30** (data + no-data green with loud skips; all 26 BLD
+  pins and 29 prior groups unchanged): default SCRIPTED cap64/no RNG/no credit change/
+  positions ignored; AI explicit positions weak enemy/LargeLaser/record1 Tech5 seed 08 C6
+  1C -> 6 rounds/6 shots/RNG 472F07/credits 694, seed 09 C6 1C -> 5 rounds/5 shots/RNG
+  D7E421/credits 641, twin deterministic; formation defaults party0=0x0215/0xC035
+  enemy12=0x0215/0xC033; AI 64-round cap. Audit probe expected seed8 1 round/7 shots/
+  f88978, seed9 2/9/fafa06 with no recorded setup; did not reproduce under derived staging
+  and is NOT fitted (mismatch OPEN). Remaining OPEN: L-AI-2 map/props staging, L-AI-3
+  party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D, D330=0x7F write, loop
+  rout reachability needs enemy infantry. ASan/UBSan clean; gates clean 0 warnings/30 OK
+  data+no-data/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
+  bld_tools green. Docs combat-system §20.3b/WIP/README/PLAN/AGENTS/fixture manifest/wiki/
+  memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
@@ -625,12 +654,14 @@ FIXTURE OK).
   `1000:458C` (file 0x1458C), not `0800:458C`. Current C `phase_combat` (loop.c 1237-1282)
   uses legacy `battle_run_round` scripted HOLD orders; no AI plan/positions/map/props/credits/
   result writeback/rout/D330=0x7F/heat load; `s_combat_story/orders` are harness globals; no
-  party-wipe game-over. Recommended slice **L-AI-1**: `LoopCombatPlan` default SCRIPTED/optional
+  party-wipe game-over. Slice **L-AI-1** (landed `42681e1`, see above): `LoopCombatPlan` default SCRIPTED/optional
   AI; stage positions via formation tables; `b.credits = g.credits` and credit writeback after wrap-up; AI loop
   `battle_run_round_ai` + `battle_post_round_rout` + `combat_active`/sides; keep v6 scripted
   path; move `phase_combat` before `phase_economy` (match 0800:0287 order); selftest v41 weak
   enemy gives 1 round/7 shots/RNG f88978, twin identical, seed 9 gives 2 rounds/9 shots/fafa06
-  (probe). Follow-ups L-AI-2 map staging, L-AI-3 story/credits writeback, C1 spawner 0DAB:0D3D.
+  (probe; setup unrecorded; audit values did not reproduce, derived deterministic pins
+  documented above). Follow-ups L-AI-2 map staging, L-AI-3 story/credits/party-wipe
+  writeback, C1 spawner 0DAB:0D3D.
   **C6 save container fully decoded:** 0xF49 = 1 byte 0x0C + 0xF44 body `[0x3092]:C614..D557`
   + 2-byte `A44B` cursor X + 2-byte `A44D` cursor Y (LE); no checksum/compression/overlay
   (`0800:32B3` load requires version 0x0C, `0800:35D3` save); body anchors verified (C724 story
@@ -639,7 +670,7 @@ FIXTURE OK).
   0xD7D, D450 file 0xE3D, D452 file 0xE3F, D456 file 0xE43, marker arrays 0xE44/84/C4/F04,
   D557 low byte 0xF44); GAME5 credits 57, holdings {0,13326,0}, cursor 0x0215/0xC035. Docs
   memory-map §SAVE GAME LAYOUT + file-formats corrected (old base C164/wrong rows superseded;
-  Godot SaveManager 4096/cursor-BE broken). Recommended C6a: new savegame.c/.h container parse/
+  Godot SaveManager 4096/cursor-BE broken). C6a (landed `8216daa`): new savegame.c/.h container parse/
   write + accessors + synthetic vector + file-backed all six saves round-trip; fixture GAME5
   sha 973ac8eb…; OPEN full field map D40C..D44F/D50x..D557, load→save-without-play identity,
   `[0x3092]` vs live game-state segment relocation, D390 row layout. Wiki/memory synced.

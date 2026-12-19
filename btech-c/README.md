@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/outer cleanup documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (29 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice added). **Render event bridge**
+      with BARRACKS yield integration selftest (30 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -126,7 +126,14 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `original/saves/GAME1..6` 3913-byte round-trip + GAME5 anchors; `selftest_savegame`
       → **28 OK groups** at C6a; full body map/load→save live identity OPEN. **UI small slice
       (`cb0b264`)**: menu17 selection sync, 1441 ledger, 2DA8 state subset, internal 0CDE
-      editor; `selftest_bld_ui_small` → **29 OK groups** data/no-data (22 skips no-data).
+      editor; `selftest_bld_ui_small` → **29 OK groups** at UI small (30 now after L-AI-1).
+      **L-AI-1 (`42681e1`):** optional `LoopCombatPlan` AI mode (default SCRIPTED unchanged),
+      formation deltas DS:3A16/1E/26/2A (file 0x3DBC6, fixture `DS_3A16_formation_deltas`)
+      plus explicit positions, records staging, `battle_run_round_ai`+`battle_post_round_rout`
+      under `combat_active`/sides/64-cap, credits D370 sync through wrap-up, combat before
+      economy; `selftest_loop_combat_ai` → **30 OK groups** (derived pins 6 rounds/6 shots/
+      RNG 472F07/694 cr, seed9 5/5/D7E421/641; twin deterministic; audit probe 1/7/f88978
+      unreproduced OPEN).
       **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
       ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`
@@ -196,8 +203,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       all 141 live-shot corpus records through C (120 routed/18 partial/3
       unroutable/0 hard mismatch; immutable overlay `shots-v1.normalize.json` (067ad12)
       leaves 4 explicit known-open notes (2 dr2b + 2 QLESS), 7 negative controls).
-      OPEN: `phase_combat` in `loop.c` still drives legacy scripted
-      `battle_run_round`; 17BB epilogue presentation; D55E staging/clip identity (needs live
+      OPEN: L-AI-2 map/props staging, L-AI-3 party-wipe game-over/story writeback, C1 enemy
+      spawner 0DAB:0D3D, D330=0x7F; 17BB epilogue presentation; D55E staging/clip identity (needs live
       capture); marker 0x7C identity + D497/D517 semantics; tail scratch-gate attribution;
       C620 alias writer semantics; room `[569A]:0x65B`; dummy_flag writer; 16AB presentation;
       manual redraw; populated guards for original unbounded no-target/193B. Closed
