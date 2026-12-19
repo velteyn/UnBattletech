@@ -11,9 +11,11 @@
 typedef struct {
     /* Main-loop control */
     u16 w0152;          /* +0x0152: zero = keep looping (fn0800_0000 gate) */
-    u16 w014A;          /* +0x014A: 0 = BLD/text phase runs; 1 = suspend refresh
-                           (stats/quiz/overlay screens); 2 = suspend everything
-                           incl. timers + keys (building transitions) */
+    u16 w014A;          /* +0x014A: world-render gate (verified 2026-12-17):
+                           0 = world render skipped/BLD-text phase runs;
+                           nonzero = world render active. 0800 tests only
+                           zero/nonzero (no value-2 special case); new-game
+                           init 1, interiors/removal clear 0. */
 
     /* Adapter/mode (set once at boot from the adapter prompt) */
     u16 w4FBA;          /* +0x4FBA: adapter index 0-3 (constant in-game) */
