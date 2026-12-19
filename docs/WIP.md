@@ -849,7 +849,8 @@ FIXTURE OK).
   population, left EGA panel, cursor/unit/marker overlay, movement/scroll, palette loader
   0525. Proposed W0 shared map-window core 64K, W1 `18EF` composer+commit+planar→chunky,
   W2 `--render-world MAP1 OUT.ppm`/optional phase_render hook, W3 capture diff. Reference
-  live hashes (not gates; cursor unrecorded): AC strip `0x97f0ee3e`, full chunky `0xfa1baa06`,
+  live hashes (not gates; 11:55 session has no cursor; input-side live-capture4/v2 cursor
+  is 0x0215/0xC033, mismatched): AC strip `0x97f0ee3e`, full chunky `0xfa1baa06`,
   map region `0x3622a872`, left panel `0xa50bcf3d`, A400 `0x65552d71`; 11:39 plane set
   incoherent (must not pair). No code changed; docs viewport/WIP/wiki/memory synced.
 - **L-AI-3a post-combat state subset landed (`bfc1d62` cherry-pick `6f74ce4`):** battle.h/c,
@@ -901,8 +902,9 @@ FIXTURE OK).
   population sequence OPEN. **W2/W3 plan:** capture full 1DE9 64K (or subset)+A400 4 planes
   +AC00/A000 planes+cursor A44B/A44D+w5800 phase+adapter on fresh MAP1 fixed cursor
   animation parked; 11:55 `map_plane{0..3}.bin` coherent (11:39 incoherent 15877/21600);
-  no artifact records cursor; reference hashes chunky A000 fa1baa06/map 3622a872/left
-  a50bcf3d usable definitions, AC strip 97f0ee3e not reproducible OPEN. Recommended:
+  no artifact records cursor at 11:55 (input-side live-capture4/base_cursor + v2 JSON do:
+  0x0215/0xC033); reference hashes chunky A000 fa1baa06/map 3622a872/left a50bcf3d/A400
+  65552d71/AC strip 97f0ee3e all reproducible from coherent 11:55 set. Recommended:
   W0 → W3a capture-first → W1a ICN load/0260 gate (BTTLTECH vs A400 diff only animated
   tiles) → W1b composer/commit/chunky → W2 CLI/world hook → later 104E/0BFB static grid.
   Some audit routine file offsets were off by a few bytes; pin future anchors by bytes/
@@ -975,6 +977,34 @@ FIXTURE OK).
   panel OPEN. Gates clean 0 warnings/37 OK data+no-data/ASan+UBSan clean/209/ai/full-loop
   strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs viewport/
   file-formats/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W2 CLI/hook.
+- **W3a capture feasibility audit (read-only, 2026-12-19):** appended `engine/viewport.md`.
+  No existing artifact is a complete W3a capture; partial sets disjoint/different states:
+  outputs only = 11:55 `viewport-live/map_plane{0..3}.bin` (coherent 4×64K; FNV f9e43459/
+  3958c23a/b224948f/81ddc098; AC00 strip==A000 strip 21600/21600; A400 65552d71/chunky
+  A000 fa1baa06/map 3622a872/left a50bcf3d/AC strip 97f0ee3e all reproducible; AC strip =
+  per y,p AC00[p][y*40+13:y*40+40]; no 1DE9/cursor/party/adapter; prop only 155/156 body
+  match at X odd/Y odd, ~156/576 visible; map_mcp palette unverified). Inputs only =
+  live-capture4/base_* + tracked `ai_round_game5_v2.json` (1DE9 0..0x2FFF, cursor 0x0215/
+  0xC033, dither, grids, party; no VRAM); v2 segment+EXE 1DE9:0x3000.. (file 0x22AC0) +
+  cursor reproduces 1314 prop 576/576, blocks 9/9, 0x2CD..2D2 6/6; cross-pair v2 vs
+  11:55 AC00 fails 24 803 plane bytes. Do not pair 11:39 planes (5723/21600 equal, 15877
+  differ), live-snapshot.txt (11:24, hash def unrecorded, counts mismatch), mode13_*/
+  (staging 1DE9:244B..A14B misses cursor; fb differs 62 843/64 000), renders/* (`ac00.bin`
+  is 1DE9:0xAC00 phys 0x28A90, not composition seg 0xAC00 phys 0xAC000; 6818/8192 zero,
+  matches no plane; render_capture.py/render_diff.py AC00 gate is on wrong buffer;
+  a000.bin is mode-13h chain-4 top 32768, not 4 planes; no full segment). No 64K 1DE9
+  anywhere under /mnt/data/opencode. Minimal W3a: one paused same-frame dump 1DE9 64K +
+  2A0F 64K + four GC[4] VRAM planes (IO 0x3CE/0x3CF) + regs/mode/palette/screenshot/meta
+  (cursor, tB764, w4FBA/FBC, w014A 0x386CA, w5800, w3988, map/route/party, emulator sha).
+  render_capture.py cannot do it; headless Spice86 feasible but binary stale (2026-11-07
+  dll vs newer MCP source) and audit did not run it. Proposed fixture `/mnt/data/opencode/
+  w3a-world-map1/` (seg_1de9/seg_2a0f/plane0..3 64K/meta/explain) or tracked JSON; verify_
+  fixture structural checks + C group 38 `selftest_world_capture` G1 1314 (v2 satisfiable),
+  G2 18EF vs captured AC00 except pinned explain cells, G3 commit 21600/21600, G4 chunky
+  FNV per capture, future G5 grids from B0B+dither. OPEN 0DF8 ring, 9F9 past FF, B0B geom,
+  101D overlap, marker-overlay geometry 0800:051B, renders ac00 identity. Owner decisions
+  fresh MAP1 vs GAME5, 64K vs 0x3000, stage dither vs boot replay, tracked vs local,
+  cursor parity. No code changed; docs viewport/WIP/wiki/memory synced.
 - **L-AI-3b post-combat audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3f.
   Death prompt `0800:0467..051B` inline: gate `[014A]==0 || [01A8]!=0`; `[014A]==0` prints
   `C614[0]==FF ? DS:F1 "Jason" : DS:F7 "Rex"` + DS:FB death text; always prints DS:12F

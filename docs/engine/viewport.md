@@ -1288,7 +1288,8 @@ Small items that were condensed during the move; kept here so nothing is lost:
   parity/stride, G2 boundary blocks, G3 commit/planar→chunky, G4 capture diff.
 - **Reference hashes (not gates yet):** live coherent `map_plane{0..3}.bin` set has AC strip
   FNV `0x97f0ee3e`, full chunky `A000` `0xfa1baa06`, map region `0x3622a872`, left panel
-  `0xa50bcf3d`, `A400` `0x65552d71`; cursor/inputs were not recorded, so they cannot be
+  `0xa50bcf3d`, `A400` `0x65552d71`; cursor/inputs for the 11:55 session were not recorded
+  (input-side `0x0215/0xC033` in live-capture4/v2 is a different state), so they cannot be
   pinned until staging matches. The 11:39 `plane*.bin` set is incoherent
   (`AC00` vs `A000` differ 15877/21600) and must not be paired.
 - **HARNESS boundaries:** staged `1DE9` segment and `A400` atlas, black left panel, no
@@ -1360,10 +1361,13 @@ Small items that were condensed during the move; kept here so nothing is lost:
   planes (or map region), `A000` 4 planes, cursor `A44B/A44D`, `w5800` phase, map/party/
   adapter. Existing coherent 11:55 `viewport-live/map_plane{0..3}.bin` can gate `24D7`
   commit/chunky/`0260` now; 11:39 set is incoherent (AC00 vs A000 differ 15877/21600) and
-  must not be paired. No existing artifact records `1DE9:A44B/A44D`; W3 should stage cursor
-  as a parameter (all parities) or capture known cursor frames. Reference hashes: full
-  chunky A000 `0xfa1baa06`, map region `0x3622a872`, left panel `0xa50bcf3d`; `0x97f0ee3e`
-  (AC strip) was **not reproducible** from any artifact → OPEN/re-derive before gating.
+  must not be paired. Cursor `A44B/A44D` **is** recorded in `live-capture4/base_cursor.bin`
+  and `fixtures/runtime/ai_round_game5_v2.json` (`0x0215/0xC033`) — but that is input-side,
+  not the 11:55 world session; W3 should stage cursor as a parameter or capture a same-frame
+  set. Reference hashes (all reproducible from the 11:55 coherent set): full chunky A000
+  `0xfa1baa06`, map region `0x3622a872`, left panel `0xa50bcf3d`, A400 `0x65552d71`, AC strip
+  `0x97f0ee3e` (row-major per-row/per-plane `AC00[p][y*40+13:y*40+40]`; earlier
+  “not reproducible” note was stale).
 - **Recommended order (updated):** W0 64K map-window core DONE + W1b `18EF` composer/commit/
   chunky DONE (`aa362d1`) + W1a `render_icn_load`/`expand_0260` DONE (`ffc9157`) → W3a
   capture-first fresh MAP1 frame (dither staging) → W2 CLI/world hook → later `104E/0BFB`
@@ -1408,3 +1412,59 @@ Small items that were condensed during the move; kept here so nothing is lost:
   retaining raw MTP tile bytes for the 0x101D overlap; fixture manifest/tests as above.
   Owner decisions: "fresh MAP1" cursor (`0x0C3C/0xC04F` vs post-training), staged dither
   vs replaying boot RNG, capture 0x3000 vs full 64K.
+
+### W3a capture feasibility audit (read-only 2026-12-19)
+
+**Verdict: no existing artifact is a complete W3a capture.** Two useful partial sets are
+disjoint and from different game states:
+- **Outputs only:** `/mnt/data/opencode/viewport-live/map_plane{0..3}.bin` (2026-12-17
+  11:55) coherent same-instant 4×64K VRAM plane dumps; FNV-1a-32 per plane `f9e43459`/
+  `3958c23a`/`b224948f`/`81ddc098`; AC00 strip equals A000 strip **21600/21600 bytes**
+  (literal 24D7 identity); gates commit/chunky/A400-0260. All documented hashes are
+  reproducible: A400 `0x65552d71` (4 planes `[0x4000:0x6000]` plane-major), chunky A000
+  `0xfa1baa06` (320×200 EGA index, MSB=leftmost), map region `0x3622a872` (x=104..319),
+  left panel `0xa50bcf3d` (x=0..103), AC strip `0x97f0ee3e` (for each y, each plane p,
+  `AC00[p][y*40+13:y*40+40]`). No `1DE9` segment, cursor, party, adapter record; cursor is
+  not recoverable; prop window only partially recoverable (155/156 body blocks match A400
+  tiles at X odd/Y odd, 153 unique tile ids 16..249; ~156/576 window entries visible).
+  `map_mcp.png` palette not recorded → colour pairing unverified.
+- **Inputs only:** `/mnt/data/opencode/live-capture4/base_*` and tracked
+  `fixtures/runtime/ai_round_game5_v2.json` (2026-12-18): `1DE9:0..0x2FFF` (identical
+  segment/props), cursor `0x0215/0xC033`, dither `9FB..AFA`, grids, party records; no VRAM.
+  Assembling 64K = v2 segment + static EXE `1DE9:0x3000..` (file `0x22AC0..`) with cursor
+  `0x0215/0xC033` reproduces captured prop window **576/576**, block codes `0x7A4..0x7AC`
+  **9/9**, `0x2CD..0x2D2` **6/6** (runnable from tracked fixtures). Cross-pairing the v2
+  prop/cursor against 11:55 AC00 fails (24 803 differing plane bytes) — never pair.
+- **Do not pair:** 11:39 `plane*.bin` (5723/21600 AC/A0 equal, 15877 differ; mtimes 116 ms
+  span), `live-snapshot.txt` (11:24, hash definition unrecorded, nonzero counts match no
+  11:55 plane), `mode13_fb/staging` (13:06, different state; staging `1DE9:244B..A14B`
+  misses cursor at A44B; fb differs 62 843/64 000 from 11:55 chunky), `renders/*` (ensemble:
+  `ac00.bin` is **`1DE9:0xAC00` = phys 0x28A90**, not composition segment `0xAC00` =
+  phys 0xAC000; 6818/8192 zero, sparse, matches no VRAM AC00 plane; `render_capture.py`
+  and `render_diff.py` AC00 "composition-plane" gate is on the wrong buffer; `a000.bin`
+  is mode-13h chain-4 linear top 32768, not 4 planes; no full segment; staging ends
+  `0xA14A`). No full 64K `1DE9` artifact exists under `/mnt/data/opencode` (only 65 536-byte
+  files are planes; largest segment fixtures are 12288 B).
+- **Minimal honest W3a capture:** one paused same-frame dump: `1DE9` 64K (`0x1DE90`),
+  `2A0F` 64K (`0x2A0F0`), four GC[4]-selected VRAM planes (`0xA0000`; set GC4 via IO ports
+  0x3CE/0x3CF `write_io_port(0x3CE,4); write_io_port(0x3CF,p)`, restore), registers,
+  video mode, palette, screenshot, metadata (cursor `1DE9:A44B/A44D`, `tB764`, `w4FBA`/
+  `w4FBC`, `w014A` at `0x3858:014A`=`0x386CA`, `w5800`, `w3988`, map/route, party,
+  timestamp, emulator sha). Existing `render_capture.py` cannot do it (only staging
+  `1DE9:244B`, misaddressed `1DE9:AC00`, A000 mode-13h). A headless Spice86 run is
+  feasible (`--HeadlessMode Minimal --NoGui --McpHttpPort 8086`) but repo binary
+  `bin/Debug/net10.0/UNBATTLETECH.dll` is dated 2026-11-07 vs newer MCP source; no emulator
+  was running; audit did not run it.
+- **Proposed fixture/gate:** local `/mnt/data/opencode/w3a-world-map1/` (seg_1de9 64K,
+  seg_2a0f 64K, plane0..3 64K, meta.json, explain.json) or tracked JSON with 64K segment +
+  4×0x2000 pages. Gate: `verify_fixture.py` sizes/shas + structural checks (`meta.cursor` ==
+  seg[0xA44B..], `tB764`==seg[0xB764], `w5800`==seg[0x5800], AC strip==A000 strip 21600/
+  21600, per-capture chunky FNV, dither 256 B). C selftest group 38 `selftest_world_capture`
+  (loud skip if absent): G1 `1314` prop/blocks/regs exact (already satisfiable from v2);
+  G2 `18EF` compose vs captured AC00 except pinned explain cells (party marker at (208,88)
+  observed, 155/156 body blocks); G3 `24D7` commit == captured A000 strip (11:55 satisfies
+  21600/21600); G4 chunky FNV per capture; future G5 derive 0x424/0x664 from static B0B +
+  captured dither/cursor. Gate vs observed: dither/RNG staged, prop recovery/party marker/
+  animation phase observed-only; marker-overlay geometry (`0800:051B`) OPEN for expected-diff
+  mask; `renders/*/ac00.bin` true identity OPEN. Owner decisions: fresh MAP1 vs GAME5, full
+  64K vs 0x3000, stage dither vs boot replay, track vs local optional, fixed cursor parity.
