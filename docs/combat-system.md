@@ -135,7 +135,8 @@ COMBAT ENCOUNTER (two triggers: walking on world map 0800:192 or BLD script acti
      │     │     └─► POST-FIRE: call unknown_19EF_1DF8_1BCE8 (cleanup)
   │     │
     │     └─► EXIT: loop termination → w4FBC = 0, story state update
-    │         bD330 set to 0x7F to reduce re-encounter probability
+    │         (ordinary victory/elude do not write D330; traitor cleanup
+    │          183B:0CA1 sets D333=0, D330=0x7F only on its traitor gate)
    │
    └─► Return to world map
 ```
@@ -2783,7 +2784,9 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
 5. **Lines 230-251**: Calls `fn0DAB_0D3D` for unit population, sets `w37FE = 0x0F` (**text colour**, not a count), counts active units in a separate local
 6. **Lines 252-253**: Calls `fn183B_28DB` (scan active extended slots 12–23, run the 30-step path trace with `1631:0006`, restore cursor via `2AA3`; returns nonzero when an active extended unit exists)
 7. **Lines 254-303**: Prints encounter strings directly via `1E56:03F5` (`ds:0x3402`, `0x3414`, `0x341B`, `0x3421`, `0x3428`…), displays enemy count UI, asks messages/graphics options (`24F0`/`2556`) and transitions into combat. No BLD script `0x33FC` reference exists in `183B:000A` (stale claim)
-8. **Line 804**: Sets `bD330 = 0x7F` to reduce re-encounter probability during/after combat
+8. **Exit/post-combat**: ordinary victory/elude do **not** write `D330`; only the traitor
+   cleanup path `183B:0CA1` (gated on `014A!=0 && D333!=0 && 374A!=0`) writes `D333=0`
+   and `D330=0x7F` (see §20.3d).
 
 ### 20.3b Formation tables + L-AI-1 loop wiring (verified 2026-12-19)
 
@@ -2810,7 +2813,7 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   syncs `b.credits = g.credits` before and `g.credits = b.credits` after `battle_wrap_up`
   (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
   `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: party-wipe
-  game-over/story writeback (L-AI-3), enemy spawner `0DAB:0D3D` (C1), `D330=0x7F` write,
+  game-over/story writeback (L-AI-3; audit §20.3d), enemy spawner `0DAB:0D3D` (C1),
   loop rout reachability without enemy infantry.
 - **Selftest group `selftest_loop_combat_ai` (30 OK groups at L-AI-1; 32 after L-AI-2):** deterministic derived pins with
   explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
@@ -2854,6 +2857,53 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   0x43, unit0[0] 0). OPEN: gate provenance, C units 4..11 never alive from records (position
   mirror only), `0x55D2/55D6/55E0` identities, `3750` initial fidelity, C1 spawner.
 
+### 20.3d Post-combat flow audit (L-AI-3, read-only 2026-12-19)
+
+- **Traitor cleanup only writes `D330=0x7F`:** `183B:08A0` gate `014A!=0 && D333!=0 &&
+  374A!=0` → `0CA1`: `1F3D:086A`/`0259`, `C614[D331]=0xFF`, `4072[D331]=0`, `D333=0`
+  (`0CD1` file `0x14481`), `D330=0x7F` (`0CD5` file `0x14485`, bytes `26 c6 06 30 d3 7f`);
+  ordinary victory/elude do not write D330 (D330 writers exhaustive: `0800:4DC7` zero block,
+  `11B8:0E24=0x1F` traitor recruit, `183B:0CD5=0x7F` traitor cleanup, BLD F4/SET, save load).
+- **Finish conditions (`0EF6..0F4D`):** `[bp-12]=1` when arg1 && `406A[0]==0`; arg2 &&
+  `[bp-0C]==0 && 406A[0]==0 && D32F==0`; `[bp-0C]!=0`; or **`[014A]==0`** (party wipe).
+  Epilogue `1037..1081`: no battle → `140D`; else window 3; arena arg1..2 → `136D`;
+  `[bp-6]==0`/`[bp-38]!=0`/`[014A]==0` → `12BF`; else victory `1081`.
+- **Victory/wrap gating:** `1081` window1/frame1, prints `DS:0x38FC` if any `393C[12..23]`
+  set; skip conditions all story0..3 FF or all `393C[12..15]==0`; `114A..1173` scans C614
+  records 0..7 and calls `0DAB:0002` on **first** record with `byte0!=0xFF && byte+9(Tech)>0`.
+  `04F9` wreck-grant gate `117C..124C` (markers `393C`/`3954`, record `+0C!=0 && C620>=8`,
+  some story0..3==FF, 9-byte block window `[bp-1C..-14]&0x80==0`; `[55D0]` writer OPEN).
+- **`183B:1251` tail:** calls `0DAB:094B` (pocket loot), then `D335=0` at `125A` (file
+  `0x14A0A`); sums `10*C615 - C623` over occupied C614 records 0..7; if sum!=0 calls
+  `1431:000A(0)` free heal at `12B4`; `12E2`: `014A==0` → `141A`; arg1..2 → `1300` return
+  message (`DS:0x3954`, window4 + `0800:4CAC(1)`, `17BB`/`2835`/`1314`/`18EF`); elude `12BF`
+  only if `014A!=0` prints `DS:0x3936`; `141A` restores `4024/4056` from `D390/D392`,
+  `397C/396C=0xFF`, `40AA=0x10`.
+- **`0DAB:094B` pocket loot (ASM 1085-1210; corrects earlier summaries):** gate scans slots
+  4..11; if all `393C[slot]==0 && 393C[slot+12]==0` return (no draws/credits). Count
+  `N = #slots 4..11 with 393C[slot+12] != 0` (`3954`). Draws exactly **N** raw RNG (`0` when
+  `N==0`), each adding `(raw&0xF)+3`; floor `sum<2 -> sum=2` **is reachable at N==0**
+  (0 draws, credits += 2; earlier read of a do-while always drawing was wrong). Cash is
+  added to `D370:D372`. `C6EB` flag selects weapons-confiscated text; weapon swap
+  `C6A7/C61F/395C` identities OPEN.
+- **Party death prompt/restart:** verified strings: `DS:0xF1` "Jason" file `0x3A2A1`,
+  `DS:0xF7` "Rex" `0x3A2A7`, `DS:0xFB` " has died.  You cannot finish the game without
+  him." `0x3A2AB`, `DS:0x12F` "Do you want to play again?" `0x3A2DF` (`0x3A2BB`/`0x3A2EE`
+  are interior points, not starts). `0800:0496` gate `[014A]==0` or `[01A8]!=0`; death text
+  only when `014A==0`; refs `0800:04BC/04C1/04C4/04E5`; Yes → `0800:4DC7` restart (zeroes
+  `D30C..D36F` incl D330/D331/D332/D333/D335, ends `014A=1`); No → `[0152]=1` exit.
+  `[014A]=0` writers: `1631:1A9F`, `1AE8:1BD7`, `1CD3:139A`; new-game `0800:5094` sets 1.
+- **Current C gaps / proposed L-AI-3:** `phase_combat` has no `OUTCOME_PARTY_WIPE`
+  (`combat_active==0`), no loot/`D335=0`/heal/`04F9`/traitor/death prompt/story-unit
+  writeback; `D330=rng_mask`, `D335=cooldown_a`, `014A=w014A+BattleState.combat_active`;
+  `BldState.state` (D30C) unsynced; GameState has no story/unit arrays. Proposed: add
+  PARTY_WIPE outcome (skip wrap-up/tail), loot `094B`/D335=0/heal `1431:000A` callback,
+  state fields `d330/d335/w374a/party_wipe`, traitor subset, out-of-band
+  `loop_combat_story_out`/`result` APIs. Owner decisions OPEN: traitor scope, canonical
+  story/state store, party-wipe UX vs latch, heal routing, 04F9/weapon swap defer, `014A`
+  dual role, C1 spawner for enemy fire/markers/`374A`. Corrected loot vector: `393C` marker
+  with no `3954` marker → 0 draws, credits +2 (floor), not 1 draw/+7.
+
 ### 20.4 Encounter flow summary (combat branch)
 
 ```
@@ -2863,7 +2913,7 @@ ENCOUNTER CHECK (0800:192-201 every frame)  ← world-map trigger, see world-map
       ├─ Initialize combat arrays (clear all units)
       ├─ Populate enemies via fn0DAB_0D3D + fn183B_28DB
       ├─ Execute BLD script 0x33FC for encounter narration
-      ├─ Set bD330 = 0x7F (reduce re-encounter probability)
+      ├─ No D330 write on ordinary entry/victory (0xD330=0x7F is traitor cleanup only)
       └─ Transition to combat mode (same 104-px left panel / 216-px map layout; w4FBC not written here — see engine/viewport.md)
 ```
 
@@ -3530,8 +3580,9 @@ Reko's flat-sum rendering is wrong):
 
 **Entry paths:** hospital visit (`1CD3` case `0x17`: wounded scan → `D325`; `D326==0`
 → free `1431:000A(0)`, else price → `1431:000A(D326)`); SPACE-menu field heal
-(`0800:2D72` → `1431:000A(0)`, free); encounter flow (`183B:124C` sets `D335=0`,
-sums missing HP, heals if >0 — pre/post-combat phase OPEN). End: `D335=0x3F`
+(`0800:2D72` → `1431:000A(0)`, free); encounter flow (`183B:1251` calls `0DAB:094B` and
+sets `D335=0` at `125A`, sums missing HP, heals via `1431:000A(0)` at `12B4` if >0 —
+post-combat phase L-AI-3 pending). End: `D335=0x3F`
 (healed), panel refresh. Attending physician named is the best-Medical party member
 (`50708` name table); strings `0x252D/0x2538/0x2543/0x2553/0x256F/0x2587`.
 
@@ -4034,13 +4085,15 @@ the cleared `0x393C`); the `1ABA` victory path calls it once, then `7AFB`.
 
 #### 25.6.8 Pocket-looting + mech swap (`0000:7AFB`)
 
-- Gate (`0000:7B1A`): scan slots 4-11; `[BP-0xA]=1` if any slot has `0x393C==0` (or
-  `393C≠0` with `3954==0`); pockets run iff `[BP-0xA]≠0` (skipped only when all 8 bear
-  both markers — `0x3954` semantics open, likely mech-vs-infantry).
-- Count `[BP-4]` = slots 4-11 with `[0x11·slot+C6EB]==0` (`0000:7B45`).
-- Cash: `total=0; repeat [BP-4] times: total += (RNG() & 0xF) + 3` (`0000:7B9E`);
-  **floor 2** (`0000:7BBC`); format + print `0x1085`/`0x10B5`, dword `D370/D372 += total`,
-  print `0x10C6` (weapons confiscated), keywaits.
+- Gate (`0DAB:096A..09C0`, ASM verified 2026-12-19): scan slots 4-11; `[BP-0xA]=1` if any
+  slot has `393C[slot]!=0` **or** `393C[slot+12]` (`3954`) `!=0`; return if zero (no
+  draws/credits). (`0x3954` semantics/`C6EB` weapons flag open.)
+- Count `[BP-4]` = slots 4-11 with `3954 [393C+0x18] !=0`; also sets `[BP-0xC]` if any such
+  slot has `C6EB[0x11*slot]!=0` (weapons-confiscated text).
+- Cash: `total=0; loop exactly N=[BP-4] times (0 when N==0): total += (RNG() & 0xF) + 3`
+  (`0DAB:09EE..0A06`); **floor 2** -> `total=max(total,2)` is reachable at N==0 (adds 2, no
+  draw); format + print `0x1085`/`0x10B5`, dword `D370/D372 += total`, print `0x10C6`,
+  keywait. Corrects old gencode note/do-while assumption.
 - Swap (`0000:7C26`): loop slots, print `DS:0x10E5` ("drop yours…?"), Y/N `0000:3113`,
   execute via `0000:AAA6` (exact slot writes open).
 - **Live 2026-10-14** (victory, 1 mech destroyed + 6 humans fled, no grant Y/N):
@@ -4433,10 +4486,11 @@ need a live recruit-and-dump to verify.
 
 Verified static decode of `0728:0002` (same routine as Reko `0DAB:0002`, full body in
 `reko/segments/UNBTECH_0DAB.asm`). Ported to `btech-c` `battle_wrap_up` (2026-12-17, `v13_wrap_up`
-selftest). Caller `11B8:114A-117A` scans records 0–7 and calls it on the **first** record with
-`C614[0] != 0xFF` and record byte `+0x09 != 0`, then breaks; `11B8:141A+` afterwards restores
-positions, clears markers, sets `D335=0`. `0728` contains **no** heat reset and **no** `D330`
-write (old doc attributions corrected).
+selftest). Caller `183B:114A-1173` scans records 0–7 and calls it on the **first** record with
+`C614[0] != 0xFF` and record byte `+0x09 > 0`, then breaks; `183B:1251/125A` calls
+`0DAB:094B`, sets `D335=0`, and `183B:141A+` afterwards restores positions, clears markers
+(`397C/396C=FF`, `40AA=0x10`). `0DAB:0002` contains **no** heat reset and **no** `D330`
+write (old doc attributions corrected); `D330=0x7F` belongs only to traitor cleanup `183B:0CA1`.
 
 - **Prologue** (`001D-004E`): scan `C614` records 0–7 (stride `0x11`), skip status `0xFF`; signed
   max Tech at record `+0x09` (`C61D`), strict `>` (`jge` skips) — stores max in `[BP-6]` and record

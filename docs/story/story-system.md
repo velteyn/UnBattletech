@@ -868,7 +868,7 @@ or walkthrough-imprecise); garage parking fees (S7).
 - **Exclusion = `F7 0x27→0x061A`** (silent `FB FF` block, no text, no entry).
   `D30C[0x27]` is **`D333`, the S1 traitor latch** — no BLD `SET 0x27` exists
   anywhere; the only code writer is the traitor roll (`fn11B8_0D58`, 50%/join);
-  cleared post-combat (`fn183B_000A`: `D333=0, D330=0x7F`). So the "theft-flag"
+  cleared on traitor cleanup (`183B:0CA1`: `D333=0, D330=0x7F`; ordinary victory/elude does not write `D330`). So the "theft-flag"
   is the traitor flag: while the traitor is aboard, the garage silently refuses
   entry, covered in-fiction by the *"rampage… stole a 'Mech… not wise to
   reenter"* text (itself linearly post-`F8`, i.e. shown nowhere statically —

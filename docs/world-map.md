@@ -521,7 +521,7 @@ Enemy placement on the encounter map (`fn183B_28DB`) is combat setup; moved to
 Called with `wArg04 = 0` when the trigger fires. The combat-array initialisation, unit positioning,
 BLD `0x33FC` narration and the transition into combat are documented in
 [`combat-system.md`](combat-system.md) §1 (Overall Combat Flow) and §20. Only the trigger condition
-lives on the world map. It also sets `bD330 = 0x7F` on the way out (reduces re-encounter probability).
+lives on the world map. Ordinary encounter entry/victory does **not** write `bD330`; only traitor cleanup `183B:0CA1` sets `bD330=0x7F` (with `D333=0`) when its traitor gate (`014A!=0 && D333!=0 && 374A!=0`) fires.
 
 #### 17.7 World Map Movement System (How Walking Happens)
 

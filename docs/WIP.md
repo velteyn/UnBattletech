@@ -643,8 +643,8 @@ FIXTURE OK).
   enemy12=0x0215/0xC033; AI 64-round cap. Audit probe expected seed8 1 round/7 shots/
   f88978, seed9 2/9/fafa06 with no recorded setup; did not reproduce under derived staging
   and is NOT fitted (mismatch OPEN). Remaining OPEN (at L-AI-1; L-AI-2 landed below): L-AI-3
-  party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D, D330=0x7F write, loop
-  rout reachability needs enemy infantry. ASan/UBSan clean; gates clean 0 warnings/30 OK
+  party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D, traitor D330=0x7F/cleanup
+  (audit above), loop rout reachability needs enemy infantry. ASan/UBSan clean; gates clean 0 warnings/30 OK
   data+no-data/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
   bld_tools green. Docs combat-system §20.3b/WIP/README/PLAN/AGENTS/fixture manifest/wiki/
   memory synced.
@@ -670,7 +670,7 @@ FIXTURE OK).
   base 0x64 col4 row_off0x60; 0x1A/0x0C → base0xC7 col7 row_off0xC0), 1314 rebuild,
   save-backed GAME5 staging (cursor 0x0215/0xC035, credits 57, story0 0x43, unit0[0] 0), map
   consulted by AI (twin identical; derived pins not fitted). **Follow-ups:** L-AI-3 party-wipe/
-  game-over + story/unit writeback (`183B:0CA1` C614[sel]=FF/4072=0/D333=0/D330=0x7F,
+  game-over + story/unit writeback (`183B:0CA1` traitor cleanup C614[sel]=FF/4072=0/D333=0/D330=0x7F,
   `183B:1251` 0DAB:094B+D335=0; party-wipe reset decode OPEN); C1 spawner `0DAB:0D3D` decoded
   structure but template table contents/selector identities/exact draw sequence OPEN. Docs
   combat-system §20.3b/§20.3c/WIP/wiki synced; implemented `f8204a3`/`558a5ad` (see above).
@@ -776,6 +776,33 @@ FIXTURE OK).
   file 0xE2ED (4 direct RNG sites 0490/0660/0818/0EC2 + callees) remains live-only OPEN.
   W1 landed `2722d41`; next prefix+generation (tail delegated UI request, no fitting 183B draws). Docs bld-bytecode/memory-map/story-system/WIP/wiki synced;
   no code changed.
+- **L-AI-3 post-combat audit (read-only, 2026-12-19):** verified `183B:000A` tail; added
+  canonical `combat-system.md` §20.3d. Keys: `183B:0CA1` traitor cleanup is the **only**
+  ordinary combat `D330=0x7F` writer (gate `014A!=0 && D333!=0 && 374A!=0`; writes
+  C614[D331]=FF, 4072[D331]=0, D333=0, D330=0x7F); ordinary victory/elude do not write
+  D330. `183B:1251` calls `0DAB:094B` then sets `D335=0` at 125A; missing-HP sum
+  `sum += 10*C615 - C623` over occupied C614 records 0..7, if nonzero calls
+  `1431:000A(0)` at 12B4; `12E2` `014A==0` -> 141A; arg1..2 return message/window4/4CAC(1);
+  141A restores 4024/4056 from D390/D392, 397C/396C=FF, 40AA=0x10. Wrap gate 114A..1173
+  first record byte0!=FF && Tech(+9)>0 -> `0DAB:0002`; `04F9` grant gate 117C..124C
+  (markers 393C/3954, record +C!=0 & C620>=8, story0..3 FF, 9-byte block window &0x80==0;
+  [55D0] writer OPEN). **Loot correction:** `0DAB:094B` gate returns if no
+  393C[4..11]/393C[16..23]; N = count of 3954=393C[16..23] markers; draws exactly N
+  (0 at N=0), sum+=(raw&0xF)+3; floor max(2) reachable at N=0 -> credits +2, 0 draws
+  (old audit "always 1 draw/+7" was wrong; docs/economy + §25.6.8 corrected). Strings
+  verified: " has died..." DS:0xFB file 0x3A2AB, "Do you want to play again?" DS:0x12F file
+  0x3A2DF (0x3A2BB/0x3A2EE interior, not starts); refs 0800:04BC/04C1/04C4/04E5; gate
+  0800:0496 `[014A]==0 || [01A8]!=0`; Yes -> 0800:4DC7 restart zeroes D30C..D36F, ends
+  014A=1; No -> [0152]=1; [014A]=0 writers 1631:1A9F/1AE8:1BD7/1CD3:139A. C gaps:
+  phase_combat no OUTCOME_PARTY_WIPE (`combat_active==0`), no loot/D335/heal/04F9/traitor/
+  death prompt/story-unit writeback; D330=rng_mask, D335=cooldown_a, 014A=w014A+
+  combat_active; BldState.state/D30C unsynced; GameState has no story/unit arrays. Proposed
+  subset: PARTY_WIPE skips wrap-up/tail; post-combat loot/D335=0/heal callback; BattleState
+  d330/d335/w374a/party_wipe; traitor subset; out-of-band loop_combat_story_out/result
+  APIs; owner decisions traitor scope/canonical story store/party-wipe UX/heal routing/
+  04F9+swap defer/014A dual role; C1 spawner supplies enemy fire/markers/374A. Corrected
+  test vectors: 393C marker only -> 0 draws, credits +2. No code changed; docs
+  combat-system §20.3d/§25.6.8/§25.6.13 + economy/world-map/story-system/WIP/wiki synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
@@ -783,7 +810,8 @@ FIXTURE OK).
   to FF, arrays/positions, places party/enemy via `DS:3A16/3A1E/3A26/3A2A` (formation tables)
   through `0800:191B`, calls enemy spawner `0DAB:0D3D`, then round loop `1631:03AB` -> `193B`
   -> `call far 1AE8:000C` -> `[014A]/D333/374A` checks -> `183B:0CDB..0ED2` rout -> wrap-up
-  `0DAB:0002`; `183B:0CA1` writes `D330=0x7F`. Address correction: combat handler is
+  `0DAB:0002`; `183B:0CA1` traitor cleanup writes `D330=0x7F` only on its traitor gate (no
+  ordinary victory D330 write; L-AI-3 audit above). Address correction: combat handler is
   `1000:458C` (file 0x1458C), not `0800:458C`. Current C `phase_combat` (loop.c 1237-1282)
   uses legacy `battle_run_round` scripted HOLD orders; no AI plan/positions/map/props/credits/
   result writeback/rout/D330=0x7F/heat load; `s_combat_story/orders` are harness globals; no

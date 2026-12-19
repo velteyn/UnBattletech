@@ -220,7 +220,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       unroutable/0 hard mismatch; immutable overlay `shots-v1.normalize.json` (067ad12)
       leaves 4 explicit known-open notes (2 dr2b + 2 QLESS), 7 negative controls).
       OPEN: L-AI-3 party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D,
-      D330=0x7F, map gate provenance, C units4..11 model, 0x55D2/55D6/55E0 identities;
+      traitor D330=0x7F/cleanup, map gate provenance, C units4..11 model, 0x55D2/55D6/55E0 identities;
       17BB epilogue presentation; D55E staging/clip identity (needs live
       capture); marker 0x7C identity + D497/D517 semantics; tail scratch-gate attribution;
       C620 alias writer semantics; room `[569A]:0x65B`; dummy_flag writer; 16AB presentation;

@@ -182,9 +182,10 @@ scripted bytes into map movement.
 - **`D390` rows** — identities of the `Price`/`PC`/`DF1`/`DF2` source tables; roles of rows 3–7;
   whether a mid-game/pre-entry flow can refresh them (0x2A/0x2B are not ComStar; ComStar entry
   produced zero diffs).
-- **`fn0DAB_094B` credit-addition anomaly** — per-unit loop adds `max(2, Σ over counted units
-  after the first of (RNG&0x0F)+3)` to `D370` (`+=`, not a deduction); trigger/purpose unmapped.
-  Do not model as a fee.
+- **`fn0DAB_094B` pocket loot (decoded 2026-12-19)** — victory tail `183B:1251`; scans slots
+  4..11, returns if all `393C`/`3954` markers zero; N=count of `3954` markers; draws exactly N
+  raw RNG (`(raw&0xF)+3`, 0 draws when N=0), floor 2 is reachable at N=0 (credits += 2 with no
+  draw), adds sum to `D370` (`+=`, not a deduction). See `combat-system.md` §20.3d/§25.6.8.
 - **Save↔DS layout mapping** — GAME5 holds a real NasDiv portfolio (16451); map save fields to
   live `D370/D374/D378/D37C/D390/D55D` for round-trip verification.
 - **Rebuild bugs (historical Godot track, frozen):** `0x2A` increments cursorY per iteration
