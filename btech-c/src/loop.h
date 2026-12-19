@@ -82,6 +82,19 @@ void loop_unstage_bld(void);
 int loop_bld_active(void);
 BldStatus loop_bld_status(void);
 const BldState *loop_bld_state(void);
+/* Mutable view of the staged session's BldState (HARNESS staging, not ported
+ * behavior): returns &s_bld_state while a session is staged (same lifetime as
+ * loop_bld_state), NULL otherwise. The caller may stage state/units/story/
+ * menu fields (credits, D30C bytes, unit records, room slots, menu_sel,
+ * cursor words, ...) for harness/testing before driving phase_bld. The loop
+ * keeps ownership of the runtime wiring: do NOT overwrite event_sink/
+ * event_ctx/link/dispatch_cb/dispatch_ctx/menu_cb/yesno_cb/cb_ctx or the
+ * resumable fields (ip/input_pending/halt_pending/resumable_active/
+ * yield_op/yield_input_arg/yield_text_*); use loop_bld_set_dispatcher /
+ * loop_bld_set_link / loop_bld_set_number_cb / loop_bld_set_interactive
+ * instead. Staged values persist across phase_bld calls until the next
+ * loop_stage_bld/loop_unstage_bld (both reset the state). */
+BldState *loop_bld_state_mut(void);
 const TextWindow *loop_bld_window(void);
 int loop_bld_last_frame_id(void);
 int loop_bld_last_ui_id(void);
@@ -111,6 +124,17 @@ int loop_bld_set_link(BldLink *link);
 int loop_bld_link_game_rng(int on);
 unsigned long loop_bld_wait_ticks(void);
 
+/* Install the 1543:0CDE numeric-editor callback on the staged session
+ * (HARNESS staging, not ported behavior). F5 dispatch cases 0x07/0x08 (stock
+ * trading) read it through BldState.number_cb/number_ctx; with no callback
+ * staged the editor returns 0 (headless default: no keys consumed, prompt
+ * rendering stays OPEN). Returns 1 when a session is staged, 0 otherwise.
+ * A fresh loop_stage_bld starts with no callback (NULL), exactly like the
+ * dispatcher and link, and loop_unstage_bld clears it. Toggling interactive
+ * mode or processing F9/F6 pauses never changes it; loop_bld_state() reads
+ * the installed callback back. */
+int loop_bld_set_number_cb(BldNumberCb cb, void *ctx);
+
 /* --- BLD interactive input bridge (HARNESS staging of verified 1E56/0800
  * menu, Yes/No and wait-key behavior) ---
  * Default interactive mode is OFF: phase_bld keeps the legacy auto-resume
@@ -132,8 +156,20 @@ unsigned long loop_bld_wait_ticks(void);
  *    empty queue the wait is auto-acknowledged (documented headless
  *    simplification: legacy bld.c FB yield has already advanced ip, and
  *    this never hangs default/non-interactive or bounded callers). When the
- *    attached BldLink supplies key_read, FB input is owned by the link
- *    (verified 1F3D:0259 path in bld.c) and this pause is skipped.
+ *    attached BldLink supplies key_read, or is scripted with key_buffer_read,
+ *    FB input is owned by the link (verified 1F3D:0259 path in bld.c) and
+ *    this pause is skipped.
+ *  - Nested F5 dispatch callbacks (menu_cb/yesno_cb called synchronously
+ *    inside bld_exec by cases such as 0x0D/0x07/0x20/0x29) are a HARNESS
+ *    synchronous model of the original blocking 1E56:0B5E / 0800:1A13: when
+ *    no pause answer is already staged, the same verified begin/step engines
+ *    run inside the callback, consuming keys from the staged queue and
+ *    updating the same audit fields/counters. The model never blocks: with
+ *    an empty (or exhausted) key queue it returns the current/default
+ *    selection (menu) or the default answer (Yes/No, matching the 0800:1A13(1)
+ *    call shape), leaving the rest of the script to proceed. A top-level
+ *    F9/F6 yield still uses the pause path above; only its callback answer is
+ *    consumed from the pause state.
  * Keys pushed with loop_bld_input_push() are staged scancodes/GameKey
  * values: ASCII unchanged, C GameKey codes 0x80..0xFF sign-extended to the
  * original 16-bit words (e.g. KEY_DOWN=0xB0 -> 0xFFB0), negative original

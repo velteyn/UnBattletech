@@ -317,26 +317,112 @@ static void bld_bridge_input_reset(void)
     s_bld_yesno_answer = -1;
 }
 
+/* Synchronous HARNESS model of the original blocking 1E56:0B5E menu for
+ * nested F5 dispatch callbacks (bld_loop_menu_cb when no top-level pause
+ * answer is staged). Drives the same verified begin/step engine as the pause
+ * path with keys popped from the staged input queue, and updates the same
+ * audit fields/counters. Never blocks: with no (further) key it returns the
+ * current selection. */
+static int bld_loop_menu_sync(u8 menu_id)
+{
+    int key;
+    s_bld_last_menu_id = (int)menu_id;
+    s_bld_menu_returned = -1;
+    if (text_menu_begin(&s_bld_table, &s_bld_window, menu_id,
+                        &s_bld_menu) != 1) {
+        s_bld_menu_selection = 0;
+        return 0;
+    }
+    s_bld_menu_selection = (int)s_bld_menu.selection;
+    bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_OPEN);
+    while (bld_input_pop(&key)) {
+        unsigned prev_keys = s_bld_menu.key_count;
+        unsigned prev_moves = s_bld_menu.move_count;
+        unsigned prev_conf = s_bld_menu.confirm_count;
+        int r = text_menu_step(&s_bld_table, &s_bld_window, &s_bld_menu,
+                               key);
+        if (s_bld_menu.key_count > prev_keys)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_KEY);
+        if (s_bld_menu.move_count > prev_moves)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_MOVE);
+        if (s_bld_menu.confirm_count > prev_conf)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_CONFIRM);
+        if (r < 0) {
+            s_bld_menu_returned = 0;
+            return 0;
+        }
+        s_bld_menu_selection = (int)s_bld_menu.selection;
+        if (r == 1) {
+            s_bld_menu_returned = (int)s_bld_menu.returned;
+            return (int)s_bld_menu.returned;
+        }
+    }
+    return (int)s_bld_menu.selection;
+}
+
+/* Synchronous HARNESS model of 0800:1A13 for nested dispatch callbacks.
+ * The dispatch call sites use the verified default-Yes argument shape
+ * 0800:1A13(1); keys come from the staged queue and the audit fields match
+ * the pause path. Never blocks: with no (further) key it returns the
+ * current/default answer. */
+static int bld_loop_yesno_sync(void)
+{
+    int key;
+    int def = 1;
+    s_bld_yesno_default = def;
+    s_bld_yesno_answer = -1;
+    if (text_yesno_begin(&s_bld_window, def, &s_bld_yesno) != 1) {
+        s_bld_yesno_answer = def;
+        return def;
+    }
+    bld_input_event(LOOP_BLD_INPUT_EVENT_YESNO_OPEN);
+    while (bld_input_pop(&key)) {
+        unsigned prev_keys = s_bld_yesno.key_count;
+        unsigned prev_conf = s_bld_yesno.confirm_count;
+        int r = text_yesno_step(&s_bld_window, &s_bld_yesno, key);
+        if (s_bld_yesno.key_count > prev_keys)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_YESNO_KEY);
+        if (s_bld_yesno.confirm_count > prev_conf)
+            bld_input_event(LOOP_BLD_INPUT_EVENT_YESNO_CONFIRM);
+        if (r < 0) {
+            s_bld_yesno_answer = def;
+            return def;
+        }
+        if (r == 1) {
+            s_bld_yesno_answer = (int)s_bld_yesno.returned;
+            return (int)s_bld_yesno.returned;
+        }
+    }
+    s_bld_yesno_answer = s_bld_yesno.answer;
+    return s_bld_yesno.answer;
+}
+
 static int bld_loop_menu_cb(void *ctx, u8 menu_id)
 {
-    (void)menu_id;
-    if (!ctx || ctx != (void *)&s_bld_cb || !s_bld_interactive ||
-        !s_bld_cb.menu_ready)
+    if (!ctx || ctx != (void *)&s_bld_cb || !s_bld_interactive)
         return 0;
     s_bld_cb.menu_calls++;
-    s_bld_cb.menu_ready = 0;
-    return s_bld_cb.menu_answer;
+    if (s_bld_cb.menu_ready) {
+        int ans = s_bld_cb.menu_answer;
+        s_bld_cb.menu_ready = 0;
+        return ans;
+    }
+    return bld_loop_menu_sync(menu_id);
 }
 
 static int bld_loop_yesno_cb(void *ctx)
 {
     if (!ctx || !s_bld_interactive)
         return 1;
-    if (ctx != (void *)&s_bld_cb || !s_bld_cb.yesno_ready)
+    if (ctx != (void *)&s_bld_cb)
         return 1;
     s_bld_cb.yesno_calls++;
-    s_bld_cb.yesno_ready = 0;
-    return s_bld_cb.yesno_answer;
+    if (s_bld_cb.yesno_ready) {
+        int ans = s_bld_cb.yesno_answer;
+        s_bld_cb.yesno_ready = 0;
+        return ans;
+    }
+    return bld_loop_yesno_sync();
 }
 
 static void bld_bridge_set_callbacks(void)
@@ -506,6 +592,11 @@ const BldState *loop_bld_state(void)
     return s_bld_active ? &s_bld_state : NULL;
 }
 
+BldState *loop_bld_state_mut(void)
+{
+    return s_bld_active ? &s_bld_state : NULL;
+}
+
 const TextWindow *loop_bld_window(void)
 {
     return s_bld_active ? &s_bld_window : NULL;
@@ -556,6 +647,15 @@ int loop_bld_set_link(BldLink *link)
         return 0;
     s_bld_link = link;
     s_bld_state.link = link;
+    return 1;
+}
+
+int loop_bld_set_number_cb(BldNumberCb cb, void *ctx)
+{
+    if (!s_bld_active)
+        return 0;
+    s_bld_state.number_cb = cb;
+    s_bld_state.number_ctx = ctx;
     return 1;
 }
 
@@ -850,14 +950,17 @@ static void bld_bridge_after_status(void)
     }
     if (s_bld_status == BLD_YIELD_TEXT) {
         if (s_bld_interactive && s_bld_state.yield_op == 0xFBu &&
-            !(s_bld_state.link && s_bld_state.link->key_read)) {
+            !(s_bld_state.link && s_bld_state.link->key_read) &&
+            !(s_bld_state.link && s_bld_state.link->scripted &&
+              s_bld_state.link->key_buffer_read)) {
             int key;
             /* 1F3D:0259 wait-key: consume one staged key if supplied,
              * otherwise pause for one phase (LOOP_BLD_PAUSE_WAIT_KEY); the
              * next phase call consumes a late key or auto-acknowledges so a
              * bounded headless walk never hangs (WAIT_KEY_AUTO). A BldLink
-             * with key_read owns FB input (verified wait/key path runs in
-             * bld.c), so the bridge does not pause for it. */
+             * with key_read (interactive) or scripted key_buffer_read owns
+             * FB input (the verified wait/key path already ran in bld.c),
+             * so the bridge does not pause or consume a second key. */
             if (bld_input_pop(&key))
                 bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED);
             else
@@ -887,14 +990,18 @@ static void bld_bridge_after_status(void)
 
 void phase_bld(void)
 {
-    u16 w014a;
+    u16 w014a, w4fbc;
     if (!s_bld_active || s_bld_done)
         return;
     /* Staged mirror of the world-render gate [2A0F:014A]: case 0x25 clears
      * it inside the dispatcher; copy changes back after the walk. The
-     * adapter mirror (w4FBA) feeds dispatch case 0x0A's colour select. */
+     * adapter mirror (w4FBA) feeds dispatch case 0x0A's colour select, and
+     * w4FBC mirrors [56CE]:4FBC so case 0x2D's persistent 0 -> 1 write pair
+     * is observable (same copy-in/copy-back shape as w014A). */
     w014a = g.w014A;
+    w4fbc = g.w4FBC;
     s_bld_state.w014a = w014a;
+    s_bld_state.w4fbc = w4fbc;
     s_bld_state.adapter = g.w4FBA;
     if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
         if (!bld_bridge_process_pause())
@@ -915,6 +1022,8 @@ void phase_bld(void)
     }
     if (s_bld_state.w014a != w014a)
         g.w014A = s_bld_state.w014a;
+    if (s_bld_state.w4fbc != w4fbc)
+        g.w4FBC = s_bld_state.w4fbc;
 }
 
 /* HARNESS staging for phase_combat (not ported behavior). Persists until

@@ -76,6 +76,7 @@ static int selftest_bld_arena(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
+static int selftest_bld_loop_runtime(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
@@ -281,6 +282,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD interactive menu/yesno/wait input bridge green)\n");
     if (selftest_bld_link() != 0) return 1;
     printf("selftest: OK (phaseB: BLD shared-RNG link + F2/FB wait/key semantics green)\n");
+    if (selftest_bld_loop_runtime() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD loop runtime F1 mutable staging + nested callbacks + WEAPON replay green)\n");
     if (selftest_text_frame() != 0) return 1;
     printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
@@ -6948,6 +6951,312 @@ static int selftest_bld_link(void)
     if (check(!loop_bld_active() && loop_bld_wait_ticks() == 50u,
               "link: loop wait ticks")) return 1;
     loop_unstage_bld();
+    return 0;
+}
+
+/* --- BLD loop runtime integration (HARNESS F1): mutable BldState staging,
+ * the 1543:0CDE number callback, nested synchronous F9/F6 callbacks inside
+ * F5 dispatch, and a real WEAPON.BLD interactive replay. --- */
+static u32 s_rt_num = 5u;
+
+static u32 bld_rt_number(void *ctx)
+{
+    (void)ctx;
+    return s_rt_num;
+}
+
+static int selftest_bld_loop_runtime(void)
+{
+    static u8 simg[BLD_BASE + 64u];
+    static u8 wstage[32768];
+    static const u8 RUNTIME_STREAM[] = {
+        0xFEu, 0x06u, 0xFDu,
+        0xF5u, 0x0Du,             /* case 0x0D: unit picker, menu 0x17 */
+        0xFCu, 'X', 0x00u,         /* text yield: inspect staged state */
+        0xF5u, 0x07u,             /* case 0x07: stock buy, menu 7 + number */
+        0xF5u, 0x20u,             /* case 0x20: armour repair, Yes/No */
+        0xF5u, 0x19u,             /* case 0x19: training_complete = 1 */
+        0xF2u,                    /* wait delay: 50 retraces through link */
+        0xFFu
+    };
+    static const u8 FRAME_STREAM[] = { 0xF5u, 0x2Du, 0xFFu };
+    static const u8 KEYBUF_STREAM[] = { 0xFBu, 0xFFu };
+    static const int RUNTIME_KEYS[] = {
+        KEY_DOWN, KEY_DOWN, KEY_ENTER,  /* menu 0x17 -> row 2 (slot 5) */
+        KEY_DOWN, KEY_ENTER,           /* menu 7 -> row 1 */
+        'n'                            /* Yes/No -> No */
+    };
+    BldState *mut;
+    const BldState *ps;
+    int guard;
+
+    /* --- loop_bld_state_mut + loop_bld_set_number_cb staging --- */
+    loop_unstage_bld();
+    if (check(loop_bld_state_mut() == NULL, "runtime: mut unstaged")) return 1;
+    if (check(loop_bld_set_number_cb(bld_rt_number, NULL) == 0,
+              "runtime: number cb unstaged")) return 1;
+    memset(simg, 0, sizeof simg);
+    memcpy(simg + BLD_BASE, RUNTIME_STREAM, sizeof RUNTIME_STREAM);
+    if (check(loop_stage_bld(simg, BLD_BASE + sizeof RUNTIME_STREAM,
+                             100000) == 1,
+              "runtime: synthetic stage")) return 1;
+    mut = loop_bld_state_mut();
+    if (check(mut != NULL && loop_bld_state() == (const BldState *)mut &&
+              mut->number_cb == NULL,
+              "runtime: mut staged, fresh number cb")) return 1;
+    if (check(loop_bld_set_number_cb(bld_rt_number, NULL) == 1 &&
+              loop_bld_state()->number_cb == bld_rt_number &&
+              loop_bld_state()->number_ctx == NULL,
+              "runtime: number cb staged")) return 1;
+    loop_bld_set_interactive(1);
+    loop_bld_set_interactive(0);
+    if (check(loop_bld_state()->number_cb == bld_rt_number,
+              "runtime: interactive toggle keeps number cb")) return 1;
+
+    /* --- Nested synchronous callbacks inside F5 dispatch --- */
+    loop_bld_set_interactive(1);
+    if (check(loop_bld_set_dispatcher(bld_dispatch_state, NULL) == 1 &&
+              loop_bld_link_game_rng(1) == 1,
+              "runtime: dispatcher + game rng")) return 1;
+    g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+    mut = loop_bld_state_mut();
+    mut->credits = 100u;
+    mut->text_y = 3u;
+    bld_units_clear(mut);
+    mut->units[0 * BLD_UNIT_STRIDE] = 0u;
+    mut->units[0 * BLD_UNIT_STRIDE + 0x0Du] = 1u;  /* armour type */
+    mut->units[2 * BLD_UNIT_STRIDE] = 2u;
+    mut->units[5 * BLD_UNIT_STRIDE] = 5u;
+    mut->units[5 * BLD_UNIT_STRIDE + 0x0Du] = 1u;
+    mut->units[5 * BLD_UNIT_STRIDE + 0x0Eu] = 0u;
+    if (check(loop_bld_input_keys(RUNTIME_KEYS,
+                sizeof RUNTIME_KEYS / sizeof RUNTIME_KEYS[0]) == 6u,
+              "runtime: key staging")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 50 &&
+           !(loop_bld_status() == BLD_YIELD_TEXT &&
+             loop_bld_state()->yield_op == 0xFCu))
+        phase_bld();
+    if (check(guard < 50 && loop_bld_status() == BLD_YIELD_TEXT &&
+              loop_bld_state()->yield_op == 0xFCu &&
+              loop_bld_state()->state[0x0Eu] == 5u &&
+              loop_bld_current_selection() == 2 &&
+              loop_bld_last_menu_returned() == 2,
+              "runtime: nested menu 0x17 selects slot 5")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 200)
+        phase_bld();
+    ps = loop_bld_state();
+    if (check(!loop_bld_active() && loop_bld_status() == BLD_HALT_FF &&
+              ps != NULL && ps->state[0x0Eu] == 2u &&
+              ps->state[0x68u + 4u] == 5u && ps->state[0x68u + 5u] == 0u &&
+              ps->credits == 95u &&
+              ps->units[5 * BLD_UNIT_STRIDE + 0x0Eu] == 0u &&
+              ps->units[5 * BLD_UNIT_STRIDE + 0x0Du] == 1u &&
+              ps->training_complete == 1u &&
+              loop_bld_post_ff_dispatches() == 1u &&
+              loop_bld_wait_ticks() == 50u,
+              "runtime: nested terminal state/post-FF")) return 1;
+    if (check(loop_bld_last_menu_id() == 7 &&
+              loop_bld_current_selection() == 1 &&
+              loop_bld_last_menu_returned() == 1 &&
+              loop_bld_menu_state() != NULL &&
+              loop_bld_menu_state()->returned == 1u &&
+              loop_bld_last_yesno_answer() == 0 &&
+              loop_bld_yesno_state() != NULL &&
+              loop_bld_yesno_state()->returned == 0,
+              "runtime: nested menu/yesno audit")) return 1;
+    if (check(loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_MENU_OPEN) == 2u &&
+              loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_MENU_KEY) == 5u &&
+              loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_MENU_MOVE) == 3u &&
+              loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_MENU_CONFIRM) == 2u &&
+              loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_YESNO_OPEN) == 1u &&
+              loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_YESNO_KEY) == 1u &&
+              loop_bld_input_event_count(LOOP_BLD_INPUT_EVENT_YESNO_CONFIRM) == 1u,
+              "runtime: nested input events")) return 1;
+    if (check(loop_bld_event_count(BLD_EV_DISPATCH) == 4u &&
+              loop_bld_event_count(BLD_EV_HALT) == 1u &&
+              loop_bld_event_count(BLD_EV_UI) == 1u,
+              "runtime: nested dispatch/halt/UI counts")) return 1;
+    if (check(loop_bld_event_count(BLD_EV_PRINT) == 26u &&
+              loop_bld_event_count(BLD_EV_WINDOW_FG) == 3u &&
+              loop_bld_event_count(BLD_EV_WAIT) == 1u &&
+              loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+              loop_bld_event_count(BLD_EV_TEXT) == 1u &&
+              loop_bld_event_count(BLD_EV_CLEAR) == 2u &&
+              loop_bld_event_count(BLD_EV_FRAME) == 0u,
+              "runtime: nested render event counts")) return 1;
+
+    /* --- Negative control: empty key queue returns defaults, no hang --- */
+    loop_unstage_bld();
+    if (check(loop_stage_bld(simg, BLD_BASE + sizeof RUNTIME_STREAM,
+                             100000) == 1,
+              "runtime: default stage")) return 1;
+    loop_bld_set_interactive(1);
+    loop_bld_set_dispatcher(bld_dispatch_state, NULL);
+    if (check(loop_bld_set_number_cb(bld_rt_number, NULL) == 1,
+              "runtime: default number cb")) return 1;
+    mut = loop_bld_state_mut();
+    mut->credits = 100u;
+    mut->text_y = 3u;
+    bld_units_clear(mut);
+    mut->units[0 * BLD_UNIT_STRIDE] = 0u;
+    mut->units[0 * BLD_UNIT_STRIDE + 0x0Du] = 1u;
+    mut->units[2 * BLD_UNIT_STRIDE] = 2u;
+    mut->units[5 * BLD_UNIT_STRIDE] = 5u;
+    mut->units[5 * BLD_UNIT_STRIDE + 0x0Du] = 1u;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 50 &&
+           !(loop_bld_status() == BLD_YIELD_TEXT &&
+             loop_bld_state()->yield_op == 0xFCu))
+        phase_bld();
+    if (check(guard < 50 && loop_bld_input_pending() == 0u &&
+              loop_bld_state()->state[0x0Eu] == 0u &&
+              loop_bld_state()->credits == 100u &&
+              loop_bld_menu_state() != NULL &&
+              loop_bld_menu_state()->have_returned == 0,
+              "runtime: empty queue defaults")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 200)
+        phase_bld();
+    ps = loop_bld_state();
+    if (check(!loop_bld_active() && loop_bld_status() == BLD_HALT_FF &&
+              ps != NULL && ps->credits == 70u &&
+              ps->units[0 * BLD_UNIT_STRIDE + 0x0Eu] == 25u &&
+              loop_bld_last_yesno_answer() == 1 &&
+              loop_bld_last_menu_returned() == -1,
+              "runtime: empty queue yesno default Yes")) return 1;
+
+    /* --- w4FBC mirror: case 0x2D writes 0 then 1; loop copies back --- */
+    memset(simg, 0, sizeof simg);
+    memcpy(simg + BLD_BASE, FRAME_STREAM, sizeof FRAME_STREAM);
+    g.w4FBC = 0u;
+    loop_unstage_bld();
+    if (check(loop_stage_bld(simg, BLD_BASE + sizeof FRAME_STREAM,
+                             100000) == 1,
+              "runtime: w4FBC stage")) return 1;
+    loop_bld_set_dispatcher(bld_dispatch_state, NULL);
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() &&
+              loop_bld_state()->w4fbc == 1u && g.w4FBC == 1u,
+              "runtime: w4FBC mirrored back")) return 1;
+    g.w4FBC = 0u;
+
+    /* --- Scripted FB: link owns the buffer key, bridge must not pause --- */
+    {
+        static u8 kimg[BLD_BASE + 8u];
+        BldLink klk;
+        BldKeySrc kks;
+        memset(kimg, 0, sizeof kimg);
+        memcpy(kimg + BLD_BASE, KEYBUF_STREAM, sizeof KEYBUF_STREAM);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(kimg, BLD_BASE + sizeof KEYBUF_STREAM,
+                                 100000) == 1,
+                  "runtime: scripted FB stage")) return 1;
+        loop_bld_set_interactive(1);
+        memset(&klk, 0, sizeof klk);
+        memset(&kks, 0, sizeof kks);
+        kks.keys[0] = 0x42; kks.nkeys = 1; kks.ready_mode = 2; kks.fill = -1;
+        klk.key_buffer_read = bld_key_read_cb;
+        klk.key_ctx = &kks;
+        klk.scripted = 1;
+        if (check(loop_bld_set_link(&klk) == 1,
+                  "runtime: scripted FB link")) return 1;
+        phase_bld();
+        if (check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_NONE &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO) == 0u &&
+                  loop_bld_input_event_count(
+                      LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED) == 0u &&
+                  klk.buffer_keys_read == 1u && klk.frames_waited == 1u,
+                  "runtime: scripted FB owned by link")) return 1;
+    }
+
+    /* --- Real WEAPON.BLD interactive replay (Enter at both F9 menus) --- */
+    {
+        size_t n = bld_load("WEAPON");
+        size_t wlen;
+        unsigned fe, fc, fd, fa, pr, wf, wt, ui_n;
+        if (n == 0) {
+            selftest_skip("BLD loop runtime WEAPON replay",
+                          "original/bld/WEAPON.BLD");
+            loop_unstage_bld();
+            return 0;
+        }
+        memset(wstage, 0, sizeof wstage);
+        wlen = bld_load_raw(wstage, sizeof wstage, bld_filebuf, n);
+        if (check(wlen != 0, "runtime: WEAPON loader")) return 1;
+        g.w014A = 1;
+        g.w4FBC = 0;
+        loop_unstage_bld();
+        if (check(loop_stage_bld(wstage, wlen, 100000) == 1,
+                  "runtime: WEAPON stage")) return 1;
+        loop_bld_set_interactive(1);
+        loop_bld_set_dispatcher(bld_dispatch_state, NULL);
+        g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+        if (check(loop_bld_link_game_rng(1) == 1,
+                  "runtime: WEAPON link")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 1000) {
+            LoopBldPauseKind pk = loop_bld_pause_kind();
+            if (pk == LOOP_BLD_PAUSE_MENU)
+                loop_bld_input_push(KEY_ENTER);
+            else if (pk == LOOP_BLD_PAUSE_YESNO)
+                loop_bld_input_push('Y');
+            phase_bld();
+        }
+        ps = loop_bld_state();
+        fe = loop_bld_event_count(BLD_EV_WINDOW);
+        fc = loop_bld_event_count(BLD_EV_TEXT);
+        fd = loop_bld_event_count(BLD_EV_CLEAR);
+        fa = loop_bld_event_count(BLD_EV_FRAME);
+        pr = loop_bld_event_count(BLD_EV_PRINT);
+        wf = loop_bld_event_count(BLD_EV_WINDOW_FG);
+        wt = loop_bld_event_count(BLD_EV_WAIT);
+        ui_n = loop_bld_event_count(BLD_EV_UI);
+        if (check(guard < 1000 && !loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL,
+                  "runtime: WEAPON terminal")) return 1;
+        /* Observed pins (both F9 menus confirmed with Enter at selection 0):
+         * FE=1 FD=2 FC=4 FA=1, PRINT=2/WINDOW_FG=1 from F5 case 0x0A,
+         * DISPATCH=1 (only F5 0x0A), HALT=1, UI=0. The 0x0F menu target
+         * 0x16D5 is the EXIT opcode, so the F2/FB at 0x16D3/0x16D4 are NOT
+         * executed on this path: WAIT=0 and no retraces. */
+        if (check(fe == 1u && fc == 4u && fd == 2u && fa == 1u,
+                  "runtime: WEAPON event pins")) return 1;
+        if (check(pr == 2u && wf == 1u && wt == 0u && ui_n == 0u &&
+                  loop_bld_event_count(BLD_EV_DISPATCH) == 1u &&
+                  loop_bld_event_count(BLD_EV_HALT) == 1u,
+                  "runtime: WEAPON event counts")) return 1;
+        if (check(bld_trace_has(ps, "OP 00E0 F9 menu=1E idx=0 ->00E8") &&
+                  bld_trace_has(ps, "OP 026B F9 menu=0F idx=0 ->16D5") &&
+                  loop_bld_last_menu_id() == 0x0F &&
+                  loop_bld_current_selection() == 0 &&
+                  loop_bld_last_menu_returned() == 0 &&
+                  ps->state[0x0Eu] == 0u &&
+                  loop_bld_post_ff_dispatches() == 1u &&
+                  loop_bld_wait_ticks() == 0u,
+                  "runtime: WEAPON interactive walk")) return 1;
+
+        /* Legacy default walk keeps the original WEAPON pin. */
+        loop_unstage_bld();
+        if (check(loop_stage_bld(wstage, wlen, 100000) == 1,
+                  "runtime: WEAPON restage")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        ps = loop_bld_state();
+        if (check(!loop_bld_active() && loop_bld_status() == BLD_HALT_FF &&
+                  ps != NULL &&
+                  bld_fnv((const u8 *)ps->text, ps->text_len) == 0x18ff79adu &&
+                  bld_fnv((const u8 *)ps->trace, ps->trace_len) == 0xf860e723u,
+                  "runtime: WEAPON legacy pin")) return 1;
+    }
+    loop_unstage_bld();
+    loop_bld_input_clear();
+    loop_bld_set_interactive(0);
     return 0;
 }
 
