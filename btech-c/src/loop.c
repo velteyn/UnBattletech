@@ -244,7 +244,6 @@ static int s_bld_last_frame_id = -1;
 static int s_bld_last_ui_id = -1;
 static int s_bld_last_ui_arg = -1;
 static unsigned s_bld_ev_counts[BLD_EV_KIND_COUNT];
-static char s_bld_textbuf[LOOP_BLD_CAP + 1u];
 
 /* Interactive BLD input bridge state (HARNESS wiring of verified 1E56:0B5E,
  * 0800:1A13, 1F3D:0259 wait behavior; see loop.h). */
@@ -317,6 +316,26 @@ static void bld_bridge_input_reset(void)
     s_bld_yesno_answer = -1;
 }
 
+/* The original menu records are live memory shared between the BLD
+ * interpreter and 1E56:0B5E: menu 0x17's row count is [56B6]:0206, staged
+ * here as BldState.menu17_rows, while the render bridge keeps the static EXE
+ * table copy in TextWindowTable. Make the runtime count visible to the menu
+ * engine before it reads the record. */
+static void bld_menu_cells_in(u16 menu_id)
+{
+    if (menu_id == 0x17u)
+        (void)text_menu_set_rows(&s_bld_table, 0x17u,
+                                 s_bld_state.menu17_rows);
+}
+
+/* 0B5E stores the confirmed row at record +8; BldState.menu_sel is the
+ * staged mirror of that shared word (cases 0x09/0x0B/0x0D read it). */
+static void bld_menu_cells_out(u16 menu_id, u16 sel)
+{
+    if ((unsigned)menu_id < (unsigned)BLD_MENU_SEL_N)
+        s_bld_state.menu_sel[menu_id] = sel;
+}
+
 /* Synchronous HARNESS model of the original blocking 1E56:0B5E menu for
  * nested F5 dispatch callbacks (bld_loop_menu_cb when no top-level pause
  * answer is staged). Drives the same verified begin/step engine as the pause
@@ -328,6 +347,7 @@ static int bld_loop_menu_sync(u8 menu_id)
     int key;
     s_bld_last_menu_id = (int)menu_id;
     s_bld_menu_returned = -1;
+    bld_menu_cells_in(menu_id);
     if (text_menu_begin(&s_bld_table, &s_bld_window, menu_id,
                         &s_bld_menu) != 1) {
         s_bld_menu_selection = 0;
@@ -354,6 +374,7 @@ static int bld_loop_menu_sync(u8 menu_id)
         s_bld_menu_selection = (int)s_bld_menu.selection;
         if (r == 1) {
             s_bld_menu_returned = (int)s_bld_menu.returned;
+            bld_menu_cells_out(menu_id, s_bld_menu.returned);
             return (int)s_bld_menu.returned;
         }
     }
@@ -446,7 +467,6 @@ static void bld_bridge_reset(void)
     s_bld_last_frame_id = -1;
     s_bld_last_ui_id = -1;
     s_bld_last_ui_arg = -1;
-    s_bld_textbuf[0] = '\0';
     for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
         s_bld_ev_counts[i] = 0;
     s_bld_post_ff_count = 0;
@@ -478,16 +498,16 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
     case BLD_EV_TEXT:
     case BLD_EV_PRINT:
         /* FC inline text / F5 dispatch slice B 03F5 calls: render the exact
-         * bytes via 1E56:03F5. Bounded copy plus NUL guarantees
-         * termination; static PRINT bytes may carry 0x06/0x02 controls.
-         * PRINT with str == NULL is the documented OPEN pilot-table read
-         * (nothing is invented). */
-        if (ev->str && ev->str_len <= (size_t)LOOP_BLD_CAP) {
-            if (ev->str_len > 0)
-                memcpy(s_bld_textbuf, ev->str, ev->str_len);
-            s_bld_textbuf[ev->str_len] = '\0';
-            (void)text_03f5(&s_bld_window, (const u8 *)s_bld_textbuf);
-        }
+         * bytes via 1E56:03F5. The length-bounded variant is the faithful
+         * one: str_len is the exact byte count the original passes, so a
+         * control byte's 0x00 operand inside the string is consumed as an
+         * operand instead of being mistaken for the terminator (the same
+         * reason 0800:1A13's prompt uses 03F5_len). A NUL inside the range
+         * still stops rendering, exactly like the original's terminator
+         * test. PRINT with str == NULL is the documented OPEN pilot-table
+         * read (nothing is invented). */
+        if (ev->str && ev->str_len > 0)
+            (void)text_03f5_len(&s_bld_window, ev->str, ev->str_len);
         break;
     case BLD_EV_WINDOW_FG:
         /* F5 case 0x0A writes the window attribute word [2A0F:37FE]. */
@@ -554,6 +574,14 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
     s_bld_link = NULL;   /* fresh session: no link (pins stay default) */
     bld_state_reset(&s_bld_state);
     bld_bridge_reset();
+    /* Menu 0x17's row count is live memory shared with 1E56:0B5E; a fresh
+     * session starts from the static record value (BLD cases 0x0D/0x22
+     * overwrite it when they run). */
+    {
+        TextMenuRecord rec;
+        if (text_menu_read(&s_bld_table, 0x17u, &rec))
+            s_bld_state.menu17_rows = rec.rows;
+    }
     s_bld_state.event_sink = bld_event_bridge;
     s_bld_state.event_ctx = NULL;
     bld_bridge_set_callbacks();
@@ -622,6 +650,14 @@ unsigned loop_bld_event_count(BldEventKind kind)
     if ((unsigned)kind >= (unsigned)BLD_EV_KIND_COUNT)
         return 0;
     return s_bld_ev_counts[(unsigned)kind];
+}
+
+int loop_bld_feed_event(const BldEvent *ev)
+{
+    if (!s_bld_active || !ev)
+        return 0;
+    bld_event_bridge(NULL, ev);
+    return 1;
 }
 
 int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx)
@@ -828,6 +864,7 @@ static int bld_bridge_enter_pause(void)
         s_bld_last_menu_id = (int)id;
         s_bld_menu_selection = 0;
         s_bld_menu_returned = -1;
+        bld_menu_cells_in(id);
         if (text_menu_begin(&s_bld_table, &s_bld_window, id,
                             &s_bld_menu) == 1) {
             s_bld_pause = LOOP_BLD_PAUSE_MENU;
@@ -900,6 +937,7 @@ static int bld_bridge_process_pause(void)
                 s_bld_menu_returned = (int)s_bld_menu.returned;
                 s_bld_cb.menu_answer = (int)s_bld_menu.returned;
                 s_bld_cb.menu_ready = 1;
+                bld_menu_cells_out(s_bld_menu.menu_id, s_bld_menu.returned);
                 s_bld_pause = LOOP_BLD_PAUSE_NONE;
                 break;
             }

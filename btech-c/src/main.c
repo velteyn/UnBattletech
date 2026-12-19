@@ -283,7 +283,7 @@ static int selftest(void)
     if (selftest_bld_link() != 0) return 1;
     printf("selftest: OK (phaseB: BLD shared-RNG link + F2/FB wait/key semantics green)\n");
     if (selftest_bld_loop_runtime() != 0) return 1;
-    printf("selftest: OK (phaseB: BLD loop runtime F1 mutable staging + nested callbacks + WEAPON replay green)\n");
+    printf("selftest: OK (phaseB: BLD loop runtime F2 bounded PRINT + menu17 rows + real replay coverage green)\n");
     if (selftest_text_frame() != 0) return 1;
     printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
@@ -6965,6 +6965,80 @@ static u32 bld_rt_number(void *ctx)
     return s_rt_num;
 }
 
+/* Load a shipped BLD into the decrypted stage buffer. Returns 1 on success
+ * (0 when the file is absent or the loader rejects it). */
+static int bld_rt_load(const char *name, u8 *stage, size_t cap, size_t *len)
+{
+    size_t n = bld_load(name);
+    if (n == 0)
+        return 0;
+    *len = bld_load_raw(stage, cap, bld_filebuf, n);
+    return *len != 0;
+}
+
+typedef struct {
+    const int *keys;
+    size_t n;
+    size_t pos;
+} BldRtKeys;
+
+/* Drive the staged session to a terminal (or max_phases), pushing one key per
+ * menu / Yes-No pause; FB wait-key yields are auto-acknowledged, exactly like
+ * the WEAPON replay above. Returns 1 when the session reached a terminal. */
+static int bld_rt_walk(BldRtKeys *ks, int max_phases)
+{
+    int guard = 0;
+    while (loop_bld_active() && guard++ < max_phases) {
+        LoopBldPauseKind pk = loop_bld_pause_kind();
+        if ((pk == LOOP_BLD_PAUSE_MENU || pk == LOOP_BLD_PAUSE_YESNO) &&
+            ks->pos < ks->n)
+            loop_bld_input_push(ks->keys[ks->pos++]);
+        phase_bld();
+    }
+    return !loop_bld_active();
+}
+
+/* Fresh interactive session with the slice-A dispatcher, the game-RNG link
+ * and a fixed seed; text_y/units match the other runtime tests. */
+static int bld_rt_stage(const u8 *stage, size_t len)
+{
+    g.w014A = 1;
+    g.w4FBA = 2;
+    g.w4FBC = 0;
+    g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+    loop_unstage_bld();
+    if (!loop_stage_bld(stage, len, 100000))
+        return 0;
+    loop_bld_set_interactive(1);
+    loop_bld_set_dispatcher(bld_dispatch_state, NULL);
+    if (!loop_bld_link_game_rng(1))
+        return 0;
+    loop_bld_state_mut()->text_y = 3u;
+    bld_units_clear(loop_bld_state_mut());
+    return 1;
+}
+
+/* Compare the bridge's 13 event counters against a pinned tuple; prints the
+ * observed tuple on mismatch. */
+static int bld_rt_event_mismatch(const unsigned *want)
+{
+    unsigned got[BLD_EV_KIND_COUNT];
+    unsigned i;
+    int bad = 0;
+    for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++) {
+        got[i] = loop_bld_event_count((BldEventKind)i);
+        if (got[i] != want[i])
+            bad = 1;
+    }
+    if (bad) {
+        fprintf(stderr, "runtime events:");
+        for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
+            fprintf(stderr, " %u", got[i]);
+        fprintf(stderr, "\n");
+    }
+    return bad;
+}
+
 static int selftest_bld_loop_runtime(void)
 {
     static u8 simg[BLD_BASE + 64u];
@@ -7172,6 +7246,298 @@ static int selftest_bld_loop_runtime(void)
                       LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED) == 0u &&
                   klk.buffer_keys_read == 1u && klk.frames_waited == 1u,
                   "runtime: scripted FB owned by link")) return 1;
+    }
+
+    /* --- Length-bounded PRINT bridge: the exact event length is honored,
+     * so a 0x00 control OPERAND inside the range is consumed (the old
+     * NUL-terminated copy stopped before it). --- */
+    {
+        BldEvent ev;
+        memset(simg, 0, sizeof simg);
+        simg[BLD_BASE] = 0xFFu;
+        loop_unstage_bld();
+        if (check(loop_stage_bld(simg, BLD_BASE + 1u, 100000) == 1,
+                  "runtime: bounded stage")) return 1;
+        memset(&ev, 0, sizeof ev);
+        ev.kind = BLD_EV_WINDOW;
+        ev.arg0 = 0u;
+        if (check(loop_bld_feed_event(&ev) == 1 &&
+                  loop_bld_window() != NULL &&
+                  loop_bld_window()->width == 40u,
+                  "runtime: bounded window")) return 1;
+        /* A NUL inside the exact range still terminates rendering. */
+        ev.kind = BLD_EV_PRINT;
+        ev.str = (const u8 *)"A\0B";
+        ev.str_len = 3u;
+        if (check(loop_bld_feed_event(&ev) == 1 &&
+                  loop_bld_window()->cur_x == 1u &&
+                  loop_bld_window()->cur_y == 0u,
+                  "runtime: bounded NUL stops")) return 1;
+        /* 0x06 with a 0x00 fg operand inside the length. */
+        ev.kind = BLD_EV_CURSOR;
+        ev.arg0 = 0u; ev.arg1 = 0u;
+        (void)loop_bld_feed_event(&ev);
+        ev.kind = BLD_EV_WINDOW_FG;
+        ev.arg0 = 15u;
+        (void)loop_bld_feed_event(&ev);
+        ev.kind = BLD_EV_PRINT;
+        ev.str = (const u8 *)"\x06\x00" "A\rB";
+        ev.str_len = 5u;
+        if (check(loop_bld_feed_event(&ev) == 1 &&
+                  loop_bld_window()->fg == 0u &&
+                  loop_bld_window()->cur_x == 1u &&
+                  loop_bld_window()->cur_y == 1u,
+                  "runtime: bounded 0x00 operand")) return 1;
+        /* Truncated trailing control stops safely; a complete one consumes
+         * its operand. */
+        ev.kind = BLD_EV_CURSOR;
+        ev.arg0 = 0u; ev.arg1 = 0u;
+        (void)loop_bld_feed_event(&ev);
+        ev.kind = BLD_EV_PRINT;
+        ev.str = (const u8 *)"\x09";
+        ev.str_len = 1u;
+        (void)loop_bld_feed_event(&ev);
+        if (check(loop_bld_window()->cur_x == 0u,
+                  "runtime: bounded truncated control")) return 1;
+        ev.str = (const u8 *)"\x09\x05";
+        ev.str_len = 2u;
+        (void)loop_bld_feed_event(&ev);
+        if (check(loop_bld_window()->cur_x == 5u,
+                  "runtime: bounded control operand")) return 1;
+        if (check(loop_bld_event_count(BLD_EV_PRINT) == 4u &&
+                  loop_bld_event_count(BLD_EV_WINDOW) == 1u &&
+                  loop_bld_event_count(BLD_EV_CURSOR) == 2u &&
+                  loop_bld_event_count(BLD_EV_WINDOW_FG) == 1u,
+                  "runtime: bounded event counts")) return 1;
+    }
+
+    /* --- Menu 0x17 row sync: the staged runtime row count ([56B6]:0206)
+     * drives wrap, and a confirm writes the shared selection word back. --- */
+    {
+        static const u8 M17_STREAM[] = { 0xF9u, 0x17u, 0xFFu };
+        static const int DOWNS5[] = { KEY_DOWN, KEY_DOWN, KEY_DOWN,
+                                      KEY_DOWN, KEY_DOWN };
+        memset(simg, 0, sizeof simg);
+        memcpy(simg + BLD_BASE, M17_STREAM, sizeof M17_STREAM);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(simg, BLD_BASE + sizeof M17_STREAM,
+                                 100000) == 1,
+                  "runtime: menu17 stage")) return 1;
+        loop_bld_set_interactive(1);
+        if (check(loop_bld_state()->menu17_rows == 7u,
+                  "runtime: menu17 static default")) return 1;
+        loop_bld_state_mut()->menu17_rows = 3u;
+        loop_bld_input_keys(DOWNS5, 5);
+        phase_bld();   /* run to the F9 yield, enter the pause */
+        phase_bld();   /* consume the five Down keys */
+        if (check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                  loop_bld_current_selection() == 2 &&
+                  loop_bld_menu_state() != NULL &&
+                  loop_bld_menu_state()->move_count == 5u &&
+                  loop_bld_menu_state()->rec.rows == 3u,
+                  "runtime: menu17 staged rows wrap")) return 1;
+        loop_bld_input_push(KEY_ENTER);
+        phase_bld();
+        if (check(!loop_bld_active() &&
+                  loop_bld_last_menu_returned() == 2 &&
+                  loop_bld_state()->menu_sel[0x17] == 2u,
+                  "runtime: menu17 confirm writes shared selection"))
+            return 1;
+        /* Without a staged count the static 7-row record wraps as before. */
+        loop_unstage_bld();
+        if (check(loop_stage_bld(simg, BLD_BASE + sizeof M17_STREAM,
+                                 100000) == 1,
+                  "runtime: menu17 restage")) return 1;
+        loop_bld_set_interactive(1);
+        loop_bld_input_keys(DOWNS5, 5);
+        phase_bld();
+        phase_bld();
+        if (check(loop_bld_current_selection() == 5 &&
+                  loop_bld_menu_state() != NULL &&
+                  loop_bld_menu_state()->rec.rows == 7u,
+                  "runtime: menu17 static rows wrap")) return 1;
+        loop_bld_input_push(KEY_ENTER);
+        phase_bld();
+        if (check(!loop_bld_active(), "runtime: menu17 static terminal"))
+            return 1;
+    }
+
+    /* --- Real THEATER.BLD replay: F6 Yes/No answered No (the 'N' branch
+     * leaves immediately; Yes enters the paid show). --- */
+    {
+        static const int THEATER_KEYS[] = { 'n' };
+        BldRtKeys ks;
+        size_t wlen = 0;
+        if (!bld_rt_load("THEATER", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("BLD loop runtime THEATER replay",
+                          "original/bld/THEATER.BLD");
+        } else {
+            if (check(bld_rt_stage(wstage, wlen), "runtime: THEATER stage"))
+                return 1;
+            loop_bld_state_mut()->credits = 100u;
+            ks.keys = THEATER_KEYS; ks.n = 1u; ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 200) &&
+                      ks.pos == ks.n &&
+                      loop_bld_status() == BLD_HALT_FF &&
+                      loop_bld_last_yesno_answer() == 0, "runtime: THEATER walk"))
+                return 1;
+            ps = loop_bld_state();
+            if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                          0xfa67682eu &&
+                      bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                          0x1b5fc80bu,
+                      "runtime: THEATER No text/trace pin")) return 1;
+            {
+                static const unsigned WANT[BLD_EV_KIND_COUNT] =
+                    { 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0 };
+                if (check(!bld_rt_event_mismatch(WANT),
+                          "runtime: THEATER event counts")) return 1;
+            }
+        }
+    }
+
+    /* --- Real ENDMECH.BLD replay: F5 case 0x2D writes w4FBC 0 -> 1 and the
+     * loop mirrors it back to GameState. --- */
+    {
+        BldRtKeys ks;
+        size_t wlen = 0;
+        if (!bld_rt_load("ENDMECH", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("BLD loop runtime ENDMECH replay",
+                          "original/bld/ENDMECH.BLD");
+        } else {
+            if (check(bld_rt_stage(wstage, wlen), "runtime: ENDMECH stage"))
+                return 1;
+            loop_bld_state_mut()->credits = 100u;
+            ks.keys = NULL; ks.n = 0u; ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 300),
+                      "runtime: ENDMECH walk")) return 1;
+            ps = loop_bld_state();
+            if (check(loop_bld_status() == BLD_HALT_FF &&
+                      g.w4FBC == 1u && ps->w4fbc == 1u &&
+                      bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                          0x4ddd81bdu &&
+                      bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                          0xfec9cf7cu,
+                      "runtime: ENDMECH w4FBC/text/trace pin")) return 1;
+            {
+                static const unsigned WANT[BLD_EV_KIND_COUNT] =
+                    { 5, 2, 3, 2, 0, 10, 1, 1, 0, 0, 0, 0, 1 };
+                if (check(!bld_rt_event_mismatch(WANT),
+                          "runtime: ENDMECH event counts")) return 1;
+            }
+        }
+    }
+
+    /* --- Real ARMOR.BLD replay: browse, pick the flak vest, buy it (F6
+     * Yes), then leave. The confirmed menu row reaches case 0x09 through the
+     * shared selection word: credits 100 -> 50, D317 = 1. --- */
+    {
+        static const int ARMOR_KEYS[] = { KEY_ENTER, KEY_DOWN, KEY_ENTER,
+                                          'y', KEY_ENTER, KEY_UP,
+                                          KEY_ENTER };
+        BldRtKeys ks;
+        size_t wlen = 0;
+        if (!bld_rt_load("ARMOR", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("BLD loop runtime ARMOR replay",
+                          "original/bld/ARMOR.BLD");
+        } else {
+            if (check(bld_rt_stage(wstage, wlen), "runtime: ARMOR stage"))
+                return 1;
+            loop_bld_state_mut()->credits = 100u;
+            ks.keys = ARMOR_KEYS; ks.n = 7u; ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 400),
+                      "runtime: ARMOR walk")) return 1;
+            ps = loop_bld_state();
+            if (check(loop_bld_status() == BLD_HALT_FF &&
+                      ks.pos == ks.n &&
+                      ps->credits == 50u && ps->state[0x0Bu] == 1u &&
+                      loop_bld_last_yesno_answer() == 1 &&
+                      bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                          0xc8e233e9u &&
+                      bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                          0x73e68ea3u,
+                      "runtime: ARMOR purchase text/trace pin")) return 1;
+            {
+                static const unsigned WANT[BLD_EV_KIND_COUNT] =
+                    { 11, 2, 6, 2, 2, 2, 3, 1, 0, 4, 2, 0, 2 };
+                if (check(!bld_rt_event_mismatch(WANT),
+                          "runtime: ARMOR event counts")) return 1;
+            }
+        }
+    }
+
+    /* --- Real COMSTAR.BLD replay: inspect accounts, buy one stock through
+     * case 0x07 (nested menu 0x07 + number callback 5), then leave.
+     * credits 1000 -> 995, holdings[0] = 5. --- */
+    {
+        static const int COMSTAR_KEYS[] = { KEY_ENTER, KEY_ENTER, KEY_ENTER,
+                                            KEY_DOWN, KEY_DOWN, KEY_ENTER };
+        BldRtKeys ks;
+        size_t wlen = 0;
+        if (!bld_rt_load("COMSTAR", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("BLD loop runtime COMSTAR replay",
+                          "original/bld/COMSTAR.BLD");
+        } else {
+            if (check(bld_rt_stage(wstage, wlen), "runtime: COMSTAR stage"))
+                return 1;
+            loop_bld_set_number_cb(bld_rt_number, NULL);
+            loop_bld_state_mut()->credits = 1000u;
+            ks.keys = COMSTAR_KEYS; ks.n = 6u; ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 300),
+                      "runtime: COMSTAR walk")) return 1;
+            ps = loop_bld_state();
+            if (check(loop_bld_status() == BLD_HALT_FF &&
+                      ks.pos == ks.n &&
+                      ps->credits == 995u && ps->state[0x68] == 5u &&
+                      ps->state[0x69] == 0u &&
+                      loop_bld_last_menu_returned() == 2 &&
+                      bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                          0xf9085a7du &&
+                      bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                          0x79082925u,
+                      "runtime: COMSTAR walk text/trace pin")) return 1;
+            {
+                static const unsigned WANT[BLD_EV_KIND_COUNT] =
+                    { 7, 1, 6, 1, 2, 4, 3, 1, 0, 14, 3, 5, 1 };
+                if (check(!bld_rt_event_mismatch(WANT),
+                          "runtime: COMSTAR event counts")) return 1;
+            }
+        }
+    }
+
+    /* --- Real FROB.BLD replay: browse, holodisk players, buy the 7000
+     * C-bill holoviewer (F6 Yes): credits 10000 -> 3000, D30C[0x30] = 1. --- */
+    {
+        static const int FROB_KEYS[] = { KEY_ENTER, KEY_ENTER, 'y' };
+        BldRtKeys ks;
+        size_t wlen = 0;
+        if (!bld_rt_load("FROB", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("BLD loop runtime FROB replay",
+                          "original/bld/FROB.BLD");
+        } else {
+            if (check(bld_rt_stage(wstage, wlen), "runtime: FROB stage"))
+                return 1;
+            loop_bld_state_mut()->credits = 10000u;
+            ks.keys = FROB_KEYS; ks.n = 3u; ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 300),
+                      "runtime: FROB walk")) return 1;
+            ps = loop_bld_state();
+            if (check(loop_bld_status() == BLD_HALT_FF &&
+                      ks.pos == ks.n &&
+                      ps->credits == 3000u && ps->state[0x30] == 1u &&
+                      loop_bld_last_yesno_answer() == 1 &&
+                      bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                          0x80f72c3au &&
+                      bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                          0xae5e72c5u,
+                      "runtime: FROB purchase text/trace pin")) return 1;
+            {
+                static const unsigned WANT[BLD_EV_KIND_COUNT] =
+                    { 6, 1, 6, 1, 0, 6, 1, 1, 0, 0, 0, 0, 0 };
+                if (check(!bld_rt_event_mismatch(WANT),
+                          "runtime: FROB event counts")) return 1;
+            }
+        }
     }
 
     /* --- Real WEAPON.BLD interactive replay (Enter at both F9 menus) --- */

@@ -450,6 +450,13 @@ typedef struct {
 int text_menu_read(const TextWindowTable *t, u16 menu_id,
                    TextMenuRecord *out);
 
+/* Write a menu record's row count (record +6). The original menu records are
+ * live memory shared between the caller and 1E56:0B5E (menu 0x17's count is
+ * [56B6]:0206), so a caller that stages a row count must make it visible to
+ * the menu engine before text_menu_begin reads the record. Returns 1 on
+ * success, 0 for NULL t or a menu_id outside TEXT_MENU_RECORD_COUNT. */
+int text_menu_set_rows(TextWindowTable *t, u16 menu_id, u16 rows);
+
 /* XOR highlight bar at record selection `selection` for the current window
  * geometry (207F:2B87 adapter-2 equivalent; see note above). Clipped to the
  * 320x200 screen. */

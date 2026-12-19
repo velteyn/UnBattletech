@@ -41,8 +41,9 @@ void phase_render(void);
  * yield per frame). The interpreter's synchronous BldEventSink drives a
  * bridge state: FE selects the static EXE descriptor table window (with
  * 1E56:0281 save-back), FD clears it, F0 sets its live cursor, FC renders the
- * exact inline string via text_03f5, F5 dispatch slice B PRINT strings render
- * through the same 03F5 path while WINDOW_FG sets the window fg and DRAW_TEXT
+ * exact inline string via length-bounded text_03f5_len, F5 dispatch slice B
+ * PRINT strings render through the same length-bounded 03F5 path while
+ * WINDOW_FG sets the window fg and DRAW_TEXT
  * runs the direct 1F3D:00D5 draw, FA records the frame id and draws the
  * 1E56:0004 9-patch frame via text_frame_draw (static shape table + embedded
  * BTBORDER cell page; ids > 4 ignored), and F2/FB/E4 are counted as audit
@@ -64,7 +65,9 @@ void phase_bld(void);
 
 /* HARNESS staging for phase_bld (not ported behavior): copy a DECRYPTED BLD
  * image (caller decrypts once via bld_decrypt), reset a fresh BldState,
- * initialize the render bridge to the embedded descriptor defaults, and arm
+ * initialize the render bridge to the embedded descriptor defaults (seeding
+ * BldState.menu17_rows from the static menu 0x17 record, since the original
+ * row count is live memory shared with 1E56:0B5E), and arm
  * a resumable replay with the bridge event sink attached. step_cap is passed
  * to bld_run_yield/bld_resume. Returns 1 when staged; NULL or len==0 clears
  * the session (returns 0). len > 32768 is rejected (returns 0, prior session
@@ -100,6 +103,16 @@ int loop_bld_last_frame_id(void);
 int loop_bld_last_ui_id(void);
 int loop_bld_last_ui_arg(void);
 unsigned loop_bld_event_count(BldEventKind kind);
+
+/* HARNESS: deliver one synthetic BldEvent to the staged session's render
+ * bridge (event-level test hook, not ported behavior). Lets tests exercise
+ * bridge semantics that bytecode cannot reach, e.g. a PRINT string whose
+ * exact length includes a 0x00 operand byte of a 0x02/0x06/0x09/0x13 control
+ * (length-bounded 03F5 consumes the operand; a NUL-terminated call would
+ * stop). Only the bridge window and event counters change; the interpreter
+ * state (ip/state/trace) is untouched. Returns 1 when delivered, 0 when no
+ * session is staged or ev is NULL. */
+int loop_bld_feed_event(const BldEvent *ev);
 
 /* Install the F5 1CD3:0004(case) dispatcher on the staged session (staging
  * API, not ported behavior). cb NULL removes it (back to the legacy
