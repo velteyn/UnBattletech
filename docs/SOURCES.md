@@ -38,7 +38,10 @@ The only ground truth is the executable bytes and witnessed runtime artifacts:
   `battletech-the-crescent-hawks-inception-1988-infocom-ms-dos`, zip md5
   `d1b7d0a56276c5a3406cc25c8303d6c3`); its `exepack.exe -d` output is 260528 B, SHA-256
   `544484085eb73bd8a1554c45ab0490014c6c0727ecd6221feffc6884528853e4`. All fixture anchors
-  and tables are unaffected (none covers 0x104DE).
+  and tables are unaffected (none covers 0x104DE). A pristine local copy is retained outside
+  git at `/mnt/data/originals/BattleTech-1988-MS-DOS-IA/` (original zip, `extracted/` 79 files,
+  `unpacked/BTECH_clean_unpacked.exe`, `verify_disk_qa_report.txt`, `diff_vs_project.txt`,
+  `SHA256SUMS`, `README.md`).
 
 A changed byte anchor/table requires updating the fixture manifest and running the gate in the
 same turn as the docs/wiki/memory sync.

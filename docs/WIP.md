@@ -535,7 +535,10 @@ FIXTURE OK).
   Clean packed sha 615c7535…, clean unpacked sha 54448408…; project packed/working sha
   15a17126…/e2900776…. Fixture anchors/tables unaffected (none covers 0x104DE); manifest
   provenance note + SOURCES/context/fixtures README/AGENTS/README/secrets/combat-system/wiki/
-  memory updated. No open discrepancy remains.
+  memory updated. Pristine archive retained outside git at
+  `/mnt/data/originals/BattleTech-1988-MS-DOS-IA/` (zip 336203 B md5 d1b7d0a5… / sha256
+  06c96ffc…; extracted 79 files; clean unpacked BTECH sha 54448408…; verify report GOOD;
+  diff_vs_project.txt; SHA256SUMS; README.md). No open discrepancy remains.
 - **Secrets chapter + `$VERIFY.EXE` first run (2026-12-19):** new canonical
   [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) inventories in-game secrets/gags
   (Phoenix Hawk LAM, Star League cache + orphan `D30C[0x35]`, double agents, Tellhim/Frob/tetanus
