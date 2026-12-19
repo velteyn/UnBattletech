@@ -13,7 +13,9 @@
  * 0x24/0x26 pilot name) emitted as BLD_EV_PRINT/WINDOW_FG/DRAW_TEXT with the
  * verified 207F:3BB6/3BD2 formatters, and the state/UI-request slice C
  * (0x03/0x0F/0x15/0x17/0x1B/0x2A/0x2B/0x2E state writes plus 0x12/0x13/0x14/
- * 0x27/0x28/0x2C UI requests emitted as BLD_EV_UI); shop/room case bodies
+ * 0x27/0x28/0x2C UI requests emitted as BLD_EV_UI), plus the shop/training
+ * slice D1 (0x05 training buy, 0x06 stock display, 0x09 armour buy,
+ * 0x0B weapon buy, 0x0D unit-slot picker); remaining shop/room case bodies
  * are later slices. The opt-in BldLink supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
@@ -93,6 +95,16 @@
  * (D390-D30C = 0x84; record 7 ends at 0x16B), so it is modelled as
  * dedicated fields instead of extending state[]. */
 #define BLD_POS_RECS 8u
+
+/* Descriptor menu selection mirrors. [56B6] points at the static 16-byte
+ * descriptor table (EXE file 0x2B9B0, len 0x368) whose menu records start
+ * at 0x90: menu id m record = 0x90 + m*16 and 1E56:0B9B stores the confirmed
+ * selection in record word +8. 41 ids (0..40) cover 0x90..0x31F up to the
+ * shape area at 0x320. The F5 dispatcher reads id 0x0D (word 0x168) and
+ * 0x0E (0x178) in case 0x09, 0x10/0x11/0x12 (0x198/0x1A8/0x1B8) in case
+ * 0x0B, and 0x17 (record 0x200: +2 top row, +6 row count, +8 selection) in
+ * case 0x0D. */
+#define BLD_MENU_SEL_N 0x29u
 
 /* D30C state-block offsets read/written by the F5 dispatcher cases
  * (bD31A..bD32B; D31A - D30C = 0x0E etc.). D450/D451 are OUTSIDE the 256-byte
@@ -226,12 +238,15 @@ typedef struct BldLink {
  *   DRAW_TEXT F5 case 0x04: arg0 = column, arg1 = row, arg2 = fg, arg3 = bg
  *               for the direct 1F3D:00D5 draw; str/str_len = the decimal
  *               text (207F:3BB6 of the signed byte formula).
- *   UI       F5 dispatch slice C: arg0 = BldUiId (the original UI/mode
- *               routine called by the case), arg1 = routine argument (mode
- *               0/1 for 1467:0002, else 0). The event reports the request;
- *               the routine bodies (menus, screens, their state writes and
- *               RNG draws) are OPEN and delegated to the host, so the
- *               interpreter itself draws no RNG for these cases.
+ *   UI       F5 dispatch slice C/D1: arg0 = BldUiId (the original UI/mode
+ *               routine called by the case), arg1 = first routine argument
+ *               (mode 0/1 for 1467:0002, armour type for 0FDC:13DE, table
+ *               index+1 for 0FDC:15E6, else 0), arg2 = second pushed word
+ *               ((s8)DS:0x4DDB[type] for 0FDC:13DE, else 0). The event
+ *               reports the request; the routine bodies (menus, screens,
+ *               their state writes and RNG draws) are OPEN and delegated to
+ *               the host, so the interpreter itself draws no RNG for these
+ *               cases.
  * ip is the opcode's bytecode offset from BLD_BASE. Callbacks run synchronously
  * on the interpreter's stack; TEXT str is only borrowed for the callback. */
 typedef enum {
@@ -266,7 +281,34 @@ typedef enum {
  *               id (offset word, segment word), 52 entries. Ids 0..10 are
  *               text: Jason, Rex, Edward, Russ, Rick, Zeke, Possum, Marco,
  *               Rusty, Hunter, Hawk; 11..51 point at non-text command data
- *               (OPEN, no string is invented). */
+ *               (OPEN, no string is invented).
+ * F5 dispatch slice D1 adds the shop/training sources (all verified EXE
+ * bytes, DS-relative file offset = DS + 0x3A1B0):
+ *   TRAIN_INTRO     DS:0x491A file 0x3EACA (45 B)
+ *                   "By looking at your transcript, I see you are "
+ *   TRAIN_LEVEL     DS:0x4EA2 far-pointer table entry `level` (arg1, 0..4):
+ *                   DS:0x46DC "completely unskilled", 0x46F1 "an amateur",
+ *                   0x46FC "competent", 0x4706 "a whiz", 0x470D
+ *                   "a grand master"; level outside 0..4 is OPEN (the
+ *                   original reads the adjacent skill table unchecked).
+ *   TRAIN_SKILL     DS:0x4EB6 far-pointer table entry `cat` (arg1 = bD314,
+ *                   0..2): DS:0x471C " in the use of bows and blades.  ",
+ *                   0x473E " when it comes to pistols and handguns.  ",
+ *                   0x4768 " with a rifle or submachinegun.  "; 3+ is OPEN
+ *                   (entry 3 points at DS:0x478A = "TRAINING.BLD").
+ *   TRAIN_MAXED     DS:0x4948 file 0x3EAF8 (80 B) "I'm afraid that we here
+ *                   can't possibly teach you any more than you already
+ *                   know."
+ *   TRAIN_POOR      DS:0x4999 file 0x3EB49 (57 B) "\r\rI'm afraid you
+ *                   don't have enough C-bills for tuition.  "
+ *   TRAIN_COMEBACK  DS:0x4F7E file 0x3F12E (33 B) "Come back when you can
+ *                   afford it." (also printed by 1CD3:1809)
+ *   STOCK_NAME      DS:0x4E7E far-pointer table entry `i` (arg1, 0..2):
+ *                   DS:0x4689 "DefHes\r", 0x4691 "NasDiv\r", 0x4699
+ *                   "BakPhar\r" (the CR is part of the printed bytes).
+ *   STOCK_NONE      DS:0x49D3 file 0x3EB83 "\rNone"
+ *   NEWLINE         1CD3:181E prints DS:0x4FA0 file 0x3F150 "\r" (case 0x0D
+ *                   after each unit line). */
 typedef enum {
     BLD_PRINT_LOCUST = 0,
     BLD_PRINT_WASP,
@@ -274,7 +316,16 @@ typedef enum {
     BLD_PRINT_IMPRESSIVE,
     BLD_PRINT_CREDITS_DIGITS,
     BLD_PRINT_CREDITS_SUFFIX,
-    BLD_PRINT_PILOT_NAME
+    BLD_PRINT_PILOT_NAME,
+    BLD_PRINT_TRAIN_INTRO,
+    BLD_PRINT_TRAIN_LEVEL,
+    BLD_PRINT_TRAIN_SKILL,
+    BLD_PRINT_TRAIN_MAXED,
+    BLD_PRINT_TRAIN_POOR,
+    BLD_PRINT_TRAIN_COMEBACK,
+    BLD_PRINT_STOCK_NAME,
+    BLD_PRINT_STOCK_NONE,
+    BLD_PRINT_NEWLINE
 } BldPrintSource;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
@@ -292,6 +343,12 @@ typedef enum {
  *   11B8_152F  1CD3:13EC case 0x28  (transitive RNG in the body: OPEN)
  *   1467_0002  1CD3:0E92 cases 0x1B/0x27/0x2E; arg1 = pushed mode (0 or 1)
  *   1631_1FDF  1CD3:0961 shared tail of cases 0x0F/0x15 (price display)
+ * Slice D1 appends the armour/weapon purchase continuations:
+ *   0FDC_13DE   1CD3:0A1E case 0x09 tail: arg1 = armour type index,
+ *               arg2 = (s8)DS:0x4DDB[type] repair ceiling. The routine body
+ *               (restores C622 to the max) is OPEN.
+ *   0FDC_15E6   1CD3:0AC2 case 0x0B tail: arg1 = weapon table index + 1
+ *               (the original pushes idx+1). The equip routine is OPEN.
  */
 typedef enum {
     BLD_UI_11B8_0002 = 0,
@@ -301,6 +358,8 @@ typedef enum {
     BLD_UI_11B8_152F,
     BLD_UI_1467_0002,
     BLD_UI_1631_1FDF,
+    BLD_UI_0FDC_13DE,
+    BLD_UI_0FDC_15E6,
     BLD_UI_ID_COUNT
 } BldUiId;
 
@@ -365,6 +424,17 @@ struct BldState {
     u16 pos_src_y;          /* [56CC]:45A4 entry 0 (case 0x2B source) */
     u16 pos_src_w4;         /* [56CA]:4564 entry 0 (case 0x2B -> D394) */
     u16 pos_src_w6;         /* [56CC]:4596 entry 0 (case 0x2B -> D396) */
+    u16 menu_sel[BLD_MENU_SEL_N]; /* [56B6] descriptor menu selection
+                             * words (+8 of record 0x90 + id*16). The host
+                             * stages them from the live table (font.c
+                             * TextWindowTable); cases 0x09/0x0B read them
+                             * and case 0x0D writes id 0x17. */
+    u16 menu17_top;         /* [56B6]:0202 menu 0x17 record +2: top row */
+    u16 menu17_rows;        /* [56B6]:0206 menu 0x17 record +6: row count */
+    u16 text_x;             /* [2A0F:3748] text cursor X mirror */
+    u16 text_y;             /* [2A0F:374E] text cursor Y mirror; case 0x06
+                             * draws at this row and case 0x0D copies it */
+    u16 stock_count;        /* [56AE]:E482 nonzero-holding counter (0x06) */
     char fmt[16];           /* scratch for the verified 207F:3BB6/3BD2
                              * formatter; event strings point here and are
                              * borrowed for the synchronous callback only. */
@@ -619,6 +689,41 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   (11B8:0002/080A/0925/1762/152F); 0x28 additionally sets
  *                   state[0x28]=1 iff w014a==0 after the (OPEN) call.
  *   0x27 1CD3:13E6  UI 1467:0002 arg 1.
+ * and the shop/training slice D1:
+ *   0x05 1CD3:02A5  cat=(s8)state[0x08]; level=(s8)units[4+cat];
+ *                   PRINT DS:0x491A; PRINT level text (0..4) and skill
+ *                   text (cat 0..2) else OPEN NULL; if level==4: PRINT
+ *                   DS:0x4948, state[0x09]=0 and return. price=(u32)(s32)
+ *                   (s16)(0x7D*level + 0x4B). If price > credits
+ *                   (UNSIGNED, exactly the cwd/cmp dx/ja/jc/cmp ax
+ *                   sequence): PRINT DS:0x4999 + DS:0x4F7E, state[0x09]=0.
+ *                   Else state[0x09]=1; units[4+cat]++; credits-=price;
+ *                   UI 1631:1FDF.
+ *   0x06 1CD3:037A  fg = adapter==0 ? 1 : 2; DRAW_TEXT credits at
+ *                   col=0x27-len,row=1,fg,bg=0; stock_count(E482)=0;
+ *                   for i<3 with u32 state[0x68+4i] (D374) != 0:
+ *                   WINDOW_FG 0x0F; PRINT stock name (with CR);
+ *                   DRAW_TEXT holding at col=0x27-len,row=text_y,fg,bg=0;
+ *                   stock_count++. If none: PRINT DS:0x49D3 "\rNone".
+ *   0x09 1CD3:09C7  idx=menu_sel[0x0E]; if state[0x0A] idx=menu_sel[0x0D];
+ *                   state[0x0B]=0; price=u32 DS:0x4F26[idx*4]; if
+ *                   credits >= price: credits-=price; state[0x0B]=1;
+ *                   UI 1631:1FDF; UI 0FDC:13DE(idx, (s8)DS:0x4DDB[idx]).
+ *                   Out-of-table idx is OPEN (adjacent DS memory).
+ *   0x0B 1CD3:0A4B  sel=menu_sel[0x10]; if state[0x0C]==6 sel=menu_sel
+ *                   [0x11]+6; ==9 sel=menu_sel[0x12]+9; idx=sel-1;
+ *                   state[0x0B]=0; price=u32 DS:0x4F44[idx*4]; if
+ *                   credits >= price: credits-=price; state[0x0B]=1;
+ *                   UI 1631:1FDF; UI 0FDC:15E6(idx+1). Out-of-table idx is
+ *                   OPEN (adjacent DS memory).
+ *   0x0D 1CD3:0B26  run case 0x0E (count into state[0x0E]); zero an 8-byte
+ *                   list; menu17_top=text_y ([374E]); menu17_rows=
+ *                   state[0x0E]+1; menu_sel[0x17]=0; for slots 0..7 occupied:
+ *                   PRINT pilot name and PRINT newline (181E "\r"),
+ *                   list[n++]=slot; sel=menu_cb(0x17) (NULL=0);
+ *                   state[0x0E]=list[sel] for sel 0..7 (list is
+ *                   zero-filled so an unused row selects 0; sel outside
+ *                   0..7 is OPEN and leaves state[0x0E] unchanged).
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
  * case is a documented no-op here (shop/room bodies are later slices).
  * Unit field reads/writes with a signed bD31A*0x11 index outside the 8

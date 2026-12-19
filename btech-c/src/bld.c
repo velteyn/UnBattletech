@@ -662,9 +662,94 @@ static const char *const s_pilot_names[BLD_PILOT_TEXT_COUNT] = {
     "Rusty", "Hunter", "Hawk"
 };
 
+/* --- F5 dispatch slice D1 text tables (verified EXE data 2026-12-19) ---
+ * DS-relative data: file = DS + 0x3A1B0. Lengths are the bytes before NUL. */
+static const u8 s_train_intro[] =
+    "By looking at your transcript, I see you are "; /* DS:0x491A file
+                                       * 0x3EACA (45 B) */
+static const u8 s_train_maxed[] =
+    "I'm afraid that we here can't possibly teach you any more than you "
+    "already know.";                                 /* DS:0x4948 file
+                                       * 0x3EAF8 (80 B) */
+static const u8 s_train_poor[] =
+    "\r\rI'm afraid you don't have enough C-bills for tuition.  ";
+                                                      /* DS:0x4999 file
+                                       * 0x3EB49 (57 B) */
+static const u8 s_train_comeback[] =
+    "Come back when you can afford it.";             /* DS:0x4F7E file
+                                       * 0x3F12E (33 B); 1CD3:1809 */
+static const u8 s_stock_none[] = "\rNone";           /* DS:0x49D3 file
+                                       * 0x3EB83 (5 B) */
+static const u8 s_newline[] = "\r";                  /* DS:0x4FA0 file
+                                       * 0x3F150 (1 B); 1CD3:181E */
+#define BLD_TRAIN_LEVEL_N 5u
+#define BLD_TRAIN_SKILL_N 3u
+/* DS:0x4EA2 far-pointer table (5 entries; segment word 0x36DB relocates to
+ * runtime DS): level text indexed by units[4+bD314] 0..4. */
+static const char *const s_train_level[BLD_TRAIN_LEVEL_N] = {
+    "completely unskilled",  /* DS:0x46DC file 0x3E88C */
+    "an amateur",            /* DS:0x46F1 file 0x3E8A1 */
+    "competent",             /* DS:0x46FC file 0x3E8AC */
+    "a whiz",                /* DS:0x4706 file 0x3E8B6 */
+    "a grand master"         /* DS:0x470D file 0x3E8BD */
+};
+/* DS:0x4EB6 far-pointer table, indexed by bD314 0..2 (3 entries; entry 3
+ * points at DS:0x478A "TRAINING.BLD", i.e. non-text). */
+static const char *const s_train_skill[BLD_TRAIN_SKILL_N] = {
+    " in the use of bows and blades.  ",          /* DS:0x471C */
+    " when it comes to pistols and handguns.  ",  /* DS:0x473E */
+    " with a rifle or submachinegun.  "           /* DS:0x4768 */
+};
+/* DS:0x4E7E far-pointer table, entries 0..2 (case 0x06); the CR byte is
+ * part of each printed string. */
+static const char *const s_stock_names[3] = {
+    "DefHes\r",   /* DS:0x4689 file 0x3E839 (7 B) */
+    "NasDiv\r",   /* DS:0x4691 file 0x3E841 (7 B) */
+    "BakPhar\r"   /* DS:0x4699 file 0x3E849 (8 B) */
+};
+/* DS:0x4F26 (file 0x3F0D6) 32-bit prices indexed by menu 0x0E selection
+ * ([56B6]:0178) or menu 0x0D selection ([56B6]:0168) when bD316 != 0.
+ * Entry 0 is the far pointer 0x36DB48A6 (DS:0x48A6) compared as a price
+ * anyway; the pointer's meaning is OPEN. Entries past 5 read adjacent DS
+ * data (DS:0x4F3E..) of unknown runtime meaning: OPEN. */
+#define BLD_ARMOR_PRICE_N 6u
+static const u32 s_armor_price[BLD_ARMOR_PRICE_N] = {
+    0x36DB48A6u, 50u, 150u, 200u, 10000u, 1000u
+};
+/* DS:0x4DDB (file 0x3EF8B) armour repair ceiling per type, read as (s8). */
+static const u8 s_armor_max[BLD_ARMOR_PRICE_N] = {
+    0u, 25u, 40u, 30u, 50u, 50u
+};
+/* DS:0x4F44 (file 0x3F0F4) 32-bit weapon prices indexed by sel-1. Entry 10
+ * onward overlaps the hospital word table at DS:0x4F6E: OPEN. */
+#define BLD_WEAPON_PRICE_N 10u
+static const u32 s_weapon_price[BLD_WEAPON_PRICE_N] = {
+    2u, 10u, 100u, 10u, 20u, 35u, 40u, 80u, 250u, 1500u
+};
+
 static void bld_disp_print(BldState *st, BldPrintSource src, u16 index,
                            const u8 *str, size_t len)
 {
+    size_t i;
+    /* Mirror of the text cursor [2A0F:3748/374E]: 03F5's 0x0D handler
+     * flushes the line with linefeed=1 and 07CB (1E56:0A1F) sets cursorX=0,
+     * cursorY++. The controls with one operand byte (0x02 bg, 0x06 fg,
+     * 0x09 cursorX, 0x13 absolute column) are skipped so a 0x0D used as an
+     * operand is not miscounted. Ordinary glyph advance and word wrap
+     * depend on the live window width [3092:3990] and stay OPEN
+     * (renderer-owned), as does the bit-7 mask. */
+    for (i = 0; str && i < len; i++) {
+        u8 b = str[i];
+        if (b == 0x02u || b == 0x06u || b == 0x09u || b == 0x13u) {
+            if (i + 1u < len)
+                i++;    /* operand byte consumed by 03F5 */
+            continue;
+        }
+        if (b == 0x0Du) {
+            st->text_x = 0u;
+            st->text_y++;
+        }
+    }
     emit_event(st, BLD_EV_PRINT, 0xF5u, st->ip, (u16)src, index, str, len);
 }
 
@@ -672,6 +757,14 @@ static void bld_disp_print(BldState *st, BldPrintSource src, u16 index,
 static void bld_disp_ui(BldState *st, BldUiId id, u16 arg)
 {
     emit_event(st, BLD_EV_UI, 0xF5u, st->ip, (u16)id, arg, NULL, 0);
+}
+
+/* F5 dispatch slice D1: two-argument UI request (arg2 carries the second
+ * pushed word, e.g. 0FDC:13DE(idx, max)). */
+static void bld_disp_ui2(BldState *st, BldUiId id, u16 arg1, u16 arg2)
+{
+    emit_event_full(st, BLD_EV_UI, 0xF5u, st->ip, (u16)id, arg1, arg2, 0u,
+                    NULL, 0);
 }
 
 /* 1CD3:0E54 tail shared by cases 0x1B and 0x2E: rewrite the [569C] party
@@ -756,6 +849,103 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                             0x0Au, 0x00u, (const u8 *)st->fmt, n);
         }
         break;
+    case 0x05u: { /* 1CD3:02A5 (file 0x183D5): training purchase. */
+        int cat = (int)(s8)st->state[0x08u];  /* bD314 */
+        int uidx = 4 + cat;                   /* C618 - C614 = 4 */
+        int level;
+        bld_disp_print(st, BLD_PRINT_TRAIN_INTRO, 0u, s_train_intro,
+                       sizeof s_train_intro - 1u);
+        if (uidx < 0 || (unsigned)uidx >= sizeof st->units) {
+            /* Original reads aC614[4 + (s8)bD314] unchecked: OPEN. No level
+             * byte was read, so the level event carries index 0xFFFF (the
+             * doc'd "no id read" marker); the skill table index is bD314. */
+            bld_disp_print(st, BLD_PRINT_TRAIN_LEVEL, 0xFFFFu, NULL, 0u);
+            bld_disp_print(st, BLD_PRINT_TRAIN_SKILL, (u16)(s16)cat, NULL,
+                           0u);
+            break;
+        }
+        level = (int)(s8)st->units[(unsigned)uidx];
+        /* DS:0x4EA2[level] far pointer; only 0..4 are level text. */
+        if (level >= 0 && level < (int)BLD_TRAIN_LEVEL_N)
+            bld_disp_print(st, BLD_PRINT_TRAIN_LEVEL, (u16)(s16)level,
+                           (const u8 *)s_train_level[level],
+                           strlen(s_train_level[level]));
+        else
+            bld_disp_print(st, BLD_PRINT_TRAIN_LEVEL, (u16)(s16)level,
+                           NULL, 0u);
+        /* DS:0x4EB6[bD314] far pointer; only 0..2 are skill text. */
+        if (cat >= 0 && cat < (int)BLD_TRAIN_SKILL_N)
+            bld_disp_print(st, BLD_PRINT_TRAIN_SKILL, (u16)(s16)cat,
+                           (const u8 *)s_train_skill[cat],
+                           strlen(s_train_skill[cat]));
+        else
+            bld_disp_print(st, BLD_PRINT_TRAIN_SKILL, (u16)(s16)cat, NULL,
+                           0u);
+        if (level == 4) {
+            bld_disp_print(st, BLD_PRINT_TRAIN_MAXED, 0u, s_train_maxed,
+                           sizeof s_train_maxed - 1u);
+            st->state[0x09u] = 0u;       /* D315 */
+            break;
+        }
+        {
+            /* mov al,7Dh; imul byte [C618+bx]; add ax,4Bh; cwd;
+             * cmp dx,D372 / ja fail / jc ok / cmp ax,D370 / ja fail:
+             * UNSIGNED 32-bit price compare (dx:ax = sign-extended). */
+            s16 p16 = (s16)(u16)((0x7Du *
+                                 (int)(s8)st->units[(unsigned)uidx] +
+                                 0x4Bu) & 0xFFFFu);
+            u32 price = (u32)(s32)p16;
+            if (price > st->credits) {
+                bld_disp_print(st, BLD_PRINT_TRAIN_POOR, 0u, s_train_poor,
+                               sizeof s_train_poor - 1u);
+                bld_disp_print(st, BLD_PRINT_TRAIN_COMEBACK, 0u,
+                               s_train_comeback,
+                               sizeof s_train_comeback - 1u);
+                st->state[0x09u] = 0u;
+            } else {
+                st->state[0x09u] = 1u;
+                st->units[(unsigned)uidx]++;  /* inc byte [bx+C618] */
+                st->credits -= price;         /* sub D370 / sbb D372 */
+                bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+            }
+        }
+        break;
+    }
+    case 0x06u: { /* 1CD3:037A (file 0x184AA): stock holdings display.
+                   * The y row of each holding draw is the live text cursor
+                   * [56B2]:374E (mirrored in text_y). */
+        u16 fg = (st->adapter == 0u) ? 1u : 2u; /* [56AC]:4FBA */
+        size_t n = bld_format_num32(st->fmt, sizeof st->fmt, st->credits,
+                                    10u);
+        /* 1F3D:00D5(3092:12, col 0x27-strlen, row 1, fg, bg 0) */
+        emit_event_full(st, BLD_EV_DRAW_TEXT, 0xF5u, st->ip,
+                        (u16)(0x27u - (u16)n), 1u, fg, 0u,
+                        (const u8 *)st->fmt, n);
+        st->stock_count = 0u;           /* [56AE]:E482 = 0 */
+        for (i = 0; i < 3u; i++) {
+            unsigned o = 0x68u + i * 4u; /* D374 - D30C */
+            u32 holding = (u32)st->state[o] |
+                          ((u32)st->state[o + 1u] << 8) |
+                          ((u32)st->state[o + 2u] << 16) |
+                          ((u32)st->state[o + 3u] << 24);
+            if (holding == 0u)      /* or ax,[si+D376] then jnz */
+                continue;
+            emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Fu, 0u,
+                       NULL, 0u);   /* [56B0]:37FE = 0x0F */
+            bld_disp_print(st, BLD_PRINT_STOCK_NAME, (u16)i,
+                           (const u8 *)s_stock_names[i],
+                           strlen(s_stock_names[i]));
+            n = bld_format_num32(st->fmt, sizeof st->fmt, holding, 10u);
+            emit_event_full(st, BLD_EV_DRAW_TEXT, 0xF5u, st->ip,
+                            (u16)(0x27u - (u16)n), st->text_y, fg, 0u,
+                            (const u8 *)st->fmt, n);
+            st->stock_count++;      /* inc word [56AE]:E482 */
+        }
+        if (st->stock_count == 0u)
+            bld_disp_print(st, BLD_PRINT_STOCK_NONE, 0u, s_stock_none,
+                           sizeof s_stock_none - 1u); /* DS:0x49D3 */
+        break;
+    }
     case 0x0Au: { /* 1CD3:096F: credits decimal, window fg, suffix. */
         size_t n = bld_format_num32(st->fmt, sizeof st->fmt, st->credits,
                                     10u);
@@ -765,6 +955,74 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                        (const u8 *)st->fmt, n);
         bld_disp_print(st, BLD_PRINT_CREDITS_SUFFIX, 0u, s_credits_suffix,
                        sizeof s_credits_suffix);
+        break;
+    }
+    case 0x09u: { /* 1CD3:09C7 (file 0x18AF7): armour purchase. */
+        u16 idx = st->menu_sel[0x0Eu];    /* [56B6]:0178 menu 0x0E sel */
+        if (st->state[0x0Au] != 0u)       /* bD316 */
+            idx = st->menu_sel[0x0Du];    /* [56B6]:0168 menu 0x0D sel */
+        st->state[0x0Bu] = 0u;            /* D317 */
+        if ((unsigned)idx >= BLD_ARMOR_PRICE_N)
+            break;   /* DS:0x4F26 beyond the table is adjacent data: OPEN */
+        if (st->credits < s_armor_price[idx])
+            break;   /* silent return (jnc/ja 32-bit compare) */
+        st->credits -= s_armor_price[idx];
+        st->state[0x0Bu] = 1u;
+        bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+        /* DS:0x4DDB[idx] read as (s8) (bx = idx, not idx*4). */
+        bld_disp_ui2(st, BLD_UI_0FDC_13DE, idx,
+                     (u16)(s16)(s8)s_armor_max[idx]);
+        break;
+    }
+    case 0x0Bu: { /* 1CD3:0A4B (file 0x18B7B): weapon purchase. */
+        u16 sel = st->menu_sel[0x10u];    /* [56B6]:0198 menu 0x10 sel */
+        u16 idx;
+        if (st->state[0x0Cu] == 6u)       /* bD318 */
+            sel = (u16)(st->menu_sel[0x11u] + 6u); /* [56B6]:01A8 */
+        if (st->state[0x0Cu] == 9u)
+            sel = (u16)(st->menu_sel[0x12u] + 9u); /* [56B6]:01B8 */
+        idx = (u16)(sel - 1u);            /* dec word [bp+6h] */
+        st->state[0x0Bu] = 0u;            /* D317 */
+        if ((unsigned)idx >= BLD_WEAPON_PRICE_N)
+            break;   /* DS:0x4F44 beyond the table overlaps 0x4F6E: OPEN */
+        if (st->credits < s_weapon_price[idx])
+            break;   /* silent return */
+        st->credits -= s_weapon_price[idx];
+        st->state[0x0Bu] = 1u;
+        bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+        bld_disp_ui2(st, BLD_UI_0FDC_15E6, (u16)(idx + 1u), 0u);
+        break;
+    }
+    case 0x0Du: { /* 1CD3:0B26 (file 0x18C56): unit-slot picker. */
+        u8 list[BLD_UNIT_SLOTS];
+        unsigned n = 0;
+        int sel;
+        (void)bld_dispatch_state(ctx, 0x0Eu, st); /* call 1CD3:0004(0x0E) */
+        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+            list[i] = 0u;
+        /* [56B6]:0202 = [56B2]:374E (text cursor Y);
+         * [56B6]:0206 = D31A+1; [56B6]:0208 = 0. */
+        st->menu17_top = st->text_y;
+        st->menu17_rows =
+            (u16)((u16)(s16)(s8)st->state[0x0Eu] + 1u);
+        st->menu_sel[0x17u] = 0u;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+            u8 id = st->units[(size_t)i * BLD_UNIT_STRIDE];
+            if (id == (u8)BLD_UNIT_EMPTY)
+                continue;
+            bld_disp_pilot(st, (int)(s8)id);  /* DS:0x1CA[id*4] */
+            bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                           sizeof s_newline - 1u); /* 1CD3:181E */
+            list[n++] = (u8)i;
+        }
+        sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x17u) : 0;
+        if (sel >= 0 && sel < (int)BLD_UNIT_SLOTS) {
+            st->state[0x0Eu] = list[sel]; /* byte write D31A */
+            /* 0B5E stores the confirmed selection in record +8. */
+            st->menu_sel[0x17u] = (u16)sel;
+        }
+        /* sel outside 0..7 indexes the local list unchecked: OPEN, leaves
+         * state[0x0E] unchanged. */
         break;
     }
     case 0x0Fu: /* 1CD3:0BFC: buy equipment for unit slot bD31A (slot 5). */

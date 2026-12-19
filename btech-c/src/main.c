@@ -66,6 +66,7 @@ static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_c(void); /* HARNESS: defined below selftest */
+static int selftest_bld_dispatch_d(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -254,6 +255,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 dispatch slice B 02/04/0A/24/26 + print/draw events green)\n");
     if (selftest_bld_dispatch_c() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 dispatch slice C 03/0F/12/13/14/15/17/1B/27/28/2A/2B/2C/2E + UI requests green)\n");
+    if (selftest_bld_dispatch_d() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 dispatch slice D1 05/06/09/0B/0D shop+training+slot picker green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -2796,7 +2799,7 @@ static int selftest_bld_dispatch(void)
     st.units[0] = 0x33;
     (void)bld_dispatch_state(NULL, 0x00u, &st);
     (void)bld_dispatch_state(NULL, 0x30u, &st);
-    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    (void)bld_dispatch_state(NULL, 0x07u, &st); /* slice D2, not implemented */
     if (check(st.state[BLD_STATE_31A] == 0x42 && st.units[0] == 0x33,
               "bld disp: out-of-range no-op")) return 1;
 
@@ -3804,6 +3807,10 @@ typedef struct {
     BldPosRec pos_rec[BLD_POS_RECS];
     u16 pos_save_x[BLD_POS_RECS], pos_save_y[BLD_POS_RECS];
     u16 pos_src_x, pos_src_y, pos_src_w4, pos_src_w6;
+    u16 menu_sel[BLD_MENU_SEL_N];
+    u16 menu17_top, menu17_rows;
+    u16 text_x, text_y;
+    u16 stock_count;
 } BldSnap;
 
 static void bld_snap(const BldState *st, BldSnap *s)
@@ -3831,6 +3838,12 @@ static void bld_snap(const BldState *st, BldSnap *s)
     s->pos_src_y = st->pos_src_y;
     s->pos_src_w4 = st->pos_src_w4;
     s->pos_src_w6 = st->pos_src_w6;
+    memcpy(s->menu_sel, st->menu_sel, sizeof s->menu_sel);
+    s->menu17_top = st->menu17_top;
+    s->menu17_rows = st->menu17_rows;
+    s->text_x = st->text_x;
+    s->text_y = st->text_y;
+    s->stock_count = st->stock_count;
 }
 
 static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
@@ -3853,7 +3866,12 @@ static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
            memcmp(a->pos_save_x, b->pos_save_x, sizeof a->pos_save_x) == 0 &&
            memcmp(a->pos_save_y, b->pos_save_y, sizeof a->pos_save_y) == 0 &&
            a->pos_src_x == b->pos_src_x && a->pos_src_y == b->pos_src_y &&
-           a->pos_src_w4 == b->pos_src_w4 && a->pos_src_w6 == b->pos_src_w6;
+           a->pos_src_w4 == b->pos_src_w4 && a->pos_src_w6 == b->pos_src_w6 &&
+           memcmp(a->menu_sel, b->menu_sel, sizeof a->menu_sel) == 0 &&
+           a->menu17_top == b->menu17_top &&
+           a->menu17_rows == b->menu17_rows &&
+           a->text_x == b->text_x && a->text_y == b->text_y &&
+           a->stock_count == b->stock_count;
 }
 
 static void bld_dispb_begin(BldState *st, TwEvLog *log)
@@ -4563,6 +4581,383 @@ static int selftest_bld_dispatch_c(void)
                   loop_bld_last_ui_arg() == -1,
                   "bld dispC: loop ui reset")) return 1;
     }
+
+    return 0;
+}
+
+/* --- Phase B BLD F5 dispatch slice D1 (1CD3:0004 shop/training cases
+ * 0x05/0x06/0x09/0x0B/0x0D). Synthetic BldState/event sink; the UI routine
+ * bodies (1631:1FDF, 0FDC:13DE, 0FDC:15E6, 1E56:0B5E) are OPEN and only
+ * requested, so no RNG is drawn. --- */
+static void bld_dispd_begin(BldState *st, TwEvLog *log)
+{
+    bld_state_reset(st);
+    tw_ev_reset(log);
+    st->event_sink = tw_ev_sink;
+    st->event_ctx = log;
+}
+
+static int selftest_bld_dispatch_d(void)
+{
+    BldState st;
+    static TwEvLog log;
+    BldMenuSel msel;
+    unsigned i;
+
+    /* New fields default to zero (fresh-boot assumption, documented). */
+    bld_state_reset(&st);
+    {
+        int zero = st.menu17_top == 0 && st.menu17_rows == 0 &&
+                   st.text_x == 0 && st.text_y == 0 &&
+                   st.stock_count == 0;
+        for (i = 0; i < BLD_MENU_SEL_N; i++)
+            zero = zero && st.menu_sel[i] == 0;
+        if (check(zero, "bld dispD: new field defaults")) return 1;
+    }
+
+    /* --- Case 0x05 (1CD3:02A5): training purchase. Price is
+     * (u32)(s32)(s16)(0x7D * (s8)level + 0x4B). --- */
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 0u;        /* bD314 */
+    st.units[4] = 0u;          /* level 0 -> price 75 */
+    st.credits = 1000u;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(st.state[0x09] == 1u && st.units[4] == 1u &&
+              st.credits == 925u, "bld dispD: 05 buy")) return 1;
+    if (check(log.count == 4 && log.ev[0].kind == BLD_EV_PRINT &&
+              log.ev[0].arg0 == BLD_PRINT_TRAIN_INTRO &&
+              strcmp(log.text[0],
+                     "By looking at your transcript, I see you are ") == 0 &&
+              log.ev[1].arg0 == BLD_PRINT_TRAIN_LEVEL &&
+              strcmp(log.text[1], "completely unskilled") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_TRAIN_SKILL &&
+              strcmp(log.text[2],
+                     " in the use of bows and blades.  ") == 0 &&
+              log.ev[3].kind == BLD_EV_UI &&
+              log.ev[3].arg0 == BLD_UI_1631_1FDF,
+              "bld dispD: 05 events")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 1u;
+    st.units[5] = 2u;          /* level 2 -> price 325 */
+    st.credits = 324u;
+    st.state[0x09] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(st.state[0x09] == 0u && st.units[5] == 2u &&
+              st.credits == 324u, "bld dispD: 05 poor")) return 1;
+    if (check(log.count == 5 &&
+              log.ev[3].arg0 == BLD_PRINT_TRAIN_POOR &&
+              strcmp(log.text[3],
+                     "\r\rI'm afraid you don't have enough C-bills for "
+                     "tuition.  ") == 0 &&
+              log.ev[4].arg0 == BLD_PRINT_TRAIN_COMEBACK &&
+              strcmp(log.text[4], "Come back when you can afford it.") == 0,
+              "bld dispD: 05 poor events")) return 1;
+    if (check(st.text_y == 2u && st.text_x == 0u,
+              "bld dispD: 05 text y")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 1u;
+    st.units[5] = 2u;
+    st.credits = 325u;         /* exact boundary succeeds */
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(st.state[0x09] == 1u && st.units[5] == 3u &&
+              st.credits == 0u, "bld dispD: 05 boundary")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 0u;
+    st.units[4] = 4u;
+    st.credits = 10000u;
+    st.state[0x09] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(st.state[0x09] == 0u && st.units[4] == 4u &&
+              st.credits == 10000u, "bld dispD: 05 maxed state")) return 1;
+    if (check(log.count == 4 &&
+              log.ev[1].arg0 == BLD_PRINT_TRAIN_LEVEL &&
+              strcmp(log.text[1], "a grand master") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_TRAIN_MAXED,
+              "bld dispD: 05 maxed events")) return 1;
+
+    /* Signed level byte 0x80 (-128): the price sign-extends to
+     * 0xFFFFC1CB, so the unsigned compare fails at 1000 credits. */
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 0u;
+    st.units[4] = 0x80u;
+    st.credits = 1000u;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(st.state[0x09] == 0u && st.units[4] == 0x80u &&
+              st.credits == 1000u, "bld dispD: 05 signed level")) return 1;
+    /* With the full 32-bit credit word it is affordable and the subtract
+     * wraps exactly like sub/sbb: 0xFFFFFFFF - 0xFFFFC1CB = 0x3E34. */
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 0u;
+    st.units[4] = 0x80u;
+    st.credits = 0xFFFFFFFFu;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(st.state[0x09] == 1u && st.units[4] == 0x81u &&
+              st.credits == 0x3E34u, "bld dispD: 05 signed wrap")) return 1;
+
+    /* bD314 = -8: aC614[4 + -8] is before the staged records (OPEN). The
+     * intro still prints, the level/skill prints are OPEN NULL, and no
+     * level/price can be modelled. */
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 0xF8u;
+    st.credits = 1000u;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(log.count == 3 &&
+              log.ev[0].arg0 == BLD_PRINT_TRAIN_INTRO &&
+              log.ev[1].arg0 == BLD_PRINT_TRAIN_LEVEL &&
+              log.ev[1].str == NULL && log.ev[1].arg1 == 0xFFFFu &&
+              log.ev[2].arg0 == BLD_PRINT_TRAIN_SKILL &&
+              log.ev[2].str == NULL && st.credits == 1000u &&
+              st.state[0x09] == 0u, "bld dispD: 05 cat oob")) return 1;
+
+    /* bD314 = 3: the unit byte is in range (units[7]) but the skill table
+     * entry is past its 3 text entries (OPEN NULL); the price path runs. */
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 3u;
+    st.units[7] = 0u;
+    st.credits = 1000u;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(log.count == 4 &&
+              strcmp(log.text[1], "completely unskilled") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_TRAIN_SKILL &&
+              log.ev[2].str == NULL && st.credits == 925u &&
+              st.units[7] == 1u, "bld dispD: 05 cat3 skill open")) return 1;
+
+    /* Level 5: level text is OPEN but the price (700) still applies. */
+    bld_dispd_begin(&st, &log);
+    st.state[0x08] = 0u;
+    st.units[4] = 5u;
+    st.credits = 700u;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    if (check(log.ev[1].arg0 == BLD_PRINT_TRAIN_LEVEL &&
+              log.ev[1].str == NULL && st.credits == 0u &&
+              st.units[4] == 6u && st.state[0x09] == 1u,
+              "bld dispD: 05 level5")) return 1;
+
+    /* --- Case 0x06 (1CD3:037A): stock display. --- */
+    bld_dispd_begin(&st, &log);
+    st.adapter = 2u;           /* fg 2 */
+    st.credits = 0u;
+    st.text_y = 7u;
+    st.stock_count = 5u;
+    st.state[0x68] = 100u;      /* DefHes u32 100 */
+    st.state[0x70] = 0x78u;     /* BakPhar u32 0x12345678 */
+    st.state[0x71] = 0x56u;
+    st.state[0x72] = 0x34u;
+    st.state[0x73] = 0x12u;
+    (void)bld_dispatch_state(NULL, 0x06u, &st);
+    if (check(st.stock_count == 2u && st.text_y == 9u,
+              "bld dispD: 06 counts")) return 1;
+    if (check(log.count == 7 &&
+              log.ev[0].kind == BLD_EV_DRAW_TEXT && log.ev[0].arg0 == 0x26u &&
+              log.ev[0].arg1 == 1u && log.ev[0].arg2 == 2u &&
+              log.ev[0].arg3 == 0u && strcmp(log.text[0], "0") == 0 &&
+              log.ev[1].kind == BLD_EV_WINDOW_FG && log.ev[1].arg0 == 0x0Fu &&
+              log.ev[2].arg0 == BLD_PRINT_STOCK_NAME &&
+              strcmp(log.text[2], "DefHes\r") == 0 &&
+              log.ev[3].kind == BLD_EV_DRAW_TEXT && log.ev[3].arg0 == 0x24u &&
+              log.ev[3].arg1 == 8u && strcmp(log.text[3], "100") == 0 &&
+              log.ev[4].arg0 == 0x0Fu &&
+              log.ev[5].arg0 == BLD_PRINT_STOCK_NAME &&
+              strcmp(log.text[5], "BakPhar\r") == 0 &&
+              log.ev[6].kind == BLD_EV_DRAW_TEXT && log.ev[6].arg0 == 0x1Eu &&
+              log.ev[6].arg1 == 9u &&
+              strcmp(log.text[6], "305419896") == 0,
+              "bld dispD: 06 events")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.adapter = 0u;          /* fg 1 */
+    st.credits = 1234u;
+    st.text_y = 3u;
+    st.stock_count = 5u;
+    (void)bld_dispatch_state(NULL, 0x06u, &st);
+    if (check(st.stock_count == 0u && log.count == 2 &&
+              log.ev[0].kind == BLD_EV_DRAW_TEXT && log.ev[0].arg0 == 0x23u &&
+              log.ev[0].arg1 == 1u && log.ev[0].arg2 == 1u &&
+              strcmp(log.text[0], "1234") == 0 &&
+              log.ev[1].arg0 == BLD_PRINT_STOCK_NONE &&
+              strcmp(log.text[1], "\rNone") == 0,
+              "bld dispD: 06 none")) return 1;
+    if (check(st.text_y == 4u, "bld dispD: 06 none y")) return 1;
+
+    /* High byte only: u32 0x80000000 is nonzero and formats as the SIGNED
+     * decimal -2147483648 (207F:3BD2 is signed). */
+    bld_dispd_begin(&st, &log);
+    st.adapter = 2u;
+    st.state[0x6B] = 0x80u;
+    (void)bld_dispatch_state(NULL, 0x06u, &st);
+    if (check(st.stock_count == 1u && strcmp(log.text[2], "DefHes\r") == 0 &&
+              strcmp(log.text[3], "-2147483648") == 0,
+              "bld dispD: 06 high byte")) return 1;
+
+    /* --- Case 0x09 (1CD3:09C7): armour purchase. --- */
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x0E] = 2u;    /* price 150, max 40 */
+    st.credits = 200u;
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    if (check(st.credits == 50u && st.state[0x0B] == 1u,
+              "bld dispD: 09 buy")) return 1;
+    if (check(log.count == 2 && log.ev[0].arg0 == BLD_UI_1631_1FDF &&
+              log.ev[1].arg0 == BLD_UI_0FDC_13DE && log.ev[1].arg1 == 2u &&
+              log.ev[1].arg2 == 40u, "bld dispD: 09 ui")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x0E] = 0u;    /* ignored when bD316 != 0 */
+    st.menu_sel[0x0D] = 5u;    /* price 1000, max 50 */
+    st.state[0x0A] = 1u;
+    st.credits = 999u;
+    st.state[0x0B] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    if (check(st.credits == 999u && st.state[0x0B] == 0u && log.count == 0,
+              "bld dispD: 09 D316 poor")) return 1;
+    st.credits = 1000u;
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    if (check(st.credits == 0u && st.state[0x0B] == 1u && log.count == 2 &&
+              log.ev[1].arg1 == 5u && log.ev[1].arg2 == 50u,
+              "bld dispD: 09 D316 exact")) return 1;
+
+    /* Entry 0 is the far pointer 0x36DB48A6 read as a price. */
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x0E] = 0u;
+    st.credits = 0x36DB48A5u;
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    if (check(st.credits == 0x36DB48A5u && st.state[0x0B] == 0u &&
+              log.count == 0, "bld dispD: 09 ptr poor")) return 1;
+    st.credits = 0x36DB48A6u;
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    if (check(st.credits == 0u && st.state[0x0B] == 1u && log.count == 2 &&
+              log.ev[1].arg1 == 0u && log.ev[1].arg2 == 0u,
+              "bld dispD: 09 ptr exact")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x0E] = 6u;    /* past the 6-entry table: OPEN */
+    st.credits = 100000u;
+    st.state[0x0B] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    if (check(st.credits == 100000u && st.state[0x0B] == 0u &&
+              log.count == 0, "bld dispD: 09 oob")) return 1;
+
+    /* --- Case 0x0B (1CD3:0A4B): weapon purchase. --- */
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x10] = 3u;    /* idx 2 -> price 100 */
+    st.credits = 100u;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 0u && st.state[0x0B] == 1u && log.count == 2 &&
+              log.ev[0].arg0 == BLD_UI_1631_1FDF &&
+              log.ev[1].arg0 == BLD_UI_0FDC_15E6 && log.ev[1].arg1 == 3u,
+              "bld dispD: 0B default")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x10] = 99u;   /* ignored when bD318 == 6 */
+    st.menu_sel[0x11] = 1u;    /* sel 7 -> idx 6 -> price 40 */
+    st.state[0x0C] = 6u;
+    st.credits = 40u;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 0u && st.state[0x0B] == 1u && log.count == 2 &&
+              log.ev[1].arg1 == 7u, "bld dispD: 0B D318=6")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x12] = 1u;    /* sel 10 -> idx 9 -> price 1500 */
+    st.state[0x0C] = 9u;
+    st.credits = 1500u;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 0u && st.state[0x0B] == 1u && log.count == 2 &&
+              log.ev[1].arg1 == 10u, "bld dispD: 0B D318=9")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x12] = 2u;    /* sel 11 -> idx 10: OPEN */
+    st.state[0x0C] = 9u;
+    st.credits = 10000u;
+    st.state[0x0B] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 10000u && st.state[0x0B] == 0u &&
+              log.count == 0, "bld dispD: 0B oob")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x10] = 0u;    /* sel 0 -> idx 0xFFFF: OPEN */
+    st.credits = 10000u;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 10000u && st.state[0x0B] == 0u &&
+              log.count == 0, "bld dispD: 0B sel0")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x10] = 3u;
+    st.credits = 99u;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 99u && st.state[0x0B] == 0u && log.count == 0,
+              "bld dispD: 0B poor")) return 1;
+
+    /* --- Case 0x0D (1CD3:0B26): unit-slot picker. --- */
+    bld_dispd_begin(&st, &log);
+    st.text_y = 0x21u;
+    st.units[0] = 0u;                    /* slot 0: Jason (not counted) */
+    st.units[2u * BLD_UNIT_STRIDE] = 1u;  /* slot 2: Rex */
+    st.units[3u * BLD_UNIT_STRIDE] = 11u; /* slot 3: OPEN pilot */
+    memset(&msel, 0, sizeof msel);
+    msel.idx = 1;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.state[0x0E] == 2u && st.menu17_top == 0x21u &&
+              st.menu17_rows == 3u && st.menu_sel[0x17] == 1u &&
+              msel.calls == 1, "bld dispD: 0D select")) return 1;
+    if (check(log.count == 6 &&
+              log.ev[0].arg0 == BLD_PRINT_PILOT_NAME && log.ev[0].arg1 == 0u &&
+              strcmp(log.text[0], "Jason") == 0 &&
+              log.ev[1].arg0 == BLD_PRINT_NEWLINE &&
+              strcmp(log.text[1], "\r") == 0 &&
+              log.ev[2].arg1 == 1u && strcmp(log.text[2], "Rex") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[4].arg1 == 11u && log.ev[4].str == NULL &&
+              log.ev[5].arg0 == BLD_PRINT_NEWLINE,
+              "bld dispD: 0D events")) return 1;
+    if (check(st.text_y == 0x24u, "bld dispD: 0D text y")) return 1;
+
+    /* Zero-filled unused row selects slot 0; cancel-style sel 8 is OPEN
+     * and leaves bD31A at the just-counted value. */
+    st.menu_sel[0x17] = 0u;
+    msel.idx = 3;
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.state[0x0E] == 0u, "bld dispD: 0D unused row")) return 1;
+    msel.idx = 8;
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.state[0x0E] == 2u, "bld dispD: 0D sel oob")) return 1;
+
+    /* NULL menu callback answers 0 -> first list entry. */
+    bld_dispd_begin(&st, &log);
+    st.units[1u * BLD_UNIT_STRIDE] = 5u;
+    st.state[0x0E] = 0x99u;
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.state[0x0E] == 1u && st.menu_sel[0x17] == 0u &&
+              st.menu17_rows == 2u, "bld dispD: 0D null menu")) return 1;
+
+    /* Empty party: no prints, one menu row, selection 0 -> list[0] = 0. */
+    bld_dispd_begin(&st, &log);
+    st.state[0x0E] = 0x99u;
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.state[0x0E] == 0u && st.menu17_rows == 1u &&
+              log.count == 0, "bld dispD: 0D empty")) return 1;
+
+    /* NULL state and a missing sink are tolerated by the new cases. */
+    if (check(bld_dispatch_state(NULL, 0x05u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x06u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x09u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x0Bu, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x0Du, NULL) == 0,
+              "bld dispD: null state")) return 1;
+    bld_state_reset(&st);
+    st.event_sink = NULL;
+    st.units[4] = 0u;
+    st.credits = 1000u;
+    (void)bld_dispatch_state(NULL, 0x05u, &st);
+    (void)bld_dispatch_state(NULL, 0x06u, &st);
+    (void)bld_dispatch_state(NULL, 0x09u, &st);
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.credits == 925u && st.units[4] == 1u &&
+              st.state[0x09] == 1u, "bld dispD: no sink")) return 1;
 
     return 0;
 }
