@@ -1307,7 +1307,16 @@ Small items that were condensed during the move; kept here so nothing is lost:
   group **36** (36 OK data/no-data; 35 prior/26 BLD pins unchanged): W0 64K grid1
   0x90/0x9F, 0x3000 cap guard, edge coords, wrapper parity, byte-guarded 1DF8; W1 five
   cursor parities vs literal reference walk, census, exact map-region coverage/no strays,
-  commit, chunky. `phase_render` remains heartbeat; W1a ICN/0260, W2 hook, W3 capture OPEN.
+  commit, chunky. **W1a landed (`ffc9157`):** `render_expand_0260` (0x1F40 source bytes,
+  4/loop -> four planes 0..0x1F3F, tiles 0xFA..0xFF untouched), `render_icn_load` (`063B`
+  prefix + `049D` fmt1 `22F8`/fmt2 exact `2368`), `render_a400_from_icn`, and exact
+  `decode_col_major_2368` in assets.c/.h. Live gate: BTTLTECH.ICN decode+0260 vs live A400
+  planes 0..3 differs 0/9/4/2 bytes, all in animated tiles 105/111/113; decode FNVs
+  BTTLTECH `0xc3537ad1`, MAP `0x8c561185`, STARLEAG `0xb83e5cdc`. Legacy `decode_col_major`
+  is NOT exact vs `2368` (BTTITLE.CMP exact FNV `0x5e04241e` vs legacy pin `0x0ab25950`);
+  old ring-2 fmt2 pins preserved untouched. fmt2 exact by ASM but no shipped fmt2 ICN live
+  gate. New group **37** `selftest_world_icn` (36 prior + 26 BLD pins unchanged).
+  `phase_render` remains heartbeat; W2 CLI/hook, W3 capture, A400 block grids/left panel OPEN.
 
 
 ### World-map render deep audit — A400 atlas, block grids, W2/W3 fixture plan (2026-12-19)
@@ -1328,9 +1337,9 @@ Small items that were condensed during the move; kept here so nothing is lost:
   - **Live proof:** shipped `BTTLTECH.ICN` + `22F8` + `0260` matches the coherent 11:55
     live A400 page in planes 0/1/2/3 with differing bytes **0/9/4/2**, all in animated
     tiles **105,111,113** (members of the DS:0x4B0 list); this independently confirms the
-    source chain and tile-linear layout. (Earlier live hash `0xA400=0x65552d71` was not
-    reproduced by an independent full-plane FNV test — hash definition/range OPEN; use the
-    diff proof, not that hash, until re-derived.)
+    source chain and tile-linear layout. Live A400 hash `0x65552d71` is **FNV-1a over the
+    four live planes × 0x2000 in plane order** (re-verified; an earlier independent test
+    used the wrong FNV offset basis).
 - **`0x424`/`0x664` block grids + tile-type table (verified):** nine 0x40-byte cells at
   `1DE9:0x564..0x7A3` pointed by `DS:0x170[0..8]`; `0x664` = centre of primary 3×3,
   `0x424` = centre of shadow window (0x324..0x563). `0x424` is the **bit-7-cleared copy**
@@ -1356,9 +1365,9 @@ Small items that were condensed during the move; kept here so nothing is lost:
   chunky A000 `0xfa1baa06`, map region `0x3622a872`, left panel `0xa50bcf3d`; `0x97f0ee3e`
   (AC strip) was **not reproducible** from any artifact → OPEN/re-derive before gating.
 - **Recommended order (updated):** W0 64K map-window core DONE + W1b `18EF` composer/commit/
-  chunky DONE (`aa362d1`) → W3a capture-first fresh MAP1 frame → W1a `render_icn_load` +
-  `expand_0260` gated on BTTLTECH vs live A400 (diff must be only animated tiles) → W2
-  CLI/world hook → later `104E/0BFB` block-grid population from static `0xB0B`.
+  chunky DONE (`aa362d1`) + W1a `render_icn_load`/`expand_0260` DONE (`ffc9157`) → W3a
+  capture-first fresh MAP1 frame (dither staging) → W2 CLI/world hook → later `104E/0BFB`
+  block-grid population from static `0xB0B`.
 
 
 ### Block-grid derivation audit — dither dependency + minimal W3a capture (2026-12-19)

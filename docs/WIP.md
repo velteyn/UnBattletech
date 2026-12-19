@@ -890,8 +890,8 @@ FIXTURE OK).
   STARLEAG via 0004; `0800:240B`/`0A9F` overwrites 10 animated tiles DS:0x4B0
   `57 58 59 5A 5B 69 6A 6B 6F 71` when [3988]==0. Independent verification: BTTLTECH.ICN
   decode+0260 expansion vs coherent 11:55 live A400 planes 0/1/2/3 differs 0/9/4/2 bytes,
-  all in animated tiles 105/111/113. Earlier live hash `A400=0x65552d71` not reproduced
-  by full-plane FNV test -> hash definition OPEN/re-derive. **Block grids:** 9×0x40 cells
+  all in animated tiles 105/111/113. Live A400 hash `0x65552d71` verified as FNV-1a over
+  four live planes×0x2000 in plane order (earlier test used wrong FNV offset basis). **Block grids:** 9×0x40 cells
   at 1DE9:564..7A3 via DS:0x170; 664 primary center, 424 shadow center; 424 is bit7-cleared
   copy of 664 via 1886 + 11BB (`value-0x80` at 0x1CEC3 bytes 8A D8 80 EB 80 C3); 0800:2DA8
   ramp 0x90++ writes arg6=4; 104E/0BFB uses static tile-type/region map 1DE9:B0B (768 B,
@@ -953,6 +953,28 @@ FIXTURE OK).
   dither parameter; world.c keep raw MTP bytes. Owner decisions fresh MAP1 cursor
   (0x0C3C/0xC04F vs post-training), staged dither vs boot replay, capture 0x3000 vs 64K.
   No code changed; docs viewport/main-loop/WIP/wiki/memory synced.
+- **World render W1a landed (`e43195c` cherry-pick `ffc9157`):** render.c/.h, assets.c/.h,
+  main.c (+435/-0). `render_expand_0260`: exact `207F:0260` (CX=0x1F40 iterations, 4 source
+  bytes -> one byte per 4 planes 0..0x1F3F; pixel bit p -> plane p; tile-linear 32-byte
+  planar/128-byte nibble chunks; tiles 0xFA..0xFF untouched). `render_icn_load`: `1F3D:063B`
+  validates u16 prefix (`prefix<=raw_len-2`, reads raw[2:]) + `1F3D:049D` fmt1 ->
+  `decode_row_major_22f8(raw+3,prefix-1)`, fmt2 -> new exact `decode_col_major_2368`
+  (assets.c/.h; legacy `decode_col_major` NOT exact vs 2368: BTTITLE.CMP exact FNV
+  `0x5e04241e` vs legacy pin `0x0ab25950`, old ring-2 fmt2 pins preserved; fmt2 ASM-exact
+  but no shipped fmt2 ICN live gate). `render_a400_from_icn` leaves 0x1F40..0x1FFF stale.
+  Live gate: BTTLTECH.ICN decode+0260 vs coherent live A400 planes 0..3 differs 0/9/4/2
+  bytes all animated tiles 105/111/113; decode FNVs BTTLTECH `0xc3537ad1`, MAP `0x8c561185`,
+  STARLEAG `0xb83e5cdc`; live A400 hash `0x65552d71` verified FNV-1a over 4 planes×0x2000
+  plane order (earlier test used wrong FNV basis). New `selftest_world_icn` group **37**
+  (37 OK data+no-data; 36 prior groups/26 BLD pins unchanged): hand bit-order, tile-linear
+  vs screen-row, literal reference walk, tail 0x1F40..0x1FFF untouched, NULL/short/zero
+  prefix/truncated/unknown fmt rejects, prefix-bounds-stream, fmt2 routing, 2368 wrap/
+  negative/16-bit zero count, BTTLTECH header/FNV/live diff, MAP/STARLEAG. HARNESS/OPEN:
+  live-artifact paths loud-skip when absent; render_icn_load stricter than 049D (fmt1/2
+  only, truncated rejected); W2 CLI/phase_render hook + W3 capture + A400/104E/0BFB/left
+  panel OPEN. Gates clean 0 warnings/37 OK data+no-data/ASan+UBSan clean/209/ai/full-loop
+  strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs viewport/
+  file-formats/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W2 CLI/hook.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
