@@ -94,7 +94,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 
 | Case | Name | Description |
 |------|------|-------------|
-| `0x01` | ENTER_BUILDING | 1CD3:0027: D55E[0]=0/92; static template 2965 02F0 LOCUST/036D WASP/04E4 CHAMELEON selected by D30E (0/1/2/>=3→WASP) into story[0]; C620/C79D=0; UI 48B7 if 3938==0 (1 RNG); cursor C04F/C3C, stream 280/2965; 24 render passes; 1732/409A; scene 0629(D30C[0]) (C E2) |
+| `0x01` | ENTER_BUILDING | 1CD3:0027: D55E[0]=0/92; static template 2965 02F0 LOCUST/036D WASP/04E4 CHAMELEON by D30E (0/1/2/>=3→WASP) into story[0]; C620/C79D=0; if scripted==0 1 RNG+UI 48B7; cursor_y=C04F/cursor_x=C3C, stream_280/27E8; 24 render passes; final UI 1732 + UI 0629(D30C[0]) (C heavy1) |
 | `0x02` | SHOW_GREETING | 1CD3:0187: story slot 0 byte 0 `'L'`→Locust string; `'W'`→Wasp+tail; else→Chameleon+tail, via `03F5` (C slice B PRINT events) |
 | `0x03` | EXIT_BUILDING | 1CD3:01C2: story0 byte0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if D310==0 clear D4D7/D497/D457 entries with (D457&0x7E)==0x7C (C slice C) |
 | `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
@@ -134,7 +134,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x26` | READ_D456 (pilot name) | Read `D456` (`BldState.unit_id_counter`), same `DS:0x1CA` pilot-name table via `03F5`; 11..51/out-of-range OPEN |
 | `0x27` | TRIGGER_ACTION | 1CD3:13E6: UI request 1467:0002 arg 1; no state writes (C slice C) |
 | `0x28` | DISPATCH_11B8_152F | Call `fn11B8_152F`, optionally set `bD334=1` |
-| `0x29` | COMBAT_HEAL (equip/HP clamp) | 1CD3:140D: D31A!=0→i<=D31A 0FDC:15E6(arg 0x0D/[0x0D-(RNG&1)]) draws=D31A; else CLEAR+4D8A+weapon 2ED8+0x11*C61F+4DA4+yesno(1) (Yes→C61F=0x0D); then occupied slots: RNG draw, cap=(s16)(s8)C615*((RNG&1)+6), if (s16)(s8)C623>cap C623=(u8)cap (downward clamp/truncating; C E2) |
+| `0x29` | COMBAT_HEAL (equip/HP clamp) | 1CD3:140D: D31A!=0→loop i=0..n 15E6 swap (draws=n); else CLEAR+4D8A+weapon+4DA4+yesno(1) Yes→C61F=0x0D; heal loop occupied one raw RNG, cap=(s16)(s8)C615*((draw&1)+6), if hp>cap C623=(u8)cap (downward 8-bit clamp; C heavy1) |
 | `0x2A` | SAVE_POSITIONS | 1CD3:1515: 8× saves cursor_x/y to pos_save_x/y (4024/4056) and pos_rec[i].x/y (D390/D392), b9=i, b8=0x77; single cursor_y++ after loop. C slice C |
 | `0x2B` | RESTORE_POSITIONS | 1CD3:157E entry0: x/y/w4/w6 from [56CA]/[56CC] source words -> pos_save_x/y[0]+pos_rec[0], b8=0x70, b9=0xFF; source table identities OPEN. C slice C |
 | `0x2C` | DISPATCH_11B8_1762 | Position/state management via `fn11B8_1762` |

@@ -452,12 +452,37 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Heavy cases 0x29/0x01 + 0FDC:1B41 implemented (`c100073` cherry-pick `6a18183`):**
+  `0x29` (`1CD3:140D` file 0x1953D): D31A raw byte!=0 then cbw bound n; loop i=0..n arg=0x0D,
+  i>0 arg-=RNG&1 raw draw (draws=n), call 0FDC:15E6 state semantics (≤1 occupied writes C61F;
+  2+ interactive CLEAR/Give/weapon/to: + pilot/text_x=0A/weapon/newline + Drop it + menu_cb(4)
+  chain swap; duplicate DS:16C2 at (0x14,0) fg0F + delay + keywait; carried old weapon repeats
+  while nonzero; pass guard 16 OPEN); D31A==0 branch CLEAR+4D8A+weapon DS:2ED8+0x11*C61F
+  (33 names verified)+4DA4+yesno(1) (Yes→C61F=0x0D); heal loop occupied slots one raw RNG,
+  cap=(s16)((s8)C615*((draw&1)+6)), hp=(s16)(s8)C623, hp>cap→C623=(u8)cap (downward
+  8-bit-truncating clamp). `0x01` (`1CD3:0027` file 0x18157): D55E[0]=0/0x92 by state[2] D30E;
+  static templates 2965 0x2F0/0x36D/0x4E4 = files 0x2B570 LOCUST (FNV 0x74bf06d6)/0x2B5ED
+  WASP (0x1059981c)/0x2B764 CHAMELEON (0x0f31c3b9), D30E 0→LOCUST,1→WASP,2→CHAMELEON,>=3→WASP;
+  story[0] 0x7D; C620[0]=0 (units[0xC]); C79D[0]=0; if !(link&&link->scripted) draw 1 raw RNG
+  + UI 0800:48B7; cursor_y=0xC04F, cursor_x=0xC3C; stream_01f6=0x280/stream_01f8=0x27E8;
+  while cursor_x<0xC40 { UI 0800:1732; 6 inner passes (if (s16)render_3ff4>8 wait 3 frames);
+  cursor_x++; } → 24 passes; final UI 0800:1732; UI 0FDC:0629((s8)state[0]) scene request.
+  `0FDC:1B41` public `bld_room_restore`: E48E!=0→story[0]=story_backup return; else slot=cur_story
+  (guard 0..3 OPEN), story[slot]=story[0], if story[0][0]==FF stored[slot]=FF, story[slot][0]=FF,
+  if slot!=0 story[0]=story_backup, restore story[i][0x79]/[0x7A]=saved_primary/secondary,
+  slots1..7 unit[slot]+0xC=8 and unit[slot-1]+0xC=8 (all 8 +0xC=8), unit[slot].byte0=unit_backup[slot];
+  no RNG/UI. New append-only BldPrintSource COMBAT_DROP_INTRO/WEAPON_NAME/COMBAT_LASER_Q/EQUIP_*/
+  EQUIP_ALREADY; BldUiId 0800_48B7/0800_1732/0FDC_0629; BldState stream_01f6/stream_01f8/
+  render_3ff4/render_passes. New selftest group `selftest_bld_heavy1` → **22 OK groups**; gates
+  all green. OPEN: 1732 stream/409A, 48B7/0629 bodies, render pixels (pass counter only), 15E6
+  menu record/wrap/list guard, 1B41 cur_story>3, arena/mission/combat 0C/1E/23/2D.
 - **Case 0x0C detailed audit (read-only, 2026-12-19):** 0FDC:17B9 file 0xC979 (true 0FDC base
   0xB1C0), no args, stack 0x12, only caller 1CD3:0AEA (file 0x18C1A). Control flow confirmed:
   i=first 0..7 with 2A0F:4602[i]==D319 (MTP offset 0x205 table; i=8 if none; duplicates first);
   CLEAR 0388; flags[8],count over D399[j]!=0 and g=(D398[j]>>4)&7==i; count==0→PRINT DS:16DE
   "Nobody here seems interested in talking to you." + keywait; PRINT DS:170E "You look around
-  and see:"; flagged j PRINT 1C6C:(A461+j*0x10) NPC names (MTP 0x05..0x85, 8×16 NUL) + newline
+  and see:
+"; flagged j PRINT 1C6C:(A461+j*0x10) NPC names (MTP 0x05..0x85, 8×16 NUL) + newline
   4FA0; PRINT DS:1728 "Done"; descriptor [54A0]:01D6 = menu0x14 record +6 rows = count+1 (static
   record file 0x2BB80 +2=1,+4=0x19,+6=3,+8=0,+A=0F,+C=0E); menu_cb(0x14)/0B5E (selection +8
   persisted; sel not reset); sel==count→return (no clear/D33A write); special D339(state[0x2D])
