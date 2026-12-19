@@ -628,8 +628,12 @@ FIXTURE OK).
   (fixture `DS_3A16_formation_deltas`, sha `11edf046…`): signed party dx
   [0,0,0,1,-1,1,-1,1], party dy [0,-1,1,0,0,-1,1,1], enemy dx [0,0,3,-3], enemy dy
   [-2,4,1,1], applied around saved cursor via packed 191B stepping. HARNESS: plan/staging
-  APIs, 64-round cap, side-alive termination, explicit positions, formation index->slot
-  mapping assumption (original position arrays 0x55D2/55D6/55E0 OPEN). New
+  APIs, 64-round cap, side-alive termination, explicit positions, original position arrays
+  0x55D2/55D6/55E0 OPEN. **Audit correction (read-only L-AI-2 audit, below):** C L-AI-1
+  formation mapping is wrong vs verified 183B:000A (C uses 3A16/1E for units 0..7 and
+  3A26/2A for 12..15; original uses 3A26/2A for story slots 0..3 -> units 0..3 and
+  3A16/1E for C614 records 0..7 -> units 4..11; enemy 12..15 from spawner); formation-default
+  pin party0=0xC035 is therefore wrong and must be re-derived in L-AI-2. New
   `selftest_loop_combat_ai` group **30** (data + no-data green with loud skips; all 26 BLD
   pins and 29 prior groups unchanged): default SCRIPTED cap64/no RNG/no credit change/
   positions ignored; AI explicit positions weak enemy/LargeLaser/record1 Tech5 seed 08 C6
@@ -643,6 +647,32 @@ FIXTURE OK).
   data+no-data/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
   bld_tools green. Docs combat-system §20.3b/WIP/README/PLAN/AGENTS/fixture manifest/wiki/
   memory synced.
+- **L-AI-2 map/props staging audit (read-only, 2026-12-19):** Verified original normal
+  (arg0) `183B:000A` loads **no map segment**; `1DE9` is already live. It copies 3×3 block-code
+  window `[55D0]:7A4..7AC`, clears `32AE`/`3920`/`4004`/`4036`, places units; spawner
+  `0DAB:0D3D` (`UNBTECH_0DAB.c:993-996`) and `183B:28DB` (`asm:4554-4565`) call
+  `207F:1314(A44B,A44D)` + `207F:1DF8`; arg==2 adds `1314/18EF/0800:0E4B/1F3D:06C3`
+  (`183B.asm:517-530`); `3750` is written later by `0E4B`, not initialized by `000A`. Tracked
+  map segments: `segment[0x101D..0x141D] == MAP5.MTP[0x21D..0x61D]` 1024/1024 and
+  `segment[0x141D..0x201D] == MAP1.MTP[0x61D..0x121D]` 3072/3072 raw MTP tile bytes (stale
+  previous-map remainder). **C gaps:** `phase_combat` does not copy `g.cursor_x/y` into
+  `b.cursor_x/y`; no map staged (`battle_init` open map len=0x800/gate1/props0 → 1BFE always
+  clear, 193B cost1); `BattleTileMap` lacks `[09EF]=xt`/`[09F1]=yt*24` fields (1DF8 writes
+  them; verified `UNBTECH_207F.c:2631-2643`; current `battle_map_update_base` sets base only);
+  formation mapping mismatch (original 3A26/2A→slots0..3, 3A16/1E→C614 records0..7 slots
+  4..11; C reversed/wrong); `3750` initial fidelity OPEN. Source: `WorldMap` decoded tiles /
+  `GameState` / `SaveGame` visibility cannot reconstruct raw `1DE9`; needs host-staged
+  `LoopCombatMap` (`segment[0x3000]`, `segment_len`, `window_len` live 0x800, `gate` live 0x55
+  provenance OPEN) copied to `b.map.raw/raw_len/props/len/gate`, cursor from `g.cursor_x/y`,
+  base left to 1DF8 callers, explicit enemy positions until C1 spawner. Proposed selftest
+  vectors: unstaged control, staged copy/props/gate/cursor, 1DF8 col/row_off (0x0215/0xC035 →
+  base 0x64 col4 row_off0x60; 0x1A/0x0C → base0xC7 col7 row_off0xC0), 1314 rebuild,
+  save-backed GAME5 staging (cursor 0x0215/0xC035, credits 57, story0 0x43, unit0[0] 0), map
+  consulted by AI (twin identical; derived pins not fitted). **Follow-ups:** L-AI-3 party-wipe/
+  game-over + story/unit writeback (`183B:0CA1` C614[sel]=FF/4072=0/D333=0/D330=0x7F,
+  `183B:1251` 0DAB:094B+D335=0; party-wipe reset decode OPEN); C1 spawner `0DAB:0D3D` decoded
+  structure but template table contents/selector identities/exact draw sequence OPEN. Docs
+  combat-system §20.3b/§20.3c/WIP/wiki synced; no code changed.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body

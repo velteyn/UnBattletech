@@ -2789,12 +2789,17 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
 
 - **Formation delta tables:** `DS:0x3A16/0x3A1E/0x3A26/0x3A2A` = file `0x3DBC6` in the frozen
   `UNBTECH.exe` (fixture `DS_3A16_formation_deltas`, 24 bytes, sha `11edf046…`): signed bytes
-  party dx `[0,0,0,1,-1,1,-1,1]`, party dy `[0,-1,1,0,0,-1,1,1]`, enemy dx `[0,0,3,-3]`,
-  enemy dy `[-2,4,1,1]`. `183B:000A` applies each delta to the saved cursor through packed
-  `0800:191B` stepping (`battle_coord_step`) and restores cursor per unit; 8-party/4-enemy loop
-  shape. C `combat_stage_positions` applies these around `g.cursor_x/y`; the formation
-  index→slot mapping is a documented HARNESS assumption (position-array identities
-  `0x55D2/55D6/55E0` OPEN).
+  `3A16` (8 entries) `[0,0,0,1,-1,1,-1,1]`, `3A1E` `[0,-1,1,0,0,-1,1,1]`, `3A26` (4) `[0,0,3,-3]`,
+  `3A2A` `[-2,4,1,1]`. **Verified original mapping (audit 2026-12-19; `UNBTECH_183B.asm`
+  185-274):** the 8-entry `3A16/3A1E` table applies to `C614` records 0..7 with `C620>=8`
+  → combat slots 4..11 (`400C/403E/4072`), while the 4-entry `3A26/3A2A` table applies to
+  story slots 0..3 → slots 0..3 (`4004/4036/406A`); each delta is applied to the saved cursor
+  through `0800:191B` stepping and the cursor is restored via `0800:186F` per unit. Enemy
+  slots 12..15 are written by spawner `0DAB:0D3D` (`4014/4046/407A`), not by these tables.
+  **C L-AI-1 mismatch (OPEN, fix L-AI-2):** current `combat_stage_positions` applies
+  `3A16/1E` to units 0..7 and `3A26/2A` to units 12..15 instead; the explicit-position pins
+  are unaffected but the formation-default selftest pin (party0 at cursor) is wrong and must
+  be re-derived in L-AI-2. Position-array identities `0x55D2/55D6/55E0` remain OPEN.
 - **C loop wiring (`42681e1`):** `LoopCombatPlan` default `LOOP_COMBAT_PLAN_SCRIPTED` (legacy
   staged orders/`battle_run_round` unchanged) vs `LOOP_COMBAT_PLAN_AI` (`battle_run_round_ai`
   + `battle_post_round_rout` under rounds<64 / `combat_active` / side-alive); staging APIs
@@ -2812,6 +2817,32 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   identical. The audit's unrecorded probe expectations (seed 8: 1 round/7 shots/`f88978`;
   seed 9: 2 rounds/9 shots/`fafa06`) did not reproduce with this staging and remain OPEN
   (not fitted).
+
+### 20.3c Map/props staging audit (L-AI-2, read-only 2026-12-19)
+
+- **Original `183B:000A` normal (arg 0) encounter does not load a map segment:** the `1DE9`
+  segment is already live from the world renderer/tile loader. `000A` copies the 3×3 block-code
+  window `[55D0]:7A4..7AC` to the stack, clears `32AE[0..23]`/`3920`/`4004`/`4036`/etc., then
+  places units; the spawner `0DAB:0D3D` calls `207F:1314(A44B,A44D)` + `207F:1DF8` before
+  positioning enemies (`UNBTECH_0DAB.c:993-996`); `183B:28DB` also calls `17BB/1314/1DF8`
+  (`UNBTECH_183B.asm:4554-4565`). Only arg==2 calls an extra `1314/18EF/0800:0E4B/1F3D:06C3`
+  refresh (`183B.asm:517-530`). `3750` is not initialized by `000A`; it is written later by
+  `0800:0E4B` (`battle_present_0e4b`).
+- **Tile data source:** tracked `full_loop_game5_v1.json`/`ai_round_game5_v2.json` map segments
+  have `segment[0x101D..0x141D] == MAP5.MTP[0x21D..0x61D]` (1024/1024 exact) and
+  `segment[0x141D..0x201D] == MAP1.MTP[0x61D..0x121D]` (3072/3072 exact) — raw MTP tile bytes
+  of the current 32×32 map with stale previous-map remainder, not decoded tile ids.
+- **C gap:** `phase_combat` does not copy `g.cursor_x/y` into `b.cursor_x/y` and never stages
+  `b.map`; `battle_init` leaves an open map (`len=0x800`, gate 1, props 0), so every `1BFE`
+  is clear and every `193B` cost is 1. `BattleTileMap` holds `props/len/base/gate/raw/raw_len`
+  and `battle_map_update_base` sets `base` only — **missing `[09EF]=xt` (col) and
+  `[09F1]=yt*24` (row_off) fields** verified in `UNBTECH_207F.c:2631-2643`.
+- **Proposed L-AI-2 staging (pending implementation):** host-staged `LoopCombatMap` with
+  `segment[0x3000]`, `segment_len`, `window_len` (live 0x800), `gate` (live replay tools use
+  `0x55`; provenance OPEN) copied into `b.map.raw/raw_len/props/len/gate` after story setup;
+  cursor from `g.cursor_x/y`; `base` stays 0 until `1DF8` callers run; fix the formation mapping
+  above; keep enemy slots explicit until C1 spawner. `32AE/3750` remain `0E4B` outputs;
+  `3750` initial fidelity is OPEN.
 
 ### 20.4 Encounter flow summary (combat branch)
 

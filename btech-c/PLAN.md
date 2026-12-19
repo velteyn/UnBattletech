@@ -135,8 +135,10 @@ live runs where stateful, corpus records always):
   LoopCombatPlan default SCRIPTED/AI, formation deltas file 0x3DBC6 + explicit positions,
   records staging, 3AB/193B/1AE8 via `battle_run_round_ai` + `battle_post_round_rout`,
   credits sync, combat before economy; `selftest_loop_combat_ai` → **30 OK groups**;
-  derived 6/6/472F07/694 seed9 5/5/D7E421/641; audit probe 1/7/f88978 unreproduced OPEN).
-  Unlocks scripted everything (menus, shops, story). Next: L-AI-2 map/props staging, L-AI-3
+  derived 6/6/472F07/694 seed9 5/5/D7E421/641; audit probe 1/7/f88978 unreproduced OPEN;
+  L-AI-2 audit found formation mapping mismatch + host-staged 1DE9 requirement + missing
+  1DF8 col/row_off fields, fix pending). Unlocks scripted everything (menus, shops, story).
+  Next: L-AI-2 map/props staging, L-AI-3
   story/credits/party-wipe writeback, C1 spawner 0DAB:0D3D, 11B8:104E prefix/tail after
   roster decision, outer 0FDC:0008 cleanup, exact world step/scroll/wrap/formation/
   passability/deep-water, save loading into loop, world tile rendering/interior art,

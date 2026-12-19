@@ -133,7 +133,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       under `combat_active`/sides/64-cap, credits D370 sync through wrap-up, combat before
       economy; `selftest_loop_combat_ai` → **30 OK groups** (derived pins 6 rounds/6 shots/
       RNG 472F07/694 cr, seed9 5/5/D7E421/641; twin deterministic; audit probe 1/7/f88978
-      unreproduced OPEN).
+      unreproduced OPEN). L-AI-2 audit: C L-AI-1 formation index mapping is wrong vs
+      `183B:000A` (fix pending); map staging needs host-staged 1DE9 segment and `1DF8`
+      `[09EF]/[09F1]` fields.
       **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
       ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`
