@@ -500,18 +500,57 @@ void loop_stage_combat_map(const LoopCombatMap *map);
 void loop_stage_combat_records(
     const u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE]);
 
+/* HARNESS staging (not ported behavior): traitor state for the 183B:08A0
+ * gate (combat_active != 0 && D333 != 0 && 374A != 0 -> 0CA1 cleanup after a
+ * round). d331 = C614 record index, d332 = armed latch, d333 = cleanup latch,
+ * w374a = [55FE]:374A gate word. NULL clears back to all zero. */
+typedef struct {
+    u8 d331;
+    u8 d332;
+    u8 d333;
+    u16 w374a;
+} LoopCombatTraitor;
+
+void loop_stage_combat_traitor(const LoopCombatTraitor *t);
+
+/* HARNESS staging (not ported behavior): optional patch callback invoked once
+ * on the BattleState after all setup staging (story/records/map/positions/
+ * D330/D335/traitor) and before the first round. Tests use it to mirror
+ * runtime arrays the C subset does not produce (393C/3954 markers, C1-spawner
+ * enemy infantry units, 4072 owned-status words). NULL clears. */
+typedef void (*LoopCombatSetupCb)(BattleState *b, void *user);
+void loop_stage_combat_setup_cb(LoopCombatSetupCb cb, void *user);
+
+/* HARNESS staging (not ported behavior): request sink for the victory-tail
+ * heal. 183B:127B sums 10*C615-C623 over occupied C614 records 0..7 and, when
+ * nonzero, calls 1431:000A(0) at 183B:12B4. The C subset never cross-calls the
+ * BLD hospital; it invokes this callback (level 0) when staged, and always
+ * records the request in loop_combat_result(). NULL clears. */
+typedef void (*BattleHealCb)(u8 level, void *user);
+void loop_stage_combat_heal_cb(BattleHealCb cb, void *user);
+
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll
  * 0800:0287..02B5 raises; loop_run runs it BEFORE phase_economy to match
  * that synchronous 183B:000A(0) call site). When set: builds a
  * BattleState via battle_setup_story from the staged story bytes, copies
- * g.credits into b.credits (D370 shared memory) and runs either the
+ * g.credits into b.credits (D370 shared memory), stages D330 from
+ * g.rng_mask and D335 from g.cooldown_a, and runs either the
  * staged scripted orders (default all HOLD; legacy) or the AI plan
- * (LoopCombatPlan), then battle_wrap_up by outcome (fled -> ELUDE which
- * skips, else VICTORY A7 pool/min-need repair + Tech salvage; both
- * live-verified) and writes RNG + credits back to the game state.
- * Clears the latch. The last battle, its start state, rounds and shots
- * are kept for HARNESS audit.
+ * (LoopCombatPlan). After each round the 183B:08A0 traitor gate
+ * (combat_active && D333 && 374A) runs the verified 0CA1 cleanup subset.
+ * Then the outcome:
+ *   fled -> ELUDE (wrap-up no-op, no tail; live E4);
+ *   combat_active == 0 -> PARTY_WIPE ([014A]==0 finish): no wrap-up, no
+ *     victory tail, party_wipe latched (death prompt 0800:0496/restart
+ *     0800:4DC7 OPEN);
+ *   else VICTORY -> battle_wrap_up (A7 pool/min-need repair + Tech
+ *     salvage; live-verified), then the verified 183B:1251 tail subset:
+ *     0DAB:094B pocket loot, D335=0, missing-HP sum and its 1431:000A(0)
+ *     request (callback; sum nonzero only).
+ * Writes RNG + credits back (D330 only when the traitor cleanup changed it;
+ * D335 always mirrors the final BattleState byte). Clears the latch. The
+ * last battle, its start state, rounds and shots are kept for HARNESS audit.
  * Original: fn183B_000A (combat init) + 1000:458C (combat loop shape);
  * trigger latch 0800:0287..02B5. */
 void phase_combat(void);
@@ -532,6 +571,44 @@ const BattleState *loop_combat_last(void);
 const BattleState *loop_combat_start(void);
 int loop_combat_rounds(void);
 int loop_combat_shots(void);
+
+/* HARNESS audit of the last phase_combat post-combat state subset (not ported
+ * behavior). d330/d331/d332/d333/d335 and w374a are the BattleState mirrors
+ * staged from g.rng_mask / the traitor staging (d330 is only written by the
+ * traitor cleanup 0x7F; ordinary victory leaves it). w014a is the combat
+ * [014A] guard mirror (= BattleState.combat_active; g.w014A, the world-render
+ * gate, is NOT modified by combat). party_wipe latches the [014A]==0 finish;
+ * credits is the final D370 word; heal_sum/heal_request record the
+ * 183B:127B sum and its 1431:000A(0) request; loot is the 0DAB:094B audit. */
+typedef struct {
+    u8 d330;
+    u8 d331;
+    u8 d332;
+    u8 d333;
+    u8 d335;
+    u16 w374a;
+    u16 w014a;
+    u8 party_wipe;
+    u32 credits;
+    s16 heal_sum;
+    u8 heal_request;
+    BattleLootResult loot;
+} LoopCombatResult;
+
+const LoopCombatResult *loop_combat_result(void);
+
+/* HARNESS out-of-band story writeback (not ported behavior; 183B:141A
+ * epilogue is the state-restore shape): writes 8 final story slots of stride
+ * bytes each from the staged s_combat_story snapshot, then applies the final
+ * BattleState per verified mapping for story slots occupied at staging
+ * (byte0 != 0 && != 0xFF): story 0..3 <- units 0..3, story 4..7 <- units
+ * 12..15; byte0 = story_byte0 (0xFF when killed), +0x11..+0x1B armor,
+ * +0x1C..+0x23 structure, +0x24..+0x27 actuators, +0x33..+0x55 crit slots,
+ * +0x27..+0x32 ammo stages (written after actuators: the +0x27 overlap is
+ * the code-verified ammo base C74B, actuator +0x27 is unverified). The staged
+ * snapshot itself is never mutated. Caller owns 8*stride bytes; only the
+ * first min(stride, BATTLE_STORY_STRIDE) bytes of each slot are written. */
+void loop_combat_story_out(u8 *story, size_t stride);
 
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */

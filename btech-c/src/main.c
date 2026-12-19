@@ -76,6 +76,7 @@ static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_loop_combat_ai(void); /* HARNESS: defined below selftest */
 static int selftest_loop_combat_map(void); /* HARNESS: defined below selftest */
+static int selftest_loop_combat_post(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
@@ -277,6 +278,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: L-AI-1 phase_combat AI plan/positions/credits/rout-call green)\n");
     if (selftest_loop_combat_map() != 0) return 1;
     printf("selftest: OK (ring5: L-AI-2 map/props staging + 1DF8 col/row_off + formation mapping green)\n");
+    if (selftest_loop_combat_post() != 0) return 1;
+    printf("selftest: OK (ring5: L-AI-3a post-combat loot/D335/heal/party-wipe/traitor/story_out green)\n");
     if (selftest_font() != 0) return 1;
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
     if (selftest_bld() != 0) return 1;
@@ -884,6 +887,496 @@ static int selftest_loop_combat_map(void)
     g.cursor_x = 0;
     g.cursor_y = 0;
     g.credits = 0;
+    return 0;
+}
+
+/* --- L-AI-3a: post-combat state subset (183B:1251 tail, 0CA1 traitor,
+ * [014A]==0 party wipe) ---
+ * HARNESS (not ported behavior) staging mirrors runtime arrays the C subset
+ * does not produce: 393C/3954 kill markers, C1-spawner enemy infantry units,
+ * owned-status words and the traitor flags. Verified sources
+ * (docs/combat-system.md §20.3d/§25.6.8/§25.6.13): 0DAB:094B loot gate /
+ * N draws / max(sum,2) floor, 183B:125A D335=0, 183B:127B heal sum and
+ * 12B4 1431:000A(0), 183B:0CA1 traitor cleanup, 183B:0F41 [014A]==0 finish.
+ * Derived deterministic pins are evaluated from the verified 19FC:0BC0
+ * roller (never fitted to audit probe numbers). */
+static u8 s_post_heal_level;
+static int s_post_heal_calls;
+
+static void post_heal_cb(u8 level, void *user)
+{
+    (void)user;
+    s_post_heal_level = level;
+    s_post_heal_calls++;
+}
+
+/* Marker patch: nonzero marker[i] -> units[i].marker_393c (mirror of the
+ * 393C word array; 3954[slot] is units[slot+12]). */
+static void post_marker_cb(BattleState *b, void *user)
+{
+    const u16 *m = user;
+    int i;
+    for (i = 0; i < BATTLE_UNITS; i++)
+        if (m[i])
+            b->units[i].marker_393c = m[i];
+}
+
+static const u8 POST_ARM20[BATTLE_LOCS] =
+    { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+
+/* Party-wipe patch: one party Path A pilot (record 0, 1 HP) and an enemy
+ * infantry attacker at slot 16. */
+static void post_wipe_cb(BattleState *b, void *user)
+{
+    (void)user;
+    battle_add_unit(b, 4, SIDE_PARTY, KIND_HUMAN, "P4",
+                    POST_ARM20, POST_ARM20, 0x0215, 0xC035);
+    battle_add_unit(b, 16, SIDE_ENEMY, KIND_HUMAN, "H16",
+                    POST_ARM20, POST_ARM20, 0x0219, 0xC035);
+    b->infantry_records[0][0] = 0;    /* record 0 occupied */
+    b->infantry_records[0][0x0E] = 0; /* no armour */
+    b->infantry_records[0][0x0F] = 1; /* one HP -> first pass kills */
+}
+
+/* Rout patch: a surviving enemy infantry unit at slot 16 (C1 spawner
+ * mirror) with a durable record so it survives the round. */
+static void post_rout_cb(BattleState *b, void *user)
+{
+    (void)user;
+    battle_add_unit(b, 16, SIDE_ENEMY, KIND_HUMAN, "H16",
+                    POST_ARM20, POST_ARM20, 0x0215, 0xC035);
+    b->infantry_records[8][0] = 0;
+    b->infantry_records[8][0x0E] = 0xFF;
+    b->infantry_records[8][0x0F] = 0xFF;
+}
+
+/* Traitor seed: record 2 occupied + owned-status word set; the 0CA1 cleanup
+ * must clear both. */
+static void post_traitor_seed_cb(BattleState *b, void *user)
+{
+    (void)user;
+    b->infantry_records[2][0] = 0x11;
+    b->owned_status[2] = 1;
+}
+
+/* L-AI-1-shaped staging (the pin source): strong party slot 0, weak enemy
+ * slot 4, Tech-5 record holder 1, explicit positions, AI plan. */
+static void post_stage_lai1(u8 *story, u8 records[][BATTLE_INFANTRY_STRIDE],
+                            LoopCombatPos party[4], LoopCombatPos enemy[4])
+{
+    int i;
+    memset(story, 0, 8 * BATTLE_STORY_STRIDE);
+    story[0] = 'W';
+    story[4 * BATTLE_STORY_STRIDE] = 'L';
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
+    story[0x31] = 4;
+    story[0x24] = 0x07; story[0x25] = 0x07;
+    story[0x26] = 0x07; story[0x27] = 0x07;
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 1, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 1, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 1, BATTLE_STRUCT);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x61, 1, BATTLE_STRUCT);
+    story[4 * BATTLE_STORY_STRIDE + 0x10] = 20;
+    story[4 * BATTLE_STORY_STRIDE + 0x31] = 4;
+    story[4 * BATTLE_STORY_STRIDE + 0x24] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x25] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x26] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x27] = 0x07;
+    story[0x33] = 0x18; /* one crit weapon (-> stats idx 0x17) */
+    story[0x27] = 0xFF; /* never depletes */
+    memset(records, 0, BATTLE_INFANTRY_RECORDS * BATTLE_INFANTRY_STRIDE);
+    records[1][0] = 0; /* occupied */
+    records[1][9] = 5; /* Tech -> wrap-up holder 1 */
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    loop_stage_combat_records(records);
+    for (i = 0; i < 4; i++) {
+        party[i].x = party[i].y = 0;
+        enemy[i].x = enemy[i].y = 0;
+    }
+    party[0].x = 0x0215; party[0].y = 0xC035;
+    enemy[0].x = 0x0215; enemy[0].y = 0xC03B;
+    loop_stage_combat_positions(party, enemy);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_AI);
+    loop_stage_combat_orders(NULL);
+}
+
+static int selftest_loop_combat_post(void)
+{
+    static u8 story[8 * BATTLE_STORY_STRIDE];
+    static u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+    static u8 story_out[8 * BATTLE_STORY_STRIDE];
+    static BattleDrawLedger ledger;
+    LoopCombatPos party[4], enemy[4];
+    LoopCombatTraitor traitor;
+    BattleOrder orders[BATTLE_UNITS];
+    const LoopCombatResult *res;
+    const BattleState *last;
+    u16 markers[BATTLE_UNITS];
+    u8 rng_a[3], exp[3], raw;
+    u32 credits_a;
+    u16 sum;
+    int i, rounds_a, shots_a;
+
+    /* (A) Unchanged L-AI-1 run with D335 staged 0x3F: victory tail clears it,
+     * no loot draws (gate closed), no heal request, D330 untouched. */
+    post_stage_lai1(story, records, party, enemy);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.rng_mask = 0xFB;
+    g.encounter_pending = true;
+    phase_combat();
+    last = loop_combat_last();
+    res = loop_combat_result();
+    if (check(loop_combat_rounds() == 6 && loop_combat_shots() == 6,
+              "v43 A L-AI-1 rounds/shots")) return 1;
+    if (check(g.rng_s0 == 0x47 && g.rng_s1 == 0x2F && g.rng_s2 == 0x07,
+              "v43 A L-AI-1 RNG")) return 1;
+    if (check(g.credits == 694, "v43 A L-AI-1 credits")) return 1;
+    if (check(g.cooldown_a == 0 && res->d335 == 0,
+              "v43 A D335 cleared on victory")) return 1;
+    if (check(res->d330 == 0xFB && g.rng_mask == 0xFB,
+              "v43 A D330 untouched on victory")) return 1;
+    if (check(res->party_wipe == 0 && res->w014a == 1,
+              "v43 A victory result")) return 1;
+    if (check(res->loot.gate == 0 && res->loot.draws == 0 &&
+              res->heal_sum == 0 && res->heal_request == 0,
+              "v43 A no loot draws / no heal")) return 1;
+    rng_a[0] = g.rng_s0; rng_a[1] = g.rng_s1; rng_a[2] = g.rng_s2;
+    credits_a = g.credits;
+    rounds_a = loop_combat_rounds();
+    shots_a = loop_combat_shots();
+
+    /* (B) One 3954 marker (units[16] = 393C[16] = 3954[4]): exactly one raw
+     * loot draw after the identical wrap-up stream. */
+    memset(markers, 0, sizeof markers);
+    markers[16] = 1;
+    loop_stage_combat_setup_cb(post_marker_cb, markers);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    battle_draw_ledger_set(&ledger);
+    battle_draw_ledger_reset();
+    phase_combat();
+    battle_draw_ledger_set(NULL);
+    memcpy(exp, rng_a, 3);
+    raw = combat_rng_next(exp);
+    if (check(loop_combat_rounds() == rounds_a && loop_combat_shots() == shots_a,
+              "v43 B rounds unchanged")) return 1;
+    if (check(g.rng_s0 == exp[0] && g.rng_s1 == exp[1] && g.rng_s2 == exp[2],
+              "v43 B exactly one loot draw")) return 1;
+    if (check(g.credits == credits_a + (u32)((raw & 0x0F) + 3),
+              "v43 B loot credits delta")) return 1;
+    res = loop_combat_result();
+    if (check(res->loot.gate == 1 && res->loot.count == 1 &&
+              res->loot.draws == 1 && res->loot.sum == (u16)((raw & 0x0F) + 3),
+              "v43 B loot audit")) return 1;
+    if (check(ledger.site_draws[BATTLE_DRAW_POCKET_LOOT] == 1,
+              "v43 B pocket-loot ledger")) return 1;
+
+    /* (C) Two 3954 markers: exactly two draws. */
+    markers[17] = 1;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    battle_draw_ledger_set(&ledger);
+    battle_draw_ledger_reset();
+    phase_combat();
+    battle_draw_ledger_set(NULL);
+    memcpy(exp, rng_a, 3);
+    raw = combat_rng_next(exp);
+    sum = (u16)((raw & 0x0F) + 3);
+    raw = combat_rng_next(exp);
+    sum = (u16)(sum + (u16)((raw & 0x0F) + 3));
+    if (check(g.rng_s0 == exp[0] && g.rng_s1 == exp[1] && g.rng_s2 == exp[2],
+              "v43 C exactly two loot draws")) return 1;
+    if (check(g.credits == credits_a + (u32)sum, "v43 C loot sum")) return 1;
+    if (check(loop_combat_result()->loot.count == 2 &&
+              loop_combat_result()->loot.draws == 2 &&
+              loop_combat_result()->loot.sum == sum,
+              "v43 C loot audit")) return 1;
+    if (check(ledger.site_draws[BATTLE_DRAW_POCKET_LOOT] == 2,
+              "v43 C pocket-loot ledger")) return 1;
+
+    /* (D) 393C marker only (units[4], no 3954): gate opens, 0 draws, the
+     * max(sum,2) floor adds 2 credits (0DAB:0A06 is reachable at N==0). */
+    memset(markers, 0, sizeof markers);
+    markers[4] = 1;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    battle_draw_ledger_set(&ledger);
+    battle_draw_ledger_reset();
+    phase_combat();
+    battle_draw_ledger_set(NULL);
+    if (check(g.rng_s0 == rng_a[0] && g.rng_s1 == rng_a[1] &&
+              g.rng_s2 == rng_a[2], "v43 D no loot draws")) return 1;
+    if (check(g.credits == credits_a + 2, "v43 D floor +2 credits")) return 1;
+    res = loop_combat_result();
+    if (check(res->loot.gate == 1 && res->loot.count == 0 &&
+              res->loot.draws == 0 && res->loot.sum == 2,
+              "v43 D loot audit")) return 1;
+    if (check(ledger.site_draws[BATTLE_DRAW_POCKET_LOOT] == 0,
+              "v43 D pocket-loot ledger")) return 1;
+
+    /* (E) No markers: gate closed, no draws, no credits. */
+    memset(markers, 0, sizeof markers);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(g.rng_s0 == rng_a[0] && g.rng_s1 == rng_a[1] &&
+              g.rng_s2 == rng_a[2], "v43 E no draws")) return 1;
+    if (check(g.credits == credits_a, "v43 E no credits")) return 1;
+    if (check(loop_combat_result()->loot.gate == 0,
+              "v43 E gate closed")) return 1;
+    loop_stage_combat_setup_cb(NULL, NULL);
+
+    /* (F) Elude (FLEE order): no wrap-up, no loot, D335 untouched, credits
+     * unchanged. */
+    memset(orders, 0, sizeof orders);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        orders[i].kind = ORDER_HOLD;
+    orders[0].kind = ORDER_FLEE;
+    loop_stage_combat_orders(orders);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    phase_combat();
+    res = loop_combat_result();
+    if (check(loop_combat_last()->fled == 1, "v43 F fled latch")) return 1;
+    if (check(g.credits == 500 && res->credits == 500,
+              "v43 F elude credits unchanged")) return 1;
+    if (check(g.cooldown_a == 0x3F && res->d335 == 0x3F,
+              "v43 F elude D335 untouched")) return 1;
+    if (check(res->loot.gate == 0 && res->loot.draws == 0 &&
+              res->heal_request == 0 && res->party_wipe == 0,
+              "v43 F elude no tail")) return 1;
+    if (check(g.rng_s0 == 8 && g.rng_s1 == 198 && g.rng_s2 == 28,
+              "v43 F elude no draws")) return 1;
+
+    /* (G) Party wipe: Path A pilot record 0 killed -> [014A]=0. No wrap-up,
+     * no loot, no heal, D335 untouched; PARTY_WIPE latched. */
+    memset(story, 0, sizeof story);
+    story[0] = 'W';
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    memset(story + 0x61, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
+    story[0x31] = 4;
+    story[0x24] = 0x07; story[0x25] = 0x07;
+    story[0x26] = 0x07; story[0x27] = 0x07;
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    loop_stage_combat_records(NULL);
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_setup_cb(post_wipe_cb, NULL);
+    memset(orders, 0, sizeof orders);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        orders[i].kind = ORDER_HOLD;
+    orders[16].kind = ORDER_FIRE;
+    orders[16].target = 4;
+    orders[16].weapon_stats_idx = 7; /* Pistol: personal (0x81), 1 pass */
+    orders[16].range = 0xFF;
+    loop_stage_combat_orders(orders);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    phase_combat();
+    res = loop_combat_result();
+    last = loop_combat_last();
+    if (check(last->combat_active == 0, "v43 G combat_active cleared")) return 1;
+    if (check(last->party_wipe == 1 && res->party_wipe == 1 &&
+              res->w014a == 0, "v43 G PARTY_WIPE latch")) return 1;
+    if (check(g.cooldown_a == 0x3F && res->d335 == 0x3F,
+              "v43 G party wipe D335 untouched")) return 1;
+    if (check(g.credits == 500 && res->credits == 500,
+              "v43 G party wipe no wrap-up/loot credits")) return 1;
+    if (check(res->loot.gate == 0 && res->loot.draws == 0 &&
+              res->heal_request == 0, "v43 G party wipe no tail")) return 1;
+    if (check(last->infantry_records[0][0] == 0xFF,
+              "v43 G wiped pilot record")) return 1;
+
+    /* (H) Rout path: infantry-only enemy survivors draw the 0EC2 rout raw;
+     * an odd draw ends the battle and the victory wrap-up still runs with
+     * D335 cleared. */
+    memset(story, 0, sizeof story);
+    story[0] = 'W';
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    memset(story + 0x61, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
+    story[0x31] = 4;
+    story[0x24] = 0x07; story[0x25] = 0x07;
+    story[0x26] = 0x07; story[0x27] = 0x07;
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    loop_stage_combat_records(NULL);
+    loop_stage_combat_setup_cb(post_rout_cb, NULL);
+    loop_stage_combat_orders(NULL);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_AI);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    battle_draw_ledger_set(&ledger);
+    battle_draw_ledger_reset();
+    phase_combat();
+    battle_draw_ledger_set(NULL);
+    res = loop_combat_result();
+    last = loop_combat_last();
+    if (check(loop_combat_rounds() > 0 && loop_combat_rounds() < 64,
+              "v43 H rout ends the loop")) return 1;
+    if (check(last->flag_374c == 1, "v43 H rout odd draw")) return 1;
+    /* Derived pins for this staging: three rounds (two even rout raw draws,
+     * then odd), final RNG C130E1; one rout draw per round. */
+    if (check(loop_combat_rounds() == 3, "v43 H derived rounds")) return 1;
+    if (check(g.rng_s0 == 0xC1 && g.rng_s1 == 0x30 && g.rng_s2 == 0xE1,
+              "v43 H derived RNG")) return 1;
+    if (check(ledger.site_draws[BATTLE_DRAW_ROUT] == 3,
+              "v43 H rout draws == rounds")) return 1;
+    if (check(g.cooldown_a == 0 && res->d335 == 0,
+              "v43 H rout victory clears D335")) return 1;
+    if (check(g.credits == 500 && res->loot.gate == 0,
+              "v43 H rout no scrap/loot credits")) return 1;
+    if (check(res->party_wipe == 0 && res->w014a == 1,
+              "v43 H rout is victory")) return 1;
+
+    /* (I) Traitor staged gate: cleanup clears C614[D331], 4072[D331], D333
+     * and writes D330=0x7F after the first round; the battle pins stay. */
+    post_stage_lai1(story, records, party, enemy);
+    traitor.d331 = 2;
+    traitor.d332 = 1;
+    traitor.d333 = 1;
+    traitor.w374a = 1;
+    loop_stage_combat_traitor(&traitor);
+    loop_stage_combat_setup_cb(post_traitor_seed_cb, NULL);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.rng_mask = 0xFB;
+    g.encounter_pending = true;
+    phase_combat();
+    res = loop_combat_result();
+    last = loop_combat_last();
+    if (check(last->infantry_records[2][0] == 0xFF,
+              "v43 I C614[D331] cleared")) return 1;
+    if (check(last->owned_status[2] == 0, "v43 I 4072[D331] cleared")) return 1;
+    if (check(res->d333 == 0 && res->d330 == 0x7F && g.rng_mask == 0x7F,
+              "v43 I D333/D330 traitor writeback")) return 1;
+    if (check(res->d331 == 2 && res->d332 == 1 && res->w374a == 1,
+              "v43 I traitor identity kept")) return 1;
+    if (check(loop_combat_rounds() == rounds_a && loop_combat_shots() == shots_a &&
+              g.rng_s0 == 0x47 && g.rng_s1 == 0x2F && g.rng_s2 == 0x07 &&
+              g.credits == 694,
+              "v43 I traitor does not move battle pins")) return 1;
+    /* Gate-off control: 374A == 0 leaves D333, C614 and D330 untouched. */
+    post_stage_lai1(story, records, party, enemy);
+    traitor.d331 = 2;
+    traitor.d332 = 1;
+    traitor.d333 = 1;
+    traitor.w374a = 0;
+    loop_stage_combat_traitor(&traitor);
+    loop_stage_combat_setup_cb(post_traitor_seed_cb, NULL);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.rng_mask = 0xFB;
+    g.encounter_pending = true;
+    phase_combat();
+    res = loop_combat_result();
+    if (check(res->d333 == 1 && res->d330 == 0xFB && g.rng_mask == 0xFB &&
+              loop_combat_last()->infantry_records[2][0] == 0x11 &&
+              loop_combat_last()->owned_status[2] == 1,
+              "v43 I 374A gate-off keeps traitor state")) return 1;
+    loop_stage_combat_traitor(NULL);
+    loop_stage_combat_setup_cb(NULL, NULL);
+
+    /* Heal request: record 1 Body 2 / HP 5 -> sum 10*2-5 = 15 != 0 ->
+     * 1431:000A(0) via the callback. */
+    post_stage_lai1(story, records, party, enemy);
+    records[1][1] = 2;
+    records[1][0x0F] = 5;
+    loop_stage_combat_records(records);
+    s_post_heal_level = 0xFF;
+    s_post_heal_calls = 0;
+    loop_stage_combat_heal_cb(post_heal_cb, NULL);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    phase_combat();
+    res = loop_combat_result();
+    if (check(res->heal_sum == 15 && res->heal_request == 1,
+              "v43 heal sum/request")) return 1;
+    if (check(s_post_heal_calls == 1 && s_post_heal_level == 0,
+              "v43 heal callback level 0")) return 1;
+    loop_stage_combat_heal_cb(NULL, NULL);
+
+    /* (J) Story writeback + result fields: killed enemy story slot 4 carries
+     * byte0 0xFF and the final unit armor/structure; staged snapshot is not
+     * mutated (twin below reproduces the same pins). */
+    post_stage_lai1(story, records, party, enemy);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.rng_mask = 0xFB;
+    g.encounter_pending = true;
+    phase_combat();
+    last = loop_combat_last();
+    memset(story_out, 0xAA, sizeof story_out);
+    loop_combat_story_out(story_out, BATTLE_STORY_STRIDE);
+    if (check(story_out[0] == 'W', "v43 J party slot0 kept")) return 1;
+    if (check(story_out[4 * BATTLE_STORY_STRIDE] == 0xFF,
+              "v43 J killed enemy byte0 FF")) return 1;
+    if (check(memcmp(story_out + 4 * BATTLE_STORY_STRIDE + 0x11,
+                     last->units[12].armor, BATTLE_LOCS) == 0 &&
+              memcmp(story_out + 4 * BATTLE_STORY_STRIDE + 0x1C,
+                     last->units[12].structure, BATTLE_STRUCT) == 0,
+              "v43 J killed enemy armor/structure")) return 1;
+    if (check(memcmp(story_out + 0x11, last->units[0].armor,
+                     BATTLE_LOCS) == 0,
+              "v43 J party armor")) return 1;
+    res = loop_combat_result();
+    if (check(res->d330 == 0xFB && res->d331 == 0 && res->d332 == 0 &&
+              res->d333 == 0 && res->d335 == 0 && res->w374a == 0 &&
+              res->w014a == 1 && res->party_wipe == 0 &&
+              res->credits == 694,
+              "v43 J result fields")) return 1;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_rounds() == rounds_a && loop_combat_shots() == shots_a &&
+              g.rng_s0 == 0x47 && g.rng_s1 == 0x2F && g.rng_s2 == 0x07 &&
+              g.credits == 694,
+              "v43 J twin after story_out")) return 1;
+
+    /* Cleanup: unstage everything this group touched. */
+    loop_stage_combat_traitor(NULL);
+    loop_stage_combat_setup_cb(NULL, NULL);
+    loop_stage_combat_heal_cb(NULL, NULL);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_records(NULL);
+    loop_stage_combat_story(NULL, 0);
+    loop_stage_combat_orders(NULL);
+    g.cursor_x = 0;
+    g.cursor_y = 0;
+    g.credits = 0;
+    g.cooldown_a = 0;
+    g.rng_mask = 0;
     return 0;
 }
 

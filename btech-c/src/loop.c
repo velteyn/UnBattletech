@@ -1618,6 +1618,12 @@ static BattleState s_combat_start;
 static BattleState s_combat_last;
 static int s_combat_rounds;
 static int s_combat_shots;
+static LoopCombatTraitor s_combat_traitor;
+static LoopCombatSetupCb s_combat_setup_cb;
+static void *s_combat_setup_user;
+static BattleHealCb s_combat_heal_cb;
+static void *s_combat_heal_user;
+static LoopCombatResult s_combat_result;
 
 void loop_stage_combat_story(const u8 *story, size_t stride)
 {
@@ -1684,6 +1690,27 @@ void loop_stage_combat_positions(const LoopCombatPos party[4],
     s_combat_has_positions = 1;
 }
 
+void loop_stage_combat_traitor(const LoopCombatTraitor *t)
+{
+    if (!t) {
+        memset(&s_combat_traitor, 0, sizeof s_combat_traitor);
+        return;
+    }
+    s_combat_traitor = *t;
+}
+
+void loop_stage_combat_setup_cb(LoopCombatSetupCb cb, void *user)
+{
+    s_combat_setup_cb = cb;
+    s_combat_setup_user = cb ? user : NULL;
+}
+
+void loop_stage_combat_heal_cb(BattleHealCb cb, void *user)
+{
+    s_combat_heal_cb = cb;
+    s_combat_heal_user = cb ? user : NULL;
+}
+
 void loop_set_combat_plan(LoopCombatPlan plan)
 {
     s_combat_plan = plan;
@@ -1712,6 +1739,46 @@ int loop_combat_rounds(void)
 int loop_combat_shots(void)
 {
     return s_combat_shots;
+}
+
+const LoopCombatResult *loop_combat_result(void)
+{
+    return &s_combat_result;
+}
+
+/* Out-of-band story writeback: copy the staged snapshot into a local buffer
+ * (never mutate s_combat_story), apply the final BattleState per verified
+ * field mapping for slots occupied at staging, then emit 8 slots of stride
+ * bytes. See loop.h. */
+void loop_combat_story_out(u8 *story, size_t stride)
+{
+    u8 buf[8 * BATTLE_STORY_STRIDE];
+    int i;
+    if (!story || stride == 0)
+        return;
+    memset(buf, 0, sizeof buf);
+    if (s_combat_has_story)
+        memcpy(buf, s_combat_story, sizeof buf);
+    for (i = 0; i < 8; i++) {
+        const BattleUnit *u = &s_combat_last.units[(i < 4) ? i : 12 + (i - 4)];
+        u8 *sl = buf + (size_t)i * BATTLE_STORY_STRIDE;
+        if (sl[0] == 0x00 || sl[0] == 0xFF)
+            continue; /* empty at staging: no unit was set up */
+        sl[0] = u->story_byte0; /* 0xFF when killed (A6 0EC0:0A35) */
+        memcpy(sl + 0x11, u->armor, BATTLE_LOCS);
+        memcpy(sl + 0x1C, u->structure, BATTLE_STRUCT);
+        memcpy(sl + 0x24, u->actuators, 4);
+        memcpy(sl + 0x33, u->crit_slots, 35);
+        /* Ammo base is C74B = story +0x27 (1AE8:0245 verified); written
+         * after the actuators because +0x27 overlaps the unverified
+         * actuator[3] byte (memory-map Mech Data). */
+        memcpy(sl + 0x27, u->ammo_stage, BATTLE_TARGET_STAGES);
+    }
+    for (i = 0; i < 8; i++) {
+        size_t n = stride < BATTLE_STORY_STRIDE ? stride : BATTLE_STORY_STRIDE;
+        memcpy(story + (size_t)i * stride, buf + (size_t)i * BATTLE_STORY_STRIDE,
+               n);
+    }
 }
 
 /* Count alive non-fled units on a side (harness loop predicate). */
@@ -1814,6 +1881,7 @@ void phase_combat(void)
     BattleState b;
     BattleOrder orders[BATTLE_UNITS];
     u8 rng[3];
+    u8 d330_in;
     int i, rounds = 0, shots = 0;
     if (!g.encounter_pending)
         return;
@@ -1855,18 +1923,35 @@ void phase_combat(void)
     rng[0] = g.rng_s0;
     rng[1] = g.rng_s1;
     rng[2] = g.rng_s2;
-    if (s_combat_plan == LOOP_COMBAT_PLAN_AI) {
+    /* Shared [558E] game-state bytes + staged traitor fields. d330 is only
+     * written back when something changed it (183B:0CD5), d335 always
+     * mirrors the final byte (victory tail 183B:125A clears it). */
+    b.d330 = g.rng_mask;
+    b.d335 = g.cooldown_a;
+    b.d331 = s_combat_traitor.d331;
+    b.d332 = s_combat_traitor.d332;
+    b.d333 = s_combat_traitor.d333;
+    b.w374a = s_combat_traitor.w374a;
+    if (s_combat_plan == LOOP_COMBAT_PLAN_AI)
         combat_stage_positions(&b);
+    if (s_combat_setup_cb)
+        s_combat_setup_cb(&b, s_combat_setup_user);
+    d330_in = b.d330; /* post-staging: only the 0CA1 cleanup writes it back */
+    if (s_combat_plan == LOOP_COMBAT_PLAN_AI) {
         s_combat_start = b;
         /* 183B:000A round loop shape: plan -> paths -> 1AE8:000C executor,
-         * then the [014A] guard and 0CDB..0ED2 remainder-rout. The original
-         * outer loop also walks presentation/story branches; the C loop
-         * stops on combat_active, a wiped side, rout or the harness cap. */
+         * then the [014A] guard, 183B:08A0 traitor gate and 0CDB..0ED2
+         * remainder-rout. The original outer loop also walks presentation/
+         * story branches; the C loop stops on combat_active, a wiped side,
+         * rout or the harness cap. */
         while (rounds < 64 && b.combat_active &&
                combat_side_up(&b, SIDE_PARTY) > 0 &&
                combat_side_up(&b, SIDE_ENEMY) > 0) {
             shots += battle_run_round_ai(&b, rng, combat_weapons);
             rounds++;
+            /* 183B:08A0 gate before the rout check; 0CA1 cleanup. */
+            if (b.combat_active && b.d333 != 0 && b.w374a != 0)
+                battle_traitor_cleanup(&b);
             if (battle_post_round_rout(&b, rng))
                 break;
         }
@@ -1885,26 +1970,62 @@ void phase_combat(void)
          * placed at stage 0); the original 0x3800 target/weapon producer and
          * first-pass movement unit loop are still open, and the cap only
          * guarantees termination for order sets that never strip, e.g. all
-         * HOLD. */
-        while (rounds < 64 && !b.fled &&
+         * HOLD. The [014A] guard ends the loop after a party wipe, exactly
+         * like 183B's per-round check. */
+        while (rounds < 64 && b.combat_active && !b.fled &&
                combat_side_up(&b, SIDE_PARTY) > 0 &&
                combat_side_up(&b, SIDE_ENEMY) > 0) {
             shots += battle_run_round(&b, orders, rng, combat_weapons);
             rounds++;
+            if (b.combat_active && b.d333 != 0 && b.w374a != 0)
+                battle_traitor_cleanup(&b);
         }
     }
-    /* Outcome: fled -> ELUDE (skips wrap-up). Party-wipe game-over and story
-     * writeback are OPEN (L-AI-3); the original wrap-up call (0DAB:0002 at
-     * 183B:1169, inside the 114A..117C unit-record loop) is gated on unit
-     * records and is not modeled here. */
-    battle_wrap_up(&b, b.fled ? OUTCOME_ELUDE : OUTCOME_VICTORY, rng);
+    /* Outcome (183B finish conditions): fled -> ELUDE; [014A]==0 ->
+     * PARTY_WIPE; else VICTORY. The 0800:0496 death prompt/0800:4DC7
+     * restart is not modeled (OPEN); g.w014A (world-render gate) is not
+     * touched by combat. */
+    if (b.fled) {
+        battle_wrap_up(&b, OUTCOME_ELUDE, rng);
+    } else if (!b.combat_active) {
+        b.party_wipe = 1;
+        battle_wrap_up(&b, OUTCOME_PARTY_WIPE, rng); /* no-op */
+    } else {
+        battle_wrap_up(&b, OUTCOME_VICTORY, rng);
+        /* 183B:1251 tail subset: 0DAB:094B pocket loot, D335=0 (125A),
+         * missing-HP sum + 1431:000A(0) request (127B..12B4). */
+        battle_pocket_loot(&b, rng, &b.loot);
+        b.d335 = 0;
+        b.heal_sum = battle_heal_sum(&b);
+        if (b.heal_sum != 0) {
+            b.heal_request = 1;
+            if (s_combat_heal_cb)
+                s_combat_heal_cb(0, s_combat_heal_user);
+        }
+    }
     g.rng_s0 = rng[0];
     g.rng_s1 = rng[1];
     g.rng_s2 = rng[2];
     g.credits = b.credits;
+    if (b.d330 != d330_in)
+        g.rng_mask = b.d330; /* only 183B:0CD5 traitor cleanup */
+    g.cooldown_a = b.d335;
     s_combat_last = b;
     s_combat_rounds = rounds;
     s_combat_shots = shots;
+    memset(&s_combat_result, 0, sizeof s_combat_result);
+    s_combat_result.d330 = b.d330;
+    s_combat_result.d331 = b.d331;
+    s_combat_result.d332 = b.d332;
+    s_combat_result.d333 = b.d333;
+    s_combat_result.d335 = b.d335;
+    s_combat_result.w374a = b.w374a;
+    s_combat_result.w014a = b.combat_active;
+    s_combat_result.party_wipe = b.party_wipe;
+    s_combat_result.credits = b.credits;
+    s_combat_result.heal_sum = b.heal_sum;
+    s_combat_result.heal_request = b.heal_request;
+    s_combat_result.loot = b.loot;
     g.encounter_pending = false;
 }
 

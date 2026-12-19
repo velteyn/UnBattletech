@@ -135,7 +135,7 @@ const char *battle_draw_site_name(int site)
         "hitloc", "kick", "cluster", "tohit", "tail",
         "crit_roll", "crit_die", "crit_mark",
         "path_a_pool", "path_a_confirm", "rout", "wrap_scrap",
-        "present_48b7"
+        "present_48b7", "pocket_loot"
     };
     if (site < 0 || site >= BATTLE_DRAW_SITE_COUNT)
         return "?";
@@ -3138,8 +3138,9 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3])
     s16 max_tech = 0;
     if (!b)
         return;
-    if (outcome == OUTCOME_ELUDE)
-        return; /* proven live E4: elude skips wrap-up entirely */
+    if (outcome != OUTCOME_VICTORY)
+        return; /* elude (proven live E4) and party wipe ([014A]==0 finish,
+                 * 183B:12E2 -> 141A) skip wrap-up entirely */
 
     /* Prologue (0DAB:001D-004E): scan unit records 0..7 (C614, stride
      * 0x11) skipping status 0xFF; signed max Tech at +0x09 (C61D). */
@@ -3302,6 +3303,78 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3])
         total = (u16)((u16)holder * sum); /* imul low word */
         b->credits += (u32)(s32)(s16)total; /* cwd + add/adc to D370 */
     }
+}
+
+int battle_pocket_loot(BattleState *b, u8 rng[3], BattleLootResult *out)
+{
+    BattleLootResult local;
+    int slot, i, gate = 0, n = 0;
+    u16 sum = 0;
+    if (!out)
+        out = &local;
+    memset(out, 0, sizeof *out);
+    if (!b)
+        return 0;
+    out->credits_before = b->credits;
+    out->credits_after = b->credits;
+    /* 0DAB:096A..09B1: slots 4..11; [BP-0Ah]=1 when 393C[slot] or
+     * 3954[slot] (= 393C[slot+12]) is nonzero; [BP-4h] counts 3954. */
+    for (slot = 4; slot <= 11; slot++) {
+        if (b->units[slot].marker_393c != 0 ||
+            b->units[slot + 12].marker_393c != 0)
+            gate = 1;
+        if (b->units[slot + 12].marker_393c != 0)
+            n++;
+    }
+    out->gate = gate;
+    out->count = n;
+    if (!gate)
+        return 0; /* 0DAB:09C0 -> 0B59: no draws, no credits */
+    if (n > 0 && !rng)
+        return 0; /* HARNESS guard: loot draws need the RNG state */
+    /* 0DAB:09FC/09EE do-while shape: test old N, decrement, draw only when
+     * the old value was nonzero -> exactly N draws (0 when N == 0). */
+    for (i = 0; i < n; i++) {
+        u8 raw = battle_draw_raw(rng, BATTLE_DRAW_POCKET_LOOT);
+        sum = (u16)(sum + (u16)((raw & 0x0F) + 3));
+    }
+    if ((s16)sum < 2) /* 0DAB:0A06 cmp 2 / jge signed */
+        sum = 2;
+    out->draws = n;
+    out->sum = sum;
+    b->credits += (u32)(s32)(s16)sum; /* cwd + add/adc to D370 */
+    out->credits_after = b->credits;
+    return 1;
+}
+
+s16 battle_heal_sum(const BattleState *b)
+{
+    u16 sum = 0;
+    int i;
+    if (!b)
+        return 0;
+    for (i = 0; i < 8; i++) {
+        const u8 *rec = b->infantry_records[i];
+        if (rec[0] == 0xFF)
+            continue;
+        /* 183B:127B: AL=0Ah; imul byte [C615]; CX=cbw [C623]; sub; add. */
+        sum = (u16)(sum + (u16)(s16)(((s16)0x0A * (s16)(s8)rec[1]) -
+                                     (s16)(s8)rec[0x0F]));
+    }
+    return (s16)sum;
+}
+
+void battle_traitor_cleanup(BattleState *b)
+{
+    if (!b)
+        return;
+    /* 183B:0CA1: C614[D331].byte0 = FF; 4072[D331] = 0; D333 = 0; D330 = 7F. */
+    if (b->d331 < BATTLE_INFANTRY_RECORDS)
+        b->infantry_records[b->d331][0] = 0xFF;
+    if (b->d331 < BATTLE_OWNED_UNITS)
+        b->owned_status[b->d331] = 0;
+    b->d333 = 0;
+    b->d330 = 0x7F;
 }
 
 int battle_run_round_staged(BattleState *b,

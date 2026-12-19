@@ -74,7 +74,12 @@ typedef enum {
 
 typedef enum {
     OUTCOME_VICTORY = 0, /* A7 wrap-up: pool/min-need repair + Tech salvage */
-    OUTCOME_ELUDE = 1    /* skip wrap-up entirely (proven live E4) */
+    OUTCOME_ELUDE = 1,   /* skip wrap-up entirely (proven live E4) */
+    OUTCOME_PARTY_WIPE = 2 /* [014A]==0 finish (183B:0F41..0F4D): skips wrap-up
+                            * and the 1251 victory tail; 183B:12E2 goes
+                            * straight to the 141A position restore. The
+                            * 0800:0496 death prompt / 0800:4DC7 restart is
+                            * NOT modeled (OPEN). */
 } BattleOutcome;
 
 /* Plan source tag (harness/ownership tag; executor core does not branch on
@@ -241,6 +246,8 @@ typedef enum {
                                  * and the outer post-shot 0D39/0D6E calls
                                  * (battle_present_post_shot); each entry
                                  * consumes exactly one raw 0BC0 byte */
+    BATTLE_DRAW_POCKET_LOOT,    /* 0DAB:09EE pocket-loot cash draw (one raw
+                                 * 0BC0 byte per 3954 marker; 183B:1251) */
     BATTLE_DRAW_SITE_COUNT
 } BattleDrawSite;
 
@@ -304,6 +311,20 @@ typedef struct {
  * (dx,dy) pairs per slot, 0x02 = empty sentinel (init 183B:000A). Segments
  * are caller-managed (weapons table is passed in per call so perturbations
  * can swap bytes without touching the canonical const table). */
+
+/* 0DAB:094B pocket-loot cash result (verified ASM 1085-1210). The weapon
+ * swap (C6A7/C61F/395C) and the C6EB weapons-confiscated text flag remain
+ * OPEN and are not modeled. */
+typedef struct {
+    int gate;        /* any 393C[slot] or 393C[slot+12] marker, slots 4..11
+                      * (0DAB:096A..09B1 [BP-0Ah]) */
+    int count;       /* N = slots 4..11 with 3954 (393C[slot+12]) != 0 */
+    int draws;       /* raw 19FC:0BC0 draws performed (== N) */
+    u16 sum;         /* cash added to D370:D372 after the max(sum,2) floor */
+    u32 credits_before;
+    u32 credits_after;
+} BattleLootResult;
+
 typedef struct {
     BattleUnit units[BATTLE_UNITS];
     u8 path_steps[BATTLE_UNITS][BATTLE_PATH_ROW];
@@ -396,6 +417,23 @@ typedef struct {
     /* 03AB destination/selection support (2026-12-18): */
     u8 d331;                  /* [558E]:D331 traitor slot helper */
     u8 d333;                  /* [558E]:D333 traitor latch */
+    /* Post-combat state subset (L-AI-3a; 183B:08A0/0CA1 and 1251..12E2).
+     * d330/d332/d335 are the [558E] game-state bytes the loop stages:
+     * d330 = D330 encounter mask (g.rng_mask; only traitor cleanup writes
+     * 0x7F), d332 = traitor armed latch (set with D333 at recruit
+     * 11B8:0E24), d335 = D335 cooldown (g.cooldown_a; victory tail clears
+     * it at 183B:125A). w374a = [55FE]:374A traitor gate word. party_wipe
+     * latches the [014A]==0 finish. heal_sum/heal_request = 183B:127B
+     * missing-HP sum and its 1431:000A(0) request at 12B4. loot audit is
+     * 0DAB:094B. */
+    u8 d330;
+    u8 d332;
+    u8 d335;
+    u16 w374a;
+    u8 party_wipe;
+    s16 heal_sum;
+    u8 heal_request;
+    BattleLootResult loot;
     u8 flag_3992;             /* [559E]:3992 ±6 branch output */
     u8 flag_374c;             /* [55A0]:374C ±6 enemy output */
     u8 weapon_map[BATTLE_UNITS]; /* [53BE]:396C per-unit direction/facing side-channel (FD stream byte; 03AB melee FF) */
@@ -743,6 +781,30 @@ void battle_dissipate_heat(BattleState *b);
  * Presentation text/format calls are omitted. rng may be NULL only when
  * the scrap branch is not taken. */
 void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3]);
+
+/* 0DAB:094B pocket loot, cash-only subset (verified ASM 1085-1210; called
+ * from 183B:1251). Scans marker slots 4..11: gate = any
+ * 393C[slot] or 393C[slot+12] (3954) nonzero. Gate closed -> return 0 with no
+ * draws and no credit change. Gate open -> N = count of slots 4..11 with
+ * 3954 != 0, exactly N raw 19FC:0BC0 draws (0 when N == 0), each adding
+ * (raw & 0xF) + 3 to the sum; the sum is floored to 2 when below (reachable at
+ * N == 0: credits += 2 with no draw) and added to b->credits (D370:D372).
+ * BattleUnit.marker_393c mirrors 393C[slot], so 3954[slot] ==
+ * units[slot+12].marker_393c. C6EB weapons flag / weapon swap OPEN (not
+ * modeled). out may be NULL. Returns 1 when the gate opened (loot ran). */
+int battle_pocket_loot(BattleState *b, u8 rng[3], BattleLootResult *out);
+
+/* 183B:127B missing-HP sum: for C614 records 0..7 with byte0 != 0xFF,
+ * sum += (s16)(10 * (s8)record[1]) - (s16)(s8)record[0x0F] (C615/C623),
+ * accumulated as a 16-bit word (wraps). Nonzero -> caller requests
+ * 1431:000A(0) at 183B:12B4. */
+s16 battle_heal_sum(const BattleState *b);
+
+/* 183B:0CA1 traitor cleanup state subset (gate 183B:08A0:
+ * [014A]!=0 && D333!=0 && [374A]!=0, caller-checked): C614[D331].byte0 = 0xFF,
+ * 4072[D331] = 0 (owned_status), D333 = 0, D330 = 0x7F. Text/FX calls
+ * (1F3D:086A/0259) and the 08FF/09AD/0B40/0BD4 turn paths stay OPEN. */
+void battle_traitor_cleanup(BattleState *b);
 
 /* Sequenced round matching 1465:000C: 12 outer passes (pass count 0..0xB;
  * each pass guarded by b->combat_active == 0x14A != 0), 24 unit slots,
