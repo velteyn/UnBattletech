@@ -125,12 +125,13 @@ static int tr_sdec(BldState *st, s32 v)
  * struct has alignment 1 and no padding: sizeof(BldSnap) is precisely the
  * number of compared bytes. snap_take writes every member (after a defensive
  * memset), so memcmp can never read an uninitialized byte. The old encoding
- * declared 408 bytes but wrote only 407 (state 256 + units 136 + credits 4 +
- * cursor 4 + F0 margins 2 + flags 2 + RNG 3), leaving the last byte
- * undefined in the comparison (fixed 2026-12-19). */
+ * declared 408 bytes but wrote only 407 (state 256 + 8 unit records 136 +
+ * credits 4 + cursor 4 + F0 margins 2 + flags 2 + RNG 3), leaving the last
+ * byte undefined in the comparison (fixed 2026-12-19). The roster W1 split
+ * widened the compared storage to the aC614/aC724/aD55E capacities. */
 typedef struct {
     u8 state[BLD_STATE_N];
-    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u8 units[BLD_UNIT_CAP * BLD_UNIT_STRIDE];
     u8 credits[4];
     u8 cursor_x[2];
     u8 cursor_y[2];
@@ -143,8 +144,8 @@ typedef struct {
      * cases between two visits to the same F9/F6 site, so omitting them
      * could prove a false loop (e.g. a room push/pop or stock trade that
      * changes the answer path). */
-    u8 room_story[BLD_STORY_SLOTS][BLD_STORY_STRIDE];
-    u8 room_stored[BLD_STORY_SLOTS];
+    u8 room_story[BLD_STORY_CAP][BLD_STORY_STRIDE];
+    u8 room_stored[BLD_ACTIVE_STORY];
     u8 room_cur_story[2];
     u8 room_active[2];
     u8 menu_sel[BLD_MENU_SEL_N * 2u];
@@ -162,11 +163,11 @@ typedef struct {
     u8 d457[BLD_MARK_N];
     u8 d497[BLD_MARK_N];
     u8 d4d7[BLD_MARK_N];
-    u8 d55e[BLD_D55E_N];
+    u8 d55e[BLD_D55E_CAP];
     /* Outer 0FDC:0008 cleanup state: D118 records, the [54FC]:3248 save
      * table, the staged entry index and the cleanup audit outputs. */
     u8 d118[BLD_D118_N * BLD_D118_STRIDE];
-    u8 story_saved_3248[BLD_STORY_SLOTS];
+    u8 story_saved_3248[BLD_ACTIVE_STORY];
     u8 entry_index[2];
     u8 outer_ui_id[2];
     u8 outer_ui_arg[2];
@@ -236,10 +237,10 @@ static void snap_take(const BldState *st, BldSnap *snap)
     snap->training_complete = st->training_complete;
     snap->milestone = st->milestone;
     memcpy(snap->rng, st->rng, sizeof st->rng);
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_STORY_CAP; i++)   /* storage: all 8 story slots */
         memcpy(snap->room_story[i], st->room.story[i], BLD_STORY_STRIDE);
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) /* aD452 model is the 4 party bytes */
         snap->room_stored[i] = st->room.stored[i];
-    }
     snap16(snap->room_cur_story, st->room.cur_story);
     snap16(snap->room_active, st->room.room_active);
     for (i = 0; i < BLD_MENU_SEL_N; i++)
@@ -521,15 +522,16 @@ void bld_units_clear(BldState *st)
     unsigned i;
     if (!st)
         return;
+    /* Capacity: the whole aC614 storage (16 records), not the 8 ED walks. */
     memset(st->units, 0, sizeof st->units);
-    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+    for (i = 0; i < BLD_UNIT_CAP; i++)
         st->units[(size_t)i * BLD_UNIT_STRIDE] = (u8)BLD_UNIT_EMPTY;
 }
 
 int bld_unit_set(BldState *st, unsigned slot,
                  const u8 rec[BLD_UNIT_STRIDE])
 {
-    if (!st || !rec || slot >= BLD_UNIT_SLOTS)
+    if (!st || !rec || slot >= BLD_UNIT_CAP)
         return 0;
     memcpy(st->units + (size_t)slot * BLD_UNIT_STRIDE, rec,
            BLD_UNIT_STRIDE);
@@ -538,7 +540,7 @@ int bld_unit_set(BldState *st, unsigned slot,
 
 int bld_units_load(BldState *st, const u8 *records, unsigned slots)
 {
-    if (!st || !records || slots > BLD_UNIT_SLOTS)
+    if (!st || !records || slots > BLD_UNIT_CAP)
         return 0;
     bld_units_clear(st);
     if (slots > 0)
@@ -548,7 +550,7 @@ int bld_units_load(BldState *st, const u8 *records, unsigned slots)
 
 const u8 *bld_unit_record(const BldState *st, unsigned slot)
 {
-    if (!st || slot >= BLD_UNIT_SLOTS)
+    if (!st || slot >= BLD_UNIT_CAP)
         return NULL;
     return st->units + (size_t)slot * BLD_UNIT_STRIDE;
 }
@@ -559,20 +561,20 @@ void bld_room_reset(BldRoomState *room)
     if (!room)
         return;
     memset(room, 0, sizeof *room);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_STORY_CAP; i++)   /* storage: all 8 story slots */
         room->story[i][0] = 0xFFu;
 }
 
 u8 *bld_room_story(BldRoomState *room, unsigned slot)
 {
-    if (!room || slot >= BLD_STORY_SLOTS)
+    if (!room || slot >= BLD_STORY_CAP)
         return NULL;
     return room->story[slot];
 }
 
 const u8 *bld_room_story_get(const BldRoomState *room, unsigned slot)
 {
-    if (!room || slot >= BLD_STORY_SLOTS)
+    if (!room || slot >= BLD_STORY_CAP)
         return NULL;
     return room->story[slot];
 }
@@ -580,7 +582,7 @@ const u8 *bld_room_story_get(const BldRoomState *room, unsigned slot)
 int bld_room_story_set(BldRoomState *room, unsigned slot, const u8 *bytes,
                        size_t n)
 {
-    if (!room || slot >= BLD_STORY_SLOTS || !bytes || n > BLD_STORY_STRIDE)
+    if (!room || slot >= BLD_STORY_CAP || !bytes || n > BLD_STORY_STRIDE)
         return 0;
     memcpy(room->story[slot], bytes, n);
     return 1;
@@ -588,14 +590,14 @@ int bld_room_story_set(BldRoomState *room, unsigned slot, const u8 *bytes,
 
 u8 bld_room_stored(const BldRoomState *room, unsigned i)
 {
-    if (!room || i >= BLD_STORY_SLOTS)
+    if (!room || i >= BLD_ACTIVE_STORY)   /* aD452 model: 4 party bytes */
         return 0;
     return room->stored[i];
 }
 
 int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v)
 {
-    if (!room || i >= BLD_STORY_SLOTS)
+    if (!room || i >= BLD_ACTIVE_STORY)
         return 0;
     room->stored[i] = v;
     return 1;
@@ -640,11 +642,11 @@ void bld_outer_cleanup(BldState *st)
     for (i = 0; i < BLD_D118_N; i++)
         st->d118[i][0] = 0u;
     /* 0FDC:01B7: call far 135D:0004, state prefix only (file 0xE9D4). */
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {   /* 135D:0014 */
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {  /* 135D:0014 loops 4 */
         st->story_saved_3248[i] = st->room.story[i][0];
         st->room.story[i][0] = 0xFFu;
     }
-    for (i = 0; i < BLD_UNIT_SLOTS; i++)      /* 135D:0051 */
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)    /* 135D:0051 loops 8 */
         st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 0u;
     st->cursor_x = 0x0C06u;                   /* 135D:006C [54FE]:A44B */
     st->cursor_y = 0xC07Eu;                   /* 135D:0077 [5500]:A44D */
@@ -783,7 +785,9 @@ static int tr_f5(BldState *st, unsigned ip, u8 c)
 static int bld_unit_match(const BldState *st, u8 idx, u8 thresh)
 {
     unsigned slot;
-    for (slot = 0; slot < BLD_UNIT_SLOTS; slot++) {
+    /* Active bound: ED 0FDC:0539 loops only the first 8 records
+     * (cmp [bp-0Ch],8) even though aC614 stores 16. */
+    for (slot = 0; slot < BLD_ACTIVE_UNITS; slot++) {
         const u8 *rec = st->units + (size_t)slot * BLD_UNIT_STRIDE;
         int off;
         if (rec[0] == (u8)BLD_UNIT_EMPTY)
@@ -801,21 +805,21 @@ static int bld_unit_match(const BldState *st, u8 idx, u8 thresh)
 }
 
 /* Unit record byte at slot*0x11 + off. The original indexes aC614 with no
- * bounds check (bD31A is normally 0..7 from case 0x0E); a staged slot >= 8
- * would read adjacent memory, which this model does not represent (OPEN),
- * so it reads as 0. */
+ * bounds check (bD31A is normally 0..7 from case 0x0E); a staged slot >= 16
+ * (the aC614 capacity) would read adjacent memory, which this model does not
+ * represent (OPEN), so it reads as 0. */
 static u8 bld_unit_byte(const BldState *st, u8 slot, unsigned off)
 {
-    if (!st || slot >= BLD_UNIT_SLOTS || off >= BLD_UNIT_STRIDE)
+    if (!st || slot >= BLD_UNIT_CAP || off >= BLD_UNIT_STRIDE)
         return 0;
     return st->units[(size_t)slot * BLD_UNIT_STRIDE + off];
 }
 
 /* Mutable unit record byte for the dispatcher's `mov al,11h; imul byte
  * [bD31A]` index: slot base = (s16)((s8)bD31A * 0x11), SIGNED like imul.
- * The original writes aC614 + base unchecked; an index outside the 8 staged
- * records touches adjacent memory, which this model does not represent
- * (OPEN), so it returns NULL and the caller skips the write. */
+ * The original writes aC614 + base unchecked; an index outside the 16
+ * stored records touches adjacent memory, which this model does not
+ * represent (OPEN), so it returns NULL and the caller skips the write. */
 static u8 *bld_unit_mut(BldState *st, u8 slot, unsigned off)
 {
     s16 base;
@@ -1115,7 +1119,8 @@ static void bld_disp_ui2(BldState *st, BldUiId id, u16 arg1, u16 arg2)
 static void bld_disp_d55e(BldState *st)
 {
     unsigned i;
-    for (i = 0; i < BLD_D55E_N; i++) {
+    /* Active bound: 1CD3:1529 loops 4 (cmp [bp-18h],4); D55E stores 24. */
+    for (i = 0; i < BLD_ACTIVE_D55E; i++) {
         st->d55e[i] = 0u;
         if (st->room.story[i][0] != 0x4Cu)
             st->d55e[i] = 0x92u;
@@ -1563,7 +1568,8 @@ static const u8 s_mech_chameleon[BLD_STORY_STRIDE] = {
 static void bld_disp_room_units(BldState *st)
 {
     unsigned i;
-    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+    /* Active bound: 0FDC:1CE4/1AE9 loops slots 1..7 (8 records total). */
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
         size_t o = (size_t)i * BLD_UNIT_STRIDE;
         st->units[o + 0x0Cu] = 3u;             /* C620[slot] */
         st->units[o - BLD_UNIT_STRIDE + 0x0Cu] = 3u; /* C60F[slot] */
@@ -1598,19 +1604,19 @@ static void bld_disp_room_push(BldState *st)
  * only the state-relevant prints are emitted. */
 static void bld_disp_party_menu(BldState *st)
 {
-    u8 list[BLD_STORY_SLOTS];
+    u8 list[BLD_ACTIVE_STORY];   /* D558[4] list; 1467:0B98 loops 4 */
     unsigned count = 0, i;
     int sel;
 
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         list[i] = 0u;
     st->room.cur_story = 0u;
     if (st->state[0x18u] != 0u) {              /* D324 */
-        for (i = 0; i < BLD_STORY_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_STORY; i++)
             if (st->room.stored[i] != 0xFFu)
                 list[count++] = (u8)i;
     } else {
-        for (i = 0; i < BLD_STORY_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_STORY; i++)
             if (st->room.story[i][0] != 0xFFu)
                 list[count++] = (u8)i;
     }
@@ -1630,11 +1636,11 @@ static void bld_disp_party_menu(BldState *st)
     st->menu17_rows = (u16)count;              /* [56B6]:0206 */
     st->menu_sel[0x17u] = 0u;                  /* [56B6]:0208 = 0 */
     sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x17u) : 0;
-    if (sel >= 0 && (unsigned)sel < BLD_STORY_SLOTS) {
+    if (sel >= 0 && (unsigned)sel < BLD_ACTIVE_STORY) {
         st->room.cur_story = list[sel];
         st->menu_sel[0x17u] = (u16)sel;        /* 0B5E stores the row */
     } else {
-        /* Original reads D558[sel] unchecked (8 story slots): OPEN. */
+        /* Original reads D558[sel] unchecked (the list is 4 bytes): OPEN. */
         st->room.cur_story = 0u;
     }
     st->menu17_top = 1u;                       /* [56B6]:0202 = 1 */
@@ -1648,7 +1654,7 @@ static void bld_disp_room_pop(BldState *st)
 {
     unsigned i;
     unsigned slot;
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {   /* 1A3D loops 4 */
         st->room.saved_primary[i] = st->room.story[i][0x79];
         st->room.saved_secondary[i] = st->room.story[i][0x7A];
     }
@@ -1657,7 +1663,7 @@ static void bld_disp_room_pop(BldState *st)
                    sizeof s_room_prompt - 1u);                  /* 1A77 */
     bld_disp_party_menu(st);                                    /* 1A84 */
     slot = st->room.cur_story;   /* guarded to 0..3 by the menu model */
-    if (slot >= BLD_STORY_SLOTS)  /* original 8 slots unchecked: OPEN */
+    if (slot >= BLD_ACTIVE_STORY) /* original indexes 8 slots unchecked: OPEN */
         slot = 0u;
     for (i = 0; i < BLD_STORY_STRIDE; i++) {
         st->room.story_backup[i] = st->room.story[0][i];
@@ -1685,9 +1691,10 @@ void bld_room_restore(BldState *st)
             st->room.story[0][i] = st->room.story_backup[i];
     } else {
         slot = st->room.cur_story;   /* 2A0F:0068, word */
-        /* Original: imul word [0068] and story[slot] unchecked over its 8
-         * slots; the staged room has 4: OPEN guard. */
-        if (slot >= BLD_STORY_SLOTS)
+        /* Original: imul word [0068] and story[slot] unchecked; aD452 is
+         * modelled as its 4 party bytes, so the guard keeps slot 0..3
+         * (OPEN beyond). */
+        if (slot >= BLD_ACTIVE_STORY)
             slot = 0u;
         /* story[slot] = story[0] (byte-wise; slot 0 is a self-copy). */
         for (i = 0; i < BLD_STORY_STRIDE; i++)
@@ -1700,7 +1707,7 @@ void bld_room_restore(BldState *st)
                 st->room.story[0][i] = st->room.story_backup[i];
         }
         /* 1C20 loop i<4: restore +0x79/+0x7A from 430E/3FFA. */
-        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
             st->room.story[i][0x79] = st->room.saved_primary[i];
             st->room.story[i][0x7A] = st->room.saved_secondary[i];
         }
@@ -1708,7 +1715,7 @@ void bld_room_restore(BldState *st)
     /* 1C5B tail (both branches), slots 1..7: unit[slot]+0xC = 8 and
      * unit[slot-1]+0xC = 8 (all 8 slots' +0xC become 8), then unit[slot]
      * byte 0 = 3FE9[slot]; slot 0 byte 0 is never touched. */
-    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
         size_t o = (size_t)i * BLD_UNIT_STRIDE;
         st->units[o + 0x0Cu] = 8u;                  /* C620[slot] */
         st->units[o - BLD_UNIT_STRIDE + 0x0Cu] = 8u; /* C60F[slot] */
@@ -1770,7 +1777,7 @@ static void bld_disp_hospital(BldState *st, s16 level)
     if (st->state[BLD_STATE_335] != 0u) {   /* cmp byte es:[D335],0 */
         int wounded = 0;                    /* [bp-2h] */
         bld_disp_window7_reset(st);         /* 1431:02FB -> 1CD3:17C6 */
-        for (i = 0; i < BLD_UNIT_SLOTS && !wounded; i++) {
+        for (i = 0; i < BLD_ACTIVE_UNITS && !wounded; i++) {
             const u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
             if (rec[0] == (u8)BLD_UNIT_EMPTY)
                 continue;
@@ -1788,7 +1795,7 @@ static void bld_disp_hospital(BldState *st, s16 level)
         return;
     }
     /* Doctor scan slots 0..7: occupied, strictly greater signed +0xA. */
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         const u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
         if (rec[0] == (u8)BLD_UNIT_EMPTY)
             continue;
@@ -1869,7 +1876,7 @@ static void bld_disp_hospital(BldState *st, s16 level)
     emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip,
                (st->adapter == 0u) ? 1u : 0x0Au, 0u, NULL, 0u);
     /* Heal loop slots 0..7 (1431:020A..0210 bound, 0213 body). */
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
         s16 cap, cur, total, sum;
         unsigned dindex, mult, count;
@@ -2048,10 +2055,10 @@ static void bld_disp_weapon(BldState *st, u8 idx)
  * returns), and the pass guard bounds a callback that never changes answer. */
 static void bld_disp_equip(BldState *st, s16 arg)
 {
-    u16 list[BLD_UNIT_SLOTS];
+    u16 list[BLD_ACTIVE_UNITS];   /* local 8-word list (0FDC:15E6) */
     unsigned count = 0, i, guard = 0;
 
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         if (st->units[(size_t)i * BLD_UNIT_STRIDE] != (u8)BLD_UNIT_EMPTY)
             list[count++] = (u16)i;
     }
@@ -2130,21 +2137,21 @@ static size_t bld_name_len(const char *s)
  * the host (identities OPEN). */
 static void bld_disp_talk(BldState *st)
 {
-    u8 flags[BLD_UNIT_SLOTS];   /* [bp-8..bp-1] */
+    u8 flags[BLD_ACTIVE_UNITS];   /* [bp-8..bp-1]: 8 active unit slots */
     unsigned i, j, count = 0;
     s16 last_g = 0;            /* [bp-0Eh]: group of the LAST active slot */
     int sel;                   /* [bp-10h] */
     u8 d319 = st->state[0x0Du];
 
-    i = BLD_UNIT_SLOTS;        /* 8 = no group matched */
-    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+    i = BLD_ACTIVE_UNITS;      /* 8 = no group matched */
+    for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
         if (st->map4602[j] == d319) {  /* cmp es:[bx+4602h],al */
             i = j;
             break;             /* duplicates resolve to the first match */
         }
     }
     emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
-    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+    for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
         flags[j] = 0u;
         if (st->pos_rec[j].b9 == 0u)   /* D399 activity flag */
             continue;
@@ -2165,7 +2172,7 @@ static void bld_disp_talk(BldState *st)
     }
     bld_disp_print(st, BLD_PRINT_LOOK_AROUND, 0u, s_look_around,
                    sizeof s_look_around - 1u);
-    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+    for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
         if (!flags[j])
             continue;
         bld_disp_print(st, BLD_PRINT_NPC_NAME, (u16)j,
@@ -2209,7 +2216,7 @@ static void bld_disp_talk(BldState *st)
     }
     bld_disp_print(st, BLD_PRINT_AFTER_HERE, 0u, s_after_here,
                    sizeof s_after_here - 1u);
-    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+    for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
         unsigned k;
         if (!flags[j])
             continue;
@@ -2363,7 +2370,7 @@ static void bld_disp_arena(BldState *st)
         if (st->arena_sel_406a == 0u)
             st->cursor_y = st->arena_y_403e;
         /* 1CD3:11A5 unit restore, slots 1..7 (slot 0 byte 0 untouched). */
-        for (i = 1; i < BLD_UNIT_SLOTS; i++)
+        for (i = 1; i < BLD_ACTIVE_UNITS; i++)
             st->units[(size_t)i * BLD_UNIT_STRIDE] = st->room.unit_backup[i];
         /* 1CD3:11D1..12D7 story copy matrix. flag = 1 iff every stored
          * byte is 0xFF. The i loop stops at the first empty stored[i]:
@@ -2372,16 +2379,16 @@ static void bld_disp_arena(BldState *st)
          * When no empty slot exists, story[0] is the backup and every
          * story[i] byte 0 becomes stored[i]. */
         flag = 1;
-        for (i = 0; i < BLD_STORY_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_STORY; i++)
             if (st->room.stored[i] != 0xFFu)
                 flag = 0;
-        for (i = 1; i < BLD_STORY_SLOTS; i++) {
+        for (i = 1; i < BLD_ACTIVE_STORY; i++) {
             if (flag)
                 continue;
             if (st->room.stored[i] != 0xFFu)
                 continue;
             flag = 1;
-            for (j = 1; j < BLD_STORY_SLOTS; j++)
+            for (j = 1; j < BLD_ACTIVE_STORY; j++)
                 st->room.story[j][0] = st->room.stored[j];
             for (k = 0; k < BLD_STORY_STRIDE; k++)
                 st->room.story[i][k] = st->room.story_backup[k];
@@ -2390,7 +2397,7 @@ static void bld_disp_arena(BldState *st)
         if (!flag) {
             for (k = 0; k < BLD_STORY_STRIDE; k++)
                 st->room.story[0][k] = st->room.story_backup[k];
-            for (i = 0; i < BLD_STORY_SLOTS; i++)
+            for (i = 0; i < BLD_ACTIVE_STORY; i++)
                 st->room.story[i][0] = st->room.stored[i];
         }
         bld_disp_ui(st, BLD_UI_207F_104E, 0x89u); /* 207F:104E(0x89) */
@@ -2403,12 +2410,12 @@ static void bld_disp_arena(BldState *st)
         }
         bld_disp_ui(st, BLD_UI_207F_1DA8, 0u);   /* 207F:1DA8 */
         bld_disp_ui(st, BLD_UI_1543_0C72, 0u);   /* 1543:0C72(0) */
-        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
             st->room.stored[i] = 0xFFu;          /* aD452 */
             st->room.story[i][0x7Au] = 0xFFu;    /* C79E */
             st->room.story[i][0x79u] = 0xFFu;    /* C79D */
         }
-        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++)
             st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u; /* C620 */
     }
     st->room.room_active = 0u;           /* [56C6]:E48E, both paths */
@@ -2669,11 +2676,11 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         bld_disp_talk(st);
         break;
     case 0x0Du: { /* 1CD3:0B26 (file 0x18C56): unit-slot picker. */
-        u8 list[BLD_UNIT_SLOTS];
+        u8 list[BLD_ACTIVE_UNITS];
         unsigned n = 0;
         int sel;
         (void)bld_dispatch_state(ctx, 0x0Eu, st); /* call 1CD3:0004(0x0E) */
-        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++)
             list[i] = 0u;
         /* [56B6]:0202 = [56B2]:374E (text cursor Y);
          * [56B6]:0206 = D31A+1; [56B6]:0208 = 0. */
@@ -2681,7 +2688,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         st->menu17_rows =
             (u16)((u16)(s16)(s8)st->state[0x0Eu] + 1u);
         st->menu_sel[0x17u] = 0u;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
             u8 id = st->units[(size_t)i * BLD_UNIT_STRIDE];
             if (id == (u8)BLD_UNIT_EMPTY)
                 continue;
@@ -2691,7 +2698,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
             list[n++] = (u8)i;
         }
         sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x17u) : 0;
-        if (sel >= 0 && sel < (int)BLD_UNIT_SLOTS) {
+        if (sel >= 0 && sel < (int)BLD_ACTIVE_UNITS) {
             st->state[0x0Eu] = list[sel]; /* byte write D31A */
             /* 0B5E stores the confirmed selection in record +8. */
             st->menu_sel[0x17u] = (u16)sel;
@@ -2725,7 +2732,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     }
     case 0x17u: /* 1CD3:0CF8: wounded-unit scan -> D325 (state 0x19). */
         st->state[0x19u] = 0u;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
             const u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
             s16 have;
             if (rec[0] == (u8)BLD_UNIT_EMPTY)
@@ -2845,7 +2852,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x0Eu: { /* 1CD3:0AF2 (table 1CD3:177C): count occupied unit
                    * slots 1..7 into bD31A (slot 0 not counted). */
         u8 n = 0;
-        for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+        for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
             if (st->units[(size_t)i * BLD_UNIT_STRIDE] != BLD_UNIT_EMPTY)
                 n++;
         }
@@ -2859,7 +2866,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x11u: { /* 1CD3:0CA4: count story slots 0..3 whose byte 0 is
                    * not the 0xFF empty sentinel into bD31C. */
         u8 n = 0;
-        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
             if (st->room.story[i][0] != 0xFFu)
                 n++;
         }
@@ -2883,7 +2890,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         break;
     case 0x2Eu: /* 1CD3:0E2C: restore story slot byte 0 from D452, then
                  * the 0x1B tail (falls into it in the original). */
-        for (i = 0; i < BLD_STORY_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_STORY; i++)
             st->room.story[i][0] = st->room.stored[i];
         bld_disp_d55e(st);
         bld_disp_ui(st, BLD_UI_1467_0002, 0u);
@@ -2892,7 +2899,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                  * slot, and set +0xC = 8 on all 8 unit slots. C664 is
                  * C614+0x50 = slot 4 +0xC, so the two stores together cover
                  * slots 0..3 (C620) and 4..7 (C664). */
-        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
             st->room.stored[i] = st->room.story[i][0];
             st->room.story[i][0] = 0xFFu;
             st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u;
@@ -2902,7 +2909,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x1Du: { /* 1CD3:0E9B: count D452 bytes in SIGNED 'A'..'Z' into
                    * bD31C (byte reads + jl/jg, so >= 0x80 never counts). */
         u8 n = 0;
-        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
             s8 v = (s8)st->room.stored[i];
             if (v >= 0x41 && v <= 0x5A)
                 n++;
@@ -2966,7 +2973,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         /* Heal loop 14AB..1501: every occupied slot, one raw draw, then
          * cap = (s16)((s8)C615 * ((draw & 1) + 6)) (single-operand imul)
          * and a DOWNWARD 8-bit-truncating clamp when hp > cap. */
-        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
             u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
             s16 cap;
             u8 raw;

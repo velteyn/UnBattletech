@@ -89,6 +89,7 @@ static int selftest_bld_heavy2(void); /* HARNESS: defined below selftest */
 static int selftest_bld_arena(void); /* HARNESS: defined below selftest */
 static int selftest_bld_ui_small(void); /* HARNESS: defined below selftest */
 static int selftest_bld_outer(void); /* HARNESS: defined below selftest */
+static int selftest_bld_roster_w1(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -321,6 +322,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: C6a save container parse/write + anchors + GAME1..6 round-trip green)\n");
     if (selftest_bld_outer() != 0) return 1;
     printf("selftest: OK (phaseB: BLD outer 0FDC:0008 cleanup windows/UI + slot14 D342/135D:0004 state green)\n");
+    if (selftest_bld_roster_w1() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD roster W1 storage 16/8/24 vs active 8/4/4 split green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -2244,7 +2247,12 @@ static size_t bld_load(const char *name)
     return n;
 }
 
-static int selftest_bld(void)
+/* The 26 pinned BLD replays (halt kind + FNV of the legacy text and trace
+ * streams). Runs from selftest_bld (loud = 1: the missing-data skip) and
+ * from the roster W1 group (loud = 0: the pins must stay unchanged after
+ * the capacity/active split). Returns 0 = all pins passed, 2 = original/bld
+ * absent, 1 = mismatch. */
+static int bld_replay_pins(int loud)
 {
     /* name, expected status, FNV(text), FNV(trace). */
     static const struct {
@@ -2309,6 +2317,54 @@ static int selftest_bld(void)
     int i;
     size_t n, staged;
 
+    /* The whole file-backed block is skipped when original/bld/ is absent
+     * (fresh clone): the dir holds all 26 files, so one probe suffices. */
+    n = bld_load("INSTRUCT");
+    if (n == 0) {
+        if (loud)
+            selftest_skip("ring4a BLD replays", "original/bld/INSTRUCT.BLD");
+        return 2;
+    }
+    for (i = 0; i < 26; i++) {
+        BldStatus s;
+        u32 ft, fr;
+        n = bld_load(FILES[i].name);
+        if (n == 0) {
+            fprintf(stderr, "selftest: bld: missing %s.BLD\n",
+                    FILES[i].name);
+            return 1;
+        }
+        staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf,
+                              bld_filebuf, n);
+        if (check(staged != 0, "bld: stage")) return 1;
+        bld_state_reset(&bld_st);
+        s = bld_run(bld_imgbuf, staged, &bld_st, 100000);
+        if (check(s == FILES[i].want, "bld: halt kind")) {
+            fprintf(stderr, "selftest: bld: %s: got %s want %s\n",
+                    FILES[i].name, bld_stname(s),
+                    bld_stname(FILES[i].want));
+            return 1;
+        }
+        ft = bld_fnv((const u8 *)bld_st.text, bld_st.text_len);
+        fr = bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len);
+        if (check(ft == FILES[i].text_fnv, "bld: text fnv")) {
+            fprintf(stderr, "selftest: bld: %s: text fnv %08x want %08x\n",
+                    FILES[i].name, ft, FILES[i].text_fnv);
+            return 1;
+        }
+        if (check(fr == FILES[i].trace_fnv, "bld: trace fnv")) {
+            fprintf(stderr, "selftest: bld: %s: trace fnv %08x want %08x\n",
+                    FILES[i].name, fr, FILES[i].trace_fnv);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int selftest_bld(void)
+{
+    size_t n, staged;
+
     /* Loader API synthetic checks (run even when original/bld is absent).
      * Verified raw bytes: raw[2..7] = ee c6 eb ea c0 ec decrypt to the
      * canonical payload prologue FE 06 FD FA 00 FC; prefix = payload len. */
@@ -2368,44 +2424,16 @@ static int selftest_bld(void)
     }
 
     /* The whole file-backed block is skipped when original/bld/ is absent
-     * (fresh clone): the dir holds all 26 files, so one probe suffices. */
-    n = bld_load("INSTRUCT");
-    if (n == 0) {
-        selftest_skip("ring4a BLD replays", "original/bld/INSTRUCT.BLD");
-        return 0;
-    }
-    for (i = 0; i < 26; i++) {
-        BldStatus s;
-        u32 ft, fr;
-        n = bld_load(FILES[i].name);
-        if (n == 0) {
-            fprintf(stderr, "selftest: bld: missing %s.BLD\n",
-                    FILES[i].name);
-            return 1;
-        }
-        staged = bld_load_raw(bld_imgbuf, sizeof bld_imgbuf,
-                              bld_filebuf, n);
-        if (check(staged != 0, "bld: stage")) return 1;
-        bld_state_reset(&bld_st);
-        s = bld_run(bld_imgbuf, staged, &bld_st, 100000);
-        if (check(s == FILES[i].want, "bld: halt kind")) {
-            fprintf(stderr, "selftest: bld: %s: got %s want %s\n",
-                    FILES[i].name, bld_stname(s),
-                    bld_stname(FILES[i].want));
-            return 1;
-        }
-        ft = bld_fnv((const u8 *)bld_st.text, bld_st.text_len);
-        fr = bld_fnv((const u8 *)bld_st.trace, bld_st.trace_len);
-        if (check(ft == FILES[i].text_fnv, "bld: text fnv")) {
-            fprintf(stderr, "selftest: bld: %s: text fnv %08x want %08x\n",
-                    FILES[i].name, ft, FILES[i].text_fnv);
-            return 1;
-        }
-        if (check(fr == FILES[i].trace_fnv, "bld: trace fnv")) {
-            fprintf(stderr, "selftest: bld: %s: trace fnv %08x want %08x\n",
-                    FILES[i].name, fr, FILES[i].trace_fnv);
-            return 1;
-        }
+     * (fresh clone): the helper probes INSTRUCT and prints the skip. The 26
+     * pinned replays run in the helper (also re-run by the roster W1 group),
+     * so a capacity change that moved any pin fails here too. */
+    switch (bld_replay_pins(1)) {
+    case 0:
+        break;
+    case 2:
+        return 0;   /* no original/bld: the rest is file-backed */
+    default:
+        return 1;
     }
 
     /* Resumable equivalence: BARRACKS (opening text + F9 13->0BA9 FF).
@@ -2832,23 +2860,24 @@ static int selftest_bld(void)
     {
         static u8 syn[BLD_BASE + 0x100];
         u8 rec[BLD_UNIT_STRIDE];
-        u8 recs[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+        u8 recs[BLD_UNIT_CAP * BLD_UNIT_STRIDE];
         BldMenuSel sel;
         BldStatus ps;
 
-        /* ED fresh default: 8 empty slots (C614 sentinel 0xFF); even
-         * thresh 0 does not match and the 4-byte operand is skipped. */
+        /* ED fresh default: all 16 stored slots empty (C614 sentinel 0xFF;
+         * ED itself walks the active first 8); even thresh 0 does not match
+         * and the 4-byte operand is skipped. */
         bld_state_reset(&bld_st);
         if (check(bld_unit_record(&bld_st, 0) != NULL &&
                   bld_unit_record(&bld_st, 0)[0] == BLD_UNIT_EMPTY &&
-                  bld_unit_record(&bld_st, BLD_UNIT_SLOTS - 1u) != NULL &&
-                  bld_unit_record(&bld_st, BLD_UNIT_SLOTS - 1u)[0] ==
+                  bld_unit_record(&bld_st, BLD_UNIT_CAP - 1u) != NULL &&
+                  bld_unit_record(&bld_st, BLD_UNIT_CAP - 1u)[0] ==
                       BLD_UNIT_EMPTY,
                   "bld ed: reset empty sentinels")) return 1;
-        if (check(bld_unit_record(&bld_st, BLD_UNIT_SLOTS) == NULL,
+        if (check(bld_unit_record(&bld_st, BLD_UNIT_CAP) == NULL,
                   "bld ed: record oob")) return 1;
         memset(rec, 0, sizeof rec);
-        if (check(!bld_unit_set(&bld_st, BLD_UNIT_SLOTS, rec),
+        if (check(!bld_unit_set(&bld_st, BLD_UNIT_CAP, rec),
                   "bld ed: set slot guard")) return 1;
         memset(syn, 0, sizeof syn);
         syn[BLD_BASE + 0] = 0xEDu;
@@ -3174,17 +3203,22 @@ static int selftest_bld_dispatch(void)
     unsigned i;
     BldStatus s;
 
-    /* Room defaults: every story slot empty (byte0 0xFF), stored array 0. */
+    /* Room defaults: all 8 stored story slots empty (byte0 0xFF), the
+     * 4-byte stored party array 0. Accessors are bounded by storage
+     * capacity (story 8); stored stays 4 (aD452 model). */
     bld_state_reset(&st);
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
-        if (check(st.room.story[i][0] == 0xFF &&
-                  bld_room_stored(&st.room, i) == 0,
-                  "bld disp: room defaults")) return 1;
+    for (i = 0; i < BLD_STORY_CAP; i++) {
+        if (check(st.room.story[i][0] == 0xFF,
+                  "bld disp: room story defaults")) return 1;
     }
-    if (check(bld_room_story(&st.room, BLD_STORY_SLOTS) == NULL &&
-              bld_room_story_get(&st.room, BLD_STORY_SLOTS) == NULL &&
-              !bld_room_stored_set(&st.room, BLD_STORY_SLOTS, 1) &&
-              bld_room_stored(&st.room, BLD_STORY_SLOTS) == 0,
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+        if (check(bld_room_stored(&st.room, i) == 0,
+                  "bld disp: room stored defaults")) return 1;
+    }
+    if (check(bld_room_story(&st.room, BLD_STORY_CAP) == NULL &&
+              bld_room_story_get(&st.room, BLD_STORY_CAP) == NULL &&
+              !bld_room_stored_set(&st.room, BLD_ACTIVE_STORY, 1) &&
+              bld_room_stored(&st.room, BLD_ACTIVE_STORY) == 0,
               "bld disp: room oob")) return 1;
 
     /* Case 0x0E (1CD3:0AF2): bD31A counts OCCUPIED unit slots 1..7; slot 0
@@ -3248,7 +3282,7 @@ static int selftest_bld_dispatch(void)
     st.room.story[1][0] = 0xFF;
     st.room.story[2][0] = 0x57;
     st.room.story[3][0] = 0x00;
-    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)
         st.units[i * BLD_UNIT_STRIDE + 0x0Cu] = 0xAA;
     (void)bld_dispatch_state(NULL, 0x1Cu, &st);
     if (check(bld_room_stored(&st.room, 0) == 0x4C &&
@@ -3256,13 +3290,13 @@ static int selftest_bld_dispatch(void)
               bld_room_stored(&st.room, 2) == 0x57 &&
               bld_room_stored(&st.room, 3) == 0x00,
               "bld disp: 1C stored copy")) return 1;
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
         if (check(st.room.story[i][0] == 0xFF, "bld disp: 1C story clear"))
             return 1;
     }
     if (check(st.room.story[0][1] == 0x11, "bld disp: 1C rest untouched"))
         return 1;
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         if (check(st.units[i * BLD_UNIT_STRIDE + 0x0Cu] == 8,
                   "bld disp: 1C unit +0C")) return 1;
     }
@@ -4290,7 +4324,7 @@ static int selftest_text_window(void)
  * Synthetic BldState/event sink; no original game data required. --- */
 typedef struct {
     u8 state[BLD_STATE_N];
-    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u8 units[BLD_UNIT_CAP * BLD_UNIT_STRIDE];
     u32 credits;
     u8 rng[3];
     u8 training_complete;
@@ -4301,7 +4335,7 @@ typedef struct {
     u8 unit_id_counter;
     u16 cursor_x, cursor_y;
     u8 d457[BLD_MARK_N], d497[BLD_MARK_N], d4d7[BLD_MARK_N];
-    u8 d55e[BLD_D55E_N];
+    u8 d55e[BLD_D55E_CAP];
     BldPosRec pos_rec[BLD_POS_RECS];
     u16 pos_save_x[BLD_POS_RECS], pos_save_y[BLD_POS_RECS];
     u16 pos_src_x, pos_src_y, pos_src_w4, pos_src_w6;
@@ -4344,6 +4378,29 @@ static void bld_snap(const BldState *st, BldSnap *s)
     s->stock_count = st->stock_count;
 }
 
+/* Field-wise BldRoomState compare: the struct has tail padding after the
+ * two u16 fields once the story array is 8 x 0x7D, so memcmp over the whole
+ * struct would read indeterminate padding (roster audit 2026-12-19). Every
+ * modelled field is compared instead. */
+static int bld_room_eq(const BldRoomState *a, const BldRoomState *b)
+{
+    unsigned i;
+    for (i = 0; i < BLD_STORY_CAP; i++)
+        if (memcmp(a->story[i], b->story[i], BLD_STORY_STRIDE) != 0)
+            return 0;
+    return memcmp(a->stored, b->stored, sizeof a->stored) == 0 &&
+           memcmp(a->story_backup, b->story_backup,
+                  sizeof a->story_backup) == 0 &&
+           memcmp(a->saved_primary, b->saved_primary,
+                  sizeof a->saved_primary) == 0 &&
+           memcmp(a->saved_secondary, b->saved_secondary,
+                  sizeof a->saved_secondary) == 0 &&
+           memcmp(a->unit_backup, b->unit_backup,
+                  sizeof a->unit_backup) == 0 &&
+           a->cur_story == b->cur_story &&
+           a->room_active == b->room_active;
+}
+
 static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
 {
     return memcmp(a->state, b->state, sizeof a->state) == 0 &&
@@ -4352,7 +4409,7 @@ static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
            memcmp(a->rng, b->rng, sizeof a->rng) == 0 &&
            a->training_complete == b->training_complete &&
            a->milestone == b->milestone &&
-           memcmp(&a->room, &b->room, sizeof a->room) == 0 &&
+           bld_room_eq(&a->room, &b->room) &&
            a->w014a == b->w014a && a->adapter == b->adapter &&
            a->unit_id_counter == b->unit_id_counter &&
            a->cursor_x == b->cursor_x && a->cursor_y == b->cursor_y &&
@@ -4729,7 +4786,7 @@ static int selftest_bld_dispatch_c(void)
     BldSnap before, after;
     static TwEvLog log;
     u8 rng0[3];
-    u8 units0[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u8 units0[BLD_UNIT_CAP * BLD_UNIT_STRIDE];
     unsigned i;
 
     /* New fields default to zero (fresh-boot assumption, documented). */
@@ -4739,7 +4796,7 @@ static int selftest_bld_dispatch_c(void)
         for (i = 0; i < BLD_MARK_N; i++)
             zero = zero && st.d457[i] == 0 && st.d497[i] == 0 &&
                    st.d4d7[i] == 0;
-        for (i = 0; i < BLD_D55E_N; i++)
+        for (i = 0; i < BLD_D55E_CAP; i++)
             zero = zero && st.d55e[i] == 0;
         for (i = 0; i < BLD_POS_RECS; i++)
             zero = zero && st.pos_save_x[i] == 0 && st.pos_save_y[i] == 0 &&
@@ -5023,7 +5080,7 @@ static int selftest_bld_dispatch_c(void)
     bld_dispc_begin(&st, &log);
     {
         static const u8 SV[4] = { 0x41u, 0x4Cu, 0xFFu, 0x00u };
-        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
             st.room.stored[i] = SV[i];
             st.room.story[i][0] = 0x99u;
             st.room.story[i][1] = 0x77u;
@@ -5894,10 +5951,10 @@ static int selftest_bld_dispatch_d2(void)
         }
     }
 
-    /* Out-of-range slot (bD31A 8) and type (7 -> idx 6): OPEN, no events,
-     * no writes. */
+    /* Out-of-range slot (bD31A 16 = past the aC614 storage) and type
+     * (7 -> idx 6): OPEN, no events, no writes. */
     bld_dispd2_begin(&st, &log);
-    st.state[0x0E] = 8u;
+    st.state[0x0E] = 16u;
     (void)bld_dispatch_state(NULL, 0x20u, &st);
     if (check(log.count == 0, "bld dispD2: 20 slot oob")) return 1;
     bld_dispd2_begin(&st, &log);
@@ -5993,7 +6050,7 @@ static int selftest_bld_room_pushpop(void)
     u8 old0[BLD_STORY_STRIDE];
     u8 src[BLD_STORY_STRIDE];
     u8 want[BLD_STORY_STRIDE];
-    u8 oldunits[BLD_UNIT_SLOTS];
+    u8 oldunits[BLD_ACTIVE_UNITS];
     unsigned i;
 
     /* New room fields default to zero; story slots stay empty. */
@@ -6002,11 +6059,12 @@ static int selftest_bld_room_pushpop(void)
         int zero = st.room.room_active == 0u && st.room.cur_story == 0u;
         for (i = 0; i < BLD_STORY_STRIDE; i++)
             zero = zero && st.room.story_backup[i] == 0u;
-        for (i = 0; i < BLD_STORY_SLOTS; i++)
+        for (i = 0; i < BLD_STORY_CAP; i++)      /* storage: 8 story slots */
+            zero = zero && st.room.story[i][0] == 0xFFu;
+        for (i = 0; i < BLD_ACTIVE_STORY; i++)   /* active staging: 4 */
             zero = zero && st.room.saved_primary[i] == 0u &&
-                   st.room.saved_secondary[i] == 0u &&
-                   st.room.story[i][0] == 0xFFu;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+                   st.room.saved_secondary[i] == 0u;
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++)   /* active unit backups: 8 */
             zero = zero && st.room.unit_backup[i] == 0u;
         if (check(zero, "bld room: new field defaults")) return 1;
     }
@@ -6021,7 +6079,7 @@ static int selftest_bld_room_pushpop(void)
     memcpy(old0, st.room.story[0], sizeof old0);
     st.units[0] = 0x42u;
     st.units[0x0C] = 0u;
-    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
         st.units[i * BLD_UNIT_STRIDE] = (u8)(0x10u + i);
         oldunits[i] = st.units[i * BLD_UNIT_STRIDE];
         st.units[i * BLD_UNIT_STRIDE + 0x0C] = 0u;
@@ -6038,12 +6096,12 @@ static int selftest_bld_room_pushpop(void)
               st.room.story[0][0x7B] == 0u &&
               st.room.story[0][0x7C] == 0u,
               "bld room: 21 template")) return 1;
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         if (check(st.units[i * BLD_UNIT_STRIDE + 0x0C] == 3u,
                   "bld room: 21 unit +0C")) return 1;
     }
     if (check(st.units[0] == 0x42u, "bld room: 21 slot0 byte0")) return 1;
-    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
         if (check(st.room.unit_backup[i] == oldunits[i] &&
                   st.units[i * BLD_UNIT_STRIDE] == 0xFFu,
                   "bld room: 21 unit backup/clear")) return 1;
@@ -6059,7 +6117,7 @@ static int selftest_bld_room_pushpop(void)
     (void)bld_dispatch_state(NULL, 0x1Cu, &st);
     {
         int all8 = 1;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++)
             all8 = all8 && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
         if (check(all8 && st.room.room_active == 1u,
                   "bld room: 21 then 1C")) return 1;
@@ -6071,14 +6129,14 @@ static int selftest_bld_room_pushpop(void)
     bld_room_fill_slot(&st, 1, "BRAVO", 0x11u, 0x21u, 0x42u);
     bld_room_fill_slot(&st, 2, NULL, 0x12u, 0x22u, 0x43u);
     bld_room_fill_slot(&st, 3, "DELTA", 0x13u, 0x23u, 0x44u);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         st.room.stored[i] = (u8)(0xAAu + i);
     st.text_y = 5u;
     st.text_x = 7u;
     memcpy(old0, st.room.story[0], sizeof old0);
     memcpy(src, st.room.story[1], sizeof src);
     st.units[0] = 0x55u;
-    for (i = 1; i < BLD_UNIT_SLOTS; i++)
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++)
         st.units[i * BLD_UNIT_STRIDE] = (u8)i;
     memset(&msel, 0, sizeof msel);
     msel.idx = 1;
@@ -6122,12 +6180,12 @@ static int selftest_bld_room_pushpop(void)
               "bld room: 22 story swap")) return 1;
     {
         int all3 = 1;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++)
             all3 = all3 && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 3u;
         if (check(all3 && st.units[0] == 0x55u,
                   "bld room: 22 unit +0C")) return 1;
     }
-    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
         if (check(st.room.unit_backup[i] == (u8)i &&
                   st.units[i * BLD_UNIT_STRIDE] == 0xFFu,
                   "bld room: 22 unit backup/clear")) return 1;
@@ -6167,7 +6225,7 @@ static int selftest_bld_room_pushpop(void)
 
     /* Last list row and NULL menu default (index 0). */
     bld_dispd2_begin(&st, &log);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         bld_room_fill_slot(&st, i, "M", (u8)i, 0u, 0x40u);
     msel.idx = 3;
     msel.calls = 0;
@@ -6189,7 +6247,7 @@ static int selftest_bld_room_pushpop(void)
     /* Out-of-range menu row: the original reads D558[sel] unchecked
      * (OPEN); the guard keeps cur_story 0 and leaves the record word 0. */
     bld_dispd2_begin(&st, &log);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         bld_room_fill_slot(&st, i, "M", 0u, 0u, 0x40u);
     msel.idx = 9;
     msel.calls = 0;
@@ -9016,13 +9074,13 @@ static int selftest_bld_heavy1(void)
         st.room.story[0][i] = (u8)(0x80u + i);
         st.room.story[1][i] = (u8)(0xC0u + i);
     }
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
         st.room.saved_primary[i] = (u8)(0xA0u + i);
         st.room.saved_secondary[i] = (u8)(0xB0u + i);
     }
     st.room.room_active = 1u;
     st.units[0] = 0x42u;
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         st.units[i * BLD_UNIT_STRIDE + 0x0C] = 0u;
         st.room.unit_backup[i] = (u8)(0x10u + i);
         if (i)
@@ -9037,7 +9095,7 @@ static int selftest_bld_heavy1(void)
                  st.room.story[0][0x79] == (u8)(0x40u + 0x79u) &&
                  st.units[0] == 0x42u &&
                  memcmp(rng0, st.rng, sizeof rng0) == 0 && log.count == 0;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
             ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
             if (i)
                 ok = ok && st.units[i * BLD_UNIT_STRIDE] ==
@@ -9054,13 +9112,13 @@ static int selftest_bld_heavy1(void)
     memset(st.room.story[1], 'B', BLD_STORY_STRIDE);
     memset(st.room.story[2], 'C', BLD_STORY_STRIDE);
     memset(st.room.story[3], 'D', BLD_STORY_STRIDE);
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
         st.room.story[i][0x79] = (u8)(0x31u + i);
         st.room.story[i][0x7A] = (u8)(0x41u + i);
     }
     for (i = 0; i < BLD_STORY_STRIDE; i++)
         st.room.story_backup[i] = (u8)(0x50u + i);
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
         st.room.stored[i] = (u8)(0x60u + i);
         st.room.saved_primary[i] = (u8)(0x11u + i);
         st.room.saved_secondary[i] = (u8)(0x21u + i);
@@ -9132,7 +9190,7 @@ static int selftest_bld_heavy1(void)
  * bytes (see bld.c). --- */
 typedef struct {
     u8 state[BLD_STATE_N];
-    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u8 units[BLD_UNIT_CAP * BLD_UNIT_STRIDE];
     u32 credits;
     u8 rng[3];
     BldPosRec rec[BLD_POS_RECS];
@@ -9160,7 +9218,7 @@ static int h2_same(const H2Snap *s, const BldState *st)
            s->credits == st->credits &&
            memcmp(s->rng, st->rng, sizeof s->rng) == 0 &&
            memcmp(s->rec, st->pos_rec, sizeof s->rec) == 0 &&
-           memcmp(&s->room, &st->room, sizeof s->room) == 0 &&
+           bld_room_eq(&s->room, &st->room) &&
            memcmp(s->menu_sel, st->menu_sel, sizeof s->menu_sel) == 0 &&
            s->menu14_rows == st->menu14_rows;
 }
@@ -9473,7 +9531,7 @@ static void arena_matrix_stage(BldState *st)
     unsigned i;
     for (i = 0; i < BLD_STORY_STRIDE; i++)
         st->room.story_backup[i] = (u8)(0x40u + i);
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
         memset(st->room.story[i], (int)('A' + (int)i), BLD_STORY_STRIDE);
         st->room.story[i][0x79] = (u8)(0x91u + i);
         st->room.story[i][0x7A] = (u8)(0x81u + i);
@@ -9592,7 +9650,7 @@ static int selftest_bld_arena(void)
     st.arena_y_403e = 0x5678u;
     st.arena_sel_406a = 1u;
     st.units[0] = 0x42u;
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         st.room.unit_backup[i] = (u8)(0x10u + i);
         if (i)
             st.units[i * BLD_UNIT_STRIDE] = (u8)(0x30u + i);
@@ -9603,7 +9661,7 @@ static int selftest_bld_arena(void)
         int ok = st.cursor_x == 0x0970u && st.cursor_y == 0x1234u &&
                  st.units[0] == 0x42u && lk.rng_draws == 2u &&
                  st.room.room_active == 0u;
-        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
             ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
             if (i)
                 ok = ok && st.units[i * BLD_UNIT_STRIDE] ==
@@ -9646,7 +9704,7 @@ static int selftest_bld_arena(void)
     /* Story copy matrix. All stored empty: nothing is copied. */
     bld_dispd2_begin(&st, &log);
     arena_matrix_stage(&st);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         st.room.stored[i] = 0xFFu;
     (void)bld_dispatch_state(NULL, 0x23u, &st);
     if (check(st.room.story[0][0] == 'A' && st.room.story[0][1] == 'A' &&
@@ -10010,13 +10068,13 @@ static int bld_outer_stage(void)
     if (!st)
         return 0;
     st->state[0x36] = 1u;                     /* D342 */
-    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
         rec[0] = (u8)i;
         rec[0x0C] = (u8)(0x30u + i);
         rec[0x0D] = (u8)(0x60u + i);
     }
-    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
         st->room.story[i][0] = (u8)(0x41u + i);
         st->room.story[i][1] = (u8)(0x51u + i);
     }
@@ -10065,10 +10123,10 @@ static int bld_outer_no_cond(const char *label, int entry)
          ps->cursor_x == 0x1111u && ps->cursor_y == 0x2222u;
     for (i = 0; i < BLD_D118_N; i++)
         ok = ok && ps->d118[i][0] == (u8)(0x80u + i);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         ok = ok && ps->story_saved_3248[i] == 0u &&
              ps->room.story[i][0] == (u8)(0x41u + i);
-    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)
         ok = ok && ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0C] ==
                        (u8)(0x30u + i);
     return check(ok, label);
@@ -10134,11 +10192,11 @@ static int selftest_bld_outer(void)
     for (i = 0; i < BLD_D118_N; i++)
         ok = ok && ps->d118[i][0] == 0u &&
              ps->d118[i][1] == (u8)(0x81u + i);
-    for (i = 0; i < BLD_STORY_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
         ok = ok && ps->story_saved_3248[i] == (u8)(0x41u + i) &&
              ps->room.story[i][0] == 0xFFu &&
              ps->room.story[i][1] == (u8)(0x51u + i);
-    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)
         ok = ok && ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0C] == 0u &&
              ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0D] ==
                  (u8)(0x60u + i);
@@ -10218,6 +10276,244 @@ static int selftest_bld_outer(void)
     }
 
     loop_unstage_bld();
+    return 0;
+}
+
+/* --- Phase B BLD roster W1: storage capacities vs active BLD bounds
+ * (11B8:104E roster audit 2026-12-19). Verifies the bld.h split: aC614
+ * stores 16 unit records, aC724 8 story slots, aD55E 24 bytes, while every
+ * verified BLD loop still walks 8 units / 4 story slots / 4 D55E flags.
+ * The 26 replay pins are re-run unchanged at the end. --- */
+
+/* Dispatch callback for the snapshot-capacity walk: bump one storage byte
+ * per visit so a BldSnap that omitted it would false-HALT on the next F9. */
+static u8 s_rw1_mut;
+
+static int bld_rw1_mut_cb(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    (void)case_id;
+    if (!st)
+        return 0;
+    switch (s_rw1_mut) {
+    case 1u: st->units[(BLD_UNIT_CAP - 1u) * BLD_UNIT_STRIDE]++; break;
+    case 2u: st->room.story[BLD_STORY_CAP - 1u][0]++; break;
+    case 3u: st->d55e[BLD_D55E_CAP - 1u]++; break;
+    default: break;
+    }
+    return 0;
+}
+
+/* F9/F5/F8 walk that revisits the F9 site (same shape as the outer d118
+ * guard): HALT_LOOP when the snapshot repeats, ERR_STEPS when `mut` keeps
+ * changing a compared storage byte past the 100-step cap. */
+static BldStatus bld_rw1_loop_run(u8 mut)
+{
+    static u8 limg[BLD_BASE + 9u];
+    BldState lst;
+    memset(limg, 0, sizeof limg);
+    limg[BLD_BASE + 0] = 0xF9u;   /* menu 0, table[0] = 4 */
+    limg[BLD_BASE + 1] = 0x00u;
+    limg[BLD_BASE + 2] = 0x04u;
+    limg[BLD_BASE + 3] = 0x00u;
+    limg[BLD_BASE + 4] = 0xF5u;   /* dispatch 0x0E (mutates) */
+    limg[BLD_BASE + 5] = 0x0Eu;
+    limg[BLD_BASE + 6] = 0xF8u;   /* jump 0 */
+    limg[BLD_BASE + 7] = 0x00u;
+    limg[BLD_BASE + 8] = 0x00u;
+    bld_state_reset(&lst);
+    lst.dispatch_cb = bld_rw1_mut_cb;
+    s_rw1_mut = mut;
+    return bld_run(limg, BLD_BASE + 9u, &lst, 100);
+}
+
+static int selftest_bld_roster_w1(void)
+{
+    BldState st;
+    BldRoomState room;
+    static TwEvLog log;
+    u8 rec[BLD_UNIT_STRIDE];
+    u8 recs[BLD_UNIT_CAP * BLD_UNIT_STRIDE];
+    unsigned i, k;
+    int ok;
+
+    /* --- 1. Fresh defaults cover the FULL capacities: 16 unit records
+     * with byte0 = 0xFF and the rest zero, 8 empty story slots, 24 zero
+     * D55E bytes. --- */
+    bld_state_reset(&st);
+    ok = 1;
+    for (i = 0; i < BLD_UNIT_CAP; i++) {
+        const u8 *r = bld_unit_record(&st, i);
+        if (!r) {
+            ok = 0;
+            continue;
+        }
+        ok = ok && r[0] == (u8)BLD_UNIT_EMPTY;
+        for (k = 1; k < BLD_UNIT_STRIDE; k++)
+            ok = ok && r[k] == 0u;
+    }
+    for (i = 0; i < BLD_STORY_CAP; i++)
+        ok = ok && st.room.story[i][0] == 0xFFu &&
+             st.room.story[i][1] == 0u &&
+             st.room.story[i][BLD_STORY_STRIDE - 1u] == 0u;
+    for (i = 0; i < BLD_D55E_CAP; i++)
+        ok = ok && st.d55e[i] == 0u;
+    if (check(ok, "bld rosterW1: defaults 16 units/8 story/24 d55e"))
+        return 1;
+
+    /* Clears touch the same full storage (dirty everything first). */
+    memset(st.units, 0x5A, sizeof st.units);
+    for (i = 0; i < BLD_STORY_CAP; i++)
+        memset(st.room.story[i], 0x5A, BLD_STORY_STRIDE);
+    bld_units_clear(&st);
+    bld_room_reset(&st.room);
+    ok = 1;
+    for (i = 0; i < BLD_UNIT_CAP; i++) {
+        ok = ok && st.units[i * BLD_UNIT_STRIDE] == (u8)BLD_UNIT_EMPTY;
+        for (k = 1; k < BLD_UNIT_STRIDE; k++)
+            ok = ok && st.units[i * BLD_UNIT_STRIDE + k] == 0u;
+    }
+    for (i = 0; i < BLD_STORY_CAP; i++)
+        ok = ok && st.room.story[i][0] == 0xFFu &&
+             st.room.story[i][1] == 0u &&
+             st.room.story[i][BLD_STORY_STRIDE - 1u] == 0u;
+    if (check(ok, "bld rosterW1: clears cover 16 units/8 story"))
+        return 1;
+
+    /* --- 2. Accessor capacity boundaries: unit 15 valid / 16 invalid,
+     * story 7 valid / 8 invalid; the aD452 model stays 4. --- */
+    bld_state_reset(&st);
+    memset(rec, 0x33, sizeof rec);
+    ok = bld_unit_record(&st, BLD_UNIT_CAP - 1u) != NULL &&
+         bld_unit_set(&st, BLD_UNIT_CAP - 1u, rec) == 1 &&
+         memcmp(bld_unit_record(&st, BLD_UNIT_CAP - 1u), rec,
+                sizeof rec) == 0 &&
+         bld_unit_record(&st, BLD_UNIT_CAP) == NULL &&
+         bld_unit_set(&st, BLD_UNIT_CAP, rec) == 0;
+    memset(recs, 0, sizeof recs);
+    ok = ok && bld_units_load(&st, recs, BLD_UNIT_CAP) == 1 &&
+         bld_units_load(&st, recs, BLD_UNIT_CAP + 1u) == 0;
+    if (check(ok, "bld rosterW1: unit capacity 15 valid/16 invalid"))
+        return 1;
+
+    bld_room_reset(&room);
+    ok = bld_room_story(&room, BLD_STORY_CAP - 1u) != NULL &&
+         bld_room_story_get(&room, BLD_STORY_CAP - 1u) != NULL &&
+         bld_room_story_set(&room, BLD_STORY_CAP - 1u, rec, 1u) == 1 &&
+         bld_room_story(&room, BLD_STORY_CAP) == NULL &&
+         bld_room_story_get(&room, BLD_STORY_CAP) == NULL &&
+         bld_room_story_set(&room, BLD_STORY_CAP, rec, 1u) == 0;
+    if (check(ok, "bld rosterW1: story capacity 7 valid/8 invalid"))
+        return 1;
+
+    st.d55e[BLD_D55E_CAP - 1u] = 0x5Au;   /* 23: last storage byte */
+    if (check(BLD_D55E_CAP == 24u && sizeof st.d55e == BLD_D55E_CAP &&
+              st.d55e[23] == 0x5Au,
+              "bld rosterW1: d55e capacity 23 valid/24 invalid"))
+        return 1;
+
+    /* --- 3. Active BLD loops still walk 8 units / 4 story / 4 D55E. --- */
+
+    /* ED 0FDC:0539: a matching record in storage slot 8 is not seen, the
+     * same record in slot 7 is. */
+    {
+        static u8 edimg[BLD_BASE + 8u];
+        BldStatus ps;
+        memset(edimg, 0, sizeof edimg);
+        edimg[BLD_BASE + 0] = 0xEDu;   /* idx 0, thresh 0, target 6 */
+        edimg[BLD_BASE + 1] = 0x00u;
+        edimg[BLD_BASE + 2] = 0x00u;
+        edimg[BLD_BASE + 3] = 0x06u;
+        edimg[BLD_BASE + 4] = 0x00u;
+        edimg[BLD_BASE + 5] = 0xFBu;   /* fallthrough marker */
+        edimg[BLD_BASE + 6] = 0xFDu;   /* taken marker */
+        edimg[BLD_BASE + 7] = 0xFFu;
+        memset(rec, 0, sizeof rec);
+        rec[0] = 0x01u;               /* occupied; +4+0 = 0 >= thresh 0 */
+        bld_state_reset(&st);
+        if (check(bld_unit_set(&st, BLD_ACTIVE_UNITS, rec) == 1,
+                  "bld rosterW1: ED slot 8 stage")) return 1;
+        ps = bld_run(edimg, BLD_BASE + 8u, &st, 10000);
+        if (check(ps == BLD_HALT_FF &&
+                  bld_trace_has(&st, "OP 0005 FB"),
+                  "bld rosterW1: ED skips storage slot 8")) return 1;
+        bld_state_reset(&st);
+        if (check(bld_unit_set(&st, BLD_ACTIVE_UNITS - 1u, rec) == 1,
+                  "bld rosterW1: ED slot 7 stage")) return 1;
+        ps = bld_run(edimg, BLD_BASE + 8u, &st, 10000);
+        if (check(ps == BLD_HALT_FF &&
+                  !bld_trace_has(&st, "OP 0005 FB"),
+                  "bld rosterW1: ED sees active slot 7")) return 1;
+    }
+
+    /* Case 0x1C: +0xC writes stop at 8 records; story[4..7] untouched. */
+    bld_state_reset(&st);
+    for (i = 0; i < BLD_UNIT_CAP; i++)
+        st.units[i * BLD_UNIT_STRIDE + 0x0Cu] = 0xAAu;
+    st.room.story[BLD_ACTIVE_STORY][0] = 0x55u;
+    (void)bld_dispatch_state(NULL, 0x1Cu, &st);
+    ok = st.room.story[BLD_ACTIVE_STORY][0] == 0x55u;
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)
+        ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0Cu] == 8u;
+    for (i = BLD_ACTIVE_UNITS; i < BLD_UNIT_CAP; i++)
+        ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0Cu] == 0xAAu;
+    if (check(ok, "bld rosterW1: 1C writes 8 unit +0C only"))
+        return 1;
+
+    /* Case 0x1B: D55E writes stop at 4 flags. */
+    bld_state_reset(&st);
+    for (i = 0; i < BLD_D55E_CAP; i++)
+        st.d55e[i] = 0xAAu;
+    st.room.story[0][0] = 'L';       /* d55e[0] = 0, the rest 0x92 */
+    (void)bld_dispatch_state(NULL, 0x1Bu, &st);
+    ok = st.d55e[0] == 0u && st.d55e[1] == 0x92u &&
+         st.d55e[2] == 0x92u && st.d55e[3] == 0x92u;
+    for (i = BLD_ACTIVE_D55E; i < BLD_D55E_CAP; i++)
+        ok = ok && st.d55e[i] == 0xAAu;
+    if (check(ok, "bld rosterW1: 1B writes 4 d55e only"))
+        return 1;
+
+    /* Room party menu 1467:0B98: 8 stored story slots all occupied still
+     * list only the active 4. */
+    bld_dispd2_begin(&st, &log);
+    for (i = 0; i < BLD_STORY_CAP; i++)
+        bld_room_fill_slot(&st, i, "M", (u8)i, 0u, 0x40u);
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(st.menu17_rows == BLD_ACTIVE_STORY && st.room.cur_story == 0u,
+              "bld rosterW1: party menu active 4")) return 1;
+
+    /* Count 0x0E and picker 0x0D walk only 8 unit records. */
+    bld_state_reset(&st);
+    memset(rec, 0, sizeof rec);
+    rec[0] = 0x01u;
+    (void)bld_unit_set(&st, BLD_ACTIVE_UNITS, rec);
+    (void)bld_dispatch_state(NULL, 0x0Eu, &st);
+    if (check(st.state[BLD_STATE_31A] == 0u,
+              "bld rosterW1: 0E counts only 8")) return 1;
+    bld_dispd2_begin(&st, &log);
+    (void)bld_unit_set(&st, BLD_ACTIVE_UNITS, rec);
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(log.count == 0u && st.state[0x0E] == 0u &&
+              st.menu17_rows == 1u,
+              "bld rosterW1: 0D picker only 8")) return 1;
+
+    /* --- 4. The loop-guard snapshot covers the widened storage. A
+     * dispatcher that keeps changing unit 15 / story 7 / D55E 23 must not
+     * look like a fixed point; with no change the same walk halts LOOP. */
+    if (check(bld_rw1_loop_run(0u) == BLD_HALT_LOOP,
+              "bld rosterW1: snapshot control")) return 1;
+    if (check(bld_rw1_loop_run(1u) == BLD_ERR_STEPS,
+              "bld rosterW1: snapshot unit 15")) return 1;
+    if (check(bld_rw1_loop_run(2u) == BLD_ERR_STEPS,
+              "bld rosterW1: snapshot story 7")) return 1;
+    if (check(bld_rw1_loop_run(3u) == BLD_ERR_STEPS,
+              "bld rosterW1: snapshot d55e 23")) return 1;
+
+    /* --- 5. The 26 pinned BLD replays are unchanged (the helper re-runs
+     * them silently; 2 = no original/bld, already skipped by group bld). */
+    if (check(bld_replay_pins(0) != 1, "bld rosterW1: 26 replay pins"))
+        return 1;
+
     return 0;
 }
 

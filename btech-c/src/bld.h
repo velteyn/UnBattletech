@@ -68,21 +68,48 @@
 /* D30C state block (the opcode-indexed game-state array). */
 #define BLD_STATE_N 256u
 
-/* Unit-slot table (aC614 / aC618): 8 records stride 0x11 bytes. Record
- * byte 0 == 0xFF marks an empty slot; ED compares record byte +4+idx
- * (C618 + slot*0x11 + idx) against the threshold with a SIGNED byte
- * compare (original 0FDC:041A..0473 bytes: mov al,[bx+si+0C618h]; cbw;
- * cmp ax,[bp-4h]; jl). */
-#define BLD_UNIT_SLOTS 8u
+/* Roster STORAGE capacities vs ACTIVE BLD bounds (11B8:104E roster audit,
+ * 2026-12-19). The physical game arrays are larger than the leading part
+ * the BLD interpreter walks:
+ *   aC614  16 unit/pilot records of 0x11 bytes (11B8:11AF clears slots
+ *          8..15: mov [bp-6h],8 / cmp [bp-6h],10h; the C6 save body stores
+ *          all 16).
+ *   aC724  8 story slots of 0x7D bytes (11B8:1193 clears story[4..7]:
+ *          imul bx,7Dh over C918 = C724+4*7D, cmp [bp-6h],4; the save body
+ *          stores all 8).
+ *   aD55E  24 party bytes in the separate [569C] segment (one-segment
+ *          reading; >=21 is proven: D566 = D55E+8 is written at i=8..12
+ *          -> indices 16..20 by 11B8:104E, D563 = D55E+5, and 1631 combat
+ *          code writes up to index 23).
+ * Every verified BLD loop walks only the leading entries, so interpreter
+ * loops use the ACTIVE bounds and never the capacities:
+ *   units  ED 0FDC:0539 (file 0xb609) loops 8 records (cmp [bp-0Ch],8);
+ *          outer 135D:0004, room push/pop/1B41 tails, hospital 1431:000A,
+ *          0FDC:15E6 equip list, case 0x0C talk flags, arena, unit picker
+ *          0x0D and count 0x0E, wounded scan 0x17 and case 0x29 heal loop
+ *          all loop 8.
+ *   story  135D:0004 prefix, 1467:0B98, arena, and cases 0x11/0x1C/0x1D/
+ *          0x2E loop 4 (cmp [bp-1Eh],4).
+ *   D55E   1CD3:1529 (cases 0x1B/0x2E) loops 4 (cmp [bp-18h],4).
+ * BLD_POS_RECS (8) and the room's stored/saved/backup arrays are separate
+ * active structures (D452[4] is D456, D452[5..7] alias D457[0..2]).
+ * Use a CAP constant for storage, array sizes and accessors, and an ACTIVE
+ * constant for interpreter loops; do not widen a loop to the capacity. */
+#define BLD_UNIT_CAP 16u
+#define BLD_STORY_CAP 8u
+#define BLD_D55E_CAP 24u
+#define BLD_ACTIVE_UNITS 8u
+#define BLD_ACTIVE_STORY 4u
+#define BLD_ACTIVE_D55E 4u
+
+/* Unit records (aC614 / aC618): stride 0x11 bytes. Record byte 0 == 0xFF
+ * marks an empty slot; ED compares record byte +4+idx (C618 + slot*0x11 +
+ * idx) against the threshold with a SIGNED byte compare (original
+ * 0FDC:041A..0473 bytes: mov al,[bx+si+0C618h]; cbw; cmp ax,[bp-4h]; jl). */
 #define BLD_UNIT_STRIDE 0x11u
 #define BLD_UNIT_EMPTY 0xFFu
 
-/* Story/room arrays (aC724 / aD452, same 2A0F segment as D30C). Story slots
- * are 0x7D bytes each; byte 0 == 0xFF marks an empty slot. The original has
- * eight story slots; the F5 dispatch slice A cases only touch slots 0..3
- * (0x11 counts, 0x1C stores/clears, 0x1D counts the stored array), so the
- * staged room models four. */
-#define BLD_STORY_SLOTS 4u
+/* Story slots are 0x7D bytes each; byte 0 == 0xFF marks an empty slot. */
 #define BLD_STORY_STRIDE 0x7D
 
 /* Marker arrays aD457/aD497/aD4D7: 0x40 bytes each in the [569E] segment,
@@ -91,9 +118,8 @@
  * (D457[i] & 0x7E) == 0x7C. Their identity is OPEN (animation/marker use
  * elsewhere); fresh-boot bytes are assumed zero. */
 #define BLD_MARK_N 0x40u
-/* aD55E: 4 party bytes in the separate [569C] segment (cases 0x1B/0x2E
- * write 0 or 0x92). */
-#define BLD_D55E_N 4u
+/* aD55E: party bytes in the separate [569C] segment (cases 0x1B/0x2E
+ * write 0 or 0x92 to the active first four). Storage is BLD_D55E_CAP. */
 /* Saved map positions: [56C8]:4024 x and [56BC]:4056 y (8 words each), and
  * the 8 position records at [569E]:D390 with stride 0x1A (word 0 = x,
  * word 2 = y, word 4/6 = restored extras, byte 8/9 = 0x77/i on save,
@@ -163,8 +189,13 @@
 #define BLD_STATE_335 0x29u
 
 typedef struct {
-    u8 story[BLD_STORY_SLOTS][BLD_STORY_STRIDE]; /* aC724 slots 0..3 */
-    u8 stored[BLD_STORY_SLOTS]; /* aD452 stored party array (0x1C/0x1D) */
+    /* aC724 STORAGE: 8 slots of 0x7D bytes; BLD party loops walk slots 0..3
+     * (BLD_ACTIVE_STORY). */
+    u8 story[BLD_STORY_CAP][BLD_STORY_STRIDE];
+    /* aD452 stored party array (0x1C/0x1D): only the 4 party bytes are
+     * modelled; D452[4] is the D456 unit-id counter
+     * (BldState.unit_id_counter) and D452[5..7] alias D457[0..2]. */
+    u8 stored[BLD_ACTIVE_STORY];
     /* Room push/pop staging (F5 cases 0x21/0x22 = 0FDC:1C9B / 0FDC:1A26;
      * every address is in the 2A0F segment, 8 story slots in the original):
      * a3780 story[0] backup (0x7D bytes), a430E/a3FFA per-slot +0x79/+0x7A
@@ -172,9 +203,9 @@ typedef struct {
      * with 11B8:152F / case 0x23), a0068 the selected story slot (word) and
      * aE48E the room-active flag (word, initial 0). */
     u8 story_backup[BLD_STORY_STRIDE];   /* 2A0F:3780 */
-    u8 saved_primary[BLD_STORY_SLOTS];   /* 2A0F:430E slots 0..3 */
-    u8 saved_secondary[BLD_STORY_SLOTS]; /* 2A0F:3FFA slots 0..3 */
-    u8 unit_backup[BLD_UNIT_SLOTS];      /* 2A0F:3FE9 slots 0..7 */
+    u8 saved_primary[BLD_ACTIVE_STORY];  /* 2A0F:430E slots 0..3 */
+    u8 saved_secondary[BLD_ACTIVE_STORY];/* 2A0F:3FFA slots 0..3 */
+    u8 unit_backup[BLD_ACTIVE_UNITS];    /* 2A0F:3FE9 slots 0..7 */
     u16 cur_story;                      /* 2A0F:0068 */
     u16 room_active;                    /* 2A0F:E48E */
 } BldRoomState;
@@ -654,8 +685,9 @@ typedef void (*BldEventSink)(void *ctx, const BldEvent *event);
  * non-callback fields may be pre-staged (credits, state bytes, flags). */
 struct BldState {
     u8 state[BLD_STATE_N];  /* D30C block (F1/F4/F7/F3 index here) */
-    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE]; /* aC614 8x0x11 unit
-                             * records (ED; byte 0 = type, 0xFF = empty) */
+    u8 units[BLD_UNIT_CAP * BLD_UNIT_STRIDE]; /* aC614 STORAGE 16 x 0x11
+                             * unit records (byte 0 = type, 0xFF = empty);
+                             * ED and the BLD cases walk 8 (active) */
     u32 credits;            /* tD370 32-bit C-Bills (E5/EE/EF) */
     u8 rng[3];              /* 19FC roller bytes (E8 draws here unless a
                              * BldLink.rng_next is attached) */
@@ -736,13 +768,14 @@ struct BldState {
     u8 d457[BLD_MARK_N];    /* aD457 [569E] marker array (case 0x03) */
     u8 d497[BLD_MARK_N];    /* aD497 [569E] marker array (case 0x03) */
     u8 d4d7[BLD_MARK_N];    /* aD4D7 [569E] marker array (case 0x03) */
-    u8 d55e[BLD_D55E_N];    /* aD55E [569C] party flags (cases 0x1B/0x2E:
-                             * 0 or 0x92 per story slot) */
+    u8 d55e[BLD_D55E_CAP];  /* aD55E [569C] STORAGE 24 party bytes (cases
+                             * 0x1B/0x2E write 0 or 0x92 to the active
+                             * first 4; 11B8:104E and combat reach beyond) */
     u8 d118[BLD_D118_N][BLD_D118_STRIDE]; /* [545C]:D118 records; the outer
                              * 0FDC:0008 cleanup clears [i][0] for i<8 when
                              * entry_index == 0x14 && state[0x36] != 0 */
-    u8 story_saved_3248[BLD_STORY_SLOTS]; /* [54FC]:3248 saved story[i][0]
-                             * (135D:0004 state prefix) */
+    u8 story_saved_3248[BLD_ACTIVE_STORY]; /* [54FC]:3248 saved story[i][0]
+                             * (135D:0004 state prefix, 4 active slots) */
     u16 entry_index;        /* fn0FDC_0008 [bp+6] BLD file index after the
                              * [5460]:4602 slot map; BLD_ENTRY_INDEX_NONE =
                              * unset. Only the outer cleanup conditional
@@ -930,7 +963,8 @@ size_t bld_load_raw(u8 *dst, size_t cap, const u8 *raw, size_t raw_len);
 int bld_decode_char(u8 b, char *out);
 
 /* HARNESS: zero a state to fresh-boot defaults (NULL callbacks = menu
- * index 0, Yes/No default Yes; all 8 unit slots empty sentinel 0xFF). */
+ * index 0, Yes/No default Yes; all 16 stored unit slots empty sentinel
+ * 0xFF, all 8 story slots empty, 24 D55E bytes zero). */
 void bld_state_reset(BldState *st);
 
 /* New-game seed for the shared 207F:0BC0 RNG state (the 3 bytes at runtime
@@ -941,15 +975,16 @@ void bld_state_reset(BldState *st);
  * or the host's own. */
 void bld_rng_seed_new_game(u8 state[3]);
 
-/* Unit-record staging for ED UNIT_CHECK_LOOP (aC614 8 x 0x11 bytes).
- * bld_units_clear marks every slot empty (record byte 0 = 0xFF, rest zero).
- * bld_unit_set copies one full 0x11-byte record into slot 0..7 (returns 1;
- * 0 on NULL/out-of-range). bld_units_load copies `slots` records from
- * `records` into 0..slots-1 and clears the remaining slots (returns 1; 0
- * if slots > 8 or NULL). Staged bytes are copied verbatim; the caller sets
- * byte 0 != 0xFF for occupied slots and offsets +4+idx to skill bytes.
- * bld_unit_record returns the mutable record pointer (NULL if out of
- * range). Fresh bld_run/bld_run_yield preserve staged records. */
+/* Unit-record staging for ED UNIT_CHECK_LOOP (aC614 storage: 16 x 0x11
+ * bytes, BLD_ACTIVE_UNITS walked by ED).
+ * bld_units_clear marks every stored slot empty (record byte 0 = 0xFF,
+ * rest zero). bld_unit_set copies one full 0x11-byte record into slot
+ * 0..15 (returns 1; 0 on NULL/out-of-range). bld_units_load copies `slots`
+ * records from `records` into 0..slots-1 and clears the remaining slots
+ * (returns 1; 0 if slots > 16 or NULL). Staged bytes are copied verbatim;
+ * the caller sets byte 0 != 0xFF for occupied slots and offsets +4+idx to
+ * skill bytes. bld_unit_record returns the mutable record pointer (NULL if
+ * out of range). Fresh bld_run/bld_run_yield preserve staged records. */
 void bld_units_clear(BldState *st);
 int bld_unit_set(BldState *st, unsigned slot,
                  const u8 rec[BLD_UNIT_STRIDE]);
@@ -1322,8 +1357,8 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   body OPEN), w4fbc = 1. No RNG, no story/unit writes.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
  * case is a documented no-op here (remaining bodies are later slices).
- * Unit field reads/writes with a signed bD31A*0x11 index outside the 8
- * staged records are guarded (the original accesses adjacent memory
+ * Unit field reads/writes with a signed bD31A*0x11 index outside the 16
+ * stored records are guarded (the original accesses adjacent memory
  * unchecked: OPEN). Returns 0 (immediate) always. */
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
 
