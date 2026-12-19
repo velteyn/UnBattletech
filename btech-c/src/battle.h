@@ -215,15 +215,13 @@ typedef struct {
  * combat_rng_next/die directly and observes no state.  Per-site counts are
  * RAW 0BC0 draws (a 19F3 die may consume multiple raw draws on rejection).
  * The executor inline path sites are HITLOC/KICK/CLUSTER/TOHIT/TAIL/
- * CRIT_ROLL/CRIT_DIE/CRIT_MARK/PATH_A_POOL/PATH_A_CONFIRM; ROUT is the
- * post-round 183B:0EC2 draw outside 1AE8:000C; WRAP_SCRAP is 0DAB:042A.
+ * CRIT_ROLL/CRIT_DIE/CRIT_MARK/PATH_A_POOL/PATH_A_CONFIRM; PRESENT_48B7 is
+ * the post-shot 0800:48B7 ANM-player entry draw (1AE8:1AD6, modeled in
+ * battle_present_shot); ROUT is the post-round 183B:0EC2 draw outside
+ * 1AE8:000C; WRAP_SCRAP is 0DAB:042A.
  * `shot` is a 1-based battle_fire_shot_core invocation counter (0 outside a
  * shot).  events[] is ordered; events_dropped counts overflow (site_draws/
- * site_calls/total_draws remain exact even when events overflow).
- * Known open: original 1AE8 post-shot presentation may call 0800:48B7
- * (1AE8:0D32/0D6E/1AD6) whose entry always draws one raw 0BC0 byte; this C
- * presentation path does not call it (live4 round2 shot1 exercises one such
- * draw -- see tools/playtest/round_ledger.py). */
+ * site_calls/total_draws remain exact even when events overflow). */
 #define BATTLE_DRAW_MAX_EVENTS 8192
 typedef enum {
     BATTLE_DRAW_HITLOC = 0,      /* 1465:0971 Path B hitloc 2D6 */
@@ -238,6 +236,7 @@ typedef enum {
     BATTLE_DRAW_PATH_A_CONFIRM,  /* 1465:13659 Path A confirm 2D6 */
     BATTLE_DRAW_ROUT,            /* 183B:0EC2 post-round rout raw */
     BATTLE_DRAW_WRAP_SCRAP,      /* 0DAB:042A wrap scrap raw */
+    BATTLE_DRAW_PRESENT_48B7,    /* 1AE8:1AD6 -> 0800:48B7 ANM entry raw */
     BATTLE_DRAW_SITE_COUNT
 } BattleDrawSite;
 

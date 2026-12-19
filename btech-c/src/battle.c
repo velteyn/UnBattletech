@@ -134,7 +134,8 @@ const char *battle_draw_site_name(int site)
     static const char *const names[BATTLE_DRAW_SITE_COUNT] = {
         "hitloc", "kick", "cluster", "tohit", "tail",
         "crit_roll", "crit_die", "crit_mark",
-        "path_a_pool", "path_a_confirm", "rout", "wrap_scrap"
+        "path_a_pool", "path_a_confirm", "rout", "wrap_scrap",
+        "present_48b7"
     };
     if (site < 0 || site >= BATTLE_DRAW_SITE_COUNT)
         return "?";
@@ -1394,14 +1395,51 @@ static void battle_present_movement(BattleState *b)
     b->cursor_y = saved_y;
 }
 
+/* 1AE8:12C7 post-shot ANM index [bp-24h] (init 0 at 12C7 entry; set at
+ * 1AE8:1452 / 1632 / 1648 / 164F).  The 48B7 call at 1AD6 plays
+ * O<index>.ANM when nonzero; 0800:48B7 entry always consumes exactly one raw
+ * 0BC0 byte (0800:4900 -> 207F:0BC0, reko/UNBTECH_0800.asm:8680).
+ * - weapon 0x0F..0x12 (1AE8:1608): party-side firer (<0xC) -> 4, or 7 when
+ *   D55E[firer] != 0; enemy firer (>=0xC) -> 3 only when the target slot is
+ *   0 and D55E[firer] != 0, else 0.
+ * - weapon 0x0A/0x0B (1AE8:143B): 1 for target slot <4 or 0xC..0xF.
+ * All other weapons leave it 0.  The clip identity does not change the draw
+ * count; D55E is not staged from the live capture (zero default, OPEN exact
+ * live value). */
+static int battle_present_anm_index(const BattleState *b, int attacker,
+                                    int target, u8 widx)
+{
+    if (!b)
+        return 0;
+    if (widx >= 0x0F && widx <= 0x12) {
+        if (attacker < 0x0C)
+            return b->units[attacker].d55e == 0 ? 4 : 7;
+        if (target == 0)
+            return b->units[attacker].d55e != 0 ? 3 : 0;
+        return 0;
+    }
+    if ((widx == 0x0A || widx == 0x0B) &&
+        (target < 4 || (target >= 0x0C && target < 0x10)))
+        return 1;
+    return 0;
+}
+
 /* 1AE8:12C7 post-shot presentation 1631:1F09: 1ECE(1) restore window ->
  * 17BB center cursor -> 240B -> 18EF base update -> 0E4B caches.  The
  * original runs before 12C7:1B0C/1E03 target status/coord clearing, so a
  * killed target is presented at its pre-clear coordinates (its dead slot
- * then keeps these stale caches). */
-static void battle_present_shot(BattleState *b, int target,
+ * then keeps these stale caches).
+ * After 1F09 the original may call 0800:48B7 at 1AD6 (the ANM player) with
+ * [bp-24h]; it is reached only for a HIT with weapon index >= 7 when
+ * 42F6[target] (the 0E4B visible cache) is set, and its entry consumes one
+ * raw 0BC0 byte regardless of the clip index.  The 0D32/0D6E 48B7 calls
+ * after 12C7 returns stay unmodeled (0D32 needs 0x3986, 0D6E needs
+ * 0x4586 and C620 == target story index -- neither fires in the captured
+ * battle; see docs/combat-system.md §25.5d). */
+static void battle_present_shot(BattleState *b, int attacker, int target,
                                 int target_killed, int post_x, int post_y,
-                                u16 pre_x, u16 pre_y)
+                                u16 pre_x, u16 pre_y, u8 widx, int hit,
+                                u8 rng[3])
 {
     int slot;
     u16 saved_x = b->cursor_x, saved_y = b->cursor_y;
@@ -1420,6 +1458,13 @@ static void battle_present_shot(BattleState *b, int target,
     if (target_killed && target >= 0 && target < BATTLE_UNITS) {
         b->units[target].x = post_x;
         b->units[target].y = post_y;
+    }
+    /* 1AE8:1A07-1AD6: hit -> 19BF(4) -> weapon >= 7 -> 42F6[target] ->
+     * name print -> 1ABE(5) -> if [bp-24h] != 0 call 48B7 (entry raw draw). */
+    if (hit && widx >= 7 && target >= 0 && target < BATTLE_UNITS &&
+        b->visible[target] &&
+        battle_present_anm_index(b, attacker, target, widx) != 0) {
+        (void)battle_draw_raw(rng, BATTLE_DRAW_PRESENT_48B7);
     }
     b->cursor_x = saved_x;
     b->cursor_y = saved_y;
@@ -3353,17 +3398,21 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                     u16 pre_tx = (u16)b->units[t].x;
                     u16 pre_ty = (u16)b->units[t].y;
                     int post_x, post_y, killed;
-                    battle_fire_shot_exec(b, i, t, (u8)widx, rng, weapons,
-                                          (u8)band, b->units[t].round_count);
+                    BattleShot res;
+                    res = battle_fire_shot_exec(b, i, t, (u8)widx, rng,
+                                                weapons, (u8)band,
+                                                b->units[t].round_count);
                     battle_sync_link45b6(b, i, t);
                     killed = was_alive && !b->units[t].alive;
                     post_x = b->units[t].x;
                     post_y = b->units[t].y;
                     /* 1AE8:0CD3 -> 12C7 post-shot presentation (2E3A!=0,
-                     * 014A was nonzero at 12C7 entry; 1631:1F09 chain). */
+                     * 014A was nonzero at 12C7 entry; 1631:1F09 chain +
+                     * 1AD6 0800:48B7 ANM entry draw on hit). */
                     if (active_at_entry)
-                        battle_present_shot(b, t, killed, post_x, post_y,
-                                            pre_tx, pre_ty);
+                        battle_present_shot(b, i, t, killed, post_x, post_y,
+                                            pre_tx, pre_ty, (u8)widx,
+                                            (int)res.hit, rng);
                     /* 1AE8:1E28-1E34: after presentation (gated on
                      * [3858:2E3A]!=0; live capture had combat graphics
                      * enabled) clear actor 396C direction to 0xFF. */
@@ -6991,7 +7040,7 @@ static int battle_selftest_v33_present_wiring(void)
     b.map.base = 0x33;
     b.visible[0] = 1; b.units[0].heat_range = 0x77;
     battle_present_movement(&b);
-    battle_present_shot(&b, 1, 0, 0, 0, 0, 0);
+    battle_present_shot(&b, 0, 1, 0, 0, 0, 0, 0, 0x10, 0, rng);
     if (b.map.base != 0x33 || b.cursor_x != 0x1234 ||
         b.cursor_y != 0x5678 || b.visible[0] != 1 ||
         b.units[0].heat_range != 0x77 || b.map_window_save[0] != 0)
@@ -7047,7 +7096,7 @@ static int battle_selftest_v33_present_wiring(void)
     battle_add_unit(&b, 1, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
                     0x0210, 0xC041);
     b.cursor_x = 0x1111; b.cursor_y = 0x2222;
-    battle_present_shot(&b, 1, 0, 0, 0, 0, 0);
+    battle_present_shot(&b, 0, 1, 0, 0, 0, 0, 0, 0x10, 0, rng);
     if (b.map.base != 0x7F || b.cursor_x != 0x1111 ||
         b.cursor_y != 0x2222)
         return bbad("v33 shot base/cursor");
@@ -7067,7 +7116,8 @@ static int battle_selftest_v33_present_wiring(void)
     b.units[1].x = 0xFFFF; b.units[1].y = 0xFFFF;
     b.units[1].heat_vis = 0; b.units[1].heat_range = 0;
     b.mech_row_above[1] = 0; b.mech_y_parity[1] = 0;
-    battle_present_shot(&b, 1, 1, 0xFFFF, 0xFFFF, 0x0210, 0xC041);
+    battle_present_shot(&b, 0, 1, 1, 0xFFFF, 0xFFFF, 0x0210, 0xC041,
+                        0x10, 0, rng);
     if ((u16)b.units[1].x != 0xFFFF || (u16)b.units[1].y != 0xFFFF)
         return bbad("v33 killed target post coords retained");
     if (b.units[1].heat_vis != 0x10 || b.units[1].heat_range != 0x2F ||
@@ -7357,6 +7407,108 @@ static int battle_selftest_v34_draw_ledger(void)
     return 0;
 }
 
+/* V35: post-shot 0800:48B7 ANM entry raw draw (1AE8:1AD6).  Verified static
+ * gate: hit + weapon index >= 7 + 42F6[target] visible + [bp-24h] != 0; the
+ * 48B7 entry then consumes exactly one raw 0BC0 byte.  Geometry below is the
+ * captured live4 round2 shot1 (unit0 020C/C037 center, target12 020F/C043 ->
+ * visible), the only draw the round ledger previously left known-open.
+ * HARNESS. */
+static int battle_selftest_v35_present_48b7(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    BattleDrawLedger l;
+    u8 rng[3], exp[3];
+    int i;
+
+    /* [bp-24h] decode: only the verified 1AE8 branches set it. */
+    battle_init(&b);
+    if (battle_present_anm_index(&b, 1, 12, 0x10) != 4 ||
+        battle_present_anm_index(&b, 1, 12, 0x0F) != 4 ||
+        battle_present_anm_index(&b, 1, 12, 0x12) != 4)
+        return bbad("v35 index party 4");
+    b.units[1].d55e = 1;
+    if (battle_present_anm_index(&b, 1, 12, 0x10) != 7)
+        return bbad("v35 index party 7");
+    if (battle_present_anm_index(&b, 12, 0, 0x10) != 0 ||
+        battle_present_anm_index(&b, 12, 1, 0x10) != 0)
+        return bbad("v35 index enemy d55e0");
+    b.units[12].d55e = 1;
+    if (battle_present_anm_index(&b, 12, 0, 0x10) != 3 ||
+        battle_present_anm_index(&b, 12, 1, 0x10) != 0)
+        return bbad("v35 index enemy d55e1");
+    if (battle_present_anm_index(&b, 1, 2, 0x0A) != 1 ||
+        battle_present_anm_index(&b, 1, 13, 0x0B) != 1 ||
+        battle_present_anm_index(&b, 1, 4, 0x0A) != 0 ||
+        battle_present_anm_index(&b, 1, 16, 0x0B) != 0 ||
+        battle_present_anm_index(&b, 1, 12, 0x1F) != 0)
+        return bbad("v35 index 0a0b/other");
+
+    battle_draw_ledger_set(&l);
+    for (i = 0; i < 4; i++) {
+        int hit = (i == 0 || i == 2 || i == 3) ? 1 : 0;
+        u8 widx = (u8)(i == 3 ? 0x1F : 0x10);
+        int want = (i == 0) ? 1 : 0;
+        battle_init(&b);
+        b.map.raw_len = 0;
+        b.map.gate = 0xFF;
+        memset(b.map.props, 0x11, sizeof b.map.props);
+        b.combat_graphics = 1;
+        b.c620 = 0;
+        battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                        0x020C, 0xC037);
+        battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20,
+                        0x0213, 0xC03E);
+        battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
+                        (i == 2) ? 0xFFFF : 0x020F,
+                        (i == 2) ? 0xFFFF : 0xC043);
+        battle_draw_ledger_reset();
+        rng[0] = 0x05; rng[1] = 0x97; rng[2] = 0x5F; /* live round2 pre */
+        memcpy(exp, rng, 3);
+        if (want)
+            (void)combat_rng_next(exp);
+        battle_present_shot(&b, 1, 12, 0, 0, 0, 0, 0, widx, hit, rng);
+        if (i != 2 && !b.visible[12])
+            return bbad("v35 captured geometry visible");
+        if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != (u32)want ||
+            l.site_calls[BATTLE_DRAW_PRESENT_48B7] != (u32)want)
+            return bbad("v35 present draw ledger");
+        if (want) {
+            const BattleDrawEvent *e = &l.events[l.event_count - 1];
+            if (e->site != BATTLE_DRAW_PRESENT_48B7 || e->kind != 0 ||
+                e->draws != 1)
+                return bbad("v35 present event kind");
+        } else if (l.total_draws != 0) {
+            return bbad("v35 present neutral");
+        }
+        if (rng[0] != exp[0] || rng[1] != exp[1] || rng[2] != exp[2])
+            return bbad("v35 present rng");
+    }
+
+    /* Ledger neutrality: disabled ledger, same hit geometry -> RNG still
+     * advances exactly one raw step (the draw is real behavior). */
+    battle_draw_ledger_set(NULL);
+    battle_init(&b);
+    b.map.raw_len = 0;
+    b.map.gate = 0xFF;
+    memset(b.map.props, 0x11, sizeof b.map.props);
+    b.combat_graphics = 1;
+    battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "M", ARM20, ARM20,
+                    0x020C, 0xC037);
+    battle_add_unit(&b, 1, SIDE_PARTY, KIND_MECH, "A", ARM20, ARM20,
+                    0x0213, 0xC03E);
+    battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
+                    0x020F, 0xC043);
+    rng[0] = 0x05; rng[1] = 0x97; rng[2] = 0x5F;
+    memcpy(exp, rng, 3);
+    (void)combat_rng_next(exp);
+    battle_present_shot(&b, 1, 12, 0, 0, 0, 0, 0, 0x10, 1, rng);
+    if (rng[0] != exp[0] || rng[1] != exp[1] || rng[2] != exp[2])
+        return bbad("v35 disabled behavior neutral");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -7434,6 +7586,8 @@ int selftest_battle(void)
     if (battle_selftest_v33_present_wiring())
         return 1;
     if (battle_selftest_v34_draw_ledger())
+        return 1;
+    if (battle_selftest_v35_present_48b7())
         return 1;
     if (battle_selftest_perturb())
         return 1;

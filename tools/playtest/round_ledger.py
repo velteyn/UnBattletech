@@ -17,16 +17,14 @@ against live RNG evidence:
     consecutive 1C49 snapshots in a round is one fired shot's raw draw count.
   * C per-site breakdown (raw 0BC0 advances by tag) is printed for every
     round; the live trace has no per-site addresses, so the live side
-    verifies per-round and per-shot aggregate counts only.  A per-shot
-    boundary difference that matches the static post-shot 0800:48B7
-    presentation raw-draw signature (one extra draw after a shot, compensated
-    by the next shot's leading die-rejection draw, total unchanged) is
-    classified as a narrow known-open note -- never silently accepted.
+    verifies per-round and per-shot aggregate counts only.  The post-shot
+    0800:48B7 ANM entry raw draw (1AE8:1AD6 -> battle_present_shot, ledger
+    site present_48b7) is modeled in C, so the per-shot sequence must match
+    live exactly -- there is no known-open allowance.
 
 Usage: python3 tools/playtest/round_ledger.py [fixture.json]
-Exit 0 only if all round/rout/wrap totals match, per-shot sequence matches
-or exactly matches the documented known-open 48B7 signature, and negative
-controls perturbing expected data are rejected.
+Exit 0 only if all round/rout/wrap totals and every per-shot sequence match,
+and negative controls perturbing expected data are rejected.
 """
 import copy
 import json
@@ -65,13 +63,6 @@ def roll(state):
     al >>= 1
     s0 = (s0 >> 1) | (c << 7)
     return bytes([s0, s1, s2]), (s0 ^ s1) & 0xFF
-
-
-def advance(state, n):
-    state = bytes(state)
-    for _ in range(n):
-        state, _ = roll(state)
-    return state
 
 
 def rng_steps(a, b, cap=100000):
@@ -241,43 +232,9 @@ def run_ledger(exe, fix, d):
     return data
 
 
-def known_open_48b7_pattern(round_no, c_list, live_list, pre_state):
-    """Check the exact documented post-shot 48B7 raw-draw signature.
-
-    Returns a note string when the mismatch is exactly: one extra live draw
-    after shot j and one fewer at shot j+1, with all other shot counts equal,
-    and the next raw draw at C's post-shot-j state is a rejected 19F3 roll
-    (v&7 > 5) so the next shot's die faces/total realign.  Otherwise None.
-    """
-    if len(c_list) != len(live_list):
-        return None
-    diffs = [i for i in range(len(c_list)) if c_list[i] != live_list[i]]
-    if len(diffs) != 2 or diffs[1] != diffs[0] + 1:
-        return None
-    j = diffs[0]
-    if live_list[j] != c_list[j] + 1:
-        return None
-    if live_list[j + 1] != c_list[j + 1] - 1:
-        return None
-    # cumulative realignment from shot j+2 onward
-    if sum(live_list[:j + 2]) != sum(c_list[:j + 2]):
-        return None
-    st = advance(pre_state, sum(c_list[:j + 1]))
-    _, v = roll(st)
-    if (v & 7) <= 5:
-        return None
-    return ("known-open post-shot 0800:48B7 presentation raw draw not "
-            "modeled in C: live shot %d has +1 draw (slot j=%d) and shot %d "
-            "has -1 (next shot starts after that raw byte; next die roll "
-            "rejects it: v=0x%02x &7=%d >5), totals realign from shot %d "
-            "onward; static 1AE8:0D32/0D6E/1AD6 call site + 0800:48B7 "
-            "entry draw (reko/UNBTECH_0800.asm:8680 calls 207F:0BC0) "
-            "not modeled" % (j + 1, j, j + 2, v, v & 7, j + 3))
-
-
-def compare(c_data, exp, raw_live, pre_states):
-    """Return (problems, notes, report_lines)."""
-    problems, notes, report = [], [], []
+def compare(c_data, exp, raw_live):
+    """Return (problems, report_lines)."""
+    problems, report = [], []
     # Plan must be draw-free.
     p = c_data.get("plan", {}).get(0)
     if not p or p.get("total_draws") != 0:
@@ -315,16 +272,9 @@ def compare(c_data, exp, raw_live, pre_states):
                 report.append("  SHOTS round %d C==live %s" %
                               (r, live_list))
             else:
-                note = known_open_48b7_pattern(r, c_list, live_list,
-                                               pre_states[r - 1])
-                if note:
-                    notes.append("round %d: %s" % (r, note))
-                    report.append("  SHOTS round %d C=%s live=%s (%s)" %
-                                  (r, c_list, live_list, note))
-                else:
-                    problems.append(
-                        "round %d C per-shot draws %s != live 1C49 sequence %s"
-                        % (r, c_list, live_list))
+                problems.append(
+                    "round %d C per-shot draws %s != live 1C49 sequence %s"
+                    % (r, c_list, live_list))
         else:
             report.append("  SHOTS round %d C=%s (raw trace unavailable; "
                           "live per-shot verification skipped)" %
@@ -349,7 +299,7 @@ def compare(c_data, exp, raw_live, pre_states):
     report.append("WRAP C_total=%s fixture=%d" % (gotw, exp["wrap_draws"]))
     report.append("PLAN C_total=%s fixture=0" %
                   (p.get("total_draws") if p else "missing"))
-    return problems, notes, report
+    return problems, report
 
 
 def main(argv):
@@ -364,12 +314,9 @@ def main(argv):
     try:
         exe = compile_helper(build_dir)
         data = run_ledger(exe, fix, stage_dir)
-        problems, notes, report = compare(data, exp, raw_live,
-                                          exp["round_pre"])
+        problems, report = compare(data, exp, raw_live)
         for ln in report:
             print(ln)
-        for n in notes:
-            print("KNOWN-OPEN", n)
         print("live per-shot source: %s" %
               ("raw trace " + RAW_DIR if raw_live is not None
                else "unavailable (fixture round totals only)"))
@@ -383,33 +330,40 @@ def main(argv):
         neg = []
         bad_exp = copy.deepcopy(exp)
         bad_exp["round_draws"][0] += 1
-        p2, _n, _r = compare(data, bad_exp, raw_live, exp["round_pre"])
+        p2, _r = compare(data, bad_exp, raw_live)
         if not p2:
             print("negative control FAILED: round total perturbation")
             return 1
         neg.append(("round1_total", p2[0]))
         bad_data = copy.deepcopy(data)
         bad_data["round"][1]["total_draws"] += 1
-        p2, _n, _r = compare(bad_data, exp, raw_live, exp["round_pre"])
+        p2, _r = compare(bad_data, exp, raw_live)
         if not p2:
             print("negative control FAILED: C ledger perturbation")
             return 1
         neg.append(("C_round1_total", p2[0]))
         if raw_live is not None:
-            bad_exp = copy.deepcopy(exp)
             bad_live = copy.deepcopy(raw_live)
             bad_live[0][0] += 1
-            p2, _n, _r = compare(data, bad_exp, bad_live, exp["round_pre"])
+            p2, _r = compare(data, exp, bad_live)
             if not p2:
                 print("negative control FAILED: per-shot perturbation")
                 return 1
-            # Note: compare() uses the passed raw_live, but pre_states from
-            # exp; it reads raw_live for round1 shot list.
             neg.append(("round1_shot0", p2[0]))
+            # Removing the modeled round2 shot1 48B7 draw (the old
+            # known-open signature [8,13,13]) must be rejected too.
+            bad_live = copy.deepcopy(raw_live)
+            bad_live[1][0] -= 1
+            bad_live[1][1] += 1
+            p2, _r = compare(data, exp, bad_live)
+            if not p2:
+                print("negative control FAILED: 48B7 draw removal")
+                return 1
+            neg.append(("round2_48b7_removed", p2[0]))
         else:
             bad_exp = copy.deepcopy(exp)
             bad_exp["rout_draws"][1] += 1
-            p2, _n, _r = compare(data, bad_exp, raw_live, exp["round_pre"])
+            p2, _r = compare(data, bad_exp, raw_live)
             if not p2:
                 print("negative control FAILED: rout perturbation")
                 return 1
@@ -417,9 +371,9 @@ def main(argv):
         for name, first in neg:
             print("negative control OK (%s rejected: %s)" % (name, first))
         print("ROUND LEDGER DIFF OK (matching rounds=%d, rout=%d, wrap=%d; "
-              "known-open=%d; negative control(s)=%d)" %
+              "known-open=0; negative control(s)=%d)" %
               (len(exp["round_draws"]), len(exp["rout_draws"]),
-               len(exp["round_draws"]), len(notes), len(neg)))
+               1, len(neg)))
         return 0
     finally:
         shutil.rmtree(build_dir, ignore_errors=True)
