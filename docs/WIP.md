@@ -452,6 +452,21 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Slice D2 implemented (`5d66fd3` cherry-pick `32fb18a`):** cases `07` buy stock (credits==0 guard;
+  clear/print/menu 7 with 0B5E wrap rows=3 + menu_sel[7]; quantity from new `BldNumberCb`
+  (1543:0CDE callback, NULL=0); u32 clamp to credits; nothing/invested flows; holding
+  state[0x68+4sel] += qty, credits -= qty; draw_col/text_y row 0x17 draws; 35 appended verified
+  BldPrintSource strings), `08` sell stock (same shared body after E482 stock_count==0 guard;
+  holding==0 guard; clamp to holding; holding -= qty, credits += qty), `20` personal armour
+  repair (sel=state[0x0E] signed; type=C621(+0xD); idx=type-1; cur=C622(+0xE) signed;
+  max=(s8)4DDC[idx]=4DDB[type]; max==cur→4C1C+keywait; diff/cost from 4F3E[idx] signed 16;
+  nested bld_dispatch_state(0x0A); yesno_cb (0800:1A13(1), NULL=Yes; No returns unchanged);
+  per-point loop while diff!=0 and credits>=cost (u32): diff--, credits-=c, C622++, UI 1FDF;
+  tails 4CEE+4D14/4D4F or 4D67 + keywait via BldLink key source). New BldState number_cb/number_ctx
+  + draw_col ([56B4]:39A0 staging, identity OPEN); key waits consume BldLink key source no-hang
+  default. Out-of-range slot/type guarded OPEN; negative diff edge bounded. New selftest group
+  `selftest_bld_dispatch_d2` → **19 OK groups**; gates clean/209/ai/full-loop strict/ledger/live_shots/
+  fixture/bld_tools all green; RNG-neutral.
 - **Slice D1 implemented (`310d950` cherry-pick `4eba3c9`):** cases `05` (training: D314/level,
   DS:491A/4EA2/4EB6/4948/4999/4F7E prints, level==4→D315=0, signed16 price formula with unsigned
   32-bit credits compare; success D315=1/C618++/credits-/UI 1FDF; fail D315=0), `06` (stock display:
