@@ -104,7 +104,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `text_menu_set_rows` menu17 row sync + confirmed-row writeback to `menu_sel`, `loop_bld_feed_event`
       test hook, real THEATER(F6 N)/ENDMECH(0x2D w4FBC)/ARMOR/COMSTAR/FROB replay pins (all
       25 OK groups then, 26 after F3b, WEAPON legacy pin unchanged). Open: remaining delegated
-      UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` prefix/tail, live arena fixture),
+      UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` roster W1 capacity/active split + prefix/tail, live arena fixture),
       2DA8 graphics/host tables, record +2 top sync, E4 sound (deferred), FB [458C]
       demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, BLD outer 135D graphics/4CAC
       body/D118/3248 identities, strict

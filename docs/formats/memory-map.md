@@ -188,12 +188,12 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
-| `0xC614` | 8×17 | `aC614[8]` | Unit/pilot records, stride `0x11` (see §12; infantry format under §`Infantry Character Format`) |
+| `0xC614` | 16×17 | `aC614[16]` | Unit/pilot records, stride `0x11` (storage 16 `C614..C723`; active BLD loops use 8; see §12; infantry format under §`Infantry Character Format`) |
 | `0xC618` | 6 | `aC618[3]` | **Shop item slots** (3 item type numbers currently displayed) |
 | `0xC61F` | 1 | `bC61F` | Selection index |
 | `0xC620` | ? | `tC620` | Unit/story interaction data |
 | `0xC623` | 1 | `bC623` | Unit data byte |
-| `0xC724` | N*125 | `aC724[]` | **Story state array** of `Eq_107947` (125 bytes each, stride 0x7D) |
+| `0xC724` | 8*125 | `aC724[8]` | **Story state array** of `Eq_107947` (125 bytes each, stride 0x7D; storage 8 `C724..CAFB`; active BLD party loops use 4) |
 | `0xC79B` | 1 | `b0057` | **Story state byte** within Eq_107947 struct (0=Training, 1=Citadel Attack, 2=Post-Attack) |
 | `0xC79D` | 1 | `tC79D` | Story state byte |
 | `0xC79F` | 1 | `tC79F` | Story state byte |
@@ -1224,7 +1224,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 
 ---
 
-## 12. UNIT SLOT DATA STRUCTURE (aC614[], stride 17 = 0x11, 8 entries)
+## 12. UNIT SLOT DATA STRUCTURE (aC614[], stride 17 = 0x11, 16 entries; active BLD loops 8)
 
 | Offset | Field | Type | Purpose |
 |--------|-------|------|---------|

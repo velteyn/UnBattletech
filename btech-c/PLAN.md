@@ -142,8 +142,8 @@ live runs where stateful, corpus records always):
   outer ledger/runs, `selftest_bld_outer` → **31 OK groups**; 135D graphics rest/4CAC
   body/D118/3248 identities OPEN). Unlocks scripted everything (menus, shops, story).
   Next: L-AI-2 map/props staging, L-AI-3
-  story/credits/party-wipe writeback, C1 spawner 0DAB:0D3D, 11B8:104E prefix/tail after
-  roster decision, BLD outer 135D graphics/4CAC body/D118/3248 identities, exact world step/scroll/wrap/formation/
+  story/credits/party-wipe writeback, C1 spawner 0DAB:0D3D, 11B8:104E roster W1 capacity/
+  active split then prefix/tail after roster decision, BLD outer 135D graphics/4CAC body/D118/3248 identities, exact world step/scroll/wrap/formation/
   passability/deep-water, save loading into loop, world tile rendering/interior art,
   strict dispatch pause.
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE

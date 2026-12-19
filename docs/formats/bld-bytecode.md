@@ -373,7 +373,7 @@ The argument `wArg04` selects the interaction type.
 | `0x1B` | RESET_BUILDING | 1CD3:0E54: for i<4: `d55e[i]=0`; if story slot i byte0 != 'L' (0x4C) `d55e[i]=0x92`; emit UI `1467:0002(0)`. C slice C (d55e[4] field). |
 | `0x1C` | STORE_PARTY | Save `bC724[i]` to backup slots. Clear active slots. Set animation states. |
 | `0x1D` | COUNT_STORED | Count saved party members (char codes 0x41-0x5A). |
-| `0x1E` | DRAW_INTERIOR4 | 1CD3:0ED2→11B8:104E (file 0xDFCE): emits UI request BLD_UI_11B8_104E (arg 0). Verified prefix (2026-12-19): cursor A44B=0x0A69/A44D=0x805E; C625=D456++; record1 attrs ([0xB]=7,[1]=0xC,[2]=9,[3]=8,[0x10]=0x78,[0xD]=8,[0xE]=[0xF]=0,D563=0); rec1 bytes4..10=DS:1E7A/file0x3C02A (01 03 02 04 04 01 00); first D452==FF slot 0..3 else uses story slot 4 (C918/D452[4]); copy 0x7D COMMANDO template 2965:0x467 (file 0x2B6E7); story[slot][0]=FF,[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; save positions; clear story4..7/unit8..15/24 slots; 4074=4072=1; 3999/3998=0; RNG xbase=(draw&1)+0xA72, ybase=(draw&1)+0x805D, bound=(draw&3)+0xA, generated count=(draw&3)+2 (2..5) slots 8..bound−1; per unit 6 raw + 19DD 2D6 + 1 raw%8 (9 base draws/unit); tail 183B:000A(0xFFFF) variable live-only. RNG base 3+9*count + rejection + tail; C width blockers BLD_UNIT_SLOTS=8/BLD_STORY_SLOTS=4/BLD_D55E_N=4 vs original 16/8/8; prefix delegated OPEN (no staging/RNG drawn). C heavy2. |
+| `0x1E` | DRAW_INTERIOR4 | 1CD3:0ED2→11B8:104E (file 0xDFCE): emits UI request BLD_UI_11B8_104E (arg 0). Verified prefix (2026-12-19): cursor A44B=0x0A69/A44D=0x805E; C625=D456++; record1 attrs ([0xB]=7,[0xC]=8,[0x10]=0x78,[1]=0xC,[2]=9,[3]=8,[0xD]=[0xE]=0,[0xF]=0x78; C630=7,C631=8; D563=0); rec1 bytes4..9=DS:1E7A/file0x3C02A (01 03 02 04 04 01); first D452==FF slot 0..3 else uses story slot 4 (C918/D452[4]); copy 0x7D COMMANDO template 2965:0x467 (file 0x2B6E7); story[slot][0]=FF,[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; save positions; clear story4..7/unit8..15/24 slots; 4074=4072=1; 3999/3998=0; RNG xbase=(draw&1)+0xA72, ybase=(draw&1)+0x805D, bound=(draw&3)+0xA, generated count=(draw&3)+2 (2..5) slots 8..bound−1; per unit 6 raw + 19DD 2D6 + 1 raw%8 (9 base draws/unit); tail 183B:000A(0xFFFF) variable live-only. RNG base 3+9*count + rejection + tail. Roster audit 2026-12-19: storage capacities unit 16 / story 8 / D55E >=21 (24 one-segment reading; D566=D55E+8 at i=8..12 -> indices 16..20; combat up to 23) vs active BLD bounds 8/4/4; D452[4]=D456 and D452[5..7]=D457[0..2] aliases; safe first slice W1 capacity/active split (no behavior change), then prefix+generation; tail live-only OPEN; prefix currently delegated (no staging/RNG drawn). C heavy2. |
 | `0x1F` | GET_ITEM_PROP | Read `bC620[1][bD31A]`. Store in `bD32B`. |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A signed, type=C621(+0xD)-1 (idx=type-1), cur=C622(+0xE) signed, max=(s8)4DDC[idx] (=4DDB[type]); max==cur→PRINT 4C1C+keywait; print 4C60, diff=max-cur (cur==0→"all" 4C75 else signed diff+` points` 4C79), 4C81, cost=(s8)4F3E[idx]*diff signed, 4CAE, nested case 0x0A, 4CD3, yesno_cb(1) (No→return); while diff!=0 and credits>=cost/point (u32): diff--, credits-=c, C622++, UI 1FDF; tail 4CEE+(done?4D14:4D4F) or 4D67 + keywait. C slice D2. |
 | `0x21` | GAME_ACTION_1 (room push) | 1CD3:1052→0FDC:1C9B: for i<0x7D story_backup[3780]=story[0], story[0]=static LOCUST template (2965:02F0 file 0x2B570); slot1..7 set units[slot]+0xC=3 and units[slot-1]+0xC=3 (all 8 slots), unit_backup[3FE9+slot]=unit[slot].byte0, byte0=0xFF (slot0 byte0 untouched); room_active(E48E)=1. No args/UI/RNG. C room push. |
@@ -657,13 +657,24 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     `[54FC]:3248[i]` then sets story[i][0]=FF; units i<8 stride 0x11 `+0xC=0`; cursor
     0xC06/0xC07E. Implemented via `bld_outer_cleanup` + deferred loop epilogue; rest of
     `135D:0004` graphics/presentation, `0800:4CAC(1)` body, D118/3248 identities OPEN.
+  - **`11B8:104E` roster audit (read-only 2026-12-19):** storage capacities = unit 16 (`104E`
+    clears slots 8..15; savegame 16), story 8 (`104E` clears story[4..7]; savegame 8), D55E
+    >=21/24 (`D566=D55E+8` at i=8..bound-1<=12 -> 16..20; combat up to 23); active BLD bounds
+    remain 8 units / 4 story / 4 D55E (ED 0FDC:0539; 1CD3:1529). `D452[4]=D456` and
+    `D452[5..7]=D457[0..2]` are aliases; saved_primary/secondary 4, unit_backup 8,
+    story_saved_3248 4, BLD_POS_RECS 8 unaffected. W1 safe slice = capacity/active split with
+    named active bounds (no behavior change; BldSnap test field-wise); then prefix+generation
+    (verified prefix/RNG details in case 0x1E + WIP; tail 183B:000A(0xFFFF) live-only OPEN).
+    Owner decisions: D452 alias vs stored widening, public story API 8 vs 4 active, D55E
+    capacity 24, 24-slot staging arrays for 393C/406A/4036/4004.
   - **Arena ids:** `0FDC:0629(8)`→`0FDC:07F7`: `0D49(0x81,0)` (8 RNG sites, several
     conditional) + `183B:000A(2)` (variable) + force render; **live-only** for exact RNG.
     `11B8:137F` one draw &3 + constant render-block writes; `207F:104E`/`207F:1DA8`/`1543:0C72`
     no RNG (graphics/window-state copies); `0800:2DA8` above. `11B8:104E` prefix decoded;
     tail `183B:000A(0xFFFF)` variable state-gated live-only (0x183B calls 0490/0660/0818/0EC2:
     0490 skipped arg!=0; 0818 only all 4 story slots occupied; 0EC2 only 374C!=0). Roster
-    widening needed for faithful 104E (original 16 unit/8 story/8 D55E vs C 8/4/4).
+    widening needed for faithful 104E: capacities 16 unit/8 story/D55E>=21 vs active bounds
+    8/4/4; W1 capacity/active split first (see roster audit).
   - **T3 non-kick hitloc capture:** 111 records lack row inputs; required fields:
     target_slot, weapon_map_396c `[0x563C]:[target+0x396C]`, link45b6 fallback
     `[0x5666]:[target+0x45B6]`, dir `[BP-0x60]`, ax_hitloc_roll after 0971 19DD

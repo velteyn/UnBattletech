@@ -196,7 +196,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 | 0x1B | GOTO_2E_SHARED | 1CD3:0E54: for i<4 d55e[i]=0/0x92 by story[i][0]!=0x4C; UI 1467:0002 arg 0 (C slice C) |
 | 0x1C | CLEAR_ALL_SLOTS | Clear 8 story slots (StatusByte = 0xFF) |
 | 0x1D | COUNT_UPPERCASE | Count story slots with StatusByte < 0x80 → bD31C |
-| 0x1E | DISPATCH_11B8_104E | 1CD3:0ED2→11B8:104E: emits UI request BLD_UI_11B8_104E arg 0; party-generation body (COMMANDO template 2965:0x467, D456→C625/++, first D452==FF slot, story/unit staging, 183B:000A(0xFFFF), RNG 3+9N with N=(RNG&3)+0xA) OPEN/delegated, no drawing. C heavy2 |
+| 0x1E | DISPATCH_11B8_104E | 1CD3:0ED2→11B8:104E: emits UI request BLD_UI_11B8_104E arg 0; verified prefix+generation (COMMANDO template 2965:0x467, D456→C625/++, first D452==FF slot else 4, story/unit/D55E staging, 24-slot clear, RNG 3 base + per-unit 6&1 + 19DD + 1%8 with bound=(RNG&3)+0xA, tail 183B:000A(0xFFFF) live-only); roster audit W1 capacity/active split first (storage 16 unit/8 story/D55E>=21 vs active 8/4/4; D452[4]=D456 alias), then prefix; C heavy2 pending |
 | 0x1F | READ_SLOT_FLAG | Reads UnitSlots[bD31A].LinkedStorySlot → bD32B |
 | 0x20 | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A, type=C621(+0xD)-1, cur=C622(+0xE), max=4DDC[idx] (=4DDB[type]); max==cur→4C1C+keywait; diff/cost from 4F3E, nested 0x0A, yesno(1) default Yes; per-point loop credits>=c (u32), C622++, UI 1FDF; tails 4CEE+4D14/4D4F or 4D67 + keywait (C slice D2) |
 | 0x21 | DISPATCH_0FDC_1C9B (room push) | 1CD3:1052→0FDC:1C9B: story_backup(3780)=story[0], story[0]=static LOCUST template file 0x2B570; slots1..7 +0xC=3 all 8, unit_backup[3FE9+slot]=byte0, byte0=FF (slot0 untouched); room_active(E48E)=1; no RNG (C room push) |
