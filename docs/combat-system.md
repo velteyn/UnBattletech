@@ -321,12 +321,13 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   that 35-byte crit-band loop is the equipped-weapon entry scan (`0x10..0x20` = weapon
   index+1) used to choose the shortest-band weapon score (`05FC`) and by `10A2`. Exclusions
   `E48E` (candidate 0x0D) and enemy-side `D333/D331+4` are implemented. **No-target edge
-  (v28):** `bp-12` is initialized to `0x17` and the wrap test is the word compare
-  `bp-2 == 0x00FF` (normally false for the `0xFFFF` sentinel, file `0x11C89` bytes
-  `83 7E FE FF`), so with no candidate the target slot stays `0x17` and LoS/plan continue
-  against slot 0x17 while the bp-2/bp-4 destination sentinel remains `0xFFFF`; C implements
-  this in-model (residual: the exotic path where `bp-2 == 0x00FF` can scan past 0x17
-  unbounded; C still bounds the scan to 2 phases).
+  (v28):** `bp-12` is initialized to `0x17` and the wrap test is word compare
+  `bp-2 == 0xFFFF` (`83 /7` sign-extends imm8 `ff`; file `0x11C89` bytes `83 7E FE FF`;
+  earlier docs misread Reko `0FFh` as 0x00FF), so the wrap happens when no candidate was found
+  (`bp-2` still `0xFFFF`); the target slot stays `0x17` and LoS/plan continue against slot
+  0x17 while the bp-2/bp-4 destination sentinel remains `0xFFFF`; C already wraps exactly then.
+  Original re-wrap is unbounded (after two empty passes scans 0x14..0x1B = slots 20–27 out of
+  array and can hang); C bounds the scan to 2 phases and returns -1 (keep guard).
 - **Weapon-stage picker (`1631:10A2(slot, stage)`):** scans the `0x33..0x55` crit/equipment
   bytes; for each raw byte with `raw & 0x7F` in `0x10..0x20`, increments match count; on
   `match == stage`, returns `raw - 1` (bit7 preserved) iff `story[slot + 0x27 + stage] != 0`,
@@ -346,8 +347,9 @@ Two rules, gated on the attack sub-phase `[BP-0x42]`:
   score, `1BFE` LoS (called before the ±6 branch; map base from `1DF8`), ±6/range-step
   destinations, `097C` melee, heat cap, target rows, tail `193B` and the no-target slot-0x17
   edge are implemented in `battle_ai_plan_unit`; the round executor
-  (`battle_run_round_exec`) is wired. Still open: the exotic wrap extension when
-  `bp-2 == 0x00FF` scans past 0x17 (C bounds to 2 phases) and presentation-only branches.
+  (`battle_run_round_exec`) is wired. Still open: the exotic wrap extension when no candidate
+  is found (`bp-2 == 0xFFFF`; original unbounded re-wrap past 0x17; C bounds to 2 phases) and
+  presentation-only branches.
 - Manual player units get equivalent rows from `1543:0004` (Use-Weapons handler — target
   table ORs `0x80` ×12, writes `0xFF`/target cells, kill-scan clears).
 
@@ -509,8 +511,11 @@ measured from cursor `A44B/A44D` (which `03AB` first centers on the attacker via
 `(max(|dx|,|dy|)>>1)+min(|dx|,|dy|)` (NOT max+min/2); strict `<` → first wins ties. Per-candidate exclusions: inactive `406A==0`;
 `E48E!=0 && cand==0x0D`; enemy attacker only `D333!=0 && (s8)D331+4==cand`.
 **No-target edge:** initial `bp-2/bp-4=0xFFFF`, `bp-12=0x17`; wrap check is word compare
-`bp-2 == 0x00FF` (not FFFF), so normally false and `bp-12` stays 0x17; then LoS/plan run
-against slot 0x17. Wrap path can extend past 0x17 (no end re-check). Reachability/intent open.
+`bp-2 == 0xFFFF` (`83 /7` sign-extends imm8 `ff`; file `0x11C89` bytes `83 7E FE FF`; Reko
+printed `0FFh` which earlier docs misread as 0x00FF). With no candidate `bp-2` stays `0xFFFF`,
+so wrap executes and LoS/plan run against slot 0x17. Original re-wraps unbounded: after two
+empty passes it scans 0x14..0x1B (slots 20–27 out of array) and can hang; C bounds to 2 phases
+and returns -1 (keep guard). Reachability/intent open.
 
 **Destination/order-entry computation (bp-2/bp-4 destination, bp-1E/bp-26 stepping pos):**
 - ±6 branch `06DF` runs only for infantry (slot 4-11/16-23) whose target is mech-class
@@ -748,13 +753,59 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   17BB/1314/1ECE/18EF/0E4B(1D0C)/06C3, 0x7D copy to story slots 6/7 ([5648]:CA12/CA8F) from
   staged room_story_src ([569A]:0x65B OPEN), 40A8/A9=0, D56C/D=0, 392E/397A=4 & 392F/397B=0,
   stream 0x02A0/0x27E8 both, 4088/4086=1, E48E=0, D32F=1, 4004 slots 14/15=0x097D, 4036
-  slots14/15=0x8030/0x8070, window 4; 0 RNG, 0E4B called once. OPEN: 0BA4 setter of flag_3986
-  not modeled in C damage loop (0D39 cannot fire naturally yet), room source segment identity
-  [569A]:0x65B, C620 alias b->c620 vs infantry_records[0][0xC], staged dummy_flag live writer
-  (0CAF), 40A8/A9 slot inference. Remaining opens: stale-vs-fresh `42F6` cache interleaving,
-  `D55E` staging (clip identity only), tail scratch gate, exotic no-target wrap, 193B past-array-end, 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB`
+  slots14/15=0x8030/0x8070, window 4; 0 RNG, 0E4B called once. OPEN: 0BA4/0C71 setter +
+  0D76 clear of flag_3986 (decoded, fix in flight — see §3.9b), room source segment identity
+  [569A]:0x65B, C620 alias b->c620 vs infantry_records[0][0xC] (alias proven statically,
+  writer semantics open), staged dummy_flag live writer (0CAF), 40A8/A9 slot inference.
+  Remaining opens: `42F6` pre-refresh snapshot gate (decoded, fix in flight), `D55E` staging
+  (clip identity only; needs live capture), tail `1E46` marker write (decoded deterministic,
+  needs marker arrays), exotic no-target wrap (C guard; original unbounded), 193B past-array-end
+  (C guard equivalent for reachable states), 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB`
   name/`DS:0x31A6`, `19BF(0x12)`, `1DCC` delays, `183B:27C9`), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
+
+##### §3.9b Combat audit 2026-12-19 — remaining opens decoded
+
+- **`3986` writers (exhaustive, only 4 sites; `[5676]:0x3986`, shared `[5648]`/`[556C]` segment
+  `0x2892`; EXE file refs given):** `1AE8:0BA4` (EXE 0x16E24, store 0x16E28) sets when damage
+  exactly consumes a location `[bp-0x60] == 0x1C or 0x21` after `[bp-0x7C] == C724[loc]`;
+  `1AE8:0C71` (EXE 0x16EF1, store 0x16EF5) overkill path when old location `[bp-0x52] != 0`,
+  `[bp-0x7C] -= [bp-0x52]`, location zeroed, loc `0x1C/0x21`; `1AE8:0D76` (EXE 0x17015, store
+  0x17019) **unconditional clear** after post-shot draws before stage advance; `1543:0B1A`
+  (EXE 0x11358) kill cleanup `4586=0; 3986=0` (already modeled). Consumer `1AE8:0D01..0D6E`:
+  `3986!=0` clears `4586=0` first, then `48B7(0x10,0)` if `2E3A!=0` and not(target 0x0D ∧
+  E48E!=0); the second gate `4586!=0 ∧ C620==mapped_target ∧ 2E3A!=0` -> `48B7(5,0)` can
+  never follow a first-gate draw; each entry consumes one raw `0BC0` byte. C currently modeled
+  only the consumer and kill clear (not 0BA4/0C71 setter nor 0D76 clear) — **fix in flight**
+  (wave19-combat-0ba4). White-box vectors: structure[0]=2 code 0x1C pool 2 -> flag 1/struct 0/
+  kill 0; structure[5]=1 code 0x21 pool 3 -> flag 1; structure[0]=0 code 0x1C pool 5 -> flag 0;
+  structure[1]=2 code 0x1D pool 2 -> flag 0; structure[0]=5 code 0x1C pool 2 -> flag 0/struct 3.
+- **`42F6` stale-vs-fresh read order (verified):** only writer `0800:0E4B` (clear EXE
+  0x4296/0x5965; set 0x43C6/0x46AB/0x5A57; `[567E]`). In `fn1AE8_12C7` the `1A25` gate at
+  EXE 0x17CAC reads `42F6[target]` **before** the refresh `1A8D` at 0x17D0D; the `1AD6` draw
+  (0x17D56) is gated only by `[bp-0x24]`. Other reads: 0x17764, 0x17907/0x17912/0x17920,
+  0x1798A; refreshes at 0x17772/0x17BCA/0x17D0D/0x17D63. C `battle_present_shot` currently calls
+  0E4B first and tests the fresh `visible[target]` (fix in flight: snapshot before 0E4B).
+  Discriminating vector: units 0/1/12 at 0x020C,0xC037 / 0x0213,0xC03E / 0x020F,0xC043, props
+  0x11, c620=0, attacker 1, target 12, widx=0x10, hit, d55e[1]=0, stale visible[12]=0 ->
+  post-refresh visible[12]=1 (fresh draws 1; stale snapshot draws 0). Live4 has no
+  discriminating shot (solid strict either way). **`D55E` staging stays OPEN:** only read for
+  clip identity at 1AE8:1623/1639 (EXE 0x178AA/0x178C0); kill block writes D55E[target]=0 later
+  (~0x17DE3); fixture has no D55E field; clip 4/7 vs 3/0 may be wrong -> needs live capture at
+  1A25/1AD6 with party energy shot + non-zero D55E[firer].
+- **Tail `1E46` (verified deterministic):** `fn1AE8_1E46` at EXE 0x180C6: one `0800:19DD` 2D6
+  (0x180D2; C already consumes dice); roll 5..9 no-op; else `183B:27C9(0x7C,x,y)` at EXE
+  0x18127 with x/y = unit coords + pushed deltas (`{0,0xFFFF}` from 0839, `{0xFFFF,0}` from
+  0A99) normalized `x &= 0xF7F`, `y &= 0xF07F`; no further RNG; marker write only. Needs
+  marker-array model (`D457/D4D7/D517/D497/D557`); no RNG effect.
+- **Static facts:** `[55D8]:0x40B4` path array ends at 0x42F4, immediately followed by
+  `[567E]:0x42F6` visibility (same link segment 0x2892; slot 23 abuts, 14th pair unreachable);
+  `C614 + 0x0C == C620` (record byte 0x0C is literally C620 — alias statically proven; unifying
+  C fields semantics still open); SRM2 text index `0x1C -> stats 0x1D` (record 0x1C is LRM20;
+  `combat.c` comment/pin `==0x1C` stale, fix in flight).
+- **Must not change without live capture:** D55E staging/clip identity, `[569A]:0x65B`
+  room-story source segment, C620/infantry_records[0][0x0C] writer unification, unbounded 193B
+  path/order overruns, no-target re-wrap past 0x17, E484 0x1F/0x20 continuation.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
 
@@ -977,8 +1028,12 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
     `fixtures/runtime/ai_round_game5_v2.json` (full 1DE9 map segment in fixture; plan 576/576
     paths + round 3920/396C + negative control; **0 known-open notes**).
 - **Open (updated 2026-12-19 v36):** post-round `[09ED]` change; 16AB presentation;
-  exotic no-target wrap extension (`bp-2 == 0x00FF`); 193B beyond-array guard; 0C63
-  enemy-group quirk (trailing C614 cleanup now ported); manual redraw.
+  exotic no-target wrap extension (`bp-2 == 0xFFFF` when no candidate found; original
+  unbounded re-wrap past 0x17, C guards to 2 phases); 193B beyond-array guard (C guard
+  behaviorally equivalent for reachable states: `[55D8]:0x40B4` path array ends at `0x42F4`,
+  immediately followed by `[567E]:0x42F6` visibility; only slot 23 abuts and its 14th pair is
+  unreachable with MP flat 6); 0C63 enemy-group quirk (trailing C614 cleanup now ported);
+  manual redraw.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
@@ -2907,6 +2962,7 @@ AC/2/5/10/20, LRM5/10/15/20, SRM2/4/6, MG, Flamer — stats verified tabletop-ac
 
 - **Mounted somewhere:** SmallLaser (15), Med Laser (16), LargeLaser (17, Chameleon only),
   mech MachineGun (23), SRM2 (29, Wasp only), SRM4 (30), SRM6 (31, Commando only).
+  **Text-index skew:** weapon text index is stats idx−1 for 0x1C→0x1D (SRMissile2; stats record 0x1C is LRM20 dmg1 flags08); the `combat.c` `combat_text_to_stats[0x1C]==0x1C` comment/pin was stale 2026-12-11 text superseded 2026-12-12 (fix in flight wave19-combat-0ba4).
 - **Never mounted in any save:** PPC (18), AutoCann/2 (19), AutoCann/5 (20), AutoCann/10 (21),
   AutoCann/20 (22), mech Flamer (24), LRM5/10/15/20 (25–28) — **10 of 17 mech weapons are dead
   data in practice**. No shop path sells mech weapons (`WEAPON.BLD` sells personal 0–11;

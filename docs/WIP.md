@@ -457,6 +457,40 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Combat executor/presentation audit (read-only, 2026-12-19):** baseline full_loop strict green.
+  **3986 writers verified (4 sites):** `1AE8:0BA4` (EXE 0x16E24/store 0x16E28) exact-consumption
+  loc `[bp-0x60]==0x1C||0x21` after `[bp-0x7C]==C724[loc]`; `1AE8:0C71` (0x16EF1/0x16EF5)
+  overkill old `[bp-0x52]!=0`, `[bp-0x7C]-=[bp-0x52]`, location zeroed, loc 0x1C/0x21;
+  `1AE8:0D76` (0x17015/0x17019) unconditional clear after post-shot draws before stage advance
+  (missing in C); `1543:0B1A` (0x11358) kill cleanup 4586=3986=0 (modeled). Shared segment
+  `[5648]/[556C]/[5676]`=0x2892 (DS file 0x3F7F8/0x3F71C/0x3F826). C models consumer
+  `battle_present_post_shot` + kill clear only (0BA4/0C71 setter + 0D76 clear unmodeled —
+  fix in flight wave19-combat-0ba4). White-box vectors in docs/combat-system §3.9b.
+  **42F6 order verified:** only writer `0800:0E4B`; in `fn1AE8_12C7` gate `1A25` (EXE 0x17CAC)
+  reads `42F6[target]` before refresh `1A8D` (0x17D0D); `1AD6` draw (0x17D56) gated only by
+  `[bp-0x24]`; C `battle_present_shot` currently uses fresh visible (fix in flight: snapshot
+  before 0E4B); live4 has no discriminating shot; vector proven (stale0->post1 fresh draws1
+  snapshot 0). D55E staging stays OPEN (read only for clip identity 1AE8:1623/1639 EXE
+  0x178AA/0x178C0; no fixture field; needs live capture at 1A25/1AD6 with party energy shot +
+  non-zero D55E[firer]). **Tail 1E46 verified deterministic:** EXE 0x180C6 one 19DD 2D6 then
+  roll5..9 no-op else `183B:27C9(0x7C,x,y)` at 0x18127 with unit coords + deltas
+  `{0,0xFFFF}`/`{0xFFFF,0}` (x&=0xF7F, y&=0xF07F), no extra RNG; marker write only; needs
+  marker arrays D457/D4D7/D517/D497/D557. **No-target wrap docs were wrong:** EXE 0x11C89
+  `83 7e fe ff` is `cmp word [bp-2],0xFFFF` (sign-extended imm8 ff), not 0x00FF; wrap happens
+  when no candidate found; C already matches; original re-wraps unbounded past 0x17 (scan
+  0x14..0x1B slots20-27 and can hang), C limits 2 phases (keep guard); docs corrected.
+  **193B past-array-end:** `[55D8]:0x40B4` ends 0x42F4 immediately followed by `[567E]:0x42F6`
+  visibility same segment 0x2892; slot23 abuts, 14th pair unreachable (MP flat 6); C guard
+  equivalent for reachable states; unbounded overrun OPEN no live. **SRM2 text-index
+  contradiction:** `combat.c` comment/pin `combat_text_to_stats[0x1C]==0x1C` stale 2026-12-11
+  text superseded 2026-12-12; canonical is 0x1C→stats 0x1D (record 0x1C=LRM20 dmg1 flag8;
+  SRMissile2=29/0x1D; live BP-0x48=0x1D); fix in flight (pin only, no gameplay caller).
+  **Static:** C614+0x0C==C620 alias proven (unifying fields semantics open). Must NOT change
+  without live capture: D55E staging/clip identity, [569A]:0x65B segment, C620 alias writer
+  semantics, unbounded 193B/no-target rewrap, E484 0x1F/0x20 continuation. Next combat slices
+  ranked: 42F6 snapshot (1), 0BA4+0D76 (2), 1E46 marker (3), dummy_flag/E484 writer (4), SRM2
+  pin (5), no-target/193B extension (6, keep guards docs only). Combat builder wave19-combat-0ba4
+  implementing 1-3+SRM2; docs §3.9b + wiki synced.
 - **Secrets chapter + `$VERIFY.EXE` first run (2026-12-19):** new canonical
   [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) inventories in-game secrets/gags
   (Phoenix Hawk LAM, Star League cache + orphan `D30C[0x35]`, double agents, Tellhim/Frob/tetanus
