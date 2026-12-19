@@ -734,11 +734,12 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   `=3` enemy firer target slot 0 & D55E!=0). Implemented as `battle_present_anm_index` +
   `battle_present_shot` raw draw (`BATTLE_DRAW_PRESENT_48B7`, v35). Post-`12C7` return
   `0D39`/`0D6E` (outer `1AE8:000C`) each 1 raw draw at most one/shot (full block 0..2; first
-  clears 0x4586), both call-conditional/not drawn in C (neither fires in live4).
+  clears 0x4586), modeled by `battle_present_post_shot` with `0BA4/0C71` setter + `0D76`
+  clear (`2a577ca`; gates do not fire in live4).
   `1E52` tail is in `1E46`, not `12C7`. **`1AE8:1D0C` E48E branch** = `call 0E4B`
   in room/dummy block `1C9A..1D58` (E48E!=0, target 0x0D, dummy flag): 0 RNG; state/UI writes
   (story 0x7D copies, cursor/UI words 0x02A0/0x27E8, 392E/397A=4, 4086/4088=1, E48E=0,
-  D32F=1, 4020..4054 words, window 4) — low priority without room fixture. **Presentation-
+  D32F=1, 4020..4054 words, window 4) — modeled v38 `battle_present_room_dummy`. **Presentation-
   only:** `240B`/`06C3`/`324C`/`327C`/`17BB`/`1ECE`/`1314`/`18EF` carry no RNG and no gated
   state; `09ED` write modeled/gated exact. **0FAE:0C63 trailing loop 0EA5-0F1F implemented
   (v36, 44c06cb):** for i=0..15 empty C614 records (`byte0==0xFF`), unit=i+4 (+4 if

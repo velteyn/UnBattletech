@@ -177,10 +177,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       unroutable/0 hard mismatch; immutable overlay `shots-v1.normalize.json` (067ad12)
       leaves 4 explicit known-open notes (2 dr2b + 2 QLESS), 7 negative controls).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
-      `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
-      micro-branch; stale-vs-fresh 42F6 cache; D55E staging (clip identity only); 16AB
-      presentation; 0BA4 setter of flag_3986 (so 0D39 cannot fire naturally yet);
-      manual redraw.
+      `battle_run_round`; 17BB epilogue presentation; D55E staging/clip identity (needs live
+      capture); marker 0x7C identity + D497/D517 semantics; tail scratch-gate attribution;
+      C620 alias writer semantics; room `[569A]:0x65B`; dummy_flag writer; 16AB presentation;
+      manual redraw; populated guards for original unbounded no-target/193B. Closed
+      2026-12-19 (`2a577ca`): 3986 `0BA4`/`0C71` setter + `0D76` clear, 42F6 pre-refresh
+      snapshot, 1E46 marker ring, SRM2 skew pin.
       (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target

@@ -391,11 +391,13 @@ FIXTURE OK).
   209/209, ai_diff OK, full_loop strict 0 known-open/10 negative controls, round_ledger
   0 known-open/4 controls, live_shots_diff OK (141/141/4 known-open/7 controls), FIXTURE OK,
   verify_bld_tools OK.
-- Remaining opens (updated 2026-12-19): outer `1AE8:0D32/0D6E` 48B7 gates now modeled v37
-  (`dc9f9a2`; 0BA4 setter of flag_3986 still unmodeled so 0D39 cannot fire naturally yet),
-  E48E room branch modeled v38; stale-vs-fresh 42F6 cache; live hitloc row/link staging absent;
-  stale corpus metadata cleanup landed via immutable overlay (067ad12; 4 known-open notes
-  remain: 2 dr2b + 2 QLESS); live per-site addresses not separable.
+- Remaining opens (updated 2026-12-19 after combat slice `2a577ca`): 3986 setter/clear
+  (`0BA4/0C71/0D76`) + 42F6 pre-refresh snapshot + 1E46 marker ring + SRM2 skew pin landed
+  v35/v37/v39/v40; E48E room branch modeled v38. Still open: D55E staging/clip identity
+  (needs live capture), marker id 0x7C identity / D497/D517 semantics, tail scratch-gate
+  attribution, C620 alias writer semantics, room [569A]:0x65B, dummy_flag writer, 16AB
+  presentation, manual redraw, live hitloc row/link staging absent (4 known-open notes:
+  2 dr2b + 2 QLESS), live per-site addresses not separable.
 
 **Session 2026-12-19 (BLD F5 dispatch slice A + FF outer 0x0E; post-shot 48B7 draw; BLD/combat runtime audits):**
 - **BLD dispatch slice A landed (`e2dd9c2` cherry-pick `78bb47b`, docs in this commit):** `BldDispatchCb`,
@@ -1010,18 +1012,18 @@ FIXTURE OK).
   §3.3. **Wired (2026-12-18):** producer + autonomous round executor (`battle_ai_plan_all_ex`,
   `battle_run_round_ai`, `battle_run_round_manual`, `battle_run_round_exec` sharing
   `battle_run_round_exec_core`); `03AB` destination/melee `097C`/D333/D331 done in v21–v23.
-  **Open residual:** executor approximations in `combat-system.md` §3.9 (outer `0D39`/`0D6E`
-  48B7 call-conditional, stale-vs-fresh 42F6 cache, residual no-target wrap extension, 16AB
-  presentation, manual redraw); 0C63 trailing C614 loop ported v36 (`44c06cb`); `0800:0E4B`
-  helper/wiring v32/v33 done
-  (`32AE`/`3750`/`45CE`/`4554` gated strictly); 1AE8:1AD6 48B7/ANM draw implemented `d1acfad`
-  (round2 exact, 0 known-open). v31 closed rout draw `183B:0EC2` + `396C` actor clear
-  `1AE8:1E28`; combat audit verified A8/12C7 ANM draw conditional spec and presentation-only
-  items; 0C63 trailing loop spec decoded; E48E branch details mapped (low priority).
+  **Open residual (updated 2026-12-19):** D55E staging/clip identity (needs live capture),
+  marker id 0x7C identity + D497/D517 semantics, tail scratch-gate attribution, C620 alias
+  writer semantics, room `[569A]:0x65B`, staged dummy_flag writer (`0CAF`), 16AB presentation,
+  manual redraw, residual no-target wrap/193B guards (original unbounded; keep C guards), live
+  hitloc row/link staging absent. Closed: outer `0D39`/`0D6E` modeled v37 + 3986
+  setter/clear `2a577ca`, 42F6 pre-refresh snapshot v35, 1E46 marker ring v40, 1AD6 ANM
+  `d1acfad`, 0C63 C614 cleanup v36, E48E room branch v38, 0E4B cache v32/v33, rout draw v31.
 - **A6 kill cleanup** — ported (`battle_kill_cleanup`, `v14_kill_cleanup`, spec
-  [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
-  (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
-  different routine, and the separate `0000:EAEE`/`1467:0D7E` path clears the per-unit path-step array (NOT fog).
+  [`combat-system.md`](combat-system.md) §7.14.6). Room/dummy E48E branch modeled v38
+  (`battle_present_room_dummy`; 0E4B helper v32/v33; `[569A]:0x65B` source still OPEN).
+  Old `0000:EB34` description is a different routine; separate `0000:EAEE`/`1467:0D7E`
+  path clears per-unit path-step array (NOT fog).
 - **Per-round sequencing** — 12-pass × 24-unit × 12-stage engine ported (`battle_run_round_staged`,
   `v15_sequence`; legacy `battle_run_round` maps each order to stage 0; target-table cleanup part
   of `0FAE:0C63` added). `BP-120`/`round_count` semantics resolved: accepted non-zero movement
@@ -1055,17 +1057,18 @@ FIXTURE OK).
   `live_shots_diff.py` (120 routed/18 partial/3 unroutable/0 hard mismatches; after
   067ad12 overlay: 4 known-open notes, 7 negative controls); (b) `0800:0E4B` cache helper/wiring implemented
   v32/v33 (`6f3f41c`/`abe31b5`) and 32AE/3750/45CE/4554/map_base gated strictly every
-  checkpoint; remaining presentation paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch;
+  checkpoint; 240B/06C3/324C/327C presentation-only; 1AE8:1D0C E48E branch modeled v38;
   (c) `BattleDrawLedger` + `round_ledger.py` implemented for 1AE8 inline sites (round totals
   exact; round2 exact `[9,12,13]` with `present_48b7` modeled at `1AE8:1AD6`, 0 known-open,
   4 negative controls; live per-site addresses not separable); (d) A8 `1000:521D→5847` =
   `1465:12C7` conditional 1 raw draw `1AD6→48B7` now implemented (`d1acfad`); outer
-  `0D39`/`0D6E` at most one per shot stay call-conditional not drawn; (e) 0C63 trailing C614
+  `0D39`/`0D6E` modeled by `battle_present_post_shot` v37 (3986 setter/clear `2a577ca`);
+  (e) 0C63 trailing C614
   loop implemented v36 (`44c06cb`, `battle_clear_empty_c614` + `v36_empty_c614`);
   presentation 240B/06C3/324C/327C audited presentation-only; (f) BLD F2/FB wait + shared RNG
-  `BldLink` implemented (`a4b4f57`, 15 OK groups; eventually all 47 dispatch cases have bodies,
-  runtime F1 `c5e6c77` adds mutable staging/number_cb/nested callbacks + WEAPON replay,
-  25 OK groups). BLD dispatch slices A-E complete; runtime wiring audit in WIP below.
+  `BldLink` implemented (`a4b4f57`, 15 OK groups; eventually all 47 dispatch cases have bodies);
+  runtime F1/F2/F3a (`c5e6c77`/`7c51815`/`fc5e45a`) + world entry F3b (`c0e1faa`) landed;
+  26 OK groups. BLD dispatch slices A-E complete; runtime F3b open items in WIP below.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
