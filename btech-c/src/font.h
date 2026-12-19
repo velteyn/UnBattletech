@@ -457,6 +457,14 @@ int text_menu_read(const TextWindowTable *t, u16 menu_id,
  * success, 0 for NULL t or a menu_id outside TEXT_MENU_RECORD_COUNT. */
 int text_menu_set_rows(TextWindowTable *t, u16 menu_id, u16 rows);
 
+/* Write a menu record's selection word (record +8). This is the reverse of the
+ * 0B5E confirm write: the original menu records are shared live memory, and
+ * 1CD3:0B46-0B5C stores 0 there (plus top=374E and rows=D31A+1) before
+ * 1E56:0B5E(0x17). A caller that stages a selection must make it visible to
+ * the menu engine before text_menu_begin reads the record. Returns 1 on
+ * success, 0 for NULL t or a menu_id outside TEXT_MENU_RECORD_COUNT. */
+int text_menu_set_selection(TextWindowTable *t, u16 menu_id, u16 sel);
+
 /* XOR highlight bar at record selection `selection` for the current window
  * geometry (207F:2B87 adapter-2 equivalent; see note above). Clipped to the
  * 320x200 screen. */

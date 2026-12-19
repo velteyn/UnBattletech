@@ -85,6 +85,7 @@ static int selftest_bld_hospital(void); /* HARNESS: defined below selftest */
 static int selftest_bld_heavy1(void); /* HARNESS: defined below selftest */
 static int selftest_bld_heavy2(void); /* HARNESS: defined below selftest */
 static int selftest_bld_arena(void); /* HARNESS: defined below selftest */
+static int selftest_bld_ui_small(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -291,6 +292,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 heavy2 0C building talk + 1E/2D UI delegation green)\n");
     if (selftest_bld_arena() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 arena 23 prefix + D32F split + story matrix + UI delegation green)\n");
+    if (selftest_bld_ui_small() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD UI small slice menu17 selection sync + 1441 ledger + 2DA8 state + 0CDE editor green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -7605,6 +7608,26 @@ static int selftest_bld_loop_runtime(void)
         phase_bld();
         if (check(!loop_bld_active(), "runtime: menu17 static terminal"))
             return 1;
+        /* Reverse sync: the staged shared selection word reaches the menu
+         * record before 0B5E reads it (1CD3:0B46-0B5C writes +8). The
+         * freshly restaged table holds the static selection 0. */
+        loop_unstage_bld();
+        if (check(loop_stage_bld(simg, BLD_BASE + sizeof M17_STREAM,
+                                 100000) == 1,
+                  "runtime: menu17 sync restage")) return 1;
+        loop_bld_set_interactive(1);
+        loop_bld_state_mut()->menu17_rows = 3u;
+        loop_bld_state_mut()->menu_sel[0x17] = 2u;
+        phase_bld();
+        if (check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                  loop_bld_current_selection() == 2 &&
+                  loop_bld_menu_state() != NULL &&
+                  loop_bld_menu_state()->rec.rows == 3u,
+                  "runtime: menu17 selection sync")) return 1;
+        loop_bld_input_push(KEY_ENTER);
+        phase_bld();
+        if (check(!loop_bld_active(), "runtime: menu17 sync terminal"))
+            return 1;
     }
 
     /* --- Real THEATER.BLD replay: F6 Yes/No answered No (the 'N' branch
@@ -9075,8 +9098,8 @@ static int selftest_bld_arena(void)
               st.d4d7[BLD_MARK_N - 1u] == 0u,
               "bld arena: marker clear")) return 1;
 
-    /* Modelled draws: 48B7 entry + 11B8:137F store (& 3). The 1441 draws
-     * (0/5/10/5 for values 0/1/2/3) are OPEN and not taken. */
+    /* Modelled draws: 48B7 entry + 11B8:137F store (& 3) + 11B8:1441's
+     * 0/5/10/5 ledger for values 0/1/2/3 (v3 below = 2 + 5). */
     bld_dispd2_begin(&st, &log);
     hosp_link(&st, &lk, &rs, rng00, sizeof rng00);
     (void)bld_dispatch_state(NULL, 0x23u, &st);
@@ -9085,9 +9108,9 @@ static int selftest_bld_arena(void)
     bld_dispd2_begin(&st, &log);
     hosp_link(&st, &lk, &rs, rng03, sizeof rng03);
     (void)bld_dispatch_state(NULL, 0x23u, &st);
-    if (check(lk.rng_draws == 2u && rs.calls == 2 &&
+    if (check(lk.rng_draws == 7u && rs.calls == 7 &&
               st.arena_render_10 == 3u,
-              "bld arena: rng store (1441 OPEN)")) return 1;
+              "bld arena: rng store (1441 5 draws)")) return 1;
 
     /* Scripted key-buffer mode does NOT skip 0800:48B7 in this case. */
     bld_dispd2_begin(&st, &log);
@@ -9248,6 +9271,257 @@ static int selftest_bld_arena(void)
     if (check(st.room.room_active == 0u && st.cursor_x == 0x0970u &&
               st.cursor_y == 0xABCDu,
               "bld arena: null sink")) return 1;
+
+    return 0;
+}
+
+/* --- BLD delegated-UI small slices: menu 0x17 selection reverse sync,
+ * 11B8:1441 draw ledger, 0800:2DA8 state subset, 1543:0CDE editor. --- */
+static int selftest_bld_ui_small(void)
+{
+    static const u8 rng_ledger[4][2] = {
+        { 0u, 0u }, { 0u, 1u }, { 0u, 2u }, { 0u, 3u }
+    };
+    static const unsigned ledger_draws[4] = { 0u, 5u, 10u, 5u };
+    static const u8 seq10[10] = { 0x00u, 0x00u, 0x21u, 0x32u, 0x43u,
+                                 0x54u, 0x65u, 0x76u, 0x07u, 0x10u };
+    static const int num_keys[][9] = {
+        { '4', '2', 0x0D },
+        { '0', '0', '5', 0x0D },
+        { '1', '2', '3', '4', '5', '6', '7', '8', 0x0D },
+        { '0', 0x08, 0x0D },
+        { '9', 0x1B, '7', 0x0D },
+        { 'A', '5', 0x0D }
+    };
+    static const unsigned num_key_n[] = { 3u, 4u, 9u, 3u, 4u, 3u };
+    static const u32 num_expect[] = { 42u, 5u, 1234567u, 0u, 7u, 5u };
+    static TextWindowTable twt;
+    BldState st;
+    static TwEvLog log;
+    BldLink lk;
+    BldRngSeq rs;
+    BldKeySrc ks;
+    TextWindow tw;
+    TextMenuState ms;
+    TextMenuRecord rec;
+    u16 fg_ev[8];
+    unsigned i, j, nfg;
+    int ok;
+
+    /* --- 1. text_menu_set_selection: runtime selection -> record +8. --- */
+    text_descriptors_defaults(&twt);
+    memset(&tw, 0, sizeof tw);
+    tw.width = 40u;
+    tw.height = 25u;
+    if (check(text_menu_set_rows(&twt, 0x17u, 5u) == 1 &&
+              text_menu_set_selection(&twt, 0x17u, 2u) == 1 &&
+              text_menu_read(&twt, 0x17u, &rec) == 1 && rec.selection == 2u &&
+              rec.rows == 5u,
+              "ui small: selection staged")) return 1;
+    if (check(text_menu_set_selection(&twt, 0x17u, 0u) == 1 &&
+              text_menu_begin(&twt, &tw, 0x17u, &ms) == 1 &&
+              ms.selection == 0u && ms.rec.rows == 5u,
+              "ui small: menu selection sync")) return 1;
+    /* Negative control: the same record at 2 without the sync before begin. */
+    if (check(text_menu_set_selection(&twt, 0x17u, 2u) == 1 &&
+              text_menu_begin(&twt, &tw, 0x17u, &ms) == 1 &&
+              ms.selection == 2u,
+              "ui small: no sync control")) return 1;
+    if (check(text_menu_set_selection(NULL, 0u, 0u) == 0 &&
+              text_menu_set_selection(&twt, TEXT_MENU_RECORD_COUNT, 0u) == 0,
+              "ui small: selection bounds")) return 1;
+
+    /* --- 2. 11B8:1441 ledger 0/5/10/5 for arena_render_10 0..3. --- */
+    ok = 1;
+    for (i = 0; i < 4u; i++) {
+        bld_dispd2_begin(&st, &log);
+        hosp_link(&st, &lk, &rs, rng_ledger[i], 2u);
+        (void)bld_dispatch_state(NULL, 0x23u, &st);
+        ok = ok && st.arena_render_10 == (u16)i &&
+             lk.rng_draws == 2u + ledger_draws[i] &&
+             rs.calls == (int)(2u + ledger_draws[i]);
+    }
+    if (check(ok, "ui small: 1441 ledger 0/5/10/5")) return 1;
+
+    /* --- 3. 0800:2DA8 state subset ([014C] == 0, 8 draws). --- */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;      /* escape path reaches the 3x3 grid */
+    st.arena_grid[0][0] = 1u;
+    st.w014c = 0u;
+    for (i = 0; i < 8u; i++)
+        st.pos_cell_lookup[i] = (u8)(i + 5u);
+    for (i = 0; i < BLD_POS_TABLE_N; i++) {
+        st.pos_x_table[i] = (u16)(0x100u + i);
+        st.pos_y_table[i] = (u16)(0x200u + i);
+    }
+    hosp_link(&st, &lk, &rs, seq10, sizeof seq10);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    ok = lk.rng_draws == 10u && rs.calls == 10 &&
+         st.w0150 == 0x55u && st.state[0x3A] == 0u;
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        u8 d = (u8)(seq10[2u + i] & 7u);
+        u8 c = (u8)(d + 5u);
+        ok = ok && st.pos_rec[i].b9 == 1u &&
+             st.pos_rec[i].b8 == (u8)((d << 4) | c) &&
+             st.pos_rec[i].x == (u16)(0x100u + c) &&
+             st.pos_rec[i].y == (u16)(0x200u + c) &&
+             st.pos_rec[i].w4 == (u16)(0x100u + c) &&
+             st.pos_rec[i].w6 == (u16)(0x200u + c) &&
+             st.pos_save_x[i] == (u16)(0x100u + c) &&
+             st.pos_save_y[i] == (u16)(0x200u + c) &&
+             st.pos_397c[i] == 0xFFu && st.pos_40aa[i] == 0x10u;
+    }
+    if (check(ok, "ui small: 2DA8 state loop")) return 1;
+
+    /* Gate [014C] != 0: no loop and no draws, mode writes still run. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_grid[0][0] = 1u;
+    st.w014c = 1u;
+    hosp_link(&st, &lk, &rs, seq10, sizeof seq10);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(lk.rng_draws == 2u && rs.calls == 2 &&
+              st.pos_rec[0].b9 == 0u && st.pos_save_x[0] == 0u &&
+              st.pos_save_y[0] == 0u && st.w0150 == 0x55u &&
+              st.state[0x3A] == 0u,
+              "ui small: 2DA8 gate off")) return 1;
+
+    /* v == 0x0E selects the 0x21 mode and sets D346. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_grid[0][0] = 0x0Eu;
+    st.w014c = 1u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.w0150 == 0x21u && st.state[0x3A] == 1u,
+              "ui small: 2DA8 mode 0E")) return 1;
+
+    /* Signed v > 0x0A clears D399/4056/4024 but not D390/D392. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_grid[0][0] = 0x0Bu;
+    st.w014c = 0u;
+    for (i = 0; i < 8u; i++)
+        st.pos_cell_lookup[i] = (u8)i;
+    for (i = 0; i < BLD_POS_TABLE_N; i++) {
+        st.pos_x_table[i] = (u16)(0x10u + i);
+        st.pos_y_table[i] = (u16)(0x20u + i);
+    }
+    hosp_link(&st, &lk, &rs, seq10, sizeof seq10);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    ok = lk.rng_draws == 10u;
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        u8 d = (u8)(seq10[2u + i] & 7u);
+        ok = ok && st.pos_rec[i].b9 == 0u &&
+             st.pos_save_x[i] == 0u && st.pos_save_y[i] == 0u &&
+             st.pos_rec[i].x == (u16)(0x10u + d) &&
+             st.pos_rec[i].y == (u16)(0x20u + d);
+    }
+    if (check(ok, "ui small: 2DA8 v>0A clears")) return 1;
+
+    /* 0x80 is -128 signed: the jle keeps the position (no clear). */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_grid[0][0] = 0x80u;
+    st.w014c = 0u;
+    hosp_link(&st, &lk, &rs, seq10, sizeof seq10);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(lk.rng_draws == 10u && st.pos_rec[0].b9 == 1u,
+              "ui small: 2DA8 negative v keeps")) return 1;
+
+    /* --- 4. 1543:0CDE editor through case 0x07 (number_cb NULL). --- */
+    for (i = 0; i < sizeof num_expect / sizeof num_expect[0]; i++) {
+        u32 hold;
+        memset(&ks, 0, sizeof ks);
+        for (j = 0; j < num_key_n[i] && j < 16u; j++)
+            ks.keys[j] = num_keys[i][j];
+        ks.nkeys = num_key_n[i];
+        ks.fill = -1;
+        memset(&lk, 0, sizeof lk);
+        lk.key_read = bld_key_read_cb;
+        lk.key_ctx = &ks;
+        bld_dispd2_begin(&st, &log);
+        st.credits = 9999999u;
+        st.link = &lk;
+        (void)bld_dispatch_state(NULL, 0x07u, &st);
+        hold = (u32)st.state[0x68] | ((u32)st.state[0x69] << 8) |
+               ((u32)st.state[0x6A] << 16) | ((u32)st.state[0x6B] << 24);
+        if (check(st.credits == 9999999u - num_expect[i] &&
+                  hold == num_expect[i], "ui small: 0CDE vector")) return 1;
+    }
+
+    /* Editor window-fg requests: 2 (1 on adapter 0) at entry, 0x0F on
+     * accept; the stock body then re-requests the draw fg twice. */
+    nfg = 0;
+    for (i = 0; i < log.count && nfg < 8u; i++)
+        if (log.ev[i].kind == BLD_EV_WINDOW_FG)
+            fg_ev[nfg++] = log.ev[i].arg0;
+    if (check(nfg == 4u && fg_ev[0] == 2u && fg_ev[1] == 0x0Fu &&
+              fg_ev[2] == 2u && fg_ev[3] == 2u,
+              "ui small: 0CDE fg 2->0F")) return 1;
+
+    /* Adapter 0 uses fg 1; a zero quantity leaves only the editor pair. */
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '0'; ks.keys[1] = 0x0D;
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    memset(&lk, 0, sizeof lk);
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    bld_dispd2_begin(&st, &log);
+    st.adapter = 0u;
+    st.credits = 100u;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    nfg = 0;
+    for (i = 0; i < log.count && nfg < 8u; i++)
+        if (log.ev[i].kind == BLD_EV_WINDOW_FG)
+            fg_ev[nfg++] = log.ev[i].arg0;
+    if (check(st.credits == 100u && nfg == 2u && fg_ev[0] == 1u &&
+              fg_ev[1] == 0x0Fu, "ui small: 0CDE fg adapter0")) return 1;
+
+    /* Dry key source: no Enter, return 0, credits untouched, no restore. */
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '4'; ks.keys[1] = '2';
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    memset(&lk, 0, sizeof lk);
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    bld_dispd2_begin(&st, &log);
+    st.credits = 100u;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 100u && ks.reads == 3 &&
+              hosp_count(&log, BLD_EV_WINDOW_FG, 0x0Fu) == 0u,
+              "ui small: 0CDE dry")) return 1;
+
+    /* No key source: the editor returns 0 with no fg request at all. */
+    bld_dispd2_begin(&st, &log);
+    st.credits = 100u;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 100u &&
+              hosp_count(&log, BLD_EV_WINDOW_FG, 2u) == 0u &&
+              hosp_count(&log, BLD_EV_WINDOW_FG, 1u) == 0u,
+              "ui small: 0CDE no source")) return 1;
+
+    /* Scripted [39F8] buffer path reads through key_buffer_read and waits
+     * one retrace per key (1F3D:0259 scripted semantics). */
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '7'; ks.keys[1] = 0x0D;
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    memset(&lk, 0, sizeof lk);
+    lk.scripted = 1;
+    lk.key_buffer_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    bld_dispd2_begin(&st, &log);
+    st.credits = 100u;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 93u && st.state[0x68] == 7u &&
+              lk.buffer_keys_read == 2u && lk.keys_read == 0u &&
+              lk.frames_waited == 2u,
+              "ui small: 0CDE scripted")) return 1;
 
     return 0;
 }

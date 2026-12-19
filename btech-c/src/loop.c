@@ -346,15 +346,22 @@ static void bld_bridge_input_reset(void)
 }
 
 /* The original menu records are live memory shared between the BLD
- * interpreter and 1E56:0B5E: menu 0x17's row count is [56B6]:0206, staged
- * here as BldState.menu17_rows, while the render bridge keeps the static EXE
- * table copy in TextWindowTable. Make the runtime count visible to the menu
- * engine before it reads the record. */
+ * interpreter and 1E56:0B5E: menu 0x17's row count is [56B6]:0206 and its
+ * selection word is [56B6]:0208, staged here as BldState.menu17_rows and
+ * menu_sel[0x17], while the render bridge keeps the static EXE table copy in
+ * TextWindowTable. 1CD3:0B46-0B5C writes top=[374E], rows=D31A+1 and
+ * selection=0 into the shared record right before 1E56:0B5E(0x17); the row
+ * and selection writes are mirrored here (the +2 top sync is not modelled
+ * yet, OPEN). Make the runtime values visible to the menu engine before it
+ * reads the record. */
 static void bld_menu_cells_in(u16 menu_id)
 {
-    if (menu_id == 0x17u)
+    if (menu_id == 0x17u) {
         (void)text_menu_set_rows(&s_bld_table, 0x17u,
                                  s_bld_state.menu17_rows);
+        (void)text_menu_set_selection(&s_bld_table, 0x17u,
+                                      s_bld_state.menu_sel[0x17u]);
+    }
 }
 
 /* 0B5E stores the confirmed row at record +8; BldState.menu_sel is the

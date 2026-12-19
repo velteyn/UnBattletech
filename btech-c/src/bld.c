@@ -168,6 +168,10 @@ typedef struct {
     u8 arena_y_403e[2];
     u8 arena_sel_406a[2];
     u8 arena_grid[9];                /* [row][col] flattened */
+    u8 w014c[2];
+    u8 w0150[2];
+    u8 pos_397c[BLD_POS_RECS];
+    u8 pos_40aa[BLD_POS_RECS];
     u8 map4602[BLD_MAP4602_N];
     u8 npc_name[BLD_NPC_N * BLD_NAME_LEN];
     u8 bldg_name[BLD_BLDG_N * BLD_NAME_LEN];
@@ -264,6 +268,10 @@ static void snap_take(const BldState *st, BldSnap *snap)
     snap16(snap->arena_sel_406a, st->arena_sel_406a);
     for (i = 0; i < 9u; i++)
         snap->arena_grid[i] = st->arena_grid[i / 3u][i % 3u];
+    snap16(snap->w014c, st->w014c);
+    snap16(snap->w0150, st->w0150);
+    memcpy(snap->pos_397c, st->pos_397c, sizeof st->pos_397c);
+    memcpy(snap->pos_40aa, st->pos_40aa, sizeof st->pos_40aa);
     memcpy(snap->map4602, st->map4602, sizeof st->map4602);
     memcpy(snap->npc_name, st->npc_name, sizeof snap->npc_name);
     memcpy(snap->bldg_name, st->bldg_name, sizeof snap->bldg_name);
@@ -1126,12 +1134,76 @@ static unsigned bld_disp_menu7(BldState *st)
     return (unsigned)sel;
 }
 
-/* 1543:0CDE numeric input editor (dx:ax result). Its prompt rendering and
- * key loop are a UI body (OPEN); the host callback supplies the value.
- * NULL = 0 so a headless walk consumes no keys. */
+/* 1543:0CDE numeric input editor (dx:ax result), file 0x1150E. The original
+ * keeps a "0" buffer at [5574]:0012, prints it each pass and erases the
+ * input rectangle (1F3D:01FB geometry from runtime pointers) before reading
+ * 1F3D:0259; that rendering stays OPEN. The window-fg request it makes
+ * ([5552]:37FE = 2, or 1 when adapter [5554]:4FBA == 0, restored to 0x0F) is
+ * emitted as BLD_EV_WINDOW_FG. Verified key semantics:
+ *   Enter 0x0D accepts.
+ *   '0'..'9' append only while strlen < 7; a leading '0' is left-shifted
+ *   away first, so redundant zeros collapse ("0","0","5" -> "5").
+ *   ESC 0x1B resets the buffer to "0".
+ *   Backspace 0x08 truncates the last byte (when non-empty).
+ *   Every other key is ignored.
+ * The return value is the 32-bit multiply-add over the final buffer digits
+ * (7 digits max = 9,999,999). Keys come from the same BldLink source as
+ * 1F3D:0259 (bld_link_key): the scripted [39F8] buffer or interactive
+ * key_read. With no key source, or a dry one, the harness returns 0 instead
+ * of blocking like the original. */
+#define BLD_NUM_EDIT_KEYS 256u
+static u32 bld_number_edit(BldState *st)
+{
+    char buf[8];
+    u32 value = 0;
+    unsigned len, n;
+    BldLink *lk = st->link;
+    int key;
+
+    if (!lk || (lk->scripted ? !lk->key_buffer_read : !lk->key_read))
+        return 0;
+    buf[0] = '0';
+    buf[1] = '\0';
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip,
+               (u16)(st->adapter == 0u ? 1u : 2u), 0u, NULL, 0u);
+    for (n = 0; n < BLD_NUM_EDIT_KEYS; n++) {
+        key = bld_link_key(st);
+        if (key < 0)
+            return 0;        /* dry source: no-hang exit, nothing accepted */
+        if (key == 0x0D)
+            break;
+        len = (unsigned)strlen(buf);
+        if (key >= '0' && key <= '9') {
+            if (len >= 7u)
+                continue;
+            if (buf[0] == '0')
+                memmove(buf, buf + 1, len);      /* includes the NUL */
+            len = (unsigned)strlen(buf);
+            buf[len] = (char)key;
+            buf[len + 1u] = '\0';
+        } else if (key == 0x1B) {
+            buf[0] = '0';
+            buf[1] = '\0';
+        } else if (key == 0x08) {
+            if (len != 0u)
+                buf[len - 1u] = '\0';
+        }
+    }
+    if (n == BLD_NUM_EDIT_KEYS)
+        return 0;            /* runaway key source guard, never blocks */
+    for (n = 0; buf[n] != '\0'; n++)
+        value = value * 10u + (u32)(buf[n] - '0');
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Fu, 0u, NULL, 0u);
+    return value;
+}
+
+/* 1543:0CDE numeric input editor (dx:ax result). number_cb is the host
+ * override; NULL falls back to the internal editor above. */
 static u32 bld_disp_number(BldState *st)
 {
-    return st->number_cb ? st->number_cb(st->number_ctx) : 0u;
+    if (st->number_cb)
+        return st->number_cb(st->number_ctx);
+    return bld_number_edit(st);
 }
 
 /* 1E56:03F5 of a 207F:3BD2-formatted u32 (the original writes the text into
@@ -2099,15 +2171,92 @@ static void bld_disp_talk(BldState *st)
     }
 }
 
+/* 11B8:1441 (file 0xE3C1): switch on [54EA]:0010 (arena_render_10) and
+ * draw 0/5/10/5 raw RNG bytes for values 0/1/2/3 (UNBTECH_11B8.asm
+ * 1441..152B):
+ *   value 1: 5 draws (loop i<5)
+ *   value 2: 10 draws (loop i<4 then loop i<6)
+ *   value 3: 5 draws (loop bx=4; bx<0x3C; bx+=8 -> 4,12,20,28,36)
+ *   other (0 and >3): none.
+ * Each draw is 207F:0BC0() & 3 stored into render sprite ids; the ids are
+ * presentation writes and stay OPEN. */
+static void bld_disp_arena_1441(BldState *st)
+{
+    unsigned i, n;
+    switch (st->arena_render_10) {
+    case 1u: n = 5u; break;
+    case 2u: n = 4u + 6u; break;
+    case 3u: n = 5u; break;
+    default: n = 0u; break;
+    }
+    for (i = 0; i < n; i++)
+        (void)bld_rng_draw(st);
+}
+
+/* 0800:2DA8 (file 0x61A8): verified state subset of the per-sprite setup.
+ * v is the first pushed argument, cell (3*row+col) the second:
+ *   [0150] = 0x55; D346 = 0
+ *   if (s16)(s8)v == 0x0E: [0150] = 0x21; D346 = 1
+ *   if [014C] == 0: for i<8
+ *       d = 207F:0BC0() & 7                    (one raw draw)
+ *       c = [53DA]:3768[d]                    (byte table)
+ *       D399[i] = 1
+ *       D398[i] = d<<4 | c
+ *       D394[i] = D390[i] = [53CA]:4564[c]     (word table)
+ *       D396[i] = D392[i] = [53CC]:4596[c]     (word table)
+ *       4024[i] = 4564[c]; 4056[i] = 4596[c]   (pos_save x/y)
+ *       397C[i] = 0xFF; 40AA[i] = 0x10
+ *       if (s16)(s8)v > 0x0A: D399[i] = 0; 4056[i] = 0; 4024[i] = 0
+ * The [014C] gate is the world-map overview flag (BldState.w014c): 0800:3D40
+ * sets it to 1 around its drawing and every other caller sees 0. The
+ * surrounding graphics/presentation body (207F:3B68/3BB6/3B22, 0800:28CC,
+ * the v==0x0B 1F3D:063B/049D/0260 blits, 207F:3580 descriptor reads and
+ * 207F:3336) is OPEN. */
+static void bld_disp_0800_2da8(BldState *st, u8 v, u8 cell)
+{
+    s16 sv = (s16)(s8)v;
+    unsigned i;
+
+    st->w0150 = 0x55u;
+    st->state[0x3A] = 0u;               /* D346 - D30C = 0x3A */
+    if (sv == 0x0E) {
+        st->w0150 = 0x21u;
+        st->state[0x3A] = 1u;
+    }
+    if (st->w014c == 0u) {
+        for (i = 0; i < BLD_POS_RECS; i++) {
+            u8 d = (u8)(bld_rng_draw(st) & 7u);
+            u8 c = st->pos_cell_lookup[d];
+            u16 x = st->pos_x_table[c];
+            u16 y = st->pos_y_table[c];
+            st->pos_rec[i].b9 = 1u;
+            st->pos_rec[i].b8 = (u8)((d << 4) | c);
+            st->pos_rec[i].w4 = x;
+            st->pos_rec[i].w6 = y;
+            st->pos_rec[i].x = x;
+            st->pos_save_x[i] = x;
+            st->pos_rec[i].y = y;
+            st->pos_save_y[i] = y;
+            st->pos_397c[i] = 0xFFu;
+            st->pos_40aa[i] = 0x10u;
+            if (sv > 0x0A) {
+                st->pos_rec[i].b9 = 0u;
+                st->pos_save_y[i] = 0u;
+                st->pos_save_x[i] = 0u;
+            }
+        }
+    }
+    bld_disp_ui2(st, BLD_UI_0800_2DA8, (u16)sv, cell);
+}
+
 /* 1CD3:1062 (file 0x19192): case 0x23 arena/room combat setup. The P1
  * prefix (1CD3:1062..1120) always runs, then the D32F normal/escape split
  * (1CD3:1129..138C). Only verified state writes are ported; called routine
  * bodies that are not ported are reported as BLD_EV_UI requests.
- * Modelled RNG draws (raw 207F:0BC0): 0800:48B7's entry draw (0800:4900)
- * and 11B8:137F's single draw (stored & 3 at [54EA]:0010). OPEN draws,
- * documented but not taken here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0)
- * variable + 183B:000A(2)), 11B8:1441 (0/5/10/5 for [54EA]:0010 0..3) and
- * 0800:2DA8 (per sprite). */
+ * Modelled RNG draws (raw 207F:0BC0): 0800:48B7's entry draw (0800:4900),
+ * 11B8:137F's single draw (stored & 3 at [54EA]:0010) and 11B8:1441's
+ * 0/5/10/5 draws in the normal path. OPEN draws, documented but not taken
+ * here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0) variable + 183B:000A(2)). */
 static void bld_disp_arena(BldState *st)
 {
     unsigned i, j, k;
@@ -2146,6 +2295,7 @@ static void bld_disp_arena(BldState *st)
     if (st->w014a == 0u)                 /* [56BA]:014A */
         st->state[0x28] = 1u;            /* D334 */
     if (st->state[0x23] == 0u) {         /* D32F: normal path 1CD3:114B */
+        bld_disp_arena_1441(st);        /* 11B8:1441 draws 0/5/10/5 */
         bld_disp_ui(st, BLD_UI_11B8_1441, 0u);
         bld_room_restore(st);           /* 0FDC:1B41 */
         st->cursor_x = 0x0A39u;
@@ -2192,8 +2342,7 @@ static void bld_disp_arena(BldState *st)
             for (j = 0; j < 3u; j++) {
                 v = st->arena_grid[i][j];
                 if (v != 0u)
-                    bld_disp_ui2(st, BLD_UI_0800_2DA8,
-                                 (u16)(s16)(s8)v, (u16)(3u * i + j));
+                    bld_disp_0800_2da8(st, v, (u8)(3u * i + j));
             }
         }
         bld_disp_ui(st, BLD_UI_207F_1DA8, 0u);   /* 207F:1DA8 */

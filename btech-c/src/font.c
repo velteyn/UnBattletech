@@ -1032,6 +1032,17 @@ int text_menu_set_rows(TextWindowTable *t, u16 menu_id, u16 rows)
     return 1;
 }
 
+int text_menu_set_selection(TextWindowTable *t, u16 menu_id, u16 sel)
+{
+    if (!t || menu_id >= TEXT_MENU_RECORD_COUNT)
+        return 0;
+    tw_wr16(t->records + (size_t)TEXT_MENU_BASE +
+                (size_t)menu_id * (size_t)TEXT_MENU_RECORD_SIZE +
+                TEXT_MENU_FIELD_SEL,
+            sel);
+    return 1;
+}
+
 /* 207F:2B87 adapter-2 equivalent: XOR the highlight cell rectangle with the
  * record colour plane mask. In EGA planars GC3=0x18 selects XOR and write
  * mode 2 replicates the colour bits per plane, so a pixel's 4-bit colour
@@ -1113,9 +1124,7 @@ int text_key_normalize(int key)
 
 static void tw_menu_store_sel(TextWindowTable *t, u16 menu_id, u16 sel)
 {
-    u8 *rec = t->records + (size_t)TEXT_MENU_BASE +
-              (size_t)menu_id * (size_t)TEXT_MENU_RECORD_SIZE;
-    tw_wr16(rec + TEXT_MENU_FIELD_SEL, sel);
+    (void)text_menu_set_selection(t, menu_id, sel);
 }
 
 int text_menu_begin(TextWindowTable *t, const TextWindow *w, u16 menu_id,

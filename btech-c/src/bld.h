@@ -101,6 +101,8 @@
  * (D390-D30C = 0x84; record 7 ends at 0x16B), so it is modelled as
  * dedicated fields instead of extending state[]. */
 #define BLD_POS_RECS 8u
+/* Entries in each [53CA]:4564 / [53CC]:4596 word table indexed by a byte. */
+#define BLD_POS_TABLE_N 256u
 
 /* Case 0x0C (0FDC:17B9) supporting tables. All identities are runtime
  * data staged by the host; the defaults are zero:
@@ -191,8 +193,14 @@ typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
 
 /* Numeric editor callback (F5 dispatch cases 0x07/0x08): return the value
  * entered in the original 1543:0CDE numeric input editor (it returns
- * dx:ax). NULL callback = 0 (headless: no keys are consumed and the
- * editor's prompt rendering stays OPEN). */
+ * dx:ax). Non-NULL = host override. NULL runs the internal 0CDE editor
+ * (bld.c) when the attached BldLink supplies a key source (key_read, or
+ * key_buffer_read in scripted mode): "0" buffer, Enter accepts, digits
+ * append while len<7 (leading zeros collapse), ESC resets, Backspace
+ * truncates. With no key source it returns 0 and consumes nothing
+ * (headless default; the original would block on 1F3D:0259). The editor's
+ * buffer print / erase-rect rendering stays OPEN (only the WINDOW_FG
+ * 2-or-1 -> 0x0F request is emitted). */
 typedef u32 (*BldNumberCb)(void *ctx);
 
 struct BldState; /* tagged definition below (BldState) */
@@ -578,17 +586,27 @@ typedef enum {
                          * render sprite ids selected by it. The draw is
                          * modelled; the sprite writes are OPEN. arg1 = 0. */
     BLD_UI_11B8_1441,   /* 1CD3:114B normal path: 11B8:1441. Reads
-                         * [54EA]:0010 and draws 0/5/10/5 RNG bytes for
-                         * values 0/1/2/3 (1469/149F/14F7 loops) while
-                         * writing render sprite ids. The variable draws
-                         * are OPEN/delegated. arg1 = 0. */
+                         * [54EA]:0010 (arena_render_10) and, per the
+                         * verified switch (11B8:1441..152B), draws
+                         * 0/5/10/5 raw RNG bytes for values 0/1/2/3
+                         * (value 2 = 4 + 6 draws; value 3 loops
+                         * bx=4,12,20,28,36). The draws are modelled
+                         * through the shared/private 207F:0BC0 roller;
+                         * the sprite-id writes are OPEN. arg1 = 0. */
     BLD_UI_207F_104E,   /* 1CD3:12DB: 207F:104E(0x89) party-roster
                          * staging (copies [246C] unit tables). arg1 =
                          * 0x89 (the pushed argument); body OPEN. */
     BLD_UI_0800_2DA8,   /* 1CD3:1314: 0800:2DA8(v, 3*row+col) for each
                          * nonzero [56C4] grid cell. arg1 = (s16)(s8)v,
-                         * arg2 = 3*row+col. The body draws several RNG
-                         * bytes; OPEN/delegated, nothing is drawn here. */
+                         * arg2 = 3*row+col. The verified state subset
+                         * (0800:2DA8 file 0x61A8) is modelled: w0150 =
+                         * 0x55 (0x21 when v == 0x0E), state[0x3A]
+                         * (D346) = 0/1, and when w014c ([014C]) == 0
+                         * eight raw draws fill pos_rec/pos_save_x/y,
+                         * pos_397c = 0xFF and pos_40aa = 0x10 (records
+                         * with v > 0x0A signed are then zeroed). The
+                         * surrounding graphics/presentation body is
+                         * OPEN. */
     BLD_UI_207F_1DA8,   /* 1CD3:1332: 207F:1DA8 flush of the staged 246C
                          * tables. arg1 = 0; body OPEN. */
     BLD_UI_1543_0C72,   /* 1CD3:133A: 1543:0C72(0). Copies 0x26 bytes
@@ -647,6 +665,17 @@ struct BldState {
                              * [2A0F:014A] (original reaches it via [56BA]);
                              * dispatcher case 0x25 clears it and the loop
                              * bridge copies changes back to GameState.w014A */
+    u16 w014c;              /* staged mirror of [2A0F:014C] (reached via
+                             * [56BA]): the world-map overview flag. fn0800_3D40
+                             * sets it to 1 while drawing (0800:7306) and clears
+                             * it to 0 afterward (0800:7559). 0800:2DA8 runs its
+                             * 8-slot position loop only when it is 0; every
+                             * other caller (combat/party/arena) sees 0.
+                             * Default 0 matches that normal path. */
+    u16 w0150;              /* staged mirror of [2A0F:0150]: mode word written
+                             * by 0800:2DA8 (0x55, or 0x21 when its v argument
+                             * is 0x0E). Its readers 0800:3670/3871/4042 are
+                             * render branches (OPEN). Default 0. */
     u16 adapter;            /* w4FBA mirror (0=CGA, 1=Tandy, 2=EGA/VGA,
                              * 3=MCGA). Default 2 (EGA boot); the loop
                              * bridge copies GameState.w4FBA before each
@@ -661,8 +690,8 @@ struct BldState {
      *   arena_render_10  [54EA]:0010 render-state word. 11B8:137F stores
      *                    (207F:0BC0() & 3) there and 11B8:1441 switches on
      *                    it (its draw loops take 0/5/10/5 draws for values
-     *                    0/1/2/3). The case models the 137F draw and store;
-     *                    the variable 1441 draws are OPEN.
+     *                    0/1/2/3). Both the 137F draw/store and the 1441
+     *                    draws are modelled.
      *   arena_y_4036     [56BC]:4036 word -> cursor_y (escape path)
      *   arena_y_403e     [56BC]:403E word -> cursor_y when 406A == 0
      *   arena_sel_406a   [56BE]:406A word gate
@@ -698,15 +727,29 @@ struct BldState {
     char bldg_name[BLD_BLDG_N][BLD_NAME_LEN]; /* 246C:A561 (case 0x0C) */
     u16 pos_save_x[BLD_POS_RECS]; /* [56C8]:4024 saved cursor x */
     u16 pos_save_y[BLD_POS_RECS]; /* [56BC]:4056 saved cursor y */
+    /* 0800:2DA8 position staging (the arena case 0x23 3x3 grid calls). The
+     * original tables sit behind runtime segment pointers, so their
+     * identities are OPEN and the values are host-staged (defaults zero):
+     *   pos_cell_lookup [53DA]:3768 byte table indexed by draw & 7
+     *   pos_x_table     [53CA]:4564 word table indexed by that byte
+     *   pos_y_table     [53CC]:4596 word table indexed by that byte
+     *   pos_397c/pos_40aa [53BE]:397C / [539A]:40AA per-slot bytes written
+     *                   0xFF / 0x10 by the verified loop. */
+    u8 pos_397c[BLD_POS_RECS];    /* [53BE]:397C */
+    u8 pos_40aa[BLD_POS_RECS];    /* [539A]:40AA */
+    u8 pos_cell_lookup[8];       /* [53DA]:3768 */
+    u16 pos_x_table[BLD_POS_TABLE_N]; /* [53CA]:4564 */
+    u16 pos_y_table[BLD_POS_TABLE_N]; /* [53CC]:4596 */
     u16 pos_src_x;          /* [56CA]:4572 entry 0 (case 0x2B source) */
     u16 pos_src_y;          /* [56CC]:45A4 entry 0 (case 0x2B source) */
     u16 pos_src_w4;         /* [56CA]:4564 entry 0 (case 0x2B -> D394) */
     u16 pos_src_w6;         /* [56CC]:4596 entry 0 (case 0x2B -> D396) */
     u16 menu_sel[BLD_MENU_SEL_N]; /* [56B6] descriptor menu selection
-                             * words (+8 of record 0x90 + id*16). The host
-                             * stages them from the live table (font.c
-                             * TextWindowTable); cases 0x09/0x0B read them
-                             * and case 0x0D writes id 0x17. */
+                             * words (+8 of record 0x90 + id*16). Cases
+                             * 0x09/0x0B read them and case 0x0D writes id
+                             * 0x17; loop.c copies id 0x17 back into the
+                             * TextWindowTable before 0B5E reads it
+                             * (1CD3:0B46-0B5C shared-record write). */
     u16 menu17_top;         /* [56B6]:0202 menu 0x17 record +2: top row */
     u16 menu17_rows;        /* [56B6]:0206 menu 0x17 record +6: row count */
     u16 menu14_rows;        /* [54A0]:01D6 menu 0x14 record +6: row count
@@ -727,9 +770,9 @@ struct BldState {
                              * borrowed for the synchronous callback only. */
     BldMenuCb menu_cb;      /* F9 index source (NULL = index 0) */
     BldYesNoCb yesno_cb;    /* F6 answer source (NULL = Yes) */
-    BldNumberCb number_cb; /* 1543:0CDE numeric editor source for the stock
-                            * cases 0x07/0x08 (NULL = 0: headless, no keys
-                            * consumed; the editor body stays OPEN) */
+    BldNumberCb number_cb; /* 1543:0CDE numeric editor override for the stock
+                            * cases 0x07/0x08 (NULL = internal editor when
+                            * the BldLink has a key source, else 0) */
     void *number_ctx;      /* opaque context for number_cb */
     BldDispatchCb dispatch_cb; /* F5 1CD3:0004(case) source (NULL = legacy
                                 * HARNESS flush/yield, pinned replays) */
@@ -1037,7 +1080,9 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   DS:0x4B52; DRAW DS:0x4B67 at (draw_col [56B4]:39A0, row
  *                   0x17, fg 0x0F, bg 0) and the credits decimal at
  *                   (0x27-len, row 0x17, fg = adapter==0?1:2, bg 0); qty =
- *                   number_cb (NULL=0, original 1543:0CDE). If qty > credits
+ *                   number editor: number_cb when installed, else the
+ *                   internal 1543:0CDE editor when the link has a key
+ *                   source (0 with none). If qty > credits
  *                   (u32): qty = credits and PRINT DS:0x4B77. If qty == 0:
  *                   PRINT DS:0x4C0B then DS:0x1791 (0FDC:19E1) and return.
  *                   Else PRINT DS:0x4BB8, WINDOW_FG fg, PRINT qty decimal,
@@ -1131,9 +1176,10 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   d4d7/d497/d457[i] = 0.
  *                   P2: w014a == 0 -> state[0x28] = 1 (D334).
  *                   D32F (state[0x23]) == 0 (normal path): 11B8:1441
- *                   (BLD_UI_11B8_1441; it draws 0/5/10/5 for
- *                   arena_render_10 0/1/2/3, those variable draws are
- *                   OPEN), 0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
+ *                   (BLD_UI_11B8_1441; draws 0/5/10/5 raw RNG bytes for
+ *                   arena_render_10 0/1/2/3 - value 2 is 4+6, value 3
+ *                   loops bx=4,12,20,28,36 - then writes sprite ids, OPEN),
+ *                   0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
  *                   cursor_y = 0x805D.
  *                   Else (escape path): cursor_x = 0x0970; cursor_y =
  *                   arena_y_4036, or arena_y_403e when arena_sel_406a == 0
@@ -1148,7 +1194,15 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   for i<4. Then 207F:104E(0x89) (BLD_UI_207F_104E), the
  *                   3x3 grid: each nonzero arena_grid[row][col] calls
  *                   0800:2DA8(v, 3*row+col) (BLD_UI_0800_2DA8 arg1
- *                   (s16)(s8)v, arg2 cell; body RNG OPEN), 207F:1DA8
+ *                   (s16)(s8)v, arg2 cell). The verified state subset
+ *                   runs: w0150 = 0x55 (0x21 and state[0x3A] = 1 when
+ *                   v == 0x0E, else state[0x3A] = 0); when w014c == 0,
+ *                   for i<8: one raw draw d, D398 = (d&7)<<4 |
+ *                   cell_lookup[d&7], D394/D390 = x_table[cell],
+ *                   D396/D392 = y_table[cell], 4024/4056 = the same x/y,
+ *                   397C = 0xFF, 40AA = 0x10, D399 = 1; a signed v > 0x0A
+ *                   then clears D399 and 4056/4024. The surrounding
+ *                   graphics/presentation body is OPEN. Then 207F:1DA8
  *                   (BLD_UI_207F_1DA8), 1543:0C72(0) (BLD_UI_1543_0C72),
  *                   stored[i] = 0xFF, story[i][0x7A] = 0xFF,
  *                   story[i][0x79] = 0xFF for i<4, units[i*0x11+0xC] = 8
