@@ -13,6 +13,7 @@
 #include "font.h"
 #include "scene.h"
 #include "bld.h"
+#include "world.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,11 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
         "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
+        "       %s --bld NAME           (HARNESS: load/stage a shipped BLD and\n"
+        "                                drive it to a terminal, then report)\n"
+        "       %s --map MAP1 [--enter SLOT]\n"
+        "                              (HARNESS: parse the MTP; with --enter\n"
+        "                                resolve the slot and run its BLD)\n"
         "       %s --shot 'op=... ...'  (combat differential entry, no window)\n"
         "       %s --render-scene CAPDIR OUTDIR  (Phase-B HARNESS: render a\n"
         "                                render_capture.py scene dir to OUTDIR)\n"
@@ -30,7 +36,7 @@ static void usage(const char *argv0)
         "                                with the vendored font to OUT.bin)\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -77,6 +83,7 @@ static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
 static int selftest_bld_loop_runtime(void); /* HARNESS: defined below selftest */
+static int selftest_bld_world(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
@@ -284,6 +291,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD shared-RNG link + F2/FB wait/key semantics green)\n");
     if (selftest_bld_loop_runtime() != 0) return 1;
     printf("selftest: OK (phaseB: BLD loop runtime F2 bounded PRINT + menu17 rows + real replay coverage green)\n");
+    if (selftest_bld_world() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD world entry F3b MTP parser + 26-name table + building trigger + slot loader + TRAINING run green)\n");
     if (selftest_text_frame() != 0) return 1;
     printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
@@ -9231,6 +9240,396 @@ static int selftest_bld_arena(void)
     return 0;
 }
 
+/* --- F3b: world map MTP parser + BLD entry tables/trigger/loader ---
+ * In-code vectors always run; file-backed checks use original/ when present
+ * (loud SKIP otherwise). Verified against original/mtp/MAP1/MAP2/MAP5 and
+ * original/exe/UNBTECH.exe (DS:0x4EC2 at file 0x3F072). --- */
+static int selftest_bld_world(void)
+{
+    static u8 mtp[WORLD_MTP_HEADER + 4u];
+    WorldMap m;
+    WorldTrigger trig;
+    int slot = -1;
+
+    /* --- Synthetic MTP: exact field offsets + mask-before-shift decode --- */
+    memset(mtp, 0, sizeof mtp);
+    mtp[0] = 0x11; mtp[1] = 0x22; mtp[2] = 0x33;
+    mtp[3] = 2; mtp[4] = 2;
+    memcpy(mtp + 0x05, "Npc", 4);
+    memcpy(mtp + 0x85, "Alpha", 6);
+    memcpy(mtp + 0x85 + 0x10, "Beta", 5);
+    /* block0 X: slot0 0x0100, slot1 0x0200; block1 Y: 0x00C0 / 0x00D0 */
+    mtp[0x185] = 0x00; mtp[0x186] = 0x01;
+    mtp[0x187] = 0x00; mtp[0x188] = 0x02;
+    mtp[0x1A5] = 0xC0; mtp[0x1A6] = 0x00;
+    mtp[0x1A7] = 0xD0; mtp[0x1A8] = 0x00;
+    /* alt blocks keep distinct sentinels so they cannot be confused */
+    mtp[0x1C5] = 0xAA; mtp[0x1C6] = 0x0A;
+    mtp[0x1E5] = 0xBB; mtp[0x1E6] = 0x0B;
+    mtp[0x205] = 3; mtp[0x206] = 4;
+    mtp[0x215] = 7;
+    /* tiles: F6 01 80 7F -> (raw & 0x7F) >> 1 = 3B 00 00 3F
+     * (mask-before-shift: F6>>1 would be 7B, 80>>1 would be 40). */
+    mtp[0x21D] = 0xF6; mtp[0x21E] = 0x01;
+    mtp[0x21F] = 0x80; mtp[0x220] = 0x7F;
+
+    if (check(world_map_parse(mtp, sizeof mtp, &m), "world: synthetic parse"))
+        return 1;
+    if (check(m.header[0] == 0x11 && m.header[1] == 0x22 &&
+              m.header[2] == 0x33 && m.width == 2 && m.height == 2 &&
+              m.tile_count == 4u, "world: synthetic header/dims")) return 1;
+    if (check(m.building_x[0] == 0x0100 && m.building_x[1] == 0x0200 &&
+              m.building_y[0] == 0x00C0 && m.building_y[1] == 0x00D0 &&
+              m.alt_x[0] == 0x0AAA && m.alt_y[0] == 0x0BBB &&
+              m.slot_map[0] == 3 && m.slot_map[1] == 4 &&
+              m.tail8[0] == 7, "world: synthetic tables")) return 1;
+    if (check(m.tiles[0] == 0x3B && m.tiles[1] == 0x00 &&
+              m.tiles[2] == 0x00 && m.tiles[3] == 0x3F &&
+              world_tile_at(&m, 0, 0) == 0x3B &&
+              world_tile_at(&m, 1, 1) == 0x3F &&
+              world_tile_at(&m, 2, 0) == -1 &&
+              world_tile_at(&m, 0, -1) == -1,
+              "world: synthetic tile decode")) return 1;
+    if (check(strcmp(world_building_name(&m, 0), "Alpha") == 0 &&
+              strcmp(world_building_name(&m, 1), "Beta") == 0 &&
+              strcmp(world_building_name(&m, 15), "") == 0,
+              "world: synthetic names")) return 1;
+    if (check(world_slot_active(&m, 0) && world_slot_active(&m, 1) &&
+              !world_slot_active(&m, 2),
+              "world: synthetic active slots")) return 1;
+
+    /* Trigger: exact, +-1 X, Y exact only; first slot wins. */
+    if (check(world_check_building_trigger(&m, 0x0100, 0x00C0, &slot) &&
+              slot == 0, "world: trigger exact")) return 1;
+    if (check(world_check_building_trigger(&m, 0x00FF, 0x00C0, &slot) &&
+              slot == 0, "world: trigger X-1")) return 1;
+    if (check(world_check_building_trigger(&m, 0x0101, 0x00C0, &slot) &&
+              slot == 0, "world: trigger X+1")) return 1;
+    if (check(!world_check_building_trigger(&m, 0x0102, 0x00C0, &slot),
+              "world: trigger X+2 rejected")) return 1;
+    if (check(!world_check_building_trigger(&m, 0x0100, 0x00C1, &slot),
+              "world: trigger Y exact")) return 1;
+    if (check(world_check_building_trigger(&m, 0x0200, 0x00D0, &slot) &&
+              slot == 1, "world: trigger slot1")) return 1;
+    if (check(!world_check_building_trigger(NULL, 0, 0, &slot),
+              "world: trigger NULL map")) return 1;
+
+    /* D55C latch: one prompt per attempt until the latch is cleared. */
+    world_trigger_reset(&trig);
+    if (check(world_trigger_step(&trig, &m, 0x0100, 0x00C0) == 0 &&
+              trig.latch_d55c == 1 && trig.slot == 0,
+              "world: latch first match")) return 1;
+    if (check(world_trigger_step(&trig, &m, 0x0100, 0x00C0) == -1,
+              "world: latch blocks repeat")) return 1;
+    world_trigger_reset(&trig);
+    if (check(world_trigger_step(&trig, &m, 0x0100, 0x00C0) == 0,
+              "world: latch reset")) return 1;
+
+    /* Unit0 staging: the 0x406A active gate must be nonzero. */
+    {
+        WorldUnit u;
+        u.x = 0x0100; u.y = 0x00C0; u.active = 0;
+        world_trigger_reset(&trig);
+        if (check(world_trigger_unit(&trig, &m, &u) == -1 &&
+                  trig.latch_d55c == 0,
+                  "world: unit gate blocks")) return 1;
+        u.active = 1;
+        if (check(world_trigger_unit(&trig, &m, &u) == 0 &&
+                  trig.latch_d55c == 1,
+                  "world: unit gate fires")) return 1;
+        if (check(world_trigger_unit(&trig, &m, &u) == -1,
+                  "world: unit latch blocks")) return 1;
+    }
+
+    /* Slot -> name resolution (0FDC:0008): map table unless 0x12 or >=0x16. */
+    if (check(world_bld_for_slot(&m, 0) != NULL &&
+              strcmp(world_bld_for_slot(&m, 0), "WEAPON.BLD") == 0 &&
+              strcmp(world_bld_for_slot(&m, 1), "ARMOR.BLD") == 0,
+              "world: slot map resolution")) return 1;
+    if (check(strcmp(world_bld_for_slot(NULL, 0x12), "VIEWDISK.BLD") == 0 &&
+              strcmp(world_bld_for_slot(NULL, 22), "ENDMECH.BLD") == 0 &&
+              strcmp(world_bld_for_slot(NULL, 23), "INSTRUCT.BLD") == 0 &&
+              strcmp(world_bld_for_slot(NULL, 24), "FINDIT.BLD") == 0 &&
+              strcmp(world_bld_for_slot(NULL, 25), "WINSCENE.BLD") == 0 &&
+              world_bld_for_slot(NULL, 26) == NULL &&
+              world_bld_for_slot(NULL, 16) == NULL,
+              "world: direct slot resolution + guards")) return 1;
+    if (check(world_bld_name(0) != NULL &&
+              strcmp(world_bld_name(0), "TRAINING.BLD") == 0 &&
+              world_bld_name(25) != NULL &&
+              strcmp(world_bld_name(25), "WINSCENE.BLD") == 0 &&
+              world_bld_name(-1) == NULL && world_bld_name(26) == NULL,
+              "world: name table bounds")) return 1;
+    if (check(world_bld_name_index("TRAINING") == 0 &&
+              world_bld_name_index("training.bld") == 0 &&
+              world_bld_name_index("Citadel") == 1 &&
+              world_bld_name_index("WINSCENE") == 25 &&
+              world_bld_name_index("NOPE") == -1 &&
+              world_bld_name_index("") == -1 &&
+              world_bld_name_index(NULL) == -1,
+              "world: name lookup")) return 1;
+
+    /* Parse rejection: NULL, short, zero dims, one tile short. */
+    if (check(!world_map_parse(NULL, sizeof mtp, &m),
+              "world: parse NULL")) return 1;
+    if (check(!world_map_parse(mtp, WORLD_MTP_HEADER - 1u, &m),
+              "world: parse short header")) return 1;
+    mtp[3] = 0;
+    if (check(!world_map_parse(mtp, sizeof mtp, &m),
+              "world: parse zero width")) return 1;
+    mtp[3] = 2;
+    if (check(!world_map_parse(mtp, sizeof mtp - 1u, &m),
+              "world: parse short tiles")) return 1;
+
+    /* --- File-backed: MAP1/MAP2/MAP5 field tables + tile decode --- */
+    {
+        static u8 raw[0x2000];
+        size_t raw_len = 0;
+        if (!world_map_load("original/mtp/MAP1.MTP", &m)) {
+            selftest_skip("BLD world MAP1 parse", "original/mtp/MAP1.MTP");
+        } else {
+            static const u16 X[8] = { 0x0C2E, 0x0C45, 0x0C66, 0x0C20,
+                                      0x0C32, 0x0C0F, 0x0C11, 0x0C11 };
+            static const u16 Y[8] = { 0xC072, 0xC014, 0xC014, 0xC02C,
+                                      0xC07C, 0xC06D, 0xC00D, 0xC059 };
+            static const u8 SM[16] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+                                       0x06, 0x07, 0x04, 0x02, 0x07, 0x05,
+                                       0x06, 0x01, 0x03, 0x00 };
+            int i;
+            if (check(m.width == 64 && m.height == 64 &&
+                      m.tile_count == 4096u, "world: MAP1 dims")) return 1;
+            for (i = 0; i < 8; i++) {
+                if (check(m.building_x[i] == X[i] &&
+                          m.building_y[i] == Y[i],
+                          "world: MAP1 position table")) return 1;
+            }
+            if (check(memcmp(m.slot_map, SM, sizeof SM) == 0,
+                      "world: MAP1 slot map")) return 1;
+            if (check(world_check_building_trigger(&m, 0x0C45, 0xC014,
+                                                   &slot) && slot == 1 &&
+                      world_check_building_trigger(&m, 0x0C66, 0xC014,
+                                                   &slot) && slot == 2 &&
+                      world_check_building_trigger(&m, 0x0C44, 0xC014,
+                                                   &slot) && slot == 1 &&
+                      !world_check_building_trigger(&m, 0x0C45, 0xC015,
+                                                    &slot),
+                      "world: MAP1 Citadel/ComStar trigger")) return 1;
+            if (check(strcmp(world_building_name(&m, 0),
+                             "Training Center") == 0 &&
+                      strcmp(world_building_name(&m, 1), "Citadel") == 0 &&
+                      strcmp(world_building_name(&m, 2),
+                             "ComStar Station") == 0,
+                      "world: MAP1 names")) return 1;
+            if (check(strcmp(world_bld_for_slot(&m, 0),
+                             "TRAINING.BLD") == 0 &&
+                      strcmp(world_bld_for_slot(&m, 1),
+                             "CITADEL.BLD") == 0 &&
+                      strcmp(world_bld_for_slot(&m, 2),
+                             "COMSTAR.BLD") == 0,
+                      "world: MAP1 slot names")) return 1;
+            /* Decode the real file independently: every tile equals
+             * (raw & 0x7F) >> 1 and at least one raw byte has bit7 set
+             * (so masking before shifting is observable). */
+            if (world_read_file("original/mtp/MAP1.MTP", raw, sizeof raw,
+                                &raw_len)) {
+                size_t i;
+                int high = 0;
+                for (i = 0; i < m.tile_count; i++) {
+                    u8 rb = raw[WORLD_MTP_HEADER + i];
+                    if (rb & 0x80)
+                        high = 1;
+                    if (m.tiles[i] != (u8)((rb & 0x7F) >> 1)) {
+                        fprintf(stderr, "world: MAP1 tile %u\n",
+                                (unsigned)i);
+                        return 1;
+                    }
+                }
+                if (check(high, "world: MAP1 high-bit tiles")) return 1;
+                if (check(m.tiles[0] == 0x3B,
+                          "world: MAP1 tile0 0xF6 -> 0x3B")) return 1;
+            }
+            world_map_free(&m);
+        }
+    }
+    {
+        if (!world_map_load("original/mtp/MAP5.MTP", &m)) {
+            selftest_skip("BLD world MAP5 parse", "original/mtp/MAP5.MTP");
+        } else {
+            static const u8 SM[8] = { 5, 5, 5, 9, 9, 15, 15, 4 };
+            if (check(m.width == 32 && m.height == 32 &&
+                      m.tile_count == 1024u, "world: MAP5 dims")) return 1;
+            if (check(memcmp(m.slot_map, SM, sizeof SM) == 0,
+                      "world: MAP5 slot map")) return 1;
+            if (check(m.building_x[0] == 0x022C &&
+                      m.building_y[0] == 0xC008 &&
+                      m.building_x[2] == 0x0216 &&
+                      m.building_y[2] == 0xC00E,
+                      "world: MAP5 positions")) return 1;
+            if (check(strcmp(world_bld_for_slot(&m, 2), "REPAIR.BLD") == 0 &&
+                      strcmp(world_bld_for_slot(&m, 4),
+                             "HOSPITAL.BLD") == 0 &&
+                      strcmp(world_bld_for_slot(&m, 7), "ARMOR.BLD") == 0,
+                      "world: MAP5 slot names")) return 1;
+            world_map_free(&m);
+        }
+    }
+    {
+        if (!world_map_load("original/mtp/MAP2.MTP", &m)) {
+            selftest_skip("BLD world MAP2 parse", "original/mtp/MAP2.MTP");
+        } else {
+            if (check(strcmp(world_building_name(&m, 0),
+                             "Mech Garage") == 0 &&
+                      strcmp(world_building_name(&m, 1), "Arena") == 0 &&
+                      strcmp(world_building_name(&m, 11),
+                             "Video Hut") == 0 &&
+                      m.slot_map[0] == 8 && m.slot_map[1] == 10 &&
+                      m.slot_map[3] == 5,
+                      "world: MAP2 names/slot map")) return 1;
+            world_map_free(&m);
+        }
+    }
+    {
+        /* MAP15.MTP is the 768-byte star map: invalid in this format. */
+        u8 sm[1024];
+        size_t sn = 0;
+        if (!world_read_file("original/mtp/MAP15.MTP", sm, sizeof sm, &sn)) {
+            selftest_skip("BLD world MAP15 rejection",
+                          "original/mtp/MAP15.MTP");
+        } else {
+            if (check(!world_map_parse(sm, sn, &m),
+                      "world: MAP15 rejected")) return 1;
+        }
+    }
+
+    /* --- File-backed: 26-name table vs the EXE far-pointer table --- */
+    {
+        u8 *exe = (u8 *)malloc(0x40000);
+        size_t exe_len = 0;
+        if (!exe || !world_read_file("original/exe/UNBTECH.exe", exe,
+                                    0x40000, &exe_len)) {
+            free(exe);
+            selftest_skip("BLD world EXE name table",
+                          "original/exe/UNBTECH.exe");
+        } else {
+            size_t str_off = 0x3E93A;
+            int i;
+            if (check(exe_len >= 0x3EA63u, "world: EXE size")) {
+                free(exe);
+                return 1;
+            }
+            for (i = 0; i < WORLD_BLD_COUNT; i++) {
+                const u8 *e = exe + 0x3F072 + (size_t)i * 4;
+                unsigned off = (unsigned)e[0] | ((unsigned)e[1] << 8);
+                unsigned seg = (unsigned)e[2] | ((unsigned)e[3] << 8);
+                size_t file_off = (size_t)seg * 16u + off + 0x3400u;
+                const char *nm = world_bld_name(i);
+                if (check((seg == 0x36DBu || seg == 0x3858u) &&
+                          file_off == str_off &&
+                          strcmp((const char *)exe + file_off, nm) == 0,
+                          "world: EXE name table")) {
+                    fprintf(stderr, "world: name %d seg %04X off %04X\n",
+                            i, seg, off);
+                    free(exe);
+                    return 1;
+                }
+                str_off += strlen(nm) + 1u;
+            }
+            if (check(str_off == 0x3EA63u,
+                      "world: EXE name strings end")) {
+                free(exe);
+                return 1;
+            }
+            free(exe);
+        }
+    }
+
+    /* --- File-backed: TRAINING entered through loop_enter_bld_slot --- */
+    {
+        int est;
+        if (!world_map_load("original/mtp/MAP1.MTP", &m)) {
+            selftest_skip("BLD world TRAINING entry",
+                          "original/mtp/MAP1.MTP");
+        } else if ((est = loop_enter_bld_slot(&m, 0)) ==
+                   LOOP_BLD_ENTER_NO_FILE) {
+            selftest_skip("BLD world TRAINING entry",
+                          "original/bld/TRAINING.BLD");
+            world_map_free(&m);
+        } else {
+            /* Bridge event counts for the MAP1 slot0 TRAINING run
+             * (TEXT, WINDOW, CLEAR, FRAME, CURSOR, WAIT, DISPATCH, HALT,
+             * SOUND, PRINT, WINDOW_FG, DRAW_TEXT, UI), observed from the
+             * actual replay: 8 text segments, 4 windows, 6 clears,
+             * 2 frames, 4 waits, 2 F5 dispatches, 1 FF halt. */
+            static const unsigned WANT[BLD_EV_KIND_COUNT] =
+                { 8, 4, 6, 2, 0, 4, 2, 1, 0, 0, 0, 0, 0 };
+            const BldState *ps;
+            int guard = 0;
+            g.w014A = 1;
+            g.w4FBA = 2;
+            g.w4FBC = 0;
+            g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+            if (check(est == LOOP_BLD_ENTER_OK,
+                      "world: TRAINING enter")) {
+                world_map_free(&m);
+                return 1;
+            }
+            if (check(loop_bld_active() && loop_bld_interactive(),
+                      "world: TRAINING staged interactive")) {
+                world_map_free(&m);
+                return 1;
+            }
+            while (loop_bld_active() && guard++ < 2000) {
+                LoopBldPauseKind pk = loop_bld_pause_kind();
+                if (pk == LOOP_BLD_PAUSE_MENU)
+                    loop_bld_input_push(KEY_ENTER);
+                else if (pk == LOOP_BLD_PAUSE_YESNO)
+                    loop_bld_input_push('Y');
+                phase_bld();
+            }
+            ps = loop_bld_state();
+            if (check(!loop_bld_active() &&
+                      loop_bld_status() == BLD_HALT_FF && ps != NULL,
+                      "world: TRAINING terminal")) {
+                world_map_free(&m);
+                return 1;
+            }
+            if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                          0xec9bc5abu &&
+                      bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                          0x3a8baee2u,
+                      "world: TRAINING FNV pins")) {
+                fprintf(stderr, "world: text %08X trace %08X\n",
+                        bld_fnv((const u8 *)ps->text, ps->text_len),
+                        bld_fnv((const u8 *)ps->trace, ps->trace_len));
+                world_map_free(&m);
+                return 1;
+            }
+            {
+                unsigned i;
+                unsigned got[BLD_EV_KIND_COUNT];
+                int bad = 0;
+                for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++) {
+                    got[i] = loop_bld_event_count((BldEventKind)i);
+                    if (got[i] != WANT[i])
+                        bad = 1;
+                }
+                if (bad) {
+                    fprintf(stderr, "world: events");
+                    for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
+                        fprintf(stderr, " %u", got[i]);
+                    fprintf(stderr, "\n");
+                    world_map_free(&m);
+                    return 1;
+                }
+            }
+            loop_unstage_bld();
+            world_map_free(&m);
+        }
+    }
+    return 0;
+}
+
+
 /* --- Phase B 9-patch window frame selftests (1E56:0004/01E7, 207F:275C,
  * 22F8/0AE5/0A3B/0313 BTBORDER cell page, BLD FRAME event bridge). --- */
 static int selftest_text_frame(void)
@@ -9616,11 +10015,145 @@ static int selftest_text_frame(void)
     return 0;
 }
 
+/* --- HARNESS world/BLD CLI (--bld NAME, --map NAME --enter SLOT) ---
+ * Drives a staged session with default answers (Enter at menus, Yes at
+ * Yes/No prompts, FB waits auto-acked) and prints the audit summary.
+ * Not ported behavior: the original is interactive. */
+static void bld_cli_summary(const char *label)
+{
+    const BldState *ps = loop_bld_state();
+    int i;
+    printf("bld: %s: status %s pause %d interactive %d active %d\n",
+           label, bld_stname(loop_bld_status()),
+           (int)loop_bld_pause_kind(), loop_bld_interactive(),
+           loop_bld_active());
+    if (ps) {
+        printf("bld: text %u bytes fnv %08X; trace %u bytes fnv %08X\n",
+               (unsigned)ps->text_len,
+               (unsigned)bld_fnv((const u8 *)ps->text, ps->text_len),
+               (unsigned)ps->trace_len,
+               (unsigned)bld_fnv((const u8 *)ps->trace, ps->trace_len));
+    }
+    printf("bld: events");
+    for (i = 0; i < BLD_EV_KIND_COUNT; i++)
+        printf(" %u", loop_bld_event_count((BldEventKind)i));
+    printf(" (TEXT WINDOW CLEAR FRAME CURSOR WAIT DISPATCH HALT SOUND PRINT "
+           "WINDOW_FG DRAW_TEXT UI)\n");
+}
+
+static int bld_cli_drive(int max_phases)
+{
+    int guard = 0;
+    while (loop_bld_active() && guard++ < max_phases) {
+        LoopBldPauseKind pk = loop_bld_pause_kind();
+        if (pk == LOOP_BLD_PAUSE_MENU)
+            loop_bld_input_push(KEY_ENTER);
+        else if (pk == LOOP_BLD_PAUSE_YESNO)
+            loop_bld_input_push('Y');
+        phase_bld();
+    }
+    return !loop_bld_active();
+}
+
+static int bld_cli_session(const char *label, int enter_status)
+{
+    BldStatus st;
+    int term;
+    if (enter_status != LOOP_BLD_ENTER_OK) {
+        fprintf(stderr, "btech-c: %s: %s\n", label,
+                loop_bld_enter_str(enter_status));
+        return 1;
+    }
+    term = bld_cli_drive(4000);
+    st = loop_bld_status();
+    bld_cli_summary(label);
+    loop_unstage_bld();
+    /* 0 only for a normal script terminal (FF / end / loop guard). */
+    if (!term)
+        return 1;
+    return (st == BLD_HALT_FF || st == BLD_HALT_END || st == BLD_HALT_LOOP)
+               ? 0 : 1;
+}
+
+static int bld_cli_run_name(const char *name)
+{
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+    render_clear(0);
+    return bld_cli_session(name, loop_enter_bld_name(name));
+}
+
+static int bld_cli_run_map(const char *map_name, int slot, int do_enter)
+{
+    char rel[64];
+    char base[32];
+    WorldMap m;
+    size_t n = 0;
+    int i;
+    while (map_name[n] && n < sizeof base - 1) {
+        base[n] = map_name[n];
+        n++;
+    }
+    base[n] = '\0';
+    if (n > 4 && strcmp(base + n - 4, ".MTP") == 0)
+        base[n - 4] = '\0';
+    snprintf(rel, sizeof rel, "original/mtp/%s.MTP", base);
+    if (!world_map_load(rel, &m)) {
+        fprintf(stderr, "btech-c: cannot load %s\n", rel);
+        return 1;
+    }
+    printf("map: %s %ux%u tiles %u\n", base, m.width, m.height,
+           (unsigned)m.tile_count);
+    printf("map: positions:");
+    for (i = 0; i < WORLD_BUILDING_SLOTS; i++)
+        printf(" %d=(%u,%u)", i,
+               (unsigned)((m.building_x[i] & 0x7F) >> 1),
+               (unsigned)((m.building_y[i] & 0x7F) >> 1));
+    printf("\nmap: slot map:");
+    for (i = 0; i < WORLD_SLOT_MAP_BYTES; i++)
+        printf(" %02X", m.slot_map[i]);
+    printf("\n");
+    if (do_enter) {
+        int tslot = -1;
+        const char *name = world_bld_for_slot(&m, slot);
+        int rc;
+        if (!name) {
+            fprintf(stderr, "btech-c: slot %d does not resolve\n", slot);
+            world_map_free(&m);
+            return 1;
+        }
+        if (slot >= 0 && slot < WORLD_BUILDING_SLOTS &&
+            world_check_building_trigger(&m, (s16)m.building_x[slot],
+                                         (s16)m.building_y[slot], &tslot))
+            printf("map: trigger at slot %d -> %d (%s)\n", slot, tslot,
+                   name);
+        else
+            printf("map: trigger not confirmed for slot %d (%s)\n", slot,
+                   name);
+        memset(&g, 0, sizeof g);
+        g.w014A = 1;
+        g.w4FBA = 2;
+        g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+        render_clear(0);
+        rc = bld_cli_session(name, loop_enter_bld_slot(&m, slot));
+        world_map_free(&m);
+        return rc;
+    }
+    world_map_free(&m);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     u32 frames = 0;
     const char *dump = NULL;
     int scale = 3;
+    const char *bld_name = NULL;
+    const char *map_name = NULL;
+    int enter_slot = -1;
+    int has_enter = 0;
     int i;
 
     /* Pre-scan for --workdir so it applies no matter where it appears
@@ -9631,12 +10164,19 @@ int main(int argc, char **argv)
             break;
         }
     }
+    world_set_repo_root(g_workdir);
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = (u32)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--dump-fb") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--workdir")) { i++; continue; }
+        else if (!strcmp(argv[i], "--bld") && i + 1 < argc) bld_name = argv[++i];
+        else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_name = argv[++i];
+        else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
+            enter_slot = atoi(argv[++i]);
+            has_enter = 1;
+        }
         else if (!strcmp(argv[i], "--selftest")) return selftest();
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) return combat_shot_cli(argv[++i]);
         else if (!strcmp(argv[i], "--render-scene") && i + 2 < argc) {
@@ -9650,6 +10190,19 @@ int main(int argc, char **argv)
             return render_text_file(s, out);
         }
         else { usage(argv[0]); return 2; }
+    }
+
+    if (bld_name && map_name) {
+        usage(argv[0]);
+        return 2;
+    }
+    if (bld_name)
+        return bld_cli_run_name(bld_name);
+    if (map_name)
+        return bld_cli_run_map(map_name, enter_slot, has_enter);
+    if (has_enter) {
+        usage(argv[0]);
+        return 2;
     }
 
     memset(&g, 0, sizeof g);

@@ -8,6 +8,7 @@
 #include "battle.h"
 #include "bld.h"
 #include "font.h"
+#include "world.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -283,6 +284,29 @@ unsigned loop_bld_input_event_count(LoopBldInputEvent ev);
 int loop_bld_last_input_event(void);
 const TextMenuState *loop_bld_menu_state(void);
 const TextYesNoState *loop_bld_yesno_state(void);
+
+/* --- World -> BLD entry (F3b) ---
+ * Resolves a world-map building slot through the verified chain
+ * (0FDC:0008 slot map -> DS:0x4EC2 26-name table), loads/decrypts the
+ * shipped .BLD from original/bld/<NAME>.BLD (HARNESS file access; see
+ * world_read_file), unstages any prior session, stages the new one and
+ * enables interactive mode. The dispatcher/link/event hook are NOT
+ * installed: the caller drives phase_bld and supplies keys/events
+ * (loop_bld_input_push), exactly like the other staged-session tests.
+ * Returns a LoopBldEnterStatus (0 = OK). loop_enter_bld_name takes the
+ * base name directly ("TRAINING" or "TRAINING.BLD", case-insensitive). */
+typedef enum {
+    LOOP_BLD_ENTER_OK = 0,
+    LOOP_BLD_ENTER_BAD_MAP = 1,     /* NULL map / unparseable */
+    LOOP_BLD_ENTER_BAD_SLOT = 2,    /* slot maps outside 0..25 */
+    LOOP_BLD_ENTER_NO_FILE = 3,     /* original/bld/<NAME>.BLD absent */
+    LOOP_BLD_ENTER_BAD_IMAGE = 4,   /* bld_load_raw rejected the file */
+    LOOP_BLD_ENTER_STAGE_FAILED = 5, /* loop_stage_bld rejected the image */
+    LOOP_BLD_ENTER_BAD_NAME = 6     /* name not in the 26-entry table */
+} LoopBldEnterStatus;
+int loop_enter_bld_slot(const WorldMap *map, int slot);
+int loop_enter_bld_name(const char *name);
+const char *loop_bld_enter_str(int status);
 
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll

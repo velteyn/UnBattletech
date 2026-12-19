@@ -42,6 +42,7 @@ add_executable(btech-c
     src/font.c
     src/scene.c
     src/bld.c
+    src/world.c
 )
 
 if(MSVC)

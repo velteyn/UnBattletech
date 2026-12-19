@@ -7,6 +7,7 @@
 #include "platform.h"
 #include "battle.h"
 #include "combat.h"
+#include "world.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -621,6 +622,66 @@ void loop_unstage_bld(void)
     s_bld_status = BLD_ERR_NULL;
     bld_state_reset(&s_bld_state);
     bld_bridge_reset();
+}
+
+/* Shared loader for the F3b entry helpers: decrypt original/bld/<name> and
+ * stage it as a fresh interactive session. HARNESS file access via
+ * world_read_file; no dispatcher/link/hook is installed. */
+static int loop_enter_bld_image(const char *name)
+{
+    char rel[64];
+    static u8 raw[0x4000];
+    static u8 img[BLD_BASE + 0x2400];
+    size_t raw_len = 0, len;
+    int n;
+    if (!name)
+        return LOOP_BLD_ENTER_BAD_NAME;
+    n = snprintf(rel, sizeof rel, "original/bld/%s", name);
+    if (n <= 0 || (size_t)n >= sizeof rel)
+        return LOOP_BLD_ENTER_NO_FILE;
+    loop_unstage_bld();   /* clear any prior session first */
+    if (!world_read_file(rel, raw, sizeof raw, &raw_len))
+        return LOOP_BLD_ENTER_NO_FILE;
+    len = bld_load_raw(img, sizeof img, raw, raw_len);
+    if (len == 0)
+        return LOOP_BLD_ENTER_BAD_IMAGE;
+    if (!loop_stage_bld(img, len, 100000))
+        return LOOP_BLD_ENTER_STAGE_FAILED;
+    loop_bld_set_interactive(1);
+    return LOOP_BLD_ENTER_OK;
+}
+
+int loop_enter_bld_slot(const WorldMap *map, int slot)
+{
+    const char *name;
+    if (!map)
+        return LOOP_BLD_ENTER_BAD_MAP;
+    name = world_bld_for_slot(map, slot);
+    if (!name)
+        return LOOP_BLD_ENTER_BAD_SLOT;
+    return loop_enter_bld_image(name);
+}
+
+int loop_enter_bld_name(const char *name)
+{
+    int idx = world_bld_name_index(name);
+    if (idx < 0)
+        return LOOP_BLD_ENTER_BAD_NAME;
+    return loop_enter_bld_image(world_bld_name(idx));
+}
+
+const char *loop_bld_enter_str(int status)
+{
+    switch (status) {
+    case LOOP_BLD_ENTER_OK:           return "OK";
+    case LOOP_BLD_ENTER_BAD_MAP:      return "bad map";
+    case LOOP_BLD_ENTER_BAD_SLOT:     return "bad slot";
+    case LOOP_BLD_ENTER_NO_FILE:      return "BLD file not found";
+    case LOOP_BLD_ENTER_BAD_IMAGE:    return "bad BLD image";
+    case LOOP_BLD_ENTER_STAGE_FAILED: return "stage failed";
+    case LOOP_BLD_ENTER_BAD_NAME:     return "unknown BLD name";
+    default:                         return "?";
+    }
 }
 
 int loop_bld_active(void)
