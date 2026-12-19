@@ -27,7 +27,7 @@
 
 ### radare2 (r2) — **installed, `/usr/bin/r2`, v6.0.7**
 Used to **verify** RE claims at the **machine-code** level (independent of Reko/Ghidra). Target binary
-is `UNBTECH.exe` (MS-DOS MZ, 16-bit x86). Note the sibling `UNBTECH.exe.bndb` is a **Binary Ninja**
+is `UNBTECH.exe` — the **locally unpacked working copy** derived from the shipped packed `BTECH.EXE` for manual analysis (not an original artifact; MS-DOS MZ, 16-bit x86). Note the sibling `UNBTECH.exe.bndb` is a **Binary Ninja**
 database (SQLite), **not** an r2 project — r2 cannot load it; open the `.exe` itself.
 
 ```bash

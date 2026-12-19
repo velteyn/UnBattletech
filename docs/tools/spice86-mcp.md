@@ -70,7 +70,7 @@ curl -s -m 10 -X POST http://localhost:8086/mcp/ \
 
 ### Game Startup Sequence (Verified)
 
-Spice86 loads `BTECH.EXE` (compressed — decompression stub runs first in emulation, transparent to user). The game then enters this startup sequence (works with UNBTECH.exe):
+Spice86 loads `BTECH.EXE` (compressed — decompression stub runs first in emulation, transparent to user). The game then enters this startup sequence (works with the locally unpacked analysis copy `UNBTECH.exe`, which is **not an original shipped artifact** — see `docs/SOURCES.md`):
 
 1. **EGA/CGA prompt** — send `4` (ascii=0x34, scan=0x05) — selects MCGA/EGA mode
 2. **Drive letter prompt** — send `3` (ascii=0x33, scan=0x04) — selects drive C

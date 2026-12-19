@@ -16,7 +16,9 @@ claim must terminate in bytes, traces, or green gates).
 
 **Golden rule — fixture-first evidence:** run `python3 tools/verify_fixture.py`.
 [`fixtures/unbtech_exe.json`](../fixtures/unbtech_exe.json) pins the exact
-executable hash/size and byte-anchored function/data slices; file offset +
+executable hash/size and byte-anchored function/data slices for the **locally unpacked working
+copy `UNBTECH.exe`** derived from the shipped packed original `BTECH.EXE` (not an original
+artifact; deterministic via `exepack.exe -d`); file offset +
 bytes/hash is primary truth, runtime/Reko/`ghidra_guess_*` labels are derived
 aliases. Docs/wiki/megamemory are caches, not evidence: a claim there is not
 verified until re-anchored to the binary bytes or a witnessed trace/bench. If a

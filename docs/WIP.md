@@ -507,6 +507,23 @@ FIXTURE OK).
   ranked: 42F6 snapshot (1), 0BA4+0D76 (2), 1E46 marker (3), dummy_flag/E484 writer (4), SRM2
   pin (5), no-target/193B extension (6, keep guards docs only). Combat builder wave19-combat-0ba4
   implementing 1-3+SRM2; docs §3.9b + wiki synced.
+- **Provenance correction (2026-12-19, author note):** `UNBTECH.exe` is **not an original
+  shipped artifact** — it is a locally created unpacked working copy the author made with
+  `exepack.exe -d` from shipped EXE-PACKED `BTECH.EXE` for manual initial Ghidra/r2/Reko
+  inspection (the packed original gave strange tool results at the time). Original shipped
+  binary: `BTECH.EXE` (152,429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`);
+  derived working copy: `UNBTECH.exe` (260,528 B, SHA-256
+  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`; deterministic via
+  `exepack.exe -d BTECH.EXE out.exe`). The fixture manifest still pins the derived working
+  copy identity and byte offsets (all offsets/Reko labels refer to it); metadata now marks
+  provenance. Updated `fixtures/unbtech_exe.json`, `fixtures/README.md`, `docs/SOURCES.md`,
+  `docs/context.md`, `docs/techniques.md`, `docs/engine/fingerprint-mines-of-titan.md`,
+  `docs/tools/analysis-tools.md`, `docs/tools/spice86-mcp.md`, `docs/formats/memory-map.md`,
+  `docs/secrets-and-easter-eggs.md`, `README.md`, `AGENTS.md`, wiki + memory; fixture gate
+  re-run OK. No `$VERIFY.EXE` delta conclusion changes: its manifest lists the shipped
+  packed `BTECH.EXE` (still the only non-1980s/1988-dated listed asset, prime suspect for the
+  +119 aggregate difference); `game/BTECH.EXE` is the locally created unpacked copy, not an
+  original artifact.
 - **Secrets chapter + `$VERIFY.EXE` first run (2026-12-19):** new canonical
   [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) inventories in-game secrets/gags
   (Phoenix Hawk LAM, Star League cache + orphan `D30C[0x35]`, double agents, Tellhim/Frob/tetanus

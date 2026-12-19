@@ -24,7 +24,11 @@ spaces, calling `40B4` fog and `32C6`/`2D1A` terrain, inventing functions that d
 
 - **Frozen fixture:** [`fixtures/unbtech_exe.json`](fixtures/unbtech_exe.json) pins
   `UNBTECH.exe` (size `260528`, SHA-256
-  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`) plus byte-anchored
+  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`) — a **locally created
+  unpacked working copy** derived with `exepack.exe -d` from the shipped packed original
+  `BTECH.EXE` (152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`)
+  for manual analysis because the packed version gave strange tool results at the time; **not
+  an original shipped artifact** — plus byte-anchored
   function slices, DS data-table fixtures, and golden runtime fixtures (tracked combat corpus
   + optional local live captures). See [`fixtures/README.md`](fixtures/README.md).
 - **Gate:** run `python3 tools/verify_fixture.py` whenever touching fixtures/addresses or before
@@ -428,7 +432,7 @@ The stats/inventory screen is a **full-screen modal overlay**, like the protecti
 
 ## Radare2 (r2) Tooling
 
-r2 **6.0.7** installed at `/usr/bin/r2`. Project binary is `UNBTECH.exe` (MS-DOS MZ, 16-bit x86 real mode).
+r2 **6.0.7** installed at `/usr/bin/r2`. Project analysis binary is `UNBTECH.exe` (MS-DOS MZ, 16-bit x86 real mode) — the locally unpacked working copy derived from shipped `BTECH.EXE` (not an original artifact; see `docs/SOURCES.md`).
 
 ### Not an r2 project file
 

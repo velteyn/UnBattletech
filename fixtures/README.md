@@ -12,7 +12,7 @@
 ```bash
 python3 tools/verify_fixture.py
 # or if the gitignored EXE lives elsewhere:
-python3 tools/verify_fixture.py --exe /path/to/UNBTECH.exe
+python3 tools/verify_fixture.py --exe /path/to/UNBTECH.exe   # locally unpacked working copy (see below)
 ```
 
 The script verifies:
@@ -26,9 +26,15 @@ The script verifies:
   palette/screenshot) when present; missing optional artifacts print `SKIP`, not
   failure.
 
-Binary is **gitignored** under `original/`; the manifest pins its identity:
-`original/exe/UNBTECH.exe` size `260528`, SHA-256
-`e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`.
+Binary is **gitignored** under `original/`; the manifest pins the identity of the
+**locally unpacked working copy** `original/exe/UNBTECH.exe` (size `260528`, SHA-256
+`e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`). It is **not an
+original shipped artifact**: the project author created it with `exepack.exe -d` from the
+shipped EXEPACK-packed original `BTECH.EXE` (152429 B, SHA-256
+`15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) for manual analysis
+(Ghidra/r2/Reko) because the packed version gave strange tool results at the time. The
+unpack is deterministic and reproduces the working copy byte-for-byte. All fixture file
+offsets/Reko labels refer to this unpacked working copy unless noted.
 
 ## Files
 

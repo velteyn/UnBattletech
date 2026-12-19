@@ -7,7 +7,7 @@
 
 ## MZ EXE Physical Segment Layout
 
-The executable `UNBTECH.EXE` has **3 physical segments** in the MZ relocation table:
+The locally unpacked working copy `UNBTECH.EXE` (derived from the shipped packed original `BTECH.EXE`; not an original artifact — see `docs/SOURCES.md`) has **3 physical segments** in the MZ relocation table:
 
 | Segment | Relocs | Contents | Reko Sub-Segments |
 |---------|--------|----------|-------------------|

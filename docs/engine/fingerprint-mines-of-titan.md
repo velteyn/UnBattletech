@@ -8,7 +8,7 @@
 
 | Binary | Source | Size | SHA-256 |
 |--------|--------|------|---------|
-| `UNBTECH.exe` | BattleTech CHI (unpacked from `BTECH.EXE` via `exepack.exe`) | 260528 | `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306` |
+| `UNBTECH.exe` | BattleTech CHI — **locally created unpacked working copy** (derived from shipped `BTECH.EXE` via `exepack.exe -d`; not an original artifact) | 260528 | `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306` |
 | `TITAN.EXE` | Mines of Titan 1989 (authentic DOS, PLINK86 overlays) | 108192 | `603e7bab65dd29772d51e95715e156ffc8e662685d26764c867fb0a0939b37a5` |
 
 Sibling binaries are kept locally under `original/siblings/` (gitignored).
@@ -19,13 +19,16 @@ Archive.org DOS releases are often EXEPACK-packed, so each binary was checked:
 
 | Binary | Packed? | Evidence |
 |--------|---------|----------|
-| `BTECH.EXE` (BattleTech) | **Yes (EXEPACK)** | `exepack.exe -d BTECH.EXE out.exe` reproduces `UNBTECH.exe` byte-for-byte (sha256 `e2900776…`) |
+| `BTECH.EXE` (BattleTech, shipped original; 152429 B, sha256 `15a17126…`) | **Yes (EXEPACK)** | `exepack.exe -d BTECH.EXE out.exe` reproduces the locally created `UNBTECH.exe` byte-for-byte (sha256 `e2900776…`) |
 | `TITAN.EXE` (Mines of Titan) | **No** | `exepack.exe` refuses it ("relocations before decompression are not supported"); readable strings; data tables byte-identical to BattleTech's |
 
 **Unpack procedure**: `wine BATTLETECH_CHI/exepack.exe -d IN.EXE OUT.EXE` (the tool both packs and unpacks;
 it errors out on non-EXEPACK files). BattleTech was unpacked this way; Mines of Titan needs no unpacking.
 (Archive note: item `msdos_Mars_Saga_1988` is mislabeled — it contains Mines of Titan; the `0MHz` `.vhd`
-holds the same files under `\MARSSAGA\`.)
+holds the same files under `\MARSSAGA\`.) `UNBTECH.exe` in this repo is not a shipped file: it is the
+project author's locally unpacked working copy (made because the packed original gave strange
+tool results at the time).
+
 
 ## First shared run is engine DATA, not code
 

@@ -5,7 +5,7 @@
 
 ## Project Overview
 
-This is an extensive reverse engineering effort targeting **BattleTech: The Crescent Hawk's Inception**, a 1988 MS-DOS 16-bit real-mode game by Infocom. The original executable `BTECH.EXE` was unpacked to `UNBTECH.EXE`. The project aims to fully understand the game's internals — code, data formats, game logic — to produce comprehensive documentation enabling a full rewrite with modern technologies.
+This is an extensive reverse engineering effort targeting **BattleTech: The Crescent Hawk's Inception**, a 1988 MS-DOS 16-bit real-mode game by Infocom. The shipped original executable is `BTECH.EXE` (EXEPACK-packed). `UNBTECH.EXE` is a **locally created unpacked working copy** made by the project author with `exepack.exe -d` for manual analysis (Ghidra/r2/Reko) because the packed version gave strange tool results at the time — it is **not an original shipped artifact** (the unpack is deterministic: `exepack.exe -d BTECH.EXE out.exe` reproduces `UNBTECH.EXE` byte-for-byte). The project aims to fully understand the game's internals — code, data formats, game logic — to produce comprehensive documentation enabling a full rewrite with modern technologies.
 
 **Current status:** see [`../README.md`](../README.md) §2 for the authoritative (honest) status matrix
 and [`rebuild/roadmap.md`](rebuild/roadmap.md) for the plan. In short: the **RE record** is broad
@@ -19,8 +19,8 @@ items still open; the older **Godot prototype** (`BattleTechCHI/`) is frozen and
 
 | Property | Value |
 |----------|-------|
-| **Original binary** | `BTECH.EXE` (packed) |
-| **Unpacked binary** | `UNBTECH.EXE` |
+| **Original shipped binary** | `BTECH.EXE` (EXEPACK-packed; 152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) |
+| **Local unpacked working copy** | `UNBTECH.EXE` (created by the project author with `exepack.exe -d` for analysis; **not an original artifact**; 260528 B, SHA-256 `e2900776…ed5306`) |
 | **Platform** | MS-DOS 16-bit Real Mode (MZ executable) |
 | **Compiler** | Microsoft C 5.0 (identified by Reko decompiler) |
 | **Entry point** | `19EF:2D82` (linear 0x1CC72) |

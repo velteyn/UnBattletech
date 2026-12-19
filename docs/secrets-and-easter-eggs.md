@@ -46,14 +46,14 @@ recruitment sequence (`HOSPITAL.BLD`, etc.) is the cover story.
   with "a vivid description of the mop in unflattering terms" after the mayonnaise slip.
 - **Training insults** (`TRAINING.BLD`, payload offset ~3736): a bad loss earns "you're
   likely to be the **butt of the jokes** for a while."
-- **`boogie.`** — a stray one-word dialogue option sits in `UNBTECH.exe`'s text pool at
+- **`boogie.`** — a stray one-word dialogue option sits in the unpacked working copy `UNBTECH.exe`'s text pool at
   **file `0x3E67F`**, alongside street-NPC replies ("Go away, kid, you bother me.", "Kids
   these days…").
 - **Shop robbery / impound memory**: `WEAPON2.BLD` is a scripted robbery scene; `GARAGE.BLD`
   remembers if you stole a 'Mech earlier and refuses reentry ("rampage of slaughter and
   destruction").
 - An EXE dialogue string advertises "damaged. We have a special on heat sinks this month:
-  only 800 C-bills each!" (flavour text in `UNBTECH.exe`, not a shop mechanic).
+  only 800 C-bills each!" (flavour text in the unpacked working copy `UNBTECH.exe`, not a shop mechanic).
 
 ### 1.5 Shipped-but-unused assets
 `$VERIFY.EXE` names files the game itself never loads:
@@ -122,7 +122,8 @@ A scratch copy of the asset tree was mounted read-only in DOSBox-X with stdout r
 (+119 sum across 91 entries). Because there is no per-file reference checksum, the
 original tool **cannot localise** which file(s) differ. Prime suspect (🟡 inferred):
 `BTECH.EXE` is the only listed asset with a non-1980s/1988 timestamp (1998-02-20;
-152,429 B packed; `game/BTECH.EXE` is actually the unpacked `UNBTECH.exe`, 260,528 B),
+152,429 B packed — the shipped original; `game/BTECH.EXE` is actually the locally created
+unpacked analysis copy `UNBTECH.exe`, 260,528 B, not an original artifact),
 while every other asset carries its 1979–1988 date matching `$VERIFY.EXE`'s 1988-10-25
 build date. It may be a packaging/version difference (or a tiny revision skew). Do **not**
 patch an asset to make the sum pass; resolve with a pristine 1988 disk/archive image or

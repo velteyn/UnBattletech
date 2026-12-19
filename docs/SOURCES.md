@@ -15,7 +15,10 @@ The only ground truth is the executable bytes and witnessed runtime artifacts:
 
 - **Fixture manifest:** [`fixtures/unbtech_exe.json`](../fixtures/unbtech_exe.json) pins
   `UNBTECH.exe` (size `260528`, SHA-256
-  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`) and carries byte-anchored
+  `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`), which is a **locally
+  created unpacked working copy** derived from the shipped EXEPACK-packed original `BTECH.EXE`
+  (152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) with
+  `exepack.exe -d` — **not an original shipped artifact** — and carries byte-anchored
   prologue slices, DS data-table byte fixtures (base `0x3A1B0` for runtime `DS=0x3858`), and
   golden runtime fixture metadata. Run `python3 tools/verify_fixture.py` (see
   [`fixtures/README.md`](../fixtures/README.md)).
@@ -37,7 +40,7 @@ same turn as the docs/wiki/memory sync.
 
 | Class | On hand today | Authoritative for | **Not** authoritative for |
 |---|---|---|---|
-| **The executable** | `UNBTECH.exe` (unpacked via `exepack.exe`; frozen in `fixtures/unbtech_exe.json`), `reko/` | actual behaviour — **ground truth**; when a source disagrees with the binary, **the binary wins** | design intent |
+| **The executable** | shipped original `BTECH.EXE` (EXEPACK-packed) and its deterministically unpacked working copy `UNBTECH.exe` (unpacked locally by the project author for manual analysis because the packed original gave strange tool results; frozen in `fixtures/unbtech_exe.json`, not an original artifact), `reko/` | actual behaviour — **ground truth**; when a source disagrees with the binary, **the binary wins** | design intent |
 | **Runtime traces** | Spice86 emulator + 23 `bt_*` MCP tools; `tools/playtest/bt.py`; the `GAME1–6` save pack | exact runtime values / behaviour | intent, unseen code paths |
 | **Original documents** | *original manual, clue/hint book — **to acquire*** | **design intent**, rules, terminology | exact runtime behaviour / numbers |
 | **Published walkthroughs** | `docs/walkthrough/bt-walkthrough-1..3.md` | navigation, sequence of events, hints | exact numbers, code semantics |
@@ -81,7 +84,7 @@ A claim with no tag is treated as **❓ open**.
 
 ## 4. Sources on hand vs to acquire
 
-**On hand:** unpacked executable; full Reko decompilation; the 3 walkthroughs; the extracted story
+**On hand:** shipped packed `BTECH.EXE` + locally unpacked analysis copy `UNBTECH.exe` (derived, not original); full Reko decompilation; the 3 walkthroughs; the extracted story
 text (`docs/story/STORY_TEXT.txt`); the 6-slot save pack; Mines of Titan for engine fingerprinting.
 
 **To acquire (retro archaeology):**
