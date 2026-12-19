@@ -386,13 +386,30 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
         s_bld_window.cur_y = ev->arg1;
         break;
     case BLD_EV_TEXT:
-        /* FC: render the exact inline bytes via 1E56:03F5. Bounded copy
-         * plus NUL guarantees termination; no legacy yield slices here. */
+    case BLD_EV_PRINT:
+        /* FC inline text / F5 dispatch slice B 03F5 calls: render the exact
+         * bytes via 1E56:03F5. Bounded copy plus NUL guarantees
+         * termination; static PRINT bytes may carry 0x06/0x02 controls.
+         * PRINT with str == NULL is the documented OPEN pilot-table read
+         * (nothing is invented). */
         if (ev->str && ev->str_len <= (size_t)LOOP_BLD_CAP) {
             if (ev->str_len > 0)
                 memcpy(s_bld_textbuf, ev->str, ev->str_len);
             s_bld_textbuf[ev->str_len] = '\0';
             (void)text_03f5(&s_bld_window, (const u8 *)s_bld_textbuf);
+        }
+        break;
+    case BLD_EV_WINDOW_FG:
+        /* F5 case 0x0A writes the window attribute word [2A0F:37FE]. */
+        s_bld_window.fg = (u8)ev->arg0;
+        break;
+    case BLD_EV_DRAW_TEXT:
+        /* F5 case 0x04: direct 1F3D:00D5 draw at (arg0 col, arg1 row) with
+         * fg arg2 / bg arg3. */
+        if (ev->str && ev->str_len <= (size_t)LOOP_BLD_CAP) {
+            (void)font_draw_00d5((u16)ev->arg0, (u16)ev->arg1,
+                                (u8)ev->arg2, (u8)ev->arg3, ev->str,
+                                ev->str_len);
         }
         break;
     case BLD_EV_FRAME:
@@ -854,9 +871,11 @@ void phase_bld(void)
     if (!s_bld_active || s_bld_done)
         return;
     /* Staged mirror of the world-render gate [2A0F:014A]: case 0x25 clears
-     * it inside the dispatcher; copy changes back after the walk. */
+     * it inside the dispatcher; copy changes back after the walk. The
+     * adapter mirror (w4FBA) feeds dispatch case 0x0A's colour select. */
     w014a = g.w014A;
     s_bld_state.w014a = w014a;
+    s_bld_state.adapter = g.w4FBA;
     if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
         if (!bld_bridge_process_pause())
             return;   /* still waiting for keys; callback/ip untouched */

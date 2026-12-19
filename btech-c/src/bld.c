@@ -253,8 +253,9 @@ static u16 ev_s8(u8 v)
     return (u16)(s16)(s8)v;
 }
 
-static void emit_event(BldState *st, BldEventKind kind, u8 op, unsigned ip,
-                       u16 arg0, u16 arg1, const u8 *str, size_t str_len)
+static void emit_event_full(BldState *st, BldEventKind kind, u8 op,
+                            unsigned ip, u16 arg0, u16 arg1, u16 arg2,
+                            u16 arg3, const u8 *str, size_t str_len)
 {
     BldEvent ev;
     if (!st || !st->event_sink)
@@ -264,9 +265,17 @@ static void emit_event(BldState *st, BldEventKind kind, u8 op, unsigned ip,
     ev.ip = ip;
     ev.arg0 = arg0;
     ev.arg1 = arg1;
+    ev.arg2 = arg2;
+    ev.arg3 = arg3;
     ev.str = str;
     ev.str_len = str_len;
     st->event_sink(st->event_ctx, &ev);
+}
+
+static void emit_event(BldState *st, BldEventKind kind, u8 op, unsigned ip,
+                       u16 arg0, u16 arg1, const u8 *str, size_t str_len)
+{
+    emit_event_full(st, kind, op, ip, arg0, arg1, 0u, 0u, str, str_len);
 }
 
 void bld_decrypt(u8 *buf, size_t len)
@@ -455,6 +464,8 @@ void bld_state_reset(BldState *st)
 {
     memset(st, 0, sizeof *st);
     st->mode = (u8)BLD_MODE_THIRD;
+    st->adapter = 2u;         /* EGA/VGA boot default (w4FBA) */
+    st->unit_id_counter = 1u;  /* bD456 new-game init (0800:9354) */
     st->rng[0] = COMBAT_RNG_DEFAULT_S0;
     st->rng[1] = COMBAT_RNG_DEFAULT_S1;
     st->rng[2] = COMBAT_RNG_DEFAULT_S2;
@@ -471,6 +482,58 @@ void bld_rng_seed_new_game(u8 state[3])
     state[0] = 0x25u;
     state[1] = 0x13u;
     state[2] = 0x90u;
+}
+
+/* 207F:3C15 digit core: repeated division of the magnitude, digits 0-9 then
+ * A-Z (`add al,30h; cmp al,39h; jbe; add al,27h`), '-' emitted first for a
+ * negative decimal, no zero padding, NUL-terminated. */
+static size_t bld_format_mag(char *out, size_t cap, u32 mag, unsigned base,
+                             int neg)
+{
+    char tmp[34];
+    size_t n = 0, i = 0;
+    if (!out || cap == 0u)
+        return 0;
+    out[0] = '\0';
+    if (base < 2u || base > 36u)
+        return 0;
+    do {
+        unsigned d = (unsigned)(mag % base);
+        mag /= base;
+        tmp[n++] = (char)(d < 10u ? (unsigned)('0' + d)
+                                 : (unsigned)('A' + d - 10u));
+    } while (mag != 0u);
+    if (neg)
+        tmp[n++] = '-';
+    if (n + 1u > cap)
+        return 0;
+    while (n > 0u)
+        out[i++] = tmp[--n];
+    out[i] = '\0';
+    return i;
+}
+
+size_t bld_format_num16(char *out, size_t cap, u16 value, unsigned base)
+{
+    if (base == 10u) {
+        /* 3BB6: cwd sign-extends the word; the 32-bit core negates DX:BX. */
+        s16 v = (s16)value;
+        u16 mag = (v < 0) ? (u16)(0u - (u16)v) : (u16)v;
+        return bld_format_mag(out, cap, (u32)mag, base, v < 0);
+    }
+    /* 3BB6: xor dx,dx before the base check -> unsigned 16-bit digits. */
+    return bld_format_mag(out, cap, (u32)value, base, 0);
+}
+
+size_t bld_format_num32(char *out, size_t cap, u32 value, unsigned base)
+{
+    if (base == 10u) {
+        /* 3BD2: the high word decides the sign (`or dx,dx; jns`). */
+        s32 v = (s32)value;
+        u32 mag = (v < 0) ? (0u - value) : value;
+        return bld_format_mag(out, cap, mag, base, v < 0);
+    }
+    return bld_format_mag(out, cap, value, base, 0);
 }
 
 u32 bld_fnv(const u8 *d, size_t n)
@@ -556,6 +619,44 @@ static u8 bld_unit_byte(const BldState *st, u8 slot, unsigned off)
     return st->units[(size_t)slot * BLD_UNIT_STRIDE + off];
 }
 
+/* --- F5 dispatch slice B text tables (verified EXE data) ---
+ * DS-relative data: file = DS + 0x3A1B0. Bytes verified 2026-12-19 against
+ * UNBTECH.exe (see bld.h BldPrintSource for the offsets). */
+static const u8 s_greet_locust[] =
+    "Locust, the results are hardly surprising. ";        /* DS:0x48B3 */
+static const u8 s_greet_wasp[] = "Wasp";                   /* DS:0x48DF */
+static const u8 s_greet_chameleon[] = "Chameleon";         /* DS:0x48E4 */
+static const u8 s_greet_impressive[] =
+    ", the results are all the more impressive. ";         /* DS:0x48EE */
+static const u8 s_credits_suffix[] = { 0x06u, 0x0Fu, '.' }; /* DS:0x4C18 */
+/* Pilot table DS:0x1CA entries 0..10 (text); 11..51 are non-text OPEN. */
+static const char *const s_pilot_names[BLD_PILOT_TEXT_COUNT] = {
+    "Jason", "Rex", "Edward", "Russ", "Rick", "Zeke", "Possum", "Marco",
+    "Rusty", "Hunter", "Hawk"
+};
+
+static void bld_disp_print(BldState *st, BldPrintSource src, u16 index,
+                           const u8 *str, size_t len)
+{
+    emit_event(st, BLD_EV_PRINT, 0xF5u, st->ip, (u16)src, index, str, len);
+}
+
+/* 1CD3:13CE shared tail: PRINT the pilot-table far pointer for a signed id.
+ * The original indexes DS:0x1CA unchecked (cbw; shl bx,1 twice): negative
+ * ids read before the table, 11..51 point at non-text command data and >51
+ * past the 52 entries. Those are OPEN here (NULL PRINT payload); only the
+ * verified text ids 0..10 resolve to a string. */
+static void bld_disp_pilot(BldState *st, int id)
+{
+    const u8 *name = NULL;
+    size_t len = 0;
+    if (id >= 0 && id < (int)BLD_PILOT_TEXT_COUNT) {
+        name = (const u8 *)s_pilot_names[id];
+        len = strlen(s_pilot_names[id]);
+    }
+    bld_disp_print(st, BLD_PRINT_PILOT_NAME, (u16)(s16)id, name, len);
+}
+
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
 {
     unsigned i;
@@ -563,6 +664,62 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     if (!st)
         return 0;
     switch (case_id) {
+    case 0x02u: /* 1CD3:0187: greeting by story slot 0 byte 0. Reads only. */
+        if (st->room.story[0][0] == 'L') {
+            bld_disp_print(st, BLD_PRINT_LOCUST, 0u, s_greet_locust,
+                           sizeof s_greet_locust - 1u);
+        } else {
+            if (st->room.story[0][0] == 'W')
+                bld_disp_print(st, BLD_PRINT_WASP, 0u, s_greet_wasp,
+                               sizeof s_greet_wasp - 1u);
+            else
+                bld_disp_print(st, BLD_PRINT_CHAMELEON, 0u, s_greet_chameleon,
+                               sizeof s_greet_chameleon - 1u);
+            bld_disp_print(st, BLD_PRINT_IMPRESSIVE, 0u, s_greet_impressive,
+                           sizeof s_greet_impressive - 1u);
+        }
+        break;
+    case 0x04u: /* 1CD3:0231: three direct-drawn decimal lines. Reads only.
+                 * C618 = C614+4, so the flat bytes are units[4..6] (the
+                 * original indexes es:[bx+0C618h] with bx = i, no stride). */
+        for (i = 0; i < 3u; i++) {
+            u16 prod = (u16)((int)(s8)st->units[4u + i] * 0x7D);
+            s16 val = (s16)(u16)(prod + 0x4Bu);
+            size_t n = bld_format_num16(st->fmt, sizeof st->fmt,
+                                        (u16)val, 10u);
+            /* 1F3D:00D5(str 3092:0x12, col 0x27-strlen, row i+5,
+             * fg 0x0A, bg 0). */
+            emit_event_full(st, BLD_EV_DRAW_TEXT, 0xF5u, st->ip,
+                            (u16)(0x27u - (u16)n), (u16)(i + 5u),
+                            0x0Au, 0x00u, (const u8 *)st->fmt, n);
+        }
+        break;
+    case 0x0Au: { /* 1CD3:096F: credits decimal, window fg, suffix. */
+        size_t n = bld_format_num32(st->fmt, sizeof st->fmt, st->credits,
+                                    10u);
+        u16 fg = (st->adapter == 0u) ? 1u : 2u; /* [56B0]:37FE; CGA -> 1 */
+        emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, fg, 0u, NULL, 0u);
+        bld_disp_print(st, BLD_PRINT_CREDITS_DIGITS, 0u,
+                       (const u8 *)st->fmt, n);
+        bld_disp_print(st, BLD_PRINT_CREDITS_SUFFIX, 0u, s_credits_suffix,
+                       sizeof s_credits_suffix);
+        break;
+    }
+    case 0x24u: { /* 1CD3:13B2: pilot name by unit slot bD331 = state[0x25].
+                   * imul byte is signed: slot = (s16)((s8)byte * 0x11). */
+        s16 slot = (s16)((s8)st->state[0x25] * 0x11);
+        if (slot < 0 || (unsigned)slot >= sizeof st->units) {
+            /* Original reads adjacent memory unchecked: OPEN. 0xFFFF
+             * marks "no pilot id read". */
+            bld_disp_print(st, BLD_PRINT_PILOT_NAME, 0xFFFFu, NULL, 0u);
+        } else {
+            bld_disp_pilot(st, (int)(s8)st->units[(unsigned)slot]);
+        }
+        break;
+    }
+    case 0x26u: /* 1CD3:13C6: pilot name by bD456 counter (cbw, signed). */
+        bld_disp_pilot(st, (int)(s8)st->unit_id_counter);
+        break;
     case 0x0Eu: { /* 1CD3:0AF2 (table 1CD3:177C): count occupied unit
                    * slots 1..7 into bD31A (slot 0 not counted). */
         u8 n = 0;

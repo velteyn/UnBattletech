@@ -41,7 +41,9 @@ void phase_render(void);
  * yield per frame). The interpreter's synchronous BldEventSink drives a
  * bridge state: FE selects the static EXE descriptor table window (with
  * 1E56:0281 save-back), FD clears it, F0 sets its live cursor, FC renders the
- * exact inline string via text_03f5, FA records the frame id and draws the
+ * exact inline string via text_03f5, F5 dispatch slice B PRINT strings render
+ * through the same 03F5 path while WINDOW_FG sets the window fg and DRAW_TEXT
+ * runs the direct 1F3D:00D5 draw, FA records the frame id and draws the
  * 1E56:0004 9-patch frame via text_frame_draw (static shape table + embedded
  * BTBORDER cell page; ids > 4 ignored), and F2/FB/E4 are counted as audit
  * no-ops (wait key/delay, sound driver not yet ported). F5 dispatches

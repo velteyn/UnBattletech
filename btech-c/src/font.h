@@ -168,6 +168,19 @@ typedef struct {
  * Original: fn1F3D_00D5 prologue slot order. */
 FontArgs00D5 font_00d5_parse(const u16 w[6]);
 
+/* Direct 1F3D:00D5 text draw into g_fb at absolute character cell
+ * (col,row) with foreground/background EGA colour indices. Bytes are drawn
+ * as (byte & 0x7F); 0x0D resets the column to the start col and advances the
+ * row; 0x00 ends the string. Like the original, x wraps back to the start
+ * col and advances the row when it reaches the 40-column margin
+ * ([4FB8] = screen width here), and rows/columns outside 40x25 are clipped
+ * (inferred safety; the original has no clip). Adapter-2 chunky model via
+ * tw_blit_cell/font_blit8_chunky (see font.h top note). Returns the number
+ * of source bytes consumed before the terminator (HARNESS convenience; the
+ * original returns nothing). Original: fn1F3D_00D5 (1F3D:00D5). */
+size_t font_draw_00d5(u16 col, u16 row, u8 fg, u8 bg,
+                      const u8 *str, size_t len);
+
 /* GC program constants for the 2251 plane blitter.
  * Original: fn207F_2251 prologue (`mov dx,3CEh; mov ax,205h; out dx,ax`
  * = write mode 2; per-row `out` of the bit-mask register). */

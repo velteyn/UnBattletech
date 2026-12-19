@@ -419,6 +419,38 @@ static void tw_draw_line(const TextWindow *w, const u8 *s,
     }
 }
 
+size_t font_draw_00d5(u16 col, u16 row, u8 fg, u8 bg,
+                      const u8 *str, size_t len)
+{
+    size_t pos = 0;
+    u16 x = col;
+    const u16 margin = (u16)(SCREEN_W / 8u);
+    if (!str)
+        return 0;
+    while (pos < len) {
+        u8 c = str[pos];
+        if (c == 0x00u)
+            break;              /* 1F3D:01F7: NUL ends the string */
+        if (c == 0x0Du) {       /* 1F3D:011C: newline -> start col, row++ */
+            pos++;
+            x = col;
+            row++;
+            continue;
+        }
+        /* 1F3D:015B: cmp [bp+0Ah],[4FB8h]-1; jle draw else reset col and
+         * advance the row (and [4FBE]++, a wrap counter not modelled). */
+        if (x >= margin) {
+            x = col;
+            row++;
+        }
+        /* 1F3D:013F: fetch, and 7Fh, shl 3 -> glyph offset. */
+        tw_blit_cell(x, row, (u8)(c & 0x7Fu), fg, bg);
+        x++;
+        pos++;
+    }
+    return pos;
+}
+
 /* Scroll window content up one 8-px text row, then clear the bottom 8-px
  * row with bg. Original 1E56:07CB calls 207F:245C (adapter-dependent
  * A000/A000-0xA00/B800 copy) then 1F3D:01FB on the bottom row. In g_fb the

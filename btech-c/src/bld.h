@@ -8,8 +8,11 @@
  * legacy C text accumulator/trace/yield stream is preserved HARNESS state
  * for the 26 pinned replays. The F5 dispatcher has a callback hook plus the
  * pure-state slice A of 1CD3:0004 (bld_dispatch_state: cases 0x0E/0x10/0x11/
- * 0x16/0x19/0x1A/0x1C/0x1D/0x1F/0x25/0x2F); text/shop/room case bodies are
- * later slices. The opt-in BldLink supplies the verified runtime services
+ * 0x16/0x19/0x1A/0x1C/0x1D/0x1F/0x25/0x2F) and the text/display slice B
+ * (0x02 greeting, 0x04 decimal status lines, 0x0A credits + window fg,
+ * 0x24/0x26 pilot name) emitted as BLD_EV_PRINT/WINDOW_FG/DRAW_TEXT with the
+ * verified 207F:3BB6/3BD2 formatters; shop/room case bodies are later
+ * slices. The opt-in BldLink supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
  * marked HARNESS.
@@ -180,6 +183,17 @@ typedef struct BldLink {
  *   DISPATCH F5: arg0 = case byte for synchronous 1CD3:0004(case).
  *   HALT     FF: interpreter exit flag (outer 0FDC:0008 calls dispatch 0x0E).
  *   SOUND    E4: arg0 = sound id for 0800:19BF (NOT a text character).
+ *   PRINT    F5 dispatch slice B (cases 0x02/0x0A/0x24/0x26): one
+ *               1E56:03F5 call. arg0 = BldPrintSource, arg1 = source index
+ *               (pilot-table id for PILOT_NAME, 0 otherwise), str/str_len =
+ *               the exact bytes rendered. str is NULL/len 0 when the
+ *               original reads unmodelled memory (pilot id outside 0..10 or
+ *               unit slot outside the staged records: OPEN).
+ *   WINDOW_FG F5 case 0x0A: arg0 = new foreground colour for the window
+ *               attribute word [2A0F:37FE] (2, or 1 when w4FBA == 0).
+ *   DRAW_TEXT F5 case 0x04: arg0 = column, arg1 = row, arg2 = fg, arg3 = bg
+ *               for the direct 1F3D:00D5 draw; str/str_len = the decimal
+ *               text (207F:3BB6 of the signed byte formula).
  * ip is the opcode's bytecode offset from BLD_BASE. Callbacks run synchronously
  * on the interpreter's stack; TEXT str is only borrowed for the callback. */
 typedef enum {
@@ -192,8 +206,40 @@ typedef enum {
     BLD_EV_DISPATCH,
     BLD_EV_HALT,
     BLD_EV_SOUND,
+    BLD_EV_PRINT,
+    BLD_EV_WINDOW_FG,
+    BLD_EV_DRAW_TEXT,
     BLD_EV_KIND_COUNT
 } BldEventKind;
+
+/* Source of a BLD_EV_PRINT string (F5 dispatch slice B). The static strings
+ * are verified EXE data; DS-relative file offset = DS + 0x3A1B0:
+ *   LOCUST      DS:0x48B3 file 0x3EA63
+ *               "Locust, the results are hardly surprising. " (43 B)
+ *   WASP        DS:0x48DF file 0x3EA8F "Wasp" (4 B)
+ *   CHAMELEON   DS:0x48E4 file 0x3EA94 "Chameleon" (9 B)
+ *   IMPRESSIVE  DS:0x48EE file 0x3EA9E
+ *               ", the results are all the more impressive. " (43 B)
+ *   CREDITS_DIGITS  dynamic: 207F:3BD2 decimal of BldState.credits
+ *   CREDITS_SUFFIX  DS:0x4C18 file 0x3EDC8 bytes 06 0F 2E
+ *               (03F5 control: fg = 0x0F, then '.')
+ *   PILOT_NAME  pilot table DS:0x1CA file 0x3A37A, 4-byte far pointer per
+ *               id (offset word, segment word), 52 entries. Ids 0..10 are
+ *               text: Jason, Rex, Edward, Russ, Rick, Zeke, Possum, Marco,
+ *               Rusty, Hunter, Hawk; 11..51 point at non-text command data
+ *               (OPEN, no string is invented). */
+typedef enum {
+    BLD_PRINT_LOCUST = 0,
+    BLD_PRINT_WASP,
+    BLD_PRINT_CHAMELEON,
+    BLD_PRINT_IMPRESSIVE,
+    BLD_PRINT_CREDITS_DIGITS,
+    BLD_PRINT_CREDITS_SUFFIX,
+    BLD_PRINT_PILOT_NAME
+} BldPrintSource;
+
+/* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
+#define BLD_PILOT_TEXT_COUNT 11u
 
 typedef struct {
     BldEventKind kind;
@@ -203,6 +249,8 @@ typedef struct {
     u16 arg1;
     const u8 *str;
     size_t str_len;
+    u16 arg2;
+    u16 arg3;
 } BldEvent;
 
 typedef void (*BldEventSink)(void *ctx, const BldEvent *event);
@@ -230,6 +278,20 @@ struct BldState {
                              * [2A0F:014A] (original reaches it via [56BA]);
                              * dispatcher case 0x25 clears it and the loop
                              * bridge copies changes back to GameState.w014A */
+    u16 adapter;            /* w4FBA mirror (0=CGA, 1=Tandy, 2=EGA/VGA,
+                             * 3=MCGA). Default 2 (EGA boot); the loop
+                             * bridge copies GameState.w4FBA before each
+                             * phase. Dispatcher case 0x0A reads it. */
+    u8 unit_id_counter;     /* bD456, the pilot id printed by dispatcher
+                             * case 0x26. Outside the 256-byte D30C window
+                             * (D456-D30C = 0x14A). Default 1 (the
+                             * 0800:9354 new-game init); the 11B8
+                             * increment/wrap-to-2 is game logic outside
+                             * the dispatcher, so the BLD library never
+                             * writes it. */
+    char fmt[16];           /* scratch for the verified 207F:3BB6/3BD2
+                             * formatter; event strings point here and are
+                             * borrowed for the synchronous callback only. */
     BldMenuCb menu_cb;      /* F9 index source (NULL = index 0) */
     BldYesNoCb yesno_cb;    /* F6 answer source (NULL = Yes) */
     BldDispatchCb dispatch_cb; /* F5 1CD3:0004(case) source (NULL = legacy
@@ -426,7 +488,7 @@ BldStatus bld_run_yield(const u8 *img, size_t len, BldState *st,
                         int step_cap);
 BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
 
-/* Slice A of the F5 dispatcher body (1CD3:0004), usable directly as a
+/* Slices A+B of the F5 dispatcher body (1CD3:0004), usable directly as a
  * BldDispatchCb (ctx ignored) or called by a wrapping callback. Implements
  * the pure-state cases verified from reko/segments/UNBTECH_1CD3.asm:
  *   0x0E 1CD3:0AF2  bD31A = count of occupied unit slots 1..7
@@ -442,11 +504,36 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *   0x1F 1CD3:0EDA  bD32B = C621[bD31A*0x11]     (unit +0x0D)
  *   0x25 1CD3:139A  w014A = 0; C614[0] = 0xFF
  *   0x2F 1CD3:174E  if (s8)C623[0] > 5: C623[0] -= 4  (unit slot 0 +0x0F)
+ * and the text/display slice B (emits BLD_EV_PRINT/WINDOW_FG/DRAW_TEXT
+ * through st->event_sink; no RNG draw, no game-state write):
+ *   0x02 1CD3:0187  story[0][0]=='L' -> PRINT Locust; =='W' -> PRINT Wasp
+ *                   then PRINT impressive tail; else (incl. 0xFF) PRINT
+ *                   Chameleon then the tail.
+ *   0x04 1CD3:0231  for i<3: v = (s16)((s8)units[4+i] * 0x7D + 0x4B);
+ *                   DRAW_TEXT col=0x27-strlen, row=i+5, fg=0x0A, bg=0.
+ *                   (C618 = C614+4 is contiguous: flat bytes 4,5,6.)
+ *   0x0A 1CD3:096F  WINDOW_FG = (adapter==0 ? 1 : 2); PRINT decimal
+ *                   credits (207F:3BD2); PRINT DS:0x4C18 (06 0F '.').
+ *   0x24 1CD3:13B2  slot=(s16)((s8)state[0x25]*0x11); PRINT pilot name
+ *                   of units[slot] byte 0, else OPEN NULL event.
+ *   0x26 1CD3:13C6  PRINT pilot name of unit_id_counter, else OPEN NULL.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
- * case is a documented no-op here (text/shop/room bodies are later slices).
+ * case is a documented no-op here (shop/room bodies are later slices).
  * Unit field reads with bD31A >= 8 are guarded to 0 (the original reads
  * adjacent memory unchecked: OPEN). Returns 0 (immediate) always. */
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
+
+/* Verified 207F:3BB6 (16-bit) / 207F:3BD2 (32-bit) integer formatter.
+ * Writes a NUL-terminated string to out (cap > 0) and returns its length.
+ * base 10 is SIGNED (16-bit sign-extends via cwd; 32-bit tests the high
+ * word) with a '-' prefix and no zero padding; other bases 2..36 convert
+ * UNSIGNED with digits 0-9 then A-Z (original `cmp al,39h; jbe; add
+ * al,27h`). value carries the original bit pattern. INT16_MIN/INT32_MIN are
+ * handled without UB (magnitude in unsigned arithmetic). Returns 0 with
+ * out[0]='\0' for NULL/out-of-range base or a cap too small for the text +
+ * NUL (the original would overflow the caller buffer). */
+size_t bld_format_num16(char *out, size_t cap, u16 value, unsigned base);
+size_t bld_format_num32(char *out, size_t cap, u32 value, unsigned base);
 
 /* HARNESS: FNV-1a/32 fingerprint (same construction as r2_fnv/s_fnv). */
 u32 bld_fnv(const u8 *d, size_t n);

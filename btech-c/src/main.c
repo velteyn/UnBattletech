@@ -64,6 +64,7 @@ static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
+static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -248,6 +249,8 @@ static int selftest(void)
     printf("selftest: OK (ring4a: BLD interpreter core green)\n");
     if (selftest_bld_dispatch() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 dispatch slice A + post-FF 0x0E bridge green)\n");
+    if (selftest_bld_dispatch_b() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 dispatch slice B 02/04/0A/24/26 + print/draw events green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -3775,6 +3778,387 @@ static int selftest_text_window(void)
               loop_bld_last_frame_id() == -1 &&
               loop_bld_event_count(BLD_EV_TEXT) == 0u,
               "text: barracks bridge unstage reset")) return 1;
+    return 0;
+}
+
+/* --- Phase B BLD F5 dispatch slice B (1CD3:0187/0231/096F/13B2/13C6) and
+ * the verified print/display event payloads + 207F:3BB6/3BD2 formatters.
+ * Synthetic BldState/event sink; no original game data required. --- */
+typedef struct {
+    u8 state[BLD_STATE_N];
+    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u32 credits;
+    u8 rng[3];
+    u8 training_complete;
+    u8 milestone;
+    BldRoomState room;
+    u16 w014a;
+    u16 adapter;
+    u8 unit_id_counter;
+} BldSnap;
+
+static void bld_snap(const BldState *st, BldSnap *s)
+{
+    memcpy(s->state, st->state, sizeof s->state);
+    memcpy(s->units, st->units, sizeof s->units);
+    s->credits = st->credits;
+    memcpy(s->rng, st->rng, sizeof s->rng);
+    s->training_complete = st->training_complete;
+    s->milestone = st->milestone;
+    s->room = st->room;
+    s->w014a = st->w014a;
+    s->adapter = st->adapter;
+    s->unit_id_counter = st->unit_id_counter;
+}
+
+static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
+{
+    return memcmp(a->state, b->state, sizeof a->state) == 0 &&
+           memcmp(a->units, b->units, sizeof a->units) == 0 &&
+           a->credits == b->credits &&
+           memcmp(a->rng, b->rng, sizeof a->rng) == 0 &&
+           a->training_complete == b->training_complete &&
+           a->milestone == b->milestone &&
+           memcmp(&a->room, &b->room, sizeof a->room) == 0 &&
+           a->w014a == b->w014a && a->adapter == b->adapter &&
+           a->unit_id_counter == b->unit_id_counter;
+}
+
+static void bld_dispb_begin(BldState *st, TwEvLog *log)
+{
+    bld_state_reset(st);
+    tw_ev_reset(log);
+    st->event_sink = tw_ev_sink;
+    st->event_ctx = log;
+}
+
+static int selftest_bld_dispatch_b(void)
+{
+    BldState st;
+    BldSnap before, after;
+    static TwEvLog log;
+    char buf[16];
+    unsigned i;
+
+    /* Defaults: EGA adapter and the 0800:9354 pilot counter seed. */
+    bld_state_reset(&st);
+    if (check(st.adapter == 2u && st.unit_id_counter == 1u,
+              "bld dispB: defaults")) return 1;
+
+    /* --- 207F:3BB6 (16-bit) / 207F:3BD2 (32-bit) formatter vectors:
+     * base 10 signed via cwd / high word, other bases unsigned A+ digits,
+     * no zero padding, NUL-terminated. --- */
+    {
+        static const struct { u16 value; unsigned base; const char *text; } V[] = {
+            { 0x0000u, 10u, "0" },
+            { 75u, 10u, "75" },
+            { (u16)-50, 10u, "-50" },
+            { 0x7FFFu, 10u, "32767" },
+            { 0x8000u, 10u, "-32768" },
+            { 0xFFFFu, 10u, "-1" },
+            { 0x1234u, 16u, "1234" },
+            { 0x00FFu, 16u, "FF" },
+            { 0x0005u, 2u, "101" },
+            { 0x0021u, 36u, "X" }
+        };
+        for (i = 0; i < sizeof V / sizeof V[0]; i++) {
+            size_t n = bld_format_num16(buf, sizeof buf, V[i].value, V[i].base);
+            if (check(n == strlen(V[i].text) && strcmp(buf, V[i].text) == 0,
+                      "bld dispB: fmt16 vector")) return 1;
+        }
+        if (check(bld_format_num16(buf, 2u, 1234u, 10u) == 0 &&
+                  buf[0] == '\0', "bld dispB: fmt16 cap")) return 1;
+        if (check(bld_format_num16(buf, sizeof buf, 10u, 1u) == 0 &&
+                  buf[0] == '\0', "bld dispB: fmt16 base")) return 1;
+    }
+    {
+        static const struct { u32 value; unsigned base; const char *text; } V[] = {
+            { 0u, 10u, "0" },
+            { 0xFFFFFFFFu, 10u, "-1" },
+            { 0x80000000u, 10u, "-2147483648" },
+            { 0x7FFFFFFFu, 10u, "2147483647" },
+            { 0xDEADBEEFu, 16u, "DEADBEEF" },
+            { 0x0000000Au, 2u, "1010" }
+        };
+        for (i = 0; i < sizeof V / sizeof V[0]; i++) {
+            size_t n = bld_format_num32(buf, sizeof buf, V[i].value, V[i].base);
+            if (check(n == strlen(V[i].text) && strcmp(buf, V[i].text) == 0,
+                      "bld dispB: fmt32 vector")) return 1;
+        }
+    }
+
+    /* --- Case 0x02 (1CD3:0187): greeting by story slot 0 byte 0; no
+     * writes, no RNG draw. --- */
+    bld_dispb_begin(&st, &log);
+    st.room.story[0][0] = 'L';
+    bld_snap(&st, &before);
+    (void)bld_dispatch_state(NULL, 0x02u, &st);
+    bld_snap(&st, &after);
+    if (check(log.count == 1u && log.ev[0].kind == BLD_EV_PRINT &&
+              log.ev[0].arg0 == BLD_PRINT_LOCUST &&
+              log.ev[0].arg1 == 0u && log.ev[0].str_len == 43u &&
+              memcmp(log.text[0],
+                     "Locust, the results are hardly surprising. ", 43) == 0,
+              "bld dispB: 02 L")) return 1;
+    if (check(bld_snap_eq(&before, &after), "bld dispB: 02 no writes"))
+        return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.room.story[0][0] = 'W';
+    (void)bld_dispatch_state(NULL, 0x02u, &st);
+    if (check(log.count == 2u && log.ev[0].arg0 == BLD_PRINT_WASP &&
+              log.ev[0].str_len == 4u &&
+              memcmp(log.text[0], "Wasp", 4) == 0 &&
+              log.ev[1].arg0 == BLD_PRINT_IMPRESSIVE &&
+              log.ev[1].str_len == 43u &&
+              memcmp(log.text[1],
+                     ", the results are all the more impressive. ", 43) == 0,
+              "bld dispB: 02 W")) return 1;
+
+    bld_dispb_begin(&st, &log);   /* story[0][0] = 0xFF default */
+    (void)bld_dispatch_state(NULL, 0x02u, &st);
+    if (check(log.count == 2u && log.ev[0].arg0 == BLD_PRINT_CHAMELEON &&
+              log.ev[0].str_len == 9u &&
+              memcmp(log.text[0], "Chameleon", 9) == 0 &&
+              log.ev[1].arg0 == BLD_PRINT_IMPRESSIVE,
+              "bld dispB: 02 other")) return 1;
+
+    /* --- Case 0x04 (1CD3:0231): v = (s16)((s8)units[4+i]*0x7D + 0x4B);
+     * DRAW_TEXT col = 0x27-strlen, row = i+5, fg 0x0A, bg 0. --- */
+    bld_dispb_begin(&st, &log);
+    st.units[4] = 0x00u;
+    st.units[5] = 0x01u;
+    st.units[6] = 0xFFu;
+    bld_snap(&st, &before);
+    (void)bld_dispatch_state(NULL, 0x04u, &st);
+    bld_snap(&st, &after);
+    if (check(log.count == 3u, "bld dispB: 04 count")) return 1;
+    if (check(log.ev[0].kind == BLD_EV_DRAW_TEXT && log.ev[0].arg0 == 37u &&
+              log.ev[0].arg1 == 5u && log.ev[0].arg2 == 0x0Au &&
+              log.ev[0].arg3 == 0u && log.ev[0].str_len == 2u &&
+              memcmp(log.text[0], "75", 2) == 0,
+              "bld dispB: 04 line0")) return 1;
+    if (check(log.ev[1].arg0 == 36u && log.ev[1].arg1 == 6u &&
+              log.ev[1].arg2 == 0x0Au && log.ev[1].str_len == 3u &&
+              memcmp(log.text[1], "200", 3) == 0,
+              "bld dispB: 04 line1")) return 1;
+    if (check(log.ev[2].arg0 == 36u && log.ev[2].arg1 == 7u &&
+              log.ev[2].str_len == 3u &&
+              memcmp(log.text[2], "-50", 3) == 0,
+              "bld dispB: 04 line2")) return 1;
+    if (check(bld_snap_eq(&before, &after), "bld dispB: 04 no writes"))
+        return 1;
+
+    /* Signed extremes: 0x7F -> 15950, 0x80 -> -15925, 0x02 -> 325. */
+    bld_dispb_begin(&st, &log);
+    st.units[4] = 0x7Fu;
+    st.units[5] = 0x80u;
+    st.units[6] = 0x02u;
+    (void)bld_dispatch_state(NULL, 0x04u, &st);
+    if (check(log.count == 3u && log.ev[0].arg0 == 34u &&
+              memcmp(log.text[0], "15950", 5) == 0 &&
+              log.ev[1].arg0 == 33u &&
+              memcmp(log.text[1], "-15925", 6) == 0 &&
+              log.ev[2].arg0 == 36u &&
+              memcmp(log.text[2], "325", 3) == 0,
+              "bld dispB: 04 extremes")) return 1;
+
+    /* No sink: the case still runs (events dropped, no crash). */
+    st.event_sink = NULL;
+    (void)bld_dispatch_state(NULL, 0x04u, &st);
+    if (check(bld_dispatch_state(NULL, 0x04u, NULL) == 0,
+              "bld dispB: null state")) return 1;
+
+    /* --- Case 0x0A (1CD3:096F): WINDOW_FG 2 (1 when adapter 0) + decimal
+     * credits + DS:0x4C18 suffix 06 0F '.'. --- */
+    bld_dispb_begin(&st, &log);
+    st.credits = 0u;
+    st.adapter = 2u;
+    bld_snap(&st, &before);
+    (void)bld_dispatch_state(NULL, 0x0Au, &st);
+    bld_snap(&st, &after);
+    if (check(log.count == 3u && log.ev[0].kind == BLD_EV_WINDOW_FG &&
+              log.ev[0].arg0 == 2u && log.ev[1].kind == BLD_EV_PRINT &&
+              log.ev[1].arg0 == BLD_PRINT_CREDITS_DIGITS &&
+              log.ev[1].str_len == 1u && log.text[1][0] == '0' &&
+              log.ev[2].arg0 == BLD_PRINT_CREDITS_SUFFIX &&
+              log.ev[2].str_len == 3u &&
+              memcmp(log.text[2], "\x06\x0F.", 3) == 0,
+              "bld dispB: 0A zero")) return 1;
+    if (check(bld_snap_eq(&before, &after), "bld dispB: 0A no writes"))
+        return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.credits = 1234u;
+    st.adapter = 0u;
+    (void)bld_dispatch_state(NULL, 0x0Au, &st);
+    if (check(log.count == 3u && log.ev[0].arg0 == 1u &&
+              log.ev[1].str_len == 4u &&
+              memcmp(log.text[1], "1234", 4) == 0,
+              "bld dispB: 0A CGA")) return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.credits = 0xFFFFFFFFu;
+    (void)bld_dispatch_state(NULL, 0x0Au, &st);
+    if (check(log.ev[1].str_len == 2u &&
+              memcmp(log.text[1], "-1", 2) == 0,
+              "bld dispB: 0A -1")) return 1;
+    bld_dispb_begin(&st, &log);
+    st.credits = 0x80000000u;
+    (void)bld_dispatch_state(NULL, 0x0Au, &st);
+    if (check(log.ev[1].str_len == 11u &&
+              memcmp(log.text[1], "-2147483648", 11) == 0,
+              "bld dispB: 0A min")) return 1;
+
+    /* --- Case 0x24 (1CD3:13B2): slot = (s16)((s8)state[0x25]*0x11);
+     * pilot name of units[slot] byte 0. Out-of-range slot/id is OPEN. --- */
+    bld_dispb_begin(&st, &log);
+    st.state[0x25] = 0u;
+    st.units[0] = 3u;
+    bld_snap(&st, &before);
+    (void)bld_dispatch_state(NULL, 0x24u, &st);
+    bld_snap(&st, &after);
+    if (check(log.count == 1u && log.ev[0].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[0].arg1 == 3u && log.ev[0].str_len == 4u &&
+              memcmp(log.text[0], "Russ", 4) == 0,
+              "bld dispB: 24 slot0")) return 1;
+    if (check(bld_snap_eq(&before, &after), "bld dispB: 24 no writes"))
+        return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.state[0x25] = 1u;
+    st.units[0x11] = 7u;
+    (void)bld_dispatch_state(NULL, 0x24u, &st);
+    if (check(log.ev[0].arg1 == 7u && log.ev[0].str_len == 5u &&
+              memcmp(log.text[0], "Marco", 5) == 0,
+              "bld dispB: 24 slot1")) return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.state[0x25] = 8u;   /* slot 136: one past the 8 records, OPEN */
+    (void)bld_dispatch_state(NULL, 0x24u, &st);
+    if (check(log.count == 1u && log.ev[0].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[0].str == NULL && log.ev[0].str_len == 0u,
+              "bld dispB: 24 slot oob")) return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.state[0x25] = 0xFFu;   /* signed slot -17: OPEN */
+    (void)bld_dispatch_state(NULL, 0x24u, &st);
+    if (check(log.count == 1u && log.ev[0].str == NULL,
+              "bld dispB: 24 negative slot")) return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.units[0] = 11u;   /* table entry 11 is non-text: OPEN */
+    (void)bld_dispatch_state(NULL, 0x24u, &st);
+    if (check(log.count == 1u && log.ev[0].arg1 == 11u &&
+              log.ev[0].str == NULL, "bld dispB: 24 id 11")) return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.units[0] = 0xFFu;  /* cbw id -1 reads before the table: OPEN */
+    (void)bld_dispatch_state(NULL, 0x24u, &st);
+    if (check(log.count == 1u && log.ev[0].arg1 == 0xFFFFu &&
+              log.ev[0].str == NULL, "bld dispB: 24 id -1")) return 1;
+
+    /* --- Case 0x26 (1CD3:13C6): pilot name of bD456 (cbw signed). --- */
+    bld_dispb_begin(&st, &log);
+    st.unit_id_counter = 1u;
+    bld_snap(&st, &before);
+    (void)bld_dispatch_state(NULL, 0x26u, &st);
+    bld_snap(&st, &after);
+    if (check(log.ev[0].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[0].arg1 == 1u && log.ev[0].str_len == 3u &&
+              memcmp(log.text[0], "Rex", 3) == 0,
+              "bld dispB: 26 counter 1")) return 1;
+    if (check(bld_snap_eq(&before, &after), "bld dispB: 26 no writes"))
+        return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.unit_id_counter = 10u;
+    (void)bld_dispatch_state(NULL, 0x26u, &st);
+    if (check(log.ev[0].arg1 == 10u && log.ev[0].str_len == 4u &&
+              memcmp(log.text[0], "Hawk", 4) == 0,
+              "bld dispB: 26 counter 10")) return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.unit_id_counter = 11u;
+    (void)bld_dispatch_state(NULL, 0x26u, &st);
+    if (check(log.count == 1u && log.ev[0].arg1 == 11u &&
+              log.ev[0].str == NULL, "bld dispB: 26 counter 11 OPEN"))
+        return 1;
+
+    bld_dispb_begin(&st, &log);
+    st.unit_id_counter = 0u;
+    (void)bld_dispatch_state(NULL, 0x26u, &st);
+    if (check(log.ev[0].arg1 == 0u && log.ev[0].str_len == 5u &&
+              memcmp(log.text[0], "Jason", 5) == 0,
+              "bld dispB: 26 counter 0")) return 1;
+
+    /* --- Loop bridge: F5 0A through the staged session drives the PRINT/
+     * WINDOW_FG events into the static window (adapter synced from
+     * g.w4FBA); F5 04 drives DRAW_TEXT through 1F3D:00D5. --- */
+    {
+        static u8 bfont[FONT_TABLE_SIZE];
+        static u8 limg[BLD_BASE + 5u];
+        int guard;
+        for (i = 0; i < FONT_TABLE_SIZE; i++)
+            bfont[i] = 0x80u;   /* every cell top-left pixel = fg */
+        font_table_set(bfont);
+        memset(limg, 0, sizeof limg);
+        limg[BLD_BASE + 0] = 0xFEu;
+        limg[BLD_BASE + 1] = 0x00u;   /* select full-screen window 0 */
+        limg[BLD_BASE + 2] = 0xF5u;
+        limg[BLD_BASE + 3] = 0x0Au;
+        limg[BLD_BASE + 4] = 0xFFu;
+
+        g.w4FBA = 2;
+        render_clear(0);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(limg, sizeof limg, 100000) == 1,
+                  "bld dispB: loop 0A stage")) return 1;
+        if (check(loop_bld_set_dispatcher(bld_dispatch_state, NULL) == 1,
+                  "bld dispB: loop 0A dispatcher")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(loop_bld_event_count(BLD_EV_WINDOW_FG) == 1u &&
+                  loop_bld_event_count(BLD_EV_PRINT) == 2u &&
+                  loop_bld_event_count(BLD_EV_DRAW_TEXT) == 0u,
+                  "bld dispB: loop 0A counts")) return 1;
+        if (check(g_fb[0] == 2u && g_fb[8] == 0x0Fu,
+                  "bld dispB: loop 0A pixels")) return 1;
+
+        g.w4FBA = 0;
+        render_clear(0);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(limg, sizeof limg, 100000) == 1,
+                  "bld dispB: loop CGA stage")) return 1;
+        if (check(loop_bld_set_dispatcher(bld_dispatch_state, NULL) == 1,
+                  "bld dispB: loop CGA dispatcher")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(g_fb[0] == 1u, "bld dispB: loop CGA fg")) return 1;
+
+        g.w4FBA = 2;
+        limg[BLD_BASE + 3] = 0x04u;  /* F5 04: DRAW_TEXT */
+        render_clear(0);
+        loop_unstage_bld();
+        if (check(loop_stage_bld(limg, sizeof limg, 100000) == 1,
+                  "bld dispB: loop 04 stage")) return 1;
+        if (check(loop_bld_set_dispatcher(bld_dispatch_state, NULL) == 1,
+                  "bld dispB: loop 04 dispatcher")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(loop_bld_event_count(BLD_EV_DRAW_TEXT) == 3u,
+                  "bld dispB: loop 04 count")) return 1;
+        /* Fresh unit records: flat bytes units[4..6] are slot 0 +4..+6 =
+         * 0 -> value 75 -> "75" (col 37) at rows 5, 6 and 7. */
+        if (check(g_fb[(5u * 8u) * SCREEN_W + 37u * 8u] == 0x0Au &&
+                  g_fb[(6u * 8u) * SCREEN_W + 37u * 8u] == 0x0Au &&
+                  g_fb[(7u * 8u) * SCREEN_W + 37u * 8u] == 0x0Au,
+                  "bld dispB: loop 04 pixels")) return 1;
+        loop_unstage_bld();
+    }
     return 0;
 }
 
