@@ -174,7 +174,7 @@ Works as:
 | `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy. Opt-in `BldLink` (a4b4f57) counts 50 retraces and drains keys (`bld_link_drain`, `0800:2A2B` / `1F3D:002F`+`0259`), default NULL keeps pins. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; PRINT/UI/DRAW_TEXT, menu_sel staging) plus slice D2 (`07,08` stock trading via number_cb/menu 7, `20` armour repair via yes/no + nested 0x0A; draw_col staging) plus room push/pop `21/22` (story/unit backup+LOCUST template+1467:0B98 party menu) plus hospital `18`/1431:000A plus heavy `01` (static templates, UI 48B7/1732/0629, 24 passes), `29` (equip swap/HP clamp + 0FDC:15E6), `0C` building-talk/activity/bump flow (map4602/npc_name/bldg_name staging, menu 0x14, one conditional RNG), `1E`/`2D` UI delegation (11B8:104E / 1CD3:2D transition with w4fbc 0→1); public `bld_room_restore` = 0FDC:1B41; NULL callback keeps legacy harness/pins. Remaining `0x23` arena in docs/WIP. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; PRINT/UI/DRAW_TEXT, menu_sel staging) plus slice D2 (`07,08` stock trading via number_cb/menu 7, `20` armour repair via yes/no + nested 0x0A; draw_col staging) plus room push/pop `21/22` (story/unit backup+LOCUST template+1467:0B98 party menu) plus hospital `18`/1431:000A plus heavy `01` (static templates, UI 48B7/1732/0629, 24 passes), `29` (equip swap/HP clamp + 0FDC:15E6), `0C` building-talk/activity/bump flow (map4602/npc_name/bldg_name staging, menu 0x14, one conditional RNG), `1E`/`2D` UI delegation (11B8:104E / 1CD3:2D transition with w4fbc 0→1), and `23` arena setup (prefix + D32F normal/escape state split + story matrix + 0FDC:1B41/UI delegation; models 48B7 and 137F single raw RNGs); public `bld_room_restore` = 0FDC:1B41; NULL callback keeps legacy harness/pins. All 47 cases 0x01..0x2F have implemented bodies; delegated UI sub-bodies/RNG remain OPEN. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
@@ -247,8 +247,19 @@ Works as:
 > (map4602/npc_name/bldg_name/menu14_rows staging, 8 bump + 16 activity strings, one
 > conditional raw RNG draw), `1E` UI request `BLD_UI_11B8_104E` (COMMANDO generation body
 > OPEN), `2D` `w4fbc` 0→1 + `BLD_UI_1CD3_2D` renderer transition request; 23 OK selftest
-> groups. Case table `1CD3:1762` file `0x19892` (47 entries). Remaining case `0x23` arena
-> (state split + live-fixture RNG) open (`docs/WIP.md` 2026-12-19 notes).
+> groups. Case table `1CD3:1762` file `0x19892` (47 entries). Arena `0x23` (`8da6daf`):
+> P1 prefix (D55E by story[0][0x7B], C620[0]/C79D[0], 48B7 1 raw RNG + UI, cursor
+> 0A2B/8057, stream 0x2A0/0x27E8, UI 1732, 11B8:137F 1 raw RNG stored &3 at
+> arena_render_10, UI 0629(8), marker clear), D334 gate, D32F==0 normal (UI 11B8:1441,
+> bld_room_restore, cursor A39/805D), D32F!=0 escape (cursor 970 + arena_y_4036/403E via
+> arena_sel_406a, unit_backup[1..7] restore, story matrix verified: first empty stored i
+> copies stored[1..3] to story[1..3][0], story[i]=backup, story[i][0]=stored[0], no-empty
+> branch story0=backup + story[i][0]=stored[i]; UI 207F:104E(0x89), 3x3 arena_grid→2DA8
+> requests, UI 207F:1DA8, UI 1543:0C72(0), clear stored/79/7A, C620=8), E48E=0; new fields
+> arena_render_10/y_4036/y_403e/sel_406a/grid[3][3] + UI ids 11B8_137F/1441, 207F_104E,
+> 0800_2DA8, 207F_1DA8, 1543_0C72; 24 OK selftest groups. OPEN: delegated UI bodies and
+> variable RNG (0629(8) 12/13+183B:000A, 1441 0/5/10/7, 2DA8 per sprite) need live arena
+> fixture; all 47 cases now have implemented bodies (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
