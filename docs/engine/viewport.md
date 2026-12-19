@@ -903,10 +903,19 @@ id6 `(14,1,25×23)`; id2 is not the default.
 - **`1E56:0D1D(key)`** — navigation normalizer: `W/w/8` Up, `X/x/2/backtick` Down,
   `A/a/4` Left, `D/d/6/0x0C` Right, `Q/q/7/\` Home, `Z/z/1` End, `E/e/9` PgUp,
   `C/c/3` PgDn; existing negative arrow codes pass through; other keys (incl. S/P) unchanged.
-- **`1543:0CDE`** — numeric line editor on `[5574]:0x12`: clears edit row (`01FB`), shows
-  buffer via `03F5`, raw `0259` keys; digits append until length 7, ESC resets to "0",
-  backspace truncates, Enter finishes; returns 32-bit value DX:AX (multiply-add via `3E2E`);
-  fg colour 2 (1 on adapter 0), restored 0x0F on exit.
+- **`1543:0CDE`** (file `0x1150E`; verified 2026-12-19 audit) — numeric line editor on
+  `[5574]:0x12`, **no prompt of its own** (caller prints prompt/account). Resets buffer to
+  `"0"` on entry; window fg `[5552]:37FE = 2` (1 when `[5554]:4FBA==0` / CGA), restored 0x0F
+  on exit; loop saves text cursor, prints buffer via 03F5, erases window band with
+  `1F3D:01FB` (x1=(39A0+3748)<<3, y1=(39A4+374E)<<3, x2=(39A0+3990)<<3−1, y2=y1+7, colour 0;
+  geometry pointers apart from 3748/374E/39A0 are runtime → pixel-exact erase OPEN), waits
+  raw `0259`. Keys: Enter accept; digit `'0'..'9'` only if strlen<7, leading zeros collapse
+  by left-shift before append, else ignored; ESC resets buffer to `"0"`; Backspace truncates
+  (len≠0); all other keys ignored (negative extended codes not handled). Returns 32-bit value
+  in DX:AX via truncated multiply-add `v = v*10 + digit` (`207F:3E2E`), max 7 digits
+  9,999,999. `207F:2FDC` is stack probe, not UI. C can port using `BldLink`/staged keys;
+  `BldNumberCb` stays host override; CPP `bld_number_edit` + rect-fill event or skip erase
+  (presentation-only) proposed.
 
 **SPACE-menu row resolution:** fresh/no-party = 7 rows (Return, Change, Inspect, Heal, Load,
 Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 row count

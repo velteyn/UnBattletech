@@ -280,3 +280,20 @@ blitter `19FC:18EF` (13-row); buffer `19FC:1ECE`; pacer `18BA:06C3`. Beam/missil
 shaped sprites stepped per frame (NOT line primitives); shape tables live-captured
 (`1DE9:0x424` 48B + `1DE9:0x564` masks). Open: per-frame advance loop, class→shape map
 (E5: log `[0x2C9]` per shot in a firing battle).
+
+
+## Non-kick hitloc capture profile (111 records; audit 2026-12-19)
+
+The 111 non-kick live-shot records with hitloc cannot be routed from existing fields
+(`row = [2D11][link−dir]`, `hitloc = [2E40][row*11+roll]` has multiple unknowns).
+Required extra fields per record (or `hitloc_ctx` object):
+`target_slot` (`[BP-0x28]`), `weapon_map_396c = [0x563C]:[target+0x396C]`,
+`link45b6 = [0x5666]:[target+0x45B6]` (fallback only if 396C==FF), `dir = [BP-0x60]`
+(or attacker/target x/y), `ax_hitloc_roll` right after `19DD` (independent die check),
+`hitloc`, `weapon_idx = [BP-0x72]`. Anchors: hitloc `19DD` call `1465:0971` = file
+`0x16BF1` (runtime return addr `0x14FC6`); to-hit `1465:0A42` file `0x16CC2`; kick raw
+`1465:09D9` file `0x16C59`; RNG `3858:4FC0` (file `0x1C7B0`); row table window
+`DS:2D11−7` file `0x3CEC1`; hitloc table `DS:2E40` file `0x3CFF0`; seed `4FC0` file
+`0x3F170` = `04 03 02`. Capture via Spice86/DOSBox exec breakpoint at `0x14FC6` reading
+registers/stack/array cells, then validate `[2E40][row*11+roll] == hitloc`. Do not fit
+row/link/dir from recorded hitloc.

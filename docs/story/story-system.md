@@ -654,13 +654,18 @@ broke-buy pre-picker gate; oversell-clamp itself decoded-not-live-tested. See `d
 
 #### fn1543_0CDE — Numeric Input Function
 
-At segment `1543:0CDE`. Reads keypad input in a loop:
-- Digits `'0'-'9'` (0x30-0x39): stored in an array at `es:0x0012` (max 7 digits)
-- Backspace (0x08): deletes last digit from array
-- Escape (0x1B): clears the entire array
-- Enter (0x0D): exits input loop
-- On exit: converts digit array to uint32 via `value = sum(digit[n] * 10^(n))`
-- Returns 32-bit value in `ax` (low) / `dx` (high)
+At segment `1543:0CDE` (file `0x1150E`; verified 2026-12-19). Caller prints the prompt;
+the editor resets scratch buffer `[5574]:0x12` to `"0"` and loops (fg 2, or 1 on adapter 0,
+restored 0x0F):
+- Digits `'0'..'9'`: accepted only while strlen < 7; leading zeros collapse (buffer
+  left-shifted before append), otherwise ignored.
+- Backspace (`0x08`): truncates last byte when len≠0.
+- Escape (`0x1B`): resets buffer to `"0"`.
+- Enter (`0x0D`): accepts/exits.
+- Other keys ignored (extended negative codes not handled).
+- On exit parses buffer to 32-bit `DX:AX` via truncated `v = v*10 + (c−'0')` (`207F:3E2E`);
+  empty buffer → 0; max 7 digits = 9,999,999. Erase band uses `1F3D:01FB` with runtime
+  geometry pointers (pixel-exact geometry OPEN; see `engine/viewport.md`).
 
 #### Price Sources by Case
 

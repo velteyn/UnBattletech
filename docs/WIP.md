@@ -509,6 +509,34 @@ FIXTURE OK).
   ranked: 42F6 snapshot (1), 0BA4+0D76 (2), 1E46 marker (3), dummy_flag/E484 writer (4), SRM2
   pin (5), no-target/193B extension (6, keep guards docs only). Combat builder wave19-combat-0ba4
   implementing 1-3+SRM2; docs §3.9b + wiki synced.
+- **BLD delegated UI/RNG audit (read-only, 2026-12-19):** anchors verified by signature
+  (`1543` base 0x10830, `207F` 0x1BBEA, `11B8` 0xCF80, `0FDC` 0xB1C0, `0800` 0x3400,
+  `183B` 0x137B0, `135D` 0xE9D0). **Immediate small slices:** (1) menu_sel→TextWindowTable
+  reverse sync (original writes +8 directly `1CD3:0B46-0B5C`; C syncs rows only; add
+  `text_menu_set_selection` + call in `bld_menu_cells_in`); (2) `11B8:1441` draw ledger
+  corrected to **0/5/10/5** (not 0/5/10/7; value 3 loops 4,12,20,28,36; 137F value 3 no RNG);
+  (3) `0800:2DA8` state subset (gate `[0150]=0x55`/0x21 cell0E, `D346`, optional 0x0B gfx;
+  if `[014C]==0` 8 RNG draws for pos_rec/pos_save/397C/40AA; file 0x61A8; needs [014C] gate);
+  (4) `1543:0CDE` editor fully decoded (file 0x1150E; resets buf "0"; fg 2/1 adapter0→0F;
+  digits len<7 leading-zero left-shift; ESC resets "0"; backspace; Enter returns u32 DX:AX
+  multiply-add; no prompt own; erase geometry runtime pointers OPEN; portable with
+  BldLink/staged keys; BldNumberCb stays override). **Larger:** `11B8:104E` prefix fully
+  decoded (file 0xDFCE; COMMANDO template 0x2B6E7; cursor 0x0A69/0x805E; C625=D456++;
+  rec1 attrs+DS:1E7A 01 03 02 04 04 01 00; first D452==FF else slot4 story4; story[slot]
+  template+[0]=FF/[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; clear story4..7/unit8..15/
+  24 slots; RNG x/y/bound + 3+9*count per unit + rejection + variable `183B:000A(0xFFFF)`
+  live-only; roster width blocker C 8/4/4 vs orig 16/8/8; no fitting 183B draws/slot4).
+  **Arena ids:** `0629(8)`→`07F7` = `0D49(0x81,0)` 8 RNG sites variable + `183B:000A(2)`
+  variable + force render (live-only); `11B8:137F` 1 draw&3 + constant sprite writes;
+  `207F:104E`/`1DA8`/`1543:0C72` no RNG graphics/window copies; `0800:2DA8` state subset;
+  `1543:0C72` 0x26-byte copy. **Outer `0FDC:0008` cleanup:** unconditional 1E56:0281(4)/
+  0388/0281(3)/0800:4CAC(1); slot 0x14 && D342!=0 also D118[i*0x10]=0 + 135D:0004 state
+  subset (story[0..3][0]→[54FC]:3248[i], story[0..3][0]=FF, units[i][+0xC]=0, cursor
+  0xC06/0xC07E); needs slot passed + D342 + D118 field. **T3 111 hitloc:** capture profile
+  added to t3-differential (target_slot, 396C, 45B6, dir, ax_hitloc_roll, weapon_idx;
+  breakpoint 0x14FC6/1465:0971 file 0x16BF1). Docs bld-bytecode/viewport/story-system/
+  t3-differential + code comments corrected; wiki/memory synced. Next BLD small-slice
+  builder after F4: menu reverse sync + 1441 ledger + 2DA8 state + 0CDE editor.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
@@ -771,7 +799,7 @@ FIXTURE OK).
   host-staged fields `arena_render_10` ([54EA]:0010), `arena_y_4036`/`arena_y_403e`,
   `arena_sel_406a`, `arena_grid[3][3]`; append-only BldUiId `11B8_137F`, `11B8_1441`,
   `207F_104E`, `0800_2DA8`, `207F_1DA8`, `1543_0C72`. Verified corrections: 11B8:137F stores
-  (draw&3) at [54EA]:0010 (NOT D31C); 1441 RNG 0/5/10/7 keyed on it; story matrix first-empty
+  (draw&3) at [54EA]:0010 (NOT D31C); 1441 RNG 0/5/10/5 keyed on it; story matrix first-empty
   slot sets story[i][0]=stored[0] (D452[0]); grid 2965:0xA8 row1col2=0x02 (file 0x2B33A).
   P1: D55E[0]=story[0][0x7B]!=0?0x92:0; C620[0]=0; C79D[0]=0; 48B7 entry 1 raw RNG (no 3938
   gate unlike 0x01)+UI; cursor 0x0A2B/0x8057; stream 0x02A0/0x27E8; UI 1732; UI 11B8:137F
@@ -784,7 +812,7 @@ FIXTURE OK).
   story0=backup, story[i][0]=stored[i]); UI 207F:104E(0x89), 3x3 nonzero grid→UI 0800:2DA8(v,
   3r+c) (per-sprite RNG OPEN), UI 207F:1DA8, UI 1543:0C72(0), stored/79/7A=FF, C620=8; both
   paths E48E=0. Modelled draws 48B7 1 raw + 137F 1 raw; OPEN delegated 0629(8) 12/13+183B:000A(2),
-  1441 0/5/10/7, 2DA8 per sprite, helper bodies/state blocks. New selftest group
+  1441 0/5/10/5, 2DA8 per sprite, helper bodies/state blocks. New selftest group
   `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
   bodies + live arena fixture, E4 sound deferred, FB demo-recorder/0x48↔F10, wait phase word.
 - **Heavy2 cases 0x0C/0x1E/0x2D implemented (`42d671a` cherry-pick `d9b48da`):** `0x0C`
@@ -860,7 +888,7 @@ FIXTURE OK).
   1→WASP 0x2B5ED, 2→CHAMELEON 0x2B764, >=3→WASP; story copy 0x7D, D55E/C620/C79D, UI 48B7
   if 3938==0 (1 RNG), cursor A44D=0xC04F/A44B=0xC3C, stream 0x280/2965, 24 render passes,
   1732/409A, scene 0629(D30C[0]). `0x23` (arena): P1 prefix/UI 48B7(1 RNG)+137F(1 RNG)+0629(8)
-  (12/13+variable 183B:000A RNG), marker clear, D334 gate, D32F normal (1441 RNG 0/5/10/7 +
+  (12/13+variable 183B:000A RNG), marker clear, D334 gate, D32F normal (1441 RNG 0/5/10/5 +
   1B41 restore + cursor A39/805D) / escape (D452/3780/3FE9 restore, 104E(0x89), 3x3 2965:0xA8
   markers via 2DA8 8 RNG/call, 1DA8, 1543:0C72(0), D452/79/7A clear, C620=8), E48E=0.
   `0FDC:1B41` fully decoded: E48E!=0→story0=3780; else slot=cur_story, story[slot]=story0,

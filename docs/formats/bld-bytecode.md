@@ -277,7 +277,7 @@ Works as:
 > 1000→995 holdings[0]=5), FROB (`80f72c3a`/`ae5e72c5`, credits 10000→3000 D30C[0x30]=1);
 > 25 OK groups (same count) and all legacy pins incl WEAPON `0x18ff79ad`/`0xf860e723` unchanged.
 > OPEN: delegated UI bodies and
-> variable RNG (0629(8) 12/13+183B:000A, 1441 0/5/10/7, 2DA8 per sprite) need live arena
+> variable RNG (0629(8) 12/13+183B:000A, 1441 0/5/10/5, 2DA8 per sprite) need live arena
 > fixture; all 47 cases now have implemented bodies (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
@@ -370,7 +370,7 @@ The argument `wArg04` selects the interaction type.
 | `0x1B` | RESET_BUILDING | 1CD3:0E54: for i<4: `d55e[i]=0`; if story slot i byte0 != 'L' (0x4C) `d55e[i]=0x92`; emit UI `1467:0002(0)`. C slice C (d55e[4] field). |
 | `0x1C` | STORE_PARTY | Save `bC724[i]` to backup slots. Clear active slots. Set animation states. |
 | `0x1D` | COUNT_STORED | Count saved party members (char codes 0x41-0x5A). |
-| `0x1E` | DRAW_INTERIOR4 | 1CD3:0ED2→11B8:104E: emits UI request BLD_UI_11B8_104E (arg 0); party-generation body (static 2965:0x467 COMMANDO template, D456→C625/++, first D452==FF slot, story/unit staging, 183B:000A(0xFFFF)) and RNG 3+9N (N=(RNG&3)+0xA)+variable 183B:000A are OPEN/delegated, no staging/RNG drawn. C heavy2. |
+| `0x1E` | DRAW_INTERIOR4 | 1CD3:0ED2→11B8:104E (file 0xDFCE): emits UI request BLD_UI_11B8_104E (arg 0). Verified prefix (2026-12-19): cursor A44B=0x0A69/A44D=0x805E; C625=D456++; record1 attrs ([0xB]=7,[1]=0xC,[2]=9,[3]=8,[0x10]=0x78,[0xD]=8,[0xE]=[0xF]=0,D563=0); rec1 bytes4..10=DS:1E7A/file0x3C02A (01 03 02 04 04 01 00); first D452==FF slot 0..3 else uses story slot 4 (C918/D452[4]); copy 0x7D COMMANDO template 2965:0x467 (file 0x2B6E7); story[slot][0]=FF,[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; save positions; clear story4..7/unit8..15/24 slots; 4074=4072=1; 3999/3998=0; RNG xbase=(draw&1)+0xA72, ybase=(draw&1)+0x805D, bound=(draw&3)+0xA, generated count=(draw&3)+2 (2..5) slots 8..bound−1; per unit 6 raw + 19DD 2D6 + 1 raw%8 (9 base draws/unit); tail 183B:000A(0xFFFF) variable live-only. RNG base 3+9*count + rejection + tail; C width blockers BLD_UNIT_SLOTS=8/BLD_STORY_SLOTS=4/BLD_D55E_N=4 vs original 16/8/8; prefix delegated OPEN (no staging/RNG drawn). C heavy2. |
 | `0x1F` | GET_ITEM_PROP | Read `bC620[1][bD31A]`. Store in `bD32B`. |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A signed, type=C621(+0xD)-1 (idx=type-1), cur=C622(+0xE) signed, max=(s8)4DDC[idx] (=4DDB[type]); max==cur→PRINT 4C1C+keywait; print 4C60, diff=max-cur (cur==0→"all" 4C75 else signed diff+` points` 4C79), 4C81, cost=(s8)4F3E[idx]*diff signed, 4CAE, nested case 0x0A, 4CD3, yesno_cb(1) (No→return); while diff!=0 and credits>=cost/point (u32): diff--, credits-=c, C622++, UI 1FDF; tail 4CEE+(done?4D14:4D4F) or 4D67 + keywait. C slice D2. |
 | `0x21` | GAME_ACTION_1 (room push) | 1CD3:1052→0FDC:1C9B: for i<0x7D story_backup[3780]=story[0], story[0]=static LOCUST template (2965:02F0 file 0x2B570); slot1..7 set units[slot]+0xC=3 and units[slot-1]+0xC=3 (all 8 slots), unit_backup[3FE9+slot]=unit[slot].byte0, byte0=0xFF (slot0 byte0 untouched); room_active(E48E)=1. No args/UI/RNG. C room push. |
@@ -575,6 +575,44 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   TRAINING via loader pin HALT_FF text FNV `ec9bc5ab` trace FNV `3a8baee2` events
   `8 4 6 2 0 4 2 1 0 0 0 0 0`; `selftest_bld_world` → **26 OK groups** (data and no-data
   green; 21 skips without data). All 26 BLD replay pins unchanged.
+- **Delegated UI/body audit (read-only, 2026-12-19):**
+  - **`menu_sel→TextWindowTable` reverse sync:** original writes menu record `+8` directly
+    (`1CD3:0B46-0B5C`: top=`374E`, rows=`D31A+1`, selection=0 before `1E56:0B5E(0x17)`);
+    C `bld_menu_cells_in` syncs rows only (`text_menu_set_rows`); add
+    `text_menu_set_selection` + call it. Implementable now.
+  - **`11B8:1441` draw ledger:** reads `[54EA]:0010`; draws **0/5/10/5** for values 0/1/2/3
+    (corrected from 0/5/10/7; bytes loops 4,12,20,28,36 for value 3; `11B8:137F` value 3
+    has no RNG). Implementable now; no other state.
+  - **`0800:2DA8` state subset:** sets passability gate `[0150]=0x55` (`0x21` if cell 0x0E),
+    `D346`, formats v, sound `28CC(2)`, optional location graphics for cell 0x0B; if
+    `[014C]==0` loops i=0..7 **8 RNG draws** writing `pos_rec[i]` x/y/w4/w6/b8/b9,
+    `pos_save_x/y`, `397C[i]=0xFF`, `40AA[i]=0x10` (file 0x61A8). State subset ready; needs
+    `[014C]` gate field (+ optional 397C/40AA arrays).
+  - **`1543:0CDE` numeric editor:** fully decoded (see `engine/viewport.md` + `story-system.md`);
+    portable now with `BldLink`/staged keys; `BldNumberCb` remains override; pixel erase
+    geometry OPEN.
+  - **`0FDC:0008` outer cleanup:** unconditionally `1E56:0281(4)`, `0388`, `0281(3)`,
+    `0800:4CAC(1)` after interpreter return; when slot `0x14` and `D342 != 0` also
+    `D118[i*0x10]=0` for i<8 + `135D:0004` (state subset: story[0..3][0]→`[54FC]:3248[i]`,
+    story[0..3][0]=FF, units[i][+0xC]=0, cursor 0xC06/0xC07E; rest graphics). Needs BLD slot
+    + `state[0x36]` + `D118` field; logic ready.
+  - **Arena ids:** `0FDC:0629(8)`→`0FDC:07F7`: `0D49(0x81,0)` (8 RNG sites, several
+    conditional) + `183B:000A(2)` (variable) + force render; **live-only** for exact RNG.
+    `11B8:137F` one draw &3 + constant render-block writes; `207F:104E`/`207F:1DA8`/`1543:0C72`
+    no RNG (graphics/window-state copies); `0800:2DA8` above. `11B8:104E` prefix decoded;
+    tail `183B:000A(0xFFFF)` variable state-gated live-only (0x183B calls 0490/0660/0818/0EC2:
+    0490 skipped arg!=0; 0818 only all 4 story slots occupied; 0EC2 only 374C!=0). Roster
+    widening needed for faithful 104E (original 16 unit/8 story/8 D55E vs C 8/4/4).
+  - **T3 non-kick hitloc capture:** 111 records lack row inputs; required fields:
+    target_slot, weapon_map_396c `[0x563C]:[target+0x396C]`, link45b6 fallback
+    `[0x5666]:[target+0x45B6]`, dir `[BP-0x60]`, ax_hitloc_roll after 0971 19DD
+    (return trap link_phys 0x137F6 +0x17D0 = runtime 0x14FC6; hitloc call 1465:0971 file
+    0x16BF1), hitloc, weapon_idx `[BP-0x72]`; capture via Spice86/DOSBox breakpoint or frame
+    decode; row=`[2D11][link−dir]`, hitloc table DS:2E40 file 0x3CFF0; do not derive link/dir
+    from hitloc (not unique).
+  - **Suggested implement order:** menu reverse sync → `11B8:1441` ledger + `2DA8` state →
+    `1543:0CDE` editor → `11B8:104E` prefix (after roster-storage decision) → outer cleanup →
+    `0FDC:0629`/`0D49` only with live capture.
 - Remaining OPEN: strict dispatch pause API, `menu_sel→table` reverse sync, full world
   movement/key dispatch/formation/passability/save loading/interior art, MTP header byte
   semantics, slot over-read, 0x4602 copy mechanism, delegated UI bodies/variable RNG,
