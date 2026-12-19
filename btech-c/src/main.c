@@ -72,6 +72,7 @@ static int selftest_bld_room_pushpop(void); /* HARNESS: defined below selftest *
 static int selftest_bld_hospital(void); /* HARNESS: defined below selftest */
 static int selftest_bld_heavy1(void); /* HARNESS: defined below selftest */
 static int selftest_bld_heavy2(void); /* HARNESS: defined below selftest */
+static int selftest_bld_arena(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -272,6 +273,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 heavy 01 enter-building + 29 equip/HP clamp + 0FDC:1B41 restore green)\n");
     if (selftest_bld_heavy2() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 heavy2 0C building talk + 1E/2D UI delegation green)\n");
+    if (selftest_bld_arena() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 arena 23 prefix + D32F split + story matrix + UI delegation green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -8010,6 +8013,267 @@ static int selftest_bld_heavy2(void)
             g_h2_st = NULL;
         }
     }
+
+    return 0;
+}
+
+/* --- Phase B BLD F5 case 0x23 arena/room setup (1CD3:1062): P1 prefix,
+ * D32F normal/escape split, story copy matrix and UI delegation. --- */
+/* Stage the story slots, the 3780 backup and the escape selector. */
+static void arena_matrix_stage(BldState *st)
+{
+    unsigned i;
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st->room.story_backup[i] = (u8)(0x40u + i);
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        memset(st->room.story[i], (int)('A' + (int)i), BLD_STORY_STRIDE);
+        st->room.story[i][0x79] = (u8)(0x91u + i);
+        st->room.story[i][0x7A] = (u8)(0x81u + i);
+    }
+    st->state[0x23] = 1u;    /* D32F: escape path */
+}
+
+static int selftest_bld_arena(void)
+{
+    static const u8 rng00[2] = { 0u, 0u };   /* 48B7, 137F (& 3 = 0) */
+    static const u8 rng03[2] = { 0u, 3u };   /* 48B7, 137F (& 3 = 3) */
+    BldState st;
+    static TwEvLog log;
+    BldLink lk;
+    BldRngSeq rs;
+    unsigned i;
+
+    if (check(bld_dispatch_state(NULL, 0x23u, NULL) == 0,
+              "bld arena: null state")) return 1;
+
+    /* --- P1 prefix + normal path (D32F == 0). --- */
+    bld_dispd2_begin(&st, &log);
+    st.d55e[1] = 0x11u;
+    st.d55e[2] = 0x22u;
+    st.d55e[3] = 0x33u;
+    st.units[0x0C] = 0xAAu;
+    st.room.story[0][0x79] = 0x55u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.d55e[0] == 0u && st.d55e[1] == 0x11u &&
+              st.d55e[2] == 0x22u && st.d55e[3] == 0x33u &&
+              st.units[0x0C] == 8u && st.room.story[0][0x79] == 0u &&
+              st.cursor_x == 0x0A39u && st.cursor_y == 0x805Du &&
+              st.stream_01f6 == 0x02A0u && st.stream_01f8 == 0x27E8u &&
+              st.room.room_active == 0u && st.state[0x28] == 1u,
+              "bld arena: prefix/normal")) return 1;
+    if (check(log.count == 5 && log.ev[0].kind == BLD_EV_UI &&
+              log.ev[0].arg0 == BLD_UI_0800_48B7 && log.ev[0].arg1 == 0u &&
+              log.ev[1].arg0 == BLD_UI_0800_1732 && log.ev[1].arg1 == 0u &&
+              log.ev[2].arg0 == BLD_UI_11B8_137F && log.ev[2].arg1 == 0u &&
+              log.ev[3].arg0 == BLD_UI_0FDC_0629 && log.ev[3].arg1 == 8u &&
+              log.ev[4].arg0 == BLD_UI_11B8_1441 && log.ev[4].arg1 == 0u,
+              "bld arena: normal events")) return 1;
+
+    /* C79F = story[0][0x7B] nonzero -> d55e[0] = 0x92. */
+    bld_dispd2_begin(&st, &log);
+    st.room.story[0][0x7B] = 0x80u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.d55e[0] == 0x92u, "bld arena: D55E")) return 1;
+
+    /* D334 is set only when w014A == 0; otherwise it keeps its value. */
+    bld_dispd2_begin(&st, &log);
+    st.w014a = 1u;
+    st.state[0x28] = 0x55u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.state[0x28] == 0x55u, "bld arena: D334 gate")) return 1;
+
+    /* Marker clear: (D457&0x7E)==0x7C && D497==0x8A clears all three. */
+    bld_dispd2_begin(&st, &log);
+    st.d457[0] = 0x7Cu; st.d497[0] = 0x8Au; st.d4d7[0] = 0x11u;
+    st.d457[1] = 0x7Fu; st.d497[1] = 0x8Au; st.d4d7[1] = 0x22u;
+    st.d457[2] = 0x7Cu; st.d497[2] = 0x8Bu; st.d4d7[2] = 0x33u;
+    st.d457[BLD_MARK_N - 1u] = 0x7Cu;
+    st.d497[BLD_MARK_N - 1u] = 0x8Au;
+    st.d4d7[BLD_MARK_N - 1u] = 0x44u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.d457[0] == 0u && st.d497[0] == 0u && st.d4d7[0] == 0u &&
+              st.d457[1] == 0x7Fu && st.d497[1] == 0x8Au &&
+              st.d4d7[1] == 0x22u &&
+              st.d457[2] == 0x7Cu && st.d497[2] == 0x8Bu &&
+              st.d4d7[2] == 0x33u &&
+              st.d457[BLD_MARK_N - 1u] == 0u &&
+              st.d497[BLD_MARK_N - 1u] == 0u &&
+              st.d4d7[BLD_MARK_N - 1u] == 0u,
+              "bld arena: marker clear")) return 1;
+
+    /* Modelled draws: 48B7 entry + 11B8:137F store (& 3). The 1441 draws
+     * (0/5/10/7 for values 0/1/2/3) are OPEN and not taken. */
+    bld_dispd2_begin(&st, &log);
+    hosp_link(&st, &lk, &rs, rng00, sizeof rng00);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(lk.rng_draws == 2u && rs.calls == 2 &&
+              st.arena_render_10 == 0u, "bld arena: rng 0")) return 1;
+    bld_dispd2_begin(&st, &log);
+    hosp_link(&st, &lk, &rs, rng03, sizeof rng03);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(lk.rng_draws == 2u && rs.calls == 2 &&
+              st.arena_render_10 == 3u,
+              "bld arena: rng store (1441 OPEN)")) return 1;
+
+    /* Scripted key-buffer mode does NOT skip 0800:48B7 in this case. */
+    bld_dispd2_begin(&st, &log);
+    hosp_link(&st, &lk, &rs, rng00, sizeof rng00);
+    lk.scripted = 1;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(lk.rng_draws == 2u && log.count == 5 &&
+              log.ev[0].arg0 == BLD_UI_0800_48B7,
+              "bld arena: scripted still draws")) return 1;
+
+    /* Normal path runs bld_room_restore: room_active != 0 restores story[0]
+     * from the 3780 backup, then E48E is cleared. */
+    bld_dispd2_begin(&st, &log);
+    st.room.room_active = 1u;
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st.room.story_backup[i] = (u8)(0x80u + i);
+    st.room.story[0][0] = 'A';
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.story[0][0] == 0x80u && st.room.story[0][1] == 0x81u &&
+              st.room.room_active == 0u && st.cursor_x == 0x0A39u &&
+              st.cursor_y == 0x805Du,
+              "bld arena: normal restores room")) return 1;
+
+    /* --- Escape path (D32F != 0): cursor, unit restore, UI. --- */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_y_4036 = 0x1234u;
+    st.arena_y_403e = 0x5678u;
+    st.arena_sel_406a = 1u;
+    st.units[0] = 0x42u;
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        st.room.unit_backup[i] = (u8)(0x10u + i);
+        if (i)
+            st.units[i * BLD_UNIT_STRIDE] = (u8)(0x30u + i);
+    }
+    hosp_link(&st, &lk, &rs, rng00, sizeof rng00);
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    {
+        int ok = st.cursor_x == 0x0970u && st.cursor_y == 0x1234u &&
+                 st.units[0] == 0x42u && lk.rng_draws == 2u &&
+                 st.room.room_active == 0u;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+            ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
+            if (i)
+                ok = ok && st.units[i * BLD_UNIT_STRIDE] ==
+                              st.room.unit_backup[i];
+        }
+        if (check(ok, "bld arena: escape cursor/units")) return 1;
+    }
+    if (check(log.count == 7 &&
+              log.ev[4].arg0 == BLD_UI_207F_104E &&
+              log.ev[4].arg1 == 0x89u &&
+              log.ev[5].arg0 == BLD_UI_207F_1DA8 &&
+              log.ev[6].arg0 == BLD_UI_1543_0C72 && log.ev[6].arg1 == 0u,
+              "bld arena: escape UI")) return 1;
+
+    /* [56BE]:406A == 0 selects the 403E word instead of 4036. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_y_4036 = 0x1111u;
+    st.arena_y_403e = 0x2222u;
+    st.arena_sel_406a = 0u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.cursor_y == 0x2222u, "bld arena: cursor 403E")) return 1;
+
+    /* Grid: each nonzero [56C4] cell calls 0800:2DA8((s16)(s8)v, 3r+c). */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x23] = 1u;
+    st.arena_grid[0][0] = 7u;
+    st.arena_grid[1][2] = 2u;
+    st.arena_grid[2][1] = 0x80u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(log.count == 10 &&
+              log.ev[5].arg0 == BLD_UI_0800_2DA8 &&
+              log.ev[5].arg1 == 7u && log.ev[5].arg2 == 0u &&
+              log.ev[6].arg1 == 2u && log.ev[6].arg2 == 5u &&
+              log.ev[7].arg1 == 0xFF80u && log.ev[7].arg2 == 7u &&
+              log.ev[8].arg0 == BLD_UI_207F_1DA8 &&
+              log.ev[9].arg0 == BLD_UI_1543_0C72,
+              "bld arena: grid")) return 1;
+
+    /* Story copy matrix. All stored empty: nothing is copied. */
+    bld_dispd2_begin(&st, &log);
+    arena_matrix_stage(&st);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        st.room.stored[i] = 0xFFu;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.story[0][0] == 'A' && st.room.story[0][1] == 'A' &&
+              st.room.story[1][0] == 'B' && st.room.story[2][0] == 'C' &&
+              st.room.story[3][0] == 'D',
+              "bld arena: matrix all empty")) return 1;
+
+    /* First empty stored at i = 1: stored[1..3] land in story[1..3] byte 0,
+     * the backup replaces story[1], then stored[0] overwrites its byte 0. */
+    bld_dispd2_begin(&st, &log);
+    arena_matrix_stage(&st);
+    st.room.stored[0] = 5u;
+    st.room.stored[1] = 0xFFu;
+    st.room.stored[2] = 7u;
+    st.room.stored[3] = 9u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.story[0][0] == 'A' &&
+              st.room.story[1][0] == 5u && st.room.story[1][1] == 0x41u &&
+              st.room.story[1][0x78] == 0xB8u &&
+              st.room.story[2][0] == 7u && st.room.story[3][0] == 9u &&
+              st.room.stored[0] == 0xFFu && st.room.stored[1] == 0xFFu &&
+              st.room.stored[2] == 0xFFu && st.room.stored[3] == 0xFFu &&
+              st.room.story[0][0x79] == 0xFFu &&
+              st.room.story[3][0x7A] == 0xFFu,
+              "bld arena: matrix i=1")) return 1;
+
+    /* First empty at i = 2. */
+    bld_dispd2_begin(&st, &log);
+    arena_matrix_stage(&st);
+    st.room.stored[0] = 5u;
+    st.room.stored[1] = 6u;
+    st.room.stored[2] = 0xFFu;
+    st.room.stored[3] = 9u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.story[0][0] == 'A' &&
+              st.room.story[1][0] == 6u &&
+              st.room.story[2][0] == 5u && st.room.story[2][1] == 0x41u &&
+              st.room.story[3][0] == 9u,
+              "bld arena: matrix i=2")) return 1;
+
+    /* First empty at i = 3. */
+    bld_dispd2_begin(&st, &log);
+    arena_matrix_stage(&st);
+    st.room.stored[0] = 5u;
+    st.room.stored[1] = 6u;
+    st.room.stored[2] = 7u;
+    st.room.stored[3] = 0xFFu;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.story[0][0] == 'A' &&
+              st.room.story[1][0] == 6u && st.room.story[2][0] == 7u &&
+              st.room.story[3][0] == 5u && st.room.story[3][1] == 0x41u,
+              "bld arena: matrix i=3")) return 1;
+
+    /* No empty stored slot: story[0] = backup and story[i][0] = stored[i]. */
+    bld_dispd2_begin(&st, &log);
+    arena_matrix_stage(&st);
+    st.room.stored[0] = 5u;
+    st.room.stored[1] = 6u;
+    st.room.stored[2] = 7u;
+    st.room.stored[3] = 9u;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.story[0][0] == 5u && st.room.story[0][1] == 0x41u &&
+              st.room.story[1][0] == 6u && st.room.story[2][0] == 7u &&
+              st.room.story[3][0] == 9u,
+              "bld arena: matrix none empty")) return 1;
+
+    /* No sink attached (and no link): the same state writes run. */
+    bld_state_reset(&st);
+    st.state[0x23] = 1u;
+    st.arena_sel_406a = 1u;
+    st.arena_y_4036 = 0xABCDu;
+    (void)bld_dispatch_state(NULL, 0x23u, &st);
+    if (check(st.room.room_active == 0u && st.cursor_x == 0x0970u &&
+              st.cursor_y == 0xABCDu,
+              "bld arena: null sink")) return 1;
 
     return 0;
 }

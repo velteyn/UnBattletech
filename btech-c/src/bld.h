@@ -18,8 +18,10 @@
  * 0x0B weapon buy, 0x0D unit-slot picker), slice D2 (0x07/0x08 stock
  * trading, 0x20 personal armour repair) and the room push/pop cases
  * (0x21/0x22: 0FDC:1C9B/1A26 story+unit swap with the 1467:0B98 party
- * menu) and the hospital case (0x18 with the 1431:000A heal helper);
- * remaining case bodies are later slices. The opt-in BldLink
+ * menu), the hospital case (0x18 with the 1431:000A heal helper) and the
+ * arena/room setup case (0x23: 1CD3:1062, state splits + UI delegation).
+ * All 1CD3:0004 cases 0x01..0x2F now have implemented bodies; several still
+ * delegate OPEN UI/RNG sub-bodies to the host. The opt-in BldLink
  * supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
@@ -569,6 +571,30 @@ typedef enum {
                          * persistent w4FBC 0 -> 1 write pair and reports
                          * the chain. arg1 = 0 (composite request, no
                          * single pushed argument). */
+    /* arena/room setup (F5 case 0x23 = 1CD3:1062, append-only) */
+    BLD_UI_11B8_137F,   /* 1CD3:10D9: 11B8:137F. Stores one raw RNG
+                         * (207F:0BC0) & 3 at [54EA]:0010 (mirrored in
+                         * BldState.arena_render_10) and then writes
+                         * render sprite ids selected by it. The draw is
+                         * modelled; the sprite writes are OPEN. arg1 = 0. */
+    BLD_UI_11B8_1441,   /* 1CD3:114B normal path: 11B8:1441. Reads
+                         * [54EA]:0010 and draws 0/5/10/7 RNG bytes for
+                         * values 0/1/2/3 (1469/149F/14F7 loops) while
+                         * writing render sprite ids. The variable draws
+                         * are OPEN/delegated. arg1 = 0. */
+    BLD_UI_207F_104E,   /* 1CD3:12DB: 207F:104E(0x89) party-roster
+                         * staging (copies [246C] unit tables). arg1 =
+                         * 0x89 (the pushed argument); body OPEN. */
+    BLD_UI_0800_2DA8,   /* 1CD3:1314: 0800:2DA8(v, 3*row+col) for each
+                         * nonzero [56C4] grid cell. arg1 = (s16)(s8)v,
+                         * arg2 = 3*row+col. The body draws several RNG
+                         * bytes; OPEN/delegated, nothing is drawn here. */
+    BLD_UI_207F_1DA8,   /* 1CD3:1332: 207F:1DA8 flush of the staged 246C
+                         * tables. arg1 = 0; body OPEN. */
+    BLD_UI_1543_0C72,   /* 1CD3:133A: 1543:0C72(0). Copies 0x26 bytes
+                         * from [5572]:1C1D back to DS:0x5804 and re-applies
+                         * DS:0x2B8E overrides; no RNG. arg1 = 0.
+                         * Delegated (its state block is outside BldState). */
     BLD_UI_ID_COUNT
 } BldUiId;
 
@@ -629,6 +655,28 @@ struct BldState {
                              * flag read only by 1F3D:049D's CGA tail).
                              * Default 0; dispatcher case 0x2D writes 0 then
                              * 1 around the renderer/sound/wait chain. */
+    /* Case 0x23 (1CD3:1062 arena/room combat setup) staging. The original
+     * operands are runtime segment data, so their identities are OPEN and
+     * the values are host-staged (defaults zero):
+     *   arena_render_10  [54EA]:0010 render-state word. 11B8:137F stores
+     *                    (207F:0BC0() & 3) there and 11B8:1441 switches on
+     *                    it (its draw loops take 0/5/10/7 draws for values
+     *                    0/1/2/3). The case models the 137F draw and store;
+     *                    the variable 1441 draws are OPEN.
+     *   arena_y_4036     [56BC]:4036 word -> cursor_y (escape path)
+     *   arena_y_403e     [56BC]:403E word -> cursor_y when 406A == 0
+     *   arena_sel_406a   [56BE]:406A word gate
+     *   arena_grid       [56C4]:0xA8 + row*0x10 + col 3x3 marker bytes; a
+     *                    nonzero v calls 0800:2DA8(v, 3*row+col). If [56C4]
+     *                    points at the 2965 template image at runtime, the
+     *                    shipped bytes have row 1 col 2 = 0x02 (EXE file
+     *                    0x2B33A); the only other nonzero nearby is col 5
+     *                    of row 0 (file 0x2B32D), outside the 3x3 read. */
+    u16 arena_render_10;    /* [54EA]:0010 mirror */
+    u16 arena_y_4036;       /* [56BC]:4036 */
+    u16 arena_y_403e;       /* [56BC]:403E */
+    u16 arena_sel_406a;     /* [56BE]:406A */
+    u8 arena_grid[3][3];    /* [56C4]:0xA8+row*0x10+col */
     u8 unit_id_counter;     /* bD456, the pilot id printed by dispatcher
                              * case 0x26. Outside the 256-byte D30C window
                              * (D456-D30C = 0x14A). Default 1 (the
@@ -1061,7 +1109,47 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   (C79D); story[0][0x7A] = 0xFF (C79E); room_active = 0.
  *                   The inverse restore helper 0FDC:1B41 is
  *                   bld_room_restore; the arena case 0x23 that runs it is
- *                   not implemented.
+ *                   implemented in slice E:
+ *   0x23 1CD3:1062 (file 0x19192) arena/room combat setup. P1 (always):
+ *                   d55e[0] = story[0][0x7B] != 0 ? 0x92 : 0;
+ *                   units[0xC] = 0; story[0][0x79] = 0; 0800:48B7(0,0)
+ *                   (ONE raw RNG draw at entry 0800:4900; no [56A0]:3938
+ *                   gate, unlike case 0x01; BLD_UI_0800_48B7);
+ *                   cursor_x = 0x0A2B; cursor_y = 0x8057;
+ *                   stream_01f6 = 0x02A0; stream_01f8 = 0x27E8 (Reko prints
+ *                   the segment as 2FE8); 0800:1732(0)
+ *                   (BLD_UI_0800_1732); 11B8:137F (ONE raw RNG draw stored
+ *                   & 3 at arena_render_10 = [54EA]:0010;
+ *                   BLD_UI_11B8_137F, sprite writes OPEN); 0FDC:0629(8)
+ *                   (BLD_UI_0FDC_0629 arg1 8 = 0FDC:07F7 -> 0D49(0x81,0) +
+ *                   183B:000A(2); variable RNG OPEN); marker clear i<0x40
+ *                   when (d457[i] & 0x7E) == 0x7C && d497[i] == 0x8A:
+ *                   d4d7/d497/d457[i] = 0.
+ *                   P2: w014a == 0 -> state[0x28] = 1 (D334).
+ *                   D32F (state[0x23]) == 0 (normal path): 11B8:1441
+ *                   (BLD_UI_11B8_1441; it draws 0/5/10/7 for
+ *                   arena_render_10 0/1/2/3, those variable draws are
+ *                   OPEN), 0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
+ *                   cursor_y = 0x805D.
+ *                   Else (escape path): cursor_x = 0x0970; cursor_y =
+ *                   arena_y_4036, or arena_y_403e when arena_sel_406a == 0
+ *                   (staged [56BC]:4036/403E and [56BE]:406A; the runtime
+ *                   identities are OPEN); units[i*0x11] = unit_backup[i]
+ *                   for i=1..7 (slot 0 byte 0 untouched); story copy
+ *                   matrix: flag = all stored[0..3] == 0xFF; for i=1..3
+ *                   while !flag and stored[i] == 0xFF: story[1..3][0] =
+ *                   stored[1..3], story[i] = story_backup,
+ *                   story[i][0] = stored[0], flag = 1; if still !flag:
+ *                   story[0] = story_backup and story[i][0] = stored[i]
+ *                   for i<4. Then 207F:104E(0x89) (BLD_UI_207F_104E), the
+ *                   3x3 grid: each nonzero arena_grid[row][col] calls
+ *                   0800:2DA8(v, 3*row+col) (BLD_UI_0800_2DA8 arg1
+ *                   (s16)(s8)v, arg2 cell; body RNG OPEN), 207F:1DA8
+ *                   (BLD_UI_207F_1DA8), 1543:0C72(0) (BLD_UI_1543_0C72),
+ *                   stored[i] = 0xFF, story[i][0x7A] = 0xFF,
+ *                   story[i][0x79] = 0xFF for i<4, units[i*0x11+0xC] = 8
+ *                   for i<8.
+ *                   Both paths: room_active ([56C6]:E48E) = 0.
  * and the heavy cases:
  *   0x29 1CD3:140D (file 0x1953D) combat equip / HP clamp.
  *                   n = (s16)(s8)state[0x0E] (D31A). If the raw byte != 0:

@@ -6,7 +6,8 @@
  * BldEventSink events at the relevant opcode cases. The legacy C text
  * accumulator/trace/flush/yield stream is HARNESS state pinned by the 26
  * replays and is not the original 0FDC:01C0 render model. The F5 dispatcher
- * slices A-C are implemented; the remaining 1CD3:0004 bodies are open.
+ * implements all 1CD3:0004 cases 0x01..0x2F; several still delegate OPEN
+ * UI/RNG sub-bodies to the host.
  * HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (loader decrypt), fn0FDC_01C0 (dispatch loop),
@@ -1982,6 +1983,116 @@ static void bld_disp_talk(BldState *st)
     }
 }
 
+/* 1CD3:1062 (file 0x19192): case 0x23 arena/room combat setup. The P1
+ * prefix (1CD3:1062..1120) always runs, then the D32F normal/escape split
+ * (1CD3:1129..138C). Only verified state writes are ported; called routine
+ * bodies that are not ported are reported as BLD_EV_UI requests.
+ * Modelled RNG draws (raw 207F:0BC0): 0800:48B7's entry draw (0800:4900)
+ * and 11B8:137F's single draw (stored & 3 at [54EA]:0010). OPEN draws,
+ * documented but not taken here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0)
+ * variable + 183B:000A(2)), 11B8:1441 (0/5/10/7 for [54EA]:0010 0..3) and
+ * 0800:2DA8 (per sprite). */
+static void bld_disp_arena(BldState *st)
+{
+    unsigned i, j, k;
+    int flag;
+    u8 v;
+
+    /* P1 prefix. */
+    st->d55e[0] = 0u;                    /* [569C]:D55E */
+    if (st->room.story[0][0x7B] != 0u)   /* C79F = C724 + 0x7B */
+        st->d55e[0] = 0x92u;
+    st->units[0x0Cu] = 0u;               /* C620[0] */
+    st->room.story[0][0x79] = 0u;        /* C79D */
+    /* 0800:48B7(0,0): entry 0800:4900 draws exactly ONE raw RNG. There is
+     * no [56A0]:3938 gate here (unlike case 0x01). */
+    (void)bld_rng_draw(st);
+    bld_disp_ui(st, BLD_UI_0800_48B7, 0u);
+    st->cursor_x = 0x0A2Bu;              /* [56A6]:A44B */
+    st->cursor_y = 0x8057u;              /* [56A2]:A44D */
+    st->stream_01f6 = 0x02A0u;           /* [56A4]:01F6 */
+    st->stream_01f8 = 0x27E8u;           /* [56A4]:01F8 (Reko prints 2FE8) */
+    bld_disp_ui(st, BLD_UI_0800_1732, 0u); /* 0800:1732(0) */
+    /* 11B8:137F: mov es:[54EA:0010],207F:0BC0() & 3, then sprite ids. */
+    st->arena_render_10 = (u16)(bld_rng_draw(st) & 3u);
+    bld_disp_ui(st, BLD_UI_11B8_137F, 0u);
+    /* 0FDC:0629(8) -> 0FDC:07F7 (0D49(0x81,0) + 183B:000A(2)); OPEN. */
+    bld_disp_ui(st, BLD_UI_0FDC_0629, 8u);
+    /* Marker clear 1CD3:10EF: i < 0x40. */
+    for (i = 0; i < BLD_MARK_N; i++) {
+        if ((st->d457[i] & 0x7Eu) == 0x7Cu && st->d497[i] == 0x8Au) {
+            st->d4d7[i] = 0u;
+            st->d497[i] = 0u;
+            st->d457[i] = 0u;
+        }
+    }
+    /* P2 split 1CD3:1129. */
+    if (st->w014a == 0u)                 /* [56BA]:014A */
+        st->state[0x28] = 1u;            /* D334 */
+    if (st->state[0x23] == 0u) {         /* D32F: normal path 1CD3:114B */
+        bld_disp_ui(st, BLD_UI_11B8_1441, 0u);
+        bld_room_restore(st);           /* 0FDC:1B41 */
+        st->cursor_x = 0x0A39u;
+        st->cursor_y = 0x805Du;
+    } else {
+        /* Escape path 1CD3:116E. */
+        st->cursor_x = 0x0970u;
+        st->cursor_y = st->arena_y_4036;
+        if (st->arena_sel_406a == 0u)
+            st->cursor_y = st->arena_y_403e;
+        /* 1CD3:11A5 unit restore, slots 1..7 (slot 0 byte 0 untouched). */
+        for (i = 1; i < BLD_UNIT_SLOTS; i++)
+            st->units[(size_t)i * BLD_UNIT_STRIDE] = st->room.unit_backup[i];
+        /* 1CD3:11D1..12D7 story copy matrix. flag = 1 iff every stored
+         * byte is 0xFF. The i loop stops at the first empty stored[i]:
+         * it writes stored[1..3] into story[1..3] byte 0, copies the 3780
+         * backup over story[i], then puts stored[0] in story[i] byte 0.
+         * When no empty slot exists, story[0] is the backup and every
+         * story[i] byte 0 becomes stored[i]. */
+        flag = 1;
+        for (i = 0; i < BLD_STORY_SLOTS; i++)
+            if (st->room.stored[i] != 0xFFu)
+                flag = 0;
+        for (i = 1; i < BLD_STORY_SLOTS; i++) {
+            if (flag)
+                continue;
+            if (st->room.stored[i] != 0xFFu)
+                continue;
+            flag = 1;
+            for (j = 1; j < BLD_STORY_SLOTS; j++)
+                st->room.story[j][0] = st->room.stored[j];
+            for (k = 0; k < BLD_STORY_STRIDE; k++)
+                st->room.story[i][k] = st->room.story_backup[k];
+            st->room.story[i][0] = st->room.stored[0];
+        }
+        if (!flag) {
+            for (k = 0; k < BLD_STORY_STRIDE; k++)
+                st->room.story[0][k] = st->room.story_backup[k];
+            for (i = 0; i < BLD_STORY_SLOTS; i++)
+                st->room.story[i][0] = st->room.stored[i];
+        }
+        bld_disp_ui(st, BLD_UI_207F_104E, 0x89u); /* 207F:104E(0x89) */
+        for (i = 0; i < 3u; i++) {
+            for (j = 0; j < 3u; j++) {
+                v = st->arena_grid[i][j];
+                if (v != 0u)
+                    bld_disp_ui2(st, BLD_UI_0800_2DA8,
+                                 (u16)(s16)(s8)v, (u16)(3u * i + j));
+            }
+        }
+        bld_disp_ui(st, BLD_UI_207F_1DA8, 0u);   /* 207F:1DA8 */
+        bld_disp_ui(st, BLD_UI_1543_0C72, 0u);   /* 1543:0C72(0) */
+        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+            st->room.stored[i] = 0xFFu;          /* aD452 */
+            st->room.story[i][0x7Au] = 0xFFu;    /* C79E */
+            st->room.story[i][0x79u] = 0xFFu;    /* C79D */
+        }
+        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+            st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u; /* C620 */
+    }
+    st->room.room_active = 0u;           /* [56C6]:E48E, both paths */
+}
+
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
 {
     unsigned i;
@@ -2501,6 +2612,10 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x22u: /* 1CD3:105A (file 0x1918A): lcall 0FDC:1A26; jmp 17C0.
                  * Room pop with the 1467:0B98 party menu (no args/RNG). */
         bld_disp_room_pop(st);
+        break;
+    case 0x23u: /* 1CD3:1062 (file 0x19192): arena/room combat setup
+                 * (see bld_disp_arena). */
+        bld_disp_arena(st);
         break;
     case 0x29u: { /* 1CD3:140D (file 0x1953D): combat equip / HP clamp. */
         u8 raw31a = st->state[BLD_STATE_31A];   /* bD31A */
