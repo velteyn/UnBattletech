@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`): clean `make`, `--selftest` 25 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`): clean `make`, `--selftest` 25 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -118,9 +118,11 @@ live runs where stateful, corpus records always):
   (`a4b4f57`); BLD runtime F1 (`c5e6c77`: mutable staging, number_cb, nested sync callbacks,
   w4FBC, WEAPON.BLD replay) + F2 (`7c51815`: bounded PRINT, menu17 row sync + menu_sel
   writeback, loop_bld_feed_event, THEATER/ENDMECH/ARMOR/COMSTAR/FROB pins) landed (25 OK
-  groups). Next: F3a runtime hardening (snapshot UB/false-HALT, restage interactive reset,
-  event hook, dispatch/post-FF result) + F3b world→BLD loader/trigger (DS:0x4EC2 26-name
-  table, MTP 0x21D layout verified). Unlocks scripted everything (menus, shops, story).
+  groups). F3a runtime hardening landed (`fc5e45a`: BldSnap exact-size extended snapshot +
+  host-answer HALT bypass, fresh-stage interactive OFF, LoopBldEventHook, post-FF result,
+  phase-gate/waits comments; strict dispatch pause OPEN). Next: F3b world→BLD loader/trigger
+  (DS:0x4EC2 26-name table, MTP 0x21D layout verified). Unlocks scripted everything (menus,
+  shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.

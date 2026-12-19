@@ -534,18 +534,37 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
 `05 05 05 09 09 0f 0f 04` matches the documented GAME5 live table. See
 [`map-bld-triggers.md`](map-bld-triggers.md) for the MTP layout + F3b loader slice.
 
-**Known bug / OPEN (F3a):** `BLD_SNAP_N` is `408` (`272 + 24*17`) but `snap_take` writes
-407 bytes (`bld.c:141-163`) and `memcmp` compares all 408, so the last byte is
-uninitialized stack UB; the snapshot is taken before F9/F6 answers and omits many
-control-flow fields (`room.story/stored/cur_story/room_active`, `menu_sel[]`,
-`menu17_top/rows`, `menu14_rows`, `text_x/y`, `stock_count`, `draw_col`, `pos_*`,
-`d457/d497/d4d7/d55e`, `arena_*`, `map4602/npc_name/bldg_name`, `adapter/w4fbc/w014a`,
-`unit_id_counter`). `loop_seen` only bypasses HALT when a linked `rng_next` exists; an
-experiment with an alternating host `menu_cb` false-HALTs on the 2nd visit after one
-menu call. Also: `loop_stage_bld` resets link/dispatch/callbacks but not
-`s_bld_interactive` (B7); `event_ctx` is forced NULL with no host event hook (B8);
-`BLD_YIELD_DISPATCH` auto-resumes and post-FF `0x0E` return is discarded (B9); loop waits
-are count-only with no `wait_frames` link (B11); `phase_bld` has no `w014A`/`w01A8`
-gate because it models the synchronous `0FDC:01C0` interpreter, not `0800` Phase 6
-(do not add the gate — case 0x25 clears `w014A` inside a script). Full audit + F3a
-fix list in `docs/WIP.md` (2026-12-19).
+**F3a runtime hardening landed (`5f1cad7` cherry-pick `fc5e45a`, 2026-12-19):**
+- **B5 snapshot bug fixed:** the flat 408-byte encoding that wrote only 407 bytes
+  (uninitialized-byte UB in `memcmp`) is replaced by a `BldSnap` struct of only `u8`
+  arrays (alignment 1, no padding, defensive `memset`, `sizeof(BldSnap)` is the exact
+  compared size; no `BLD_SNAP_N` macro remains). Snapshot now includes `room.story/stored/
+  cur_story/room_active`, `menu_sel[41]`, `menu17_top/rows`, `menu14_rows`, `text_x/y`,
+  `stock_count`, `draw_col`, `pos_rec`, `pos_save_x/y`, `pos_src`, `d457/d497/d4d7/d55e`,
+  `arena_*`, `map4602/npc_name/bldg_name`, `adapter/w4fbc/w014a`, `unit_id_counter`.
+  `loop_seen` now bypasses HALT also when `menu_cb || yesno_cb || number_cb` (host answers
+  are produced after the snapshot, so a repeat cannot be proven; step cap guards).
+  All 26 replay pins unchanged. Selftests: snapshot determinism under stack residue,
+  stable-dispatch HALT vs mutating `room.story`, 10 alternating staged menu answers no false
+  HALT.
+- **B7 interactive lifetime:** `loop_stage_bld` starts a fresh session with interactive OFF
+  (any pre-stage arming discarded); callers re-enable after staging. Unstage unchanged.
+- **B8 host event hook:** `LoopBldEventHook(void *ctx, const BldEvent *ev)` +
+  `loop_bld_set_event_hook(hook, ctx)` called synchronously at end of `bld_event_bridge`
+  (bridge remains sink; hook is read-only observer; borrowed `ev`/`ev->str`, no reentry or
+  mutation; reset on stage/unstage). WEAPON replay pin: 14-event order, first TEXT string
+  213 bytes, per-kind counts, ctx identity, NULL clear, reset on stage.
+- **B9:** `BLD_YIELD_DISPATCH` auto-resume documented as faithful to original F5 ignoring AX
+  (`0FDC:01C0` 0x355-0x363); `loop_bld_post_ff_result()` records outer 0x0E AX (audit only;
+  original discards; reset on stage/unstage; selftest default 0 and custom 7 still terminal/
+  dispatched once). Optional strict-pause API documented **OPEN**, not implemented.
+- **B11 waits / phase gate:** `BldLink.wait_frames` documented as count-only (no `[32AC]`
+  phase; loop RNG link installs no blocking wait); `phase_bld` verified comment that it
+  intentionally has no `w014A==0 || w01A8!=0` gate (models synchronous `0FDC:01C0`; case
+  0x25 clears `w014A` inside script; `w01A8` deferred outer UI phase).
+- Gates: clean make 0 warnings; selftest 25 OK with data and 25 OK + 15 skips without data;
+  ASan+UBSan selftest clean 25 OK; combat_diff 209/209; ai_diff OK; full_loop strict
+  0 known-open/10 controls; round_ledger 0 known-open/4 controls; live_shots 141/141
+  4 notes/7 controls; verify_fixture OK; verify_bld_tools ALL CHECKS PASSED.
+- Remaining OPEN: strict dispatch pause API, `menu_sel→table` reverse sync, F3b world→BLD
+  loader/trigger, delegated UI bodies/variable RNG, D55E/combat opens (see combat-system).

@@ -575,6 +575,20 @@ FIXTURE OK).
   position fields (68 unique row candidates, 21 ambiguous, 14 none, 2-4 candidate 4/4; 9 exact-routed
   records no row explains) → needs new capture fields or frame decode, OPEN. `replay_corpus.py check`
   unavailable (no Unicorn venv); `replay_corpus.py build` would overwrite live records (do not run).
+- **BLD runtime F3a landed (`5f1cad7` cherry-pick `fc5e45a`):** B5 snapshot fixed/replaced with
+  `BldSnap` struct of only u8 arrays (alignment 1, no padding, memset, exact sizeof compared;
+  old 408-vs-407 uninit UB gone), extended with all requested fields (room.story/stored/cur_story/
+  room_active, menu_sel[41], menu17_top/rows, menu14_rows, text_x/y, stock_count, draw_col,
+  pos_rec/save/src, d457/d497/d4d7/d55e, arena_*, map4602/npc_name/bldg_name, adapter/w4fbc/w014a,
+  unit_id_counter); `loop_seen` bypass now also `menu_cb||yesno_cb||number_cb`; 26 pins unchanged.
+  B7 `loop_stage_bld` starts interactive OFF (pre-stage arming discarded; re-enable after stage).
+  B8 `LoopBldEventHook` + `loop_bld_set_event_hook` at end of bld_event_bridge (observer, borrowed
+  ev, no reentry; reset stage/unstage; WEAPON 14-event/213-byte string order pin). B9 auto-resume
+  documented; `loop_bld_post_ff_result()` records outer 0x0E AX (audit only; selftest default 0 and
+  custom 7 terminal/dispatched once); strict-pause API left OPEN. B11 waits and phase-gate comments
+  added. Selftests extended inside existing groups (25 OK both data and no-data; ASan+UBSan clean).
+  Gates clean/25 OK/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools
+  all green. OPEN strict dispatch pause, menu_sel reverse sync, F3b world→BLD loader.
 - **BLD runtime F2 implemented (`310e7c5` cherry-pick `7c51815`):** `text_menu_set_rows` (font)
   writes menu record +6; `loop_bld_feed_event(const BldEvent*)` HARNESS event-level hook into
   staged session's render bridge (no interpreter state change). B10: `BLD_EV_TEXT`/`PRINT`

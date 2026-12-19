@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; delegated UI/RNG bodies documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (25 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2 replay coverage added). **Render event bridge**
+      with BARRACKS yield integration selftest (25 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -100,8 +100,11 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       25 OK groups, WEAPON legacy pin unchanged). Open: delegated UI sub-bodies/variable RNG
       (`0629(8)`, `11B8:1441`, `2DA8`, live arena fixture), menu_sel→table reverse sync, E4
       sound (deferred), FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest
-      of outer 0FDC:0008 cleanup, BLD snapshot UB/false-HALT + F3a hardening, world→BLD
-      F3b loader/trigger (DS:0x4EC2 name table + MTP layout verified).
+      of outer 0FDC:0008 cleanup, strict dispatch pause API, world→BLD F3b loader/trigger
+      (DS:0x4EC2 name table + MTP layout verified). **Runtime F3a (`fc5e45a`):** `BldSnap`
+      exact-size extended snapshot (fixes 408-vs-407 uninit UB) + host-answer HALT bypass,
+      fresh-stage interactive OFF, `LoopBldEventHook` observer, `loop_bld_post_ff_result`,
+      phase-gate/wait comments; 25 OK selftests both data/no-data + ASan/UBSan clean.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
