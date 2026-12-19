@@ -434,8 +434,25 @@ typedef enum {
                                  * address (0x25DE+4*n / 0x25DA+4*n / 0x25EE) */
     BLD_PRINT_HOSP_TREAT_TEXT,  /* DS:0x25EE+4*loc8 far-pointer entry;
                                  * arg1 = pointer slot address */
-    BLD_PRINT_PRESS_KEY         /* DS:0x050D file 0x3A6BD (13 B) "\rPress a
+    BLD_PRINT_PRESS_KEY,        /* DS:0x050D file 0x3A6BD (13 B) "\rPress a
                                  * key." via 0800:2A4F */
+    /* heavy cases 0x01/0x29 (append-only). DS-relative data:
+     * file = DS + 0x3A1B0. */
+    BLD_PRINT_COMBAT_DROP_INTRO, /* DS:0x4D8A file 0x3EE3A (25 B) "Do you want
+                                 * to drop your " (case 0x29 branch B) */
+    BLD_PRINT_WEAPON_NAME,       /* DS:0x2ED8 file 0x3D088 weapon name table
+                                 * entry `arg1` (0x11-byte stride, 0..32:
+                                 * Cudgel .. Kick); the original indexes it
+                                 * unchecked by (s8)C61F, out-of-table is
+                                 * OPEN (NULL payload) */
+    BLD_PRINT_COMBAT_LASER_Q,    /* DS:0x4DA4 file 0x3EE54 (26 B) " and take
+                                 * the Laser Rifle?" (case 0x29 branch B) */
+    BLD_PRINT_EQUIP_GIVE,        /* DS:0x16AE file 0x3B85E (5 B) "Give "
+                                 * (0FDC:15E6 swap prompt) */
+    BLD_PRINT_EQUIP_TO,          /* DS:0x16B4 file 0x3B864 (5 B) " to:\r" */
+    BLD_PRINT_EQUIP_DROP_IT,     /* DS:0x16BA file 0x3B86A (7 B) "Drop it" */
+    BLD_PRINT_EQUIP_ALREADY      /* DS:0x16C2 file 0x3B872 (25 B) "He already
+                                 * has that weapon." */
 } BldPrintSource;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
@@ -478,6 +495,21 @@ typedef enum {
                          * selects window 4 / frame 4; it is delegated to
                          * the host (body OPEN). arg1 = 0 (the pushed
                          * argument; 0 skips the 1E56:0388 clear). */
+    /* heavy cases 0x01/0x29 (append-only) */
+    BLD_UI_0800_48B7,   /* case 0x01 1CD3:00AC: 0800:48B7(0,0) when
+                         * [56A0]:3938 == 0. The routine draws one raw RNG
+                         * (207F:0BC0 at 0800:4900) and renders a text
+                         * screen; the interpreter models the draw and
+                         * reports the request (rest of the body OPEN).
+                         * arg1 = 0 (first pushed word). */
+    BLD_UI_0800_1732,   /* case 0x01 1CD3:0145/015F: 0800:1732(0) walks the
+                         * [56A4]:01F6/01F8 byte stream; the return AL is
+                         * stored at [56A8]:409A. The stream contents and the
+                         * resulting bytes are OPEN; the request is reported
+                         * with arg1 = 0. */
+    BLD_UI_0FDC_0629,   /* case 0x01 1CD3:015F tail: 0FDC:0629((s8)D30C[0])
+                         * scene request. arg1 = the sign-extended scene id
+                         * state[0]; the body is OPEN. */
     BLD_UI_ID_COUNT
 } BldUiId;
 
@@ -506,6 +538,18 @@ struct BldState {
                              * BldLink.rng_next is attached) */
     u16 cursor_x;           /* tA44B (E6 set, E7 compare) */
     u16 cursor_y;           /* tA44D (E6 set) */
+    /* Case 0x01 (1CD3:0027) staging. [56A4]:01F6/01F8 is the word pair the
+     * 0800:1732 stream reader walks (offset, segment); 1CD3:00B8 writes
+     * 0x0280 and 0x27E8 (link space: runtime segment 0x2965). The stream
+     * CONTENTS and their post-walk values are OPEN (not ported), as is
+     * [56A8]:409A (the AL 1732 returns). */
+    u16 stream_01f6;        /* [56A4]:01F6 staged 0x0280 */
+    u16 stream_01f8;        /* [56A4]:01F8 staged 0x27E8 (runtime 0x2965) */
+    u16 render_3ff4;        /* [56AA]:3FF4 staged render flag: the 0x01
+                             * loop waits 1F3D:0006(3) when (s16) > 8 */
+    u16 render_passes;      /* HARNESS-visible count of the 0x01 inner
+                             * render passes (24 for a full run; the original
+                             * has no such variable) */
     u8 margin_l;            /* legacy harness F0 operand store (raw byte);
                              * original F0 writes text cursor 2A0F:3748
                              * (use BLD_EV_CURSOR for verified values) */
@@ -729,6 +773,15 @@ int bld_room_story_set(BldRoomState *room, unsigned slot, const u8 *bytes,
 u8 bld_room_stored(const BldRoomState *room, unsigned i);
 int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v);
 
+/* 0FDC:1B41 (file 0xCD01): the room restore helper the arena case 0x23 runs
+ * after its normal path. No arguments, UI or RNG. E48E (room_active) != 0
+ * only restores story[0] from the 3780 backup; otherwise it pushes story[0]
+ * into story[cur_story] (0..3 guard; the original indexes 8 slots
+ * unchecked: OPEN), marks the slot stored/empty, restores story[0] when the
+ * slot was not 0, restores +0x79/+0x7A of all four slots and rebuilds the
+ * unit +0xC/byte-0 staging for slots 1..7 (slot 0 byte 0 untouched). */
+void bld_room_restore(BldState *st);
+
 /* Headless replay from _ip=0 over a DECRYPTED image. Legacy HARNESS text
  * model: text bytes accumulate; F2/FC/FB/F5/FF flush. Verified events are
  * emitted synchronously through st->event_sink (if set) at FE/FD/FA/F0/FC/
@@ -936,7 +989,48 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   story[cur_story][i]; story[0][0] = stored[cur_story];
  *                   the same unit +0xC/backup/0xFF loop; story[0][0x79] = 0
  *                   (C79D); story[0][0x7A] = 0xFF (C79E); room_active = 0.
- *                   The inverse restore path 0FDC:1B41 (case 0x23) is OPEN.
+ *                   The inverse restore helper 0FDC:1B41 is
+ *                   bld_room_restore; the arena case 0x23 that runs it is
+ *                   not implemented.
+ * and the heavy cases:
+ *   0x29 1CD3:140D (file 0x1953D) combat equip / HP clamp.
+ *                   n = (s16)(s8)state[0x0E] (D31A). If the raw byte != 0:
+ *                   for i = 0..n (inclusive; none when n < 0): arg = 0x0D,
+ *                   for i != 0 arg -= 207F:0BC0() & 1 (one raw draw each),
+ *                   then 0FDC:15E6(arg) (see bld_disp_equip: count <= 1
+ *                   writes C61F = arg; more is the interactive weapon swap
+ *                   through menu_cb(4)). Draws = n for n >= 1. If the raw
+ *                   byte == 0: CLEAR (1E56:0388); PRINT DS:0x4D8A; PRINT
+ *                   weapon name DS:0x2ED8 + 0x11*(s8)C61F; PRINT DS:0x4DA4;
+ *                   yesno_cb (0800:1A13(1), NULL = Yes) -> Yes writes
+ *                   C61F = 0x0D. No RNG in the prompt. Then the heal loop
+ *                   for every occupied slot 0..7: one raw draw;
+ *                   cap = (s16)((s8)C615 * ((draw & 1) + 6)) (signed 16-bit
+ *                   imul); hp = (s16)(s8)C623; if hp > cap (signed) C623 =
+ *                   (u8)cap (a downward clamp, 8-bit truncating store).
+ *                   Draws = occupied count.
+ *   0x01 1CD3:0027 (file 0x18157) enter building / arena prep.
+ *                   d55e[0] = 0; if state[2] (D30E) != 0: d55e[0] = 0x92,
+ *                   template = WASP (0x36D), and CHAMELEON (0x4E4) when
+ *                   state[2] == 2; else LOCUST (0x2F0). All are static
+ *                   [54B0] records at runtime 2965 (files 0x2B570/0x2B5ED/
+ *                   0x2B764): copy all 0x7D bytes into story[0]. units[0xC]
+ *                   (C620) = 0; story[0][0x79] (C79D) = 0. When
+ *                   [56A0]:3938 == 0 (BldLink.scripted mirror; no link = 0):
+ *                   0800:48B7(0,0), which draws exactly one raw RNG
+ *                   (0800:4900) - modelled, plus BLD_UI_0800_48B7. Then
+ *                   cursor_y ([56A2]:A44D) = 0xC04F; [56A4]:01F6 = 0x0280;
+ *                   [56A4]:01F8 = 0x27E8 (runtime 0x2965); cursor_x
+ *                   ([56A6]:A44B) = 0xC3C. Render loop: while (unsigned)
+ *                   cursor_x < 0xC40: 0800:1732(0) (BLD_UI_0800_1732), six
+ *                   inner passes (0800:240B, 207F:1314(cursor_y,cursor_x),
+ *                   207F:18EF, 0800:051B, 1F3D:06C3, and 1F3D:0006(3) when
+ *                   (s16)[56AA]:3FF4 > 8), then cursor_x++. The verified
+ *                   direct bodies are RNG-free; the passes are counted in
+ *                   render_passes (4 outer x 6 = 24; presentation pixels
+ *                   OPEN). A final 0800:1732(0) (BLD_UI_0800_1732; AL ->
+ *                   [56A8]:409A, OPEN) and the 0FDC:0629((s8)state[0])
+ *                   scene request (BLD_UI_0FDC_0629; body OPEN) end the case.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
  * case is a documented no-op here (remaining bodies are later slices).
  * Unit field reads/writes with a signed bD31A*0x11 index outside the 8

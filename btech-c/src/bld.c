@@ -1252,9 +1252,9 @@ static const u8 s_room_prompt[] = "Which 'Mech will you take into combat?\r";
  * and the loader adds segment 0x17D, so runtime 2965:02F0 = EXE file
  * 0x2B570. One 0x7D-byte story record: "LOCUST         " + stats, with
  * +0x79 = 0 (pilot id), +0x7A = 0xFF and +0x7B = 0. 0FDC:1C9B copies all
- * 0x7D bytes over story slot 0. Only this default mech is needed; the
- * other stored mech templates are OPEN. */
-static const u8 s_room_mech_template[BLD_STORY_STRIDE] = {
+ * 0x7D bytes over story slot 0; case 0x01 picks this record for D30E == 0.
+ * FNV-1a/32 of the 0x7D bytes: 0x74bf06d6. */
+static const u8 s_mech_locust[BLD_STORY_STRIDE] = {
     0x4Cu, 0x4Fu, 0x43u, 0x55u, 0x53u, 0x54u, 0x20u, 0x20u, 0x20u, 0x20u,
     0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x00u, 0x14u, 0x04u, 0x08u, 0x08u,
     0x08u, 0x0Au, 0x04u, 0x08u, 0x08u, 0x02u, 0x02u, 0x02u, 0x03u, 0x05u,
@@ -1268,6 +1268,46 @@ static const u8 s_room_mech_template[BLD_STORY_STRIDE] = {
     0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xCFu, 0xCFu, 0x64u, 0x64u, 0xFFu,
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x01u, 0x00u, 0xFFu, 0x00u, 0x00u
+};
+
+/* [54B0]:036D WASP story template (runtime 2965:036D = EXE file 0x2B5ED):
+ * "WASP           " + stats, +0x79 = 0, +0x7A = 0xFF, +0x7B = 1.
+ * Case 0x01 uses it for D30E == 1 and every D30E >= 3 (the code only
+ * overrides the pointer for 0 and 2). FNV-1a/32: 0x1059981c. */
+static const u8 s_mech_wasp[BLD_STORY_STRIDE] = {
+    0x57u, 0x41u, 0x53u, 0x50u, 0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x20u,
+    0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x00u, 0x14u, 0x04u, 0x06u, 0x05u,
+    0x04u, 0x06u, 0x04u, 0x06u, 0x05u, 0x02u, 0x04u, 0x02u, 0x03u, 0x05u,
+    0x04u, 0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xFFu, 0xFFu, 0x04u, 0xFFu,
+    0x32u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x06u,
+    0x06u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x22u, 0x22u,
+    0x22u, 0x00u, 0x00u, 0x00u, 0x00u, 0x11u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x22u, 0x22u, 0x22u, 0x00u, 0x00u, 0x00u, 0x00u, 0x1Eu,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x04u, 0x06u, 0x05u, 0x04u,
+    0x06u, 0x04u, 0x06u, 0x05u, 0x02u, 0x04u, 0x02u, 0x03u, 0x05u, 0x04u,
+    0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xFFu, 0xFFu, 0xFFu, 0x32u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x01u, 0x00u, 0xFFu, 0x01u, 0x00u
+};
+
+/* [54B0]:04E4 CHAMELEON story template (runtime 2965:04E4 = EXE file
+ * 0x2B764): "CHAMELEON      " + stats, +0x79 = 0, +0x7A = 0xFF,
+ * +0x7B = 0xC8 (200). Case 0x01 uses it only for D30E == 2. FNV-1a/32:
+ * 0x0f31c3b9. */
+static const u8 s_mech_chameleon[BLD_STORY_STRIDE] = {
+    0x43u, 0x48u, 0x41u, 0x4Du, 0x45u, 0x4Cu, 0x45u, 0x4Fu, 0x4Eu, 0x20u,
+    0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x00u, 0x32u, 0x0Au, 0x0Au, 0x0Cu,
+    0x09u, 0x10u, 0x0Au, 0x0Au, 0x0Cu, 0x02u, 0x03u, 0x02u, 0x00u, 0x00u,
+    0x00u, 0x01u, 0x01u, 0x00u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0x00u, 0xFFu,
+    0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x64u, 0x64u, 0x00u, 0x06u,
+    0x06u, 0x11u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x10u, 0x10u,
+    0x22u, 0x22u, 0x22u, 0x00u, 0x00u, 0x12u, 0x11u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x10u, 0x10u, 0x22u, 0x22u, 0x22u, 0x00u, 0x00u, 0x22u,
+    0x22u, 0x22u, 0x22u, 0x18u, 0x18u, 0x00u, 0x0Au, 0x0Au, 0x0Cu, 0x09u,
+    0x10u, 0x0Au, 0x0Au, 0x0Cu, 0x02u, 0x03u, 0x02u, 0x00u, 0x00u, 0x00u,
+    0x01u, 0x01u, 0x00u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+    0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x64u, 0x64u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x01u, 0x00u, 0xFFu, 0xC8u, 0x00u
 };
 
 /* Shared tail of 0FDC:1C9B / 0FDC:1A26 (1CE4/1AE9 loop slot 1..7):
@@ -1295,7 +1335,7 @@ static void bld_disp_room_push(BldState *st)
     unsigned i;
     for (i = 0; i < BLD_STORY_STRIDE; i++) {
         st->room.story_backup[i] = st->room.story[0][i];
-        st->room.story[0][i] = s_room_mech_template[i];
+        st->room.story[0][i] = s_mech_locust[i];
     }
     bld_disp_room_units(st);
     st->room.room_active = 1u;                 /* 2A0F:E48E word */
@@ -1383,6 +1423,52 @@ static void bld_disp_room_pop(BldState *st)
     st->room.story[0][0x79] = 0u;                  /* C79D */
     st->room.story[0][0x7A] = 0xFFu;               /* C79E */
     st->room.room_active = 0u;                    /* 2A0F:E48E */
+}
+
+/* 0FDC:1B41 (file 0xCD01): room restore helper (case 0x23's normal-path
+ * tail; the case itself is not implemented). No arguments, UI or RNG. */
+void bld_room_restore(BldState *st)
+{
+    unsigned i;
+    unsigned slot;
+
+    if (!st)
+        return;
+    if (st->room.room_active != 0u) {
+        /* E48E != 0: only story[0] comes back from the 3780 backup. */
+        for (i = 0; i < BLD_STORY_STRIDE; i++)
+            st->room.story[0][i] = st->room.story_backup[i];
+    } else {
+        slot = st->room.cur_story;   /* 2A0F:0068, word */
+        /* Original: imul word [0068] and story[slot] unchecked over its 8
+         * slots; the staged room has 4: OPEN guard. */
+        if (slot >= BLD_STORY_SLOTS)
+            slot = 0u;
+        /* story[slot] = story[0] (byte-wise; slot 0 is a self-copy). */
+        for (i = 0; i < BLD_STORY_STRIDE; i++)
+            st->room.story[slot][i] = st->room.story[0][i];
+        if (st->room.story[0][0] == 0xFFu)     /* cmp byte es:[C724],0FFh */
+            st->room.stored[slot] = 0xFFu;     /* aD452[cur] */
+        st->room.story[slot][0] = 0xFFu;       /* mov byte es:[bx+C724],0FFh */
+        if (slot != 0u) {                     /* cmp word es:[0068],0 */
+            for (i = 0; i < BLD_STORY_STRIDE; i++)
+                st->room.story[0][i] = st->room.story_backup[i];
+        }
+        /* 1C20 loop i<4: restore +0x79/+0x7A from 430E/3FFA. */
+        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+            st->room.story[i][0x79] = st->room.saved_primary[i];
+            st->room.story[i][0x7A] = st->room.saved_secondary[i];
+        }
+    }
+    /* 1C5B tail (both branches), slots 1..7: unit[slot]+0xC = 8 and
+     * unit[slot-1]+0xC = 8 (all 8 slots' +0xC become 8), then unit[slot]
+     * byte 0 = 3FE9[slot]; slot 0 byte 0 is never touched. */
+    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+        size_t o = (size_t)i * BLD_UNIT_STRIDE;
+        st->units[o + 0x0Cu] = 8u;                  /* C620[slot] */
+        st->units[o - BLD_UNIT_STRIDE + 0x0Cu] = 8u; /* C60F[slot] */
+        st->units[o] = st->room.unit_backup[i];      /* C614[slot] */
+    }
 }
 
 /* --- F5 dispatch hospital (case 0x18 + 1431:000A; see bld.h) --- */
@@ -1582,6 +1668,157 @@ static void bld_disp_hospital(BldState *st, s16 level)
     st->state[BLD_STATE_335] = 0x3Fu;       /* mov byte es:[D335],3Fh */
 }
 
+/* --- F5 dispatch heavy cases (0x01 enter building, 0x29 combat equip;
+ * verified EXE bytes 2026-12-19 against reko/segments/UNBTECH_1CD3.asm and
+ * UNBTECH_0FDC.asm, cross-checked against the raw EXE) ---
+ * DS-relative data: file = DS + 0x3A1B0. */
+static const u8 s_combat_drop_intro[] =
+    "Do you want to drop your ";                      /* DS:0x4D8A file 0x3EE3A (25 B) */
+static const u8 s_combat_laser_q[] =
+    " and take the Laser Rifle?";                     /* DS:0x4DA4 file 0x3EE54 (26 B) */
+static const u8 s_equip_give[] = "Give ";             /* DS:0x16AE file 0x3B85E (5 B) */
+static const u8 s_equip_to[] = " to:\r";              /* DS:0x16B4 file 0x3B864 (5 B) */
+static const u8 s_equip_drop_it[] = "Drop it";        /* DS:0x16BA file 0x3B86A (7 B) */
+static const u8 s_equip_already[] =
+    "He already has that weapon.";                   /* DS:0x16C2 file 0x3B872 (25 B) */
+
+/* DS:0x2ED8 (file 0x3D088) weapon name table: 33 entries of 0x11 bytes,
+ * NUL-terminated (entry 32 "Kick" pads with spaces). Indexed unchecked by
+ * (s8)C61F in the original; out-of-table is OPEN. */
+#define BLD_WEAPON_NAME_N 33u
+static const char *const s_weapon_names[BLD_WEAPON_NAME_N] = {
+    "Cudgel",     /* 0  DS:0x2ED8 */
+    "Knife",      /* 1  DS:0x2EE9 */
+    "Sword",      /* 2  DS:0x2EFA */
+    "VibroBlade", /* 3  DS:0x2F0B */
+    "Shortbow",   /* 4  DS:0x2F1C */
+    "Longbow",    /* 5  DS:0x2F2D */
+    "Crossbow",   /* 6  DS:0x2F3E */
+    "Pistol",     /* 7  DS:0x2F4F */
+    "Rifle",      /* 8  DS:0x2F60 */
+    "MachineGun", /* 9  DS:0x2F71 */
+    "SR Missile", /* 10 DS:0x2F82 */
+    "Inferno",    /* 11 DS:0x2F93 */
+    "LaserPistl", /* 12 DS:0x2FA4 */
+    "LaserRifle", /* 13 DS:0x2FB5 */
+    "Flamer",     /* 14 DS:0x2FC6 */
+    "SmallLaser", /* 15 DS:0x2FD7 */
+    "Med Laser",  /* 16 DS:0x2FE8 */
+    "LargeLaser", /* 17 DS:0x2FF9 */
+    "PPC",        /* 18 DS:0x300A */
+    "AutoCann/2", /* 19 DS:0x301B */
+    "AutoCann/5", /* 20 DS:0x302C */
+    "AutoCann10", /* 21 DS:0x303D */
+    "AutoCann20", /* 22 DS:0x304E */
+    "MachineGun", /* 23 DS:0x305F */
+    "Flamer",     /* 24 DS:0x3070 */
+    "LRMissile5", /* 25 DS:0x3081 */
+    "LRMissil10", /* 26 DS:0x3092 */
+    "LRMissil15", /* 27 DS:0x30A3 */
+    "LRMissil20", /* 28 DS:0x30B4 */
+    "SRMissile2", /* 29 DS:0x30C5 */
+    "SRMissile4", /* 30 DS:0x30D6 */
+    "SRMissile6", /* 31 DS:0x30E7 */
+    "Kick      "  /* 32 DS:0x30F8 */
+};
+
+/* Loop bound for the interactive 0FDC:15E6 chain when a host menu callback
+ * never changes its answer; the original waits for the user (OPEN). */
+#define BLD_EQUIP_PASS_GUARD 16u
+
+/* 1E56:03F5 of DS:0x2ED8 + 0x11*(s8)idx (the original `mov al,11h; imul
+ * byte`). Negative and >= 33 indices read adjacent DS data: OPEN (NULL). */
+static void bld_disp_weapon(BldState *st, u8 idx)
+{
+    int n = (int)(s8)idx;
+    const u8 *name = NULL;
+    size_t len = 0;
+    if (n >= 0 && n < (int)BLD_WEAPON_NAME_N) {
+        name = (const u8 *)s_weapon_names[n];
+        len = strlen(s_weapon_names[n]);
+    }
+    bld_disp_print(st, BLD_PRINT_WEAPON_NAME, (u16)(s16)n, name, len);
+}
+
+/* 0FDC:15E6 (file 0xC7A6): hand a weapon to the party. A local 8-word list is
+ * filled with the occupied unit slots (C614 != 0xFF). With 0 or 1 occupied
+ * the carried weapon is stored straight into C61F (unit slot 0 +0xB) and the
+ * routine returns. With 2+ it is an interactive chain swap:
+ *   CLEAR; "Give " + weapon name of C61F + " to:\r"; per occupied slot:
+ *   pilot name, text cursor X = 0x0A, that slot's weapon name, newline;
+ *   "Drop it"; menu 4 (row count = count+1) via menu_cb.
+ * Selecting the last row cancels (the carried weapon is discarded).
+ * Otherwise the selected slot's +0xB becomes the carried weapon; when that
+ * equals the old weapon DS:0x16C2 is printed at (0x14,0) fg 0x0F with a
+ * 50-frame delay and a key wait; the carried weapon becomes the old one and
+ * the loop repeats while it is nonzero.
+ * OPEN: the [54A0]:00D6 row-count write is mirrored only as menu_sel[4] for
+ * an in-range row, the original indexes its list unchecked (out-of-range row
+ * returns), and the pass guard bounds a callback that never changes answer. */
+static void bld_disp_equip(BldState *st, s16 arg)
+{
+    u16 list[BLD_UNIT_SLOTS];
+    unsigned count = 0, i, guard = 0;
+
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        if (st->units[(size_t)i * BLD_UNIT_STRIDE] != (u8)BLD_UNIT_EMPTY)
+            list[count++] = (u16)i;
+    }
+    while (arg != 0) {
+        int sel;
+        u16 slot;
+        u8 *field;
+        u8 old;
+        if (count <= 1u) {                 /* cmp [bp-14h],1; jg */
+            st->units[0x0Bu] = (u8)arg;    /* mov es:[C61F],al */
+            return;                       /* [bp+6h] = 0 */
+        }
+        emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+        bld_disp_print(st, BLD_PRINT_EQUIP_GIVE, 0u, s_equip_give,
+                       sizeof s_equip_give - 1u);
+        bld_disp_weapon(st, st->units[0x0Bu]);  /* C61F */
+        bld_disp_print(st, BLD_PRINT_EQUIP_TO, 0u, s_equip_to,
+                       sizeof s_equip_to - 1u);
+        for (i = 0; i < count; i++) {
+            u8 *rec = st->units + (size_t)list[i] * BLD_UNIT_STRIDE;
+            if (rec[0] == (u8)BLD_UNIT_EMPTY)   /* cmp al,0FFh; jz */
+                continue;
+            bld_disp_pilot(st, (int)(s8)rec[0]);
+            st->text_x = 0x0Au;        /* [5468]:3748 = 0Ah */
+            bld_disp_weapon(st, rec[0x0Bu]);
+            bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                           sizeof s_newline - 1u); /* 1CD3:181E */
+        }
+        bld_disp_print(st, BLD_PRINT_EQUIP_DROP_IT, 0u, s_equip_drop_it,
+                       sizeof s_equip_drop_it - 1u);
+        sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 4u) : 0;
+        if (sel < 0 || (unsigned)sel > count)
+            return;                   /* list[sel] unchecked: OPEN guard */
+        st->menu_sel[4] = (u16)sel;    /* 0B5E stores the confirmed row */
+        if ((unsigned)sel == count)
+            return;                   /* cancel row: [bp+6h] = 0 */
+        slot = list[sel];
+        field = st->units + (size_t)slot * BLD_UNIT_STRIDE + 0x0Bu;
+        old = *field;
+        *field = (u8)arg;
+        if ((u8)arg == old) {          /* cmp [bp+6h],ax */
+            /* 0800:2867(0x14,0,DS:16C2): cursor (0x14,0), fg 0x0F. */
+            st->text_x = 0x14u;
+            st->text_y = 0u;
+            emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Fu, 0u,
+                       NULL, 0u);
+            bld_disp_print(st, BLD_PRINT_EQUIP_ALREADY, 0u,
+                           s_equip_already,
+                           sizeof s_equip_already - 1u);
+            bld_disp_delay(st);       /* 1F3D:086A */
+            bld_disp_keywait(st);     /* 1F3D:0259 */
+        }
+        arg = (s16)(s8)old;            /* cbw of the old weapon */
+        if (++guard >= BLD_EQUIP_PASS_GUARD)
+            return;                   /* OPEN: original waits on the user */
+    }
+}
+
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
 {
     unsigned i;
@@ -1589,6 +1826,51 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     if (!st)
         return 0;
     switch (case_id) {
+    case 0x01u: { /* 1CD3:0027 (file 0x18157): enter building / arena prep.
+                   * Reko prints the template segment as 2FE8h (link+0x800);
+                   * the encoded word is 0x27E8 (runtime 2965). */
+        const u8 *tpl = s_mech_locust;      /* [bp-12h/-10h] = 2F0:27E8 */
+        unsigned k;
+        st->d55e[0] = 0u;                   /* [569C]:D55E */
+        if (st->state[0x02] != 0u) {        /* cmp byte es:[D30E],0 */
+            st->d55e[0] = 0x92u;
+            tpl = s_mech_wasp;             /* [bp-12h] = 36Dh */
+            if (st->state[0x02] == 2u)      /* cmp byte es:[D30E],2 */
+                tpl = s_mech_chameleon;    /* [bp-12h] = 4E4h */
+        }
+        st->units[0x0Cu] = 0u;             /* mov byte es:[C620],0 */
+        for (i = 0; i < BLD_STORY_STRIDE; i++)
+            st->room.story[0][i] = tpl[i];   /* es:[bx+C724] */
+        st->room.story[0][0x79] = 0u;      /* mov byte es:[C79D],0 */
+        /* [56A0]:3938 == 0 (BldLink.scripted; no link stages 0): 0800:48B7
+         * (0,0). Its entry 0800:4900 draws exactly one raw RNG; the rest of
+         * the body is a text screen (OPEN, reported as a UI request). */
+        if (!(st->link && st->link->scripted)) {
+            (void)bld_rng_draw(st);
+            bld_disp_ui(st, BLD_UI_0800_48B7, 0u);
+        }
+        st->cursor_y = 0xC04Fu;            /* [56A2]:A44D */
+        st->stream_01f6 = 0x0280u;         /* [56A4]:01F6 */
+        st->stream_01f8 = 0x27E8u;         /* [56A4]:01F8 (runtime 2965) */
+        st->cursor_x = 0x0C3Cu;            /* [56A6]:A44B */
+        st->render_passes = 0u;
+        while (st->cursor_x < 0x0C40u) {   /* cmp [A44B],0C40h; jnc */
+            bld_disp_ui(st, BLD_UI_0800_1732, 0u); /* 0800:1732(0) */
+            for (k = 0; k < 6u; k++) {
+                /* 0800:240B, 207F:1314(A44D,A44B), 207F:18EF,
+                 * 0800:051B, 1F3D:06C3: presentation only (the verified
+                 * direct bodies are RNG-free). */
+                st->render_passes++;
+                if ((s16)st->render_3ff4 > 8)   /* jle 00E2h */
+                    bld_wait_frames(st, 3u);    /* 1F3D:0006(3) */
+            }
+            st->cursor_x++;
+        }
+        bld_disp_ui(st, BLD_UI_0800_1732, 0u); /* final 0800:1732(0) */
+        /* 0FDC:0629((s8)D30C[0]) scene request; body OPEN. */
+        bld_disp_ui(st, BLD_UI_0FDC_0629, (u16)(s16)(s8)st->state[0x00]);
+        break;
+    }
     case 0x02u: /* 1CD3:0187: greeting by story slot 0 byte 0. Reads only. */
         if (st->room.story[0][0] == 'L') {
             bld_disp_print(st, BLD_PRINT_LOCUST, 0u, s_greet_locust,
@@ -2034,6 +2316,48 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                  * Room pop with the 1467:0B98 party menu (no args/RNG). */
         bld_disp_room_pop(st);
         break;
+    case 0x29u: { /* 1CD3:140D (file 0x1953D): combat equip / HP clamp. */
+        u8 raw31a = st->state[BLD_STATE_31A];   /* bD31A */
+        if (raw31a != 0u) {                     /* cmp byte es:[D31A],0 */
+            s16 n = (s16)(s8)raw31a;            /* mov al,..; cbw */
+            s16 j;
+            for (j = 0; n >= j; j++) {          /* cmp ax,[bp-18h]; jl */
+                s16 arg = 0x0Du;                /* [bp-1Eh] = 0Dh */
+                if (j != 0)                    /* cmp [bp-18h],0 */
+                    arg = (s16)(arg -
+                        (s16)(bld_rng_draw(st) & 1u)); /* 207F:0BC0 */
+                bld_disp_equip(st, arg);        /* 0FDC:15E6 */
+            }
+        } else {
+            /* 1454 branch B (no RNG): CLEAR, prompt, yesno defaults Yes. */
+            emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+            bld_disp_print(st, BLD_PRINT_COMBAT_DROP_INTRO, 0u,
+                           s_combat_drop_intro,
+                           sizeof s_combat_drop_intro - 1u);
+            bld_disp_weapon(st, st->units[0x0Bu]);   /* C61F */
+            bld_disp_print(st, BLD_PRINT_COMBAT_LASER_Q, 0u,
+                           s_combat_laser_q,
+                           sizeof s_combat_laser_q - 1u);
+            if (!st->yesno_cb || st->yesno_cb(st->cb_ctx) != 0)
+                st->units[0x0Bu] = 0x0Du;       /* C61F = LaserRifle */
+        }
+        /* Heal loop 14AB..1501: every occupied slot, one raw draw, then
+         * cap = (s16)((s8)C615 * ((draw & 1) + 6)) (single-operand imul)
+         * and a DOWNWARD 8-bit-truncating clamp when hp > cap. */
+        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+            u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+            s16 cap;
+            u8 raw;
+            if (rec[0] == (u8)BLD_UNIT_EMPTY)   /* cmp byte [si+C614],0FFh */
+                continue;
+            raw = bld_rng_draw(st);             /* 207F:0BC0 */
+            cap = (s16)(u16)((u16)(s16)(s8)rec[1] *
+                            (u16)((raw & 1u) + 6u)); /* imul cx */
+            if ((s16)(s8)rec[0x0Fu] > cap)      /* cmp ax,[bp-1Eh]; jle */
+                rec[0x0Fu] = (u8)cap;           /* mov es:[bx+C623],cl */
+        }
+        break;
+    }
     case 0x25u: /* 1CD3:139A: [56BA]:014A (w014A) = 0; C614[0] = 0xFF. */
         st->w014a = 0;
         st->units[0] = BLD_UNIT_EMPTY;

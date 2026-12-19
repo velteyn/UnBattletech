@@ -70,6 +70,7 @@ static int selftest_bld_dispatch_d(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_d2(void); /* HARNESS: defined below selftest */
 static int selftest_bld_room_pushpop(void); /* HARNESS: defined below selftest */
 static int selftest_bld_hospital(void); /* HARNESS: defined below selftest */
+static int selftest_bld_heavy1(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -266,6 +267,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 room push/pop 21/22 story+unit swap + party menu green)\n");
     if (selftest_bld_hospital() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 hospital 18 fee tiers + 1431:000A heal/dice/cooldown green)\n");
+    if (selftest_bld_heavy1() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 heavy 01 enter-building + 29 equip/HP clamp + 0FDC:1B41 restore green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -2996,7 +2999,7 @@ static int selftest_bld_dispatch(void)
  * frame / FC exact inline text) while a separate legacy harness test feeds
  * BLD_YIELD_TEXT slices (minus the harness trailing '\n') to a local
  * descriptor-2 window and accounts them against the one-shot pins. */
-#define TW_EV_MAX 32u
+#define TW_EV_MAX 128u
 #define TW_EV_TEXT_MAX 160u
 
 typedef struct {
@@ -7237,6 +7240,435 @@ static int selftest_bld_hospital(void)
     (void)bld_dispatch_state(NULL, 0x18u, &st);
     if (check(st.credits == 774u,
               "bld hospital: +25 credit quirk")) return 1;
+
+    return 0;
+}
+
+/* --- Phase B BLD F5 heavy cases (0x01 enter building, 0x29 combat equip)
+ * and the 0FDC:1B41 room restore helper. The mech templates, the
+ * DS:0x2ED8 weapon-name table and the prompt strings are verified EXE
+ * bytes (see the bld.c comments). --- */
+typedef struct {
+    int calls;
+    int next;        /* row returned when alt == 0 */
+    int alt;         /* nonzero: alternate row 0 / the cancel row */
+    int cancel;      /* the cancel row (occupied count) */
+} HeavyMenu;
+
+static int heavy_menu(void *ctx, u8 menu_id)
+{
+    HeavyMenu *m = (HeavyMenu *)ctx;
+    int row;
+    (void)menu_id;
+    row = m->alt ? ((m->calls & 1) ? m->cancel : 0) : m->next;
+    m->calls++;
+    return row;
+}
+
+static int heavy_yes(void *ctx) { (void)ctx; return 1; }
+static int heavy_no(void *ctx) { (void)ctx; return 0; }
+
+static int selftest_bld_heavy1(void)
+{
+    static const u8 rng_chain[5] = { 0u, 1u, 0u, 0u, 0u };
+    static const u8 rng_ones[2] = { 1u, 0u };
+    static const u8 rng_zeros[3] = { 0u, 0u, 0u };
+    static const u8 rng_heal[2] = { 4u, 141u };
+    BldState st;
+    static TwEvLog log;
+    BldLink lk;
+    BldRngSeq rs;
+    HeavyMenu hm;
+    BldKeySrc ks;
+    u8 rng0[3];
+    unsigned i;
+
+    if (check(bld_dispatch_state(NULL, 0x01u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x29u, NULL) == 0,
+              "bld heavy: null state")) return 1;
+    bld_room_restore(NULL);   /* must not crash */
+
+    /* --- Case 0x01 (1CD3:0027): template, state writes and loop. --- */
+    bld_dispd2_begin(&st, &log);
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x01u, &st);
+    if (check(bld_fnv(st.room.story[0], BLD_STORY_STRIDE) == 0x74bf06d6u &&
+              st.room.story[0][0] == 'L' && st.d55e[0] == 0u &&
+              st.units[0x0C] == 0u && st.room.story[0][0x79] == 0u &&
+              st.cursor_y == 0xC04Fu && st.cursor_x == 0xC40u &&
+              st.stream_01f6 == 0x0280u && st.stream_01f8 == 0x27E8u &&
+              st.render_passes == 24u &&
+              memcmp(rng0, st.rng, sizeof rng0) != 0,
+              "bld heavy: 01 locust/state")) return 1;
+    if (check(log.count == 7 &&
+              log.ev[0].kind == BLD_EV_UI &&
+              log.ev[0].arg0 == BLD_UI_0800_48B7 && log.ev[0].arg1 == 0u &&
+              log.ev[1].arg0 == BLD_UI_0800_1732 &&
+              log.ev[2].arg0 == BLD_UI_0800_1732 &&
+              log.ev[3].arg0 == BLD_UI_0800_1732 &&
+              log.ev[4].arg0 == BLD_UI_0800_1732 &&
+              log.ev[5].arg0 == BLD_UI_0800_1732 &&
+              log.ev[6].arg0 == BLD_UI_0FDC_0629 && log.ev[6].arg1 == 0u,
+              "bld heavy: 01 events")) return 1;
+
+    /* D30E selects the template: 0 LOCUST, 1 WASP, 2 CHAMELEON, >= 3 WASP
+     * (the code only overrides the pointer for 0 and 2); d55e[0] is 0x92
+     * for every nonzero D30E. FNV pins the full 0x7D bytes. */
+    {
+        static const struct {
+            u8 d30e;
+            u32 fnv;
+            u8 first;
+        } t[5] = {
+            { 0u, 0x74bf06d6u, 'L' },
+            { 1u, 0x1059981cu, 'W' },
+            { 2u, 0x0f31c3b9u, 'C' },
+            { 3u, 0x1059981cu, 'W' },
+            { 0x80u, 0x1059981cu, 'W' }
+        };
+        for (i = 0; i < 5u; i++) {
+            bld_dispd2_begin(&st, &log);
+            st.state[0x02] = t[i].d30e;
+            (void)bld_dispatch_state(NULL, 0x01u, &st);
+            if (check(bld_fnv(st.room.story[0], BLD_STORY_STRIDE) == t[i].fnv &&
+                      st.room.story[0][0] == t[i].first &&
+                      st.d55e[0] == (t[i].d30e ? 0x92u : 0u),
+                      "bld heavy: 01 template select")) return 1;
+        }
+    }
+
+    /* [56A0]:3938 != 0 (BldLink.scripted) skips 0800:48B7: no draw, no UI. */
+    bld_dispd2_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    lk.scripted = 1;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x01u, &st);
+    if (check(lk.rng_draws == 0u && log.count == 6 &&
+              hosp_count(&log, BLD_EV_UI, BLD_UI_0800_48B7) == 0,
+              "bld heavy: 01 scripted gate")) return 1;
+
+    /* [56AA]:3FF4 signed > 8 waits 1F3D:0006(3) on each of the 24 passes;
+     * 8 or a negative word does not. */
+    bld_dispd2_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    st.link = &lk;
+    st.render_3ff4 = 9u;
+    (void)bld_dispatch_state(NULL, 0x01u, &st);
+    if (check(lk.frames_waited == 72u, "bld heavy: 01 frame wait")) return 1;
+    bld_dispd2_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    st.link = &lk;
+    st.render_3ff4 = 0xFFFFu;
+    (void)bld_dispatch_state(NULL, 0x01u, &st);
+    if (check(lk.frames_waited == 0u, "bld heavy: 01 frame wait signed"))
+        return 1;
+
+    /* 0FDC:0629 argument: cbw of state[0]. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0] = 0x80u;
+    (void)bld_dispatch_state(NULL, 0x01u, &st);
+    if (check(log.count == 7 && log.ev[6].arg0 == BLD_UI_0FDC_0629 &&
+              log.ev[6].arg1 == 0xFF80u, "bld heavy: 01 scene arg")) return 1;
+
+    /* --- Case 0x29 branch B (D31A == 0): prompt, Yes/No, no RNG. --- */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0B] = 0x05u;                 /* C61F = Longbow */
+    st.yesno_cb = heavy_yes;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(st.units[0x0B] == 0x0Du &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0 &&
+              log.count == 4 && log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_COMBAT_DROP_INTRO &&
+              strcmp(log.text[1], "Do you want to drop your ") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_WEAPON_NAME &&
+              log.ev[2].arg1 == 5u && strcmp(log.text[2], "Longbow") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_COMBAT_LASER_Q &&
+              strcmp(log.text[3], " and take the Laser Rifle?") == 0,
+              "bld heavy: 29 prompt yes")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0B] = 0x05u;
+    st.yesno_cb = heavy_no;
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(st.units[0x0B] == 0x05u, "bld heavy: 29 prompt no")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0B] = 0x05u;
+    (void)bld_dispatch_state(NULL, 0x29u, &st);   /* NULL yesno = Yes */
+    if (check(st.units[0x0B] == 0x0Du, "bld heavy: 29 prompt default"))
+        return 1;
+
+    /* Weapon name table index: 13 is LaserRifle; 33 and 0xFF are out of
+     * the 33 verified entries (OPEN NULL payload, arg1 is the signed id). */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0B] = 0x0Du;
+    st.yesno_cb = heavy_no;
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(log.ev[2].arg1 == 13u &&
+              strcmp(log.text[2], "LaserRifle") == 0,
+              "bld heavy: 29 weapon 13")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0B] = 33u;
+    st.yesno_cb = heavy_no;
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(log.ev[2].arg1 == 33u && log.ev[2].str_len == 0u,
+              "bld heavy: 29 weapon oob")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0B] = 0xFFu;
+    st.yesno_cb = heavy_no;
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(log.ev[2].arg1 == 0xFFFFu && log.ev[2].str_len == 0u,
+              "bld heavy: 29 weapon negative")) return 1;
+
+    /* --- Case 0x29 branch A (D31A != 0): D31A+1 0FDC:15E6 calls and D31A
+     * raw draws. Two occupied slots + a cancel-row menu: one menu call per
+     * 15E6 call, no state change. --- */
+    bld_dispd2_begin(&st, &log);
+    st.units[0] = 1u;                     /* slot 0 occupied */
+    st.units[0x0B] = 0x05u;
+    st.units[BLD_UNIT_STRIDE] = 2u;       /* slot 1 occupied */
+    st.units[BLD_UNIT_STRIDE + 0x0B] = 0x07u;
+    st.state[0x0E] = 3u;                  /* D31A */
+    memset(&hm, 0, sizeof hm);
+    hm.next = 2;                         /* cancel row = occupied count */
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    hosp_link(&st, &lk, &rs, rng_chain, sizeof rng_chain);
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    /* 3 branch-A draws + 2 heal draws (both occupied slots). */
+    if (check(hm.calls == 4 && lk.rng_draws == 5u && st.units[0x0B] == 0x05u,
+              "bld heavy: 29 branch A counts")) return 1;
+
+    /* Same staging with D31A = 1 (2 calls, 22 events, within the log cap):
+     * pin the first call's exact prompt sequence. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0] = 1u;
+    st.units[0x0B] = 0x05u;
+    st.units[BLD_UNIT_STRIDE] = 2u;
+    st.units[BLD_UNIT_STRIDE + 0x0B] = 0x07u;
+    st.state[0x0E] = 1u;
+    memset(&hm, 0, sizeof hm);
+    hm.next = 2;
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    hosp_link(&st, &lk, &rs, rng_chain, sizeof rng_chain);
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(hm.calls == 2 && log.count == 22 &&
+              log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_EQUIP_GIVE &&
+              log.ev[2].arg0 == BLD_PRINT_WEAPON_NAME &&
+              log.ev[2].arg1 == 5u &&
+              log.ev[3].arg0 == BLD_PRINT_EQUIP_TO &&
+              log.ev[4].arg0 == BLD_PRINT_PILOT_NAME && log.ev[4].arg1 == 1u &&
+              log.ev[5].arg0 == BLD_PRINT_WEAPON_NAME &&
+              log.ev[5].arg1 == 5u &&
+              log.ev[6].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[7].arg0 == BLD_PRINT_PILOT_NAME && log.ev[7].arg1 == 2u &&
+              log.ev[8].arg0 == BLD_PRINT_WEAPON_NAME &&
+              log.ev[8].arg1 == 7u &&
+              log.ev[9].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[10].arg0 == BLD_PRINT_EQUIP_DROP_IT,
+              "bld heavy: 29 branch A events")) return 1;
+
+    /* D31A = 0x80 is negative after cbw: no 15E6 call, no branch-A draw. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0E] = 0x80u;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(log.count == 0 && memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld heavy: 29 negative D31A")) return 1;
+
+    /* 0 or 1 occupied slots take the direct C61F write: D31A = 1 with one
+     * occupied slot leaves the second arg (draw 1 -> 0x0C). */
+    bld_dispd2_begin(&st, &log);
+    st.units[0] = 1u;
+    st.state[0x0E] = 1u;
+    hosp_link(&st, &lk, &rs, rng_ones, sizeof rng_ones);
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(st.units[0x0B] == 0x0Cu && lk.rng_draws == 2u,
+              "bld heavy: 29 direct write")) return 1;
+
+    /* Interactive chain: row 0 swaps, the duplicate message prints with a
+     * delay and a key wait. Scripted draws keep both carried args at 0x0D
+     * (i=0 has no draw, i=1 draws 0), so both calls hit the duplicate path:
+     * 4 menu calls (row 0 then cancel each), 2 duplicates, 2 keys. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0] = 1u;
+    st.units[0x0B] = 0x0Du;               /* same as the carried weapon */
+    st.units[BLD_UNIT_STRIDE] = 2u;
+    st.state[0x0E] = 1u;
+    memset(&hm, 0, sizeof hm);
+    hm.alt = 1;
+    hm.cancel = 2;
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x0Du;
+    ks.keys[1] = 0x0Du;
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    hosp_link(&st, &lk, &rs, rng_zeros, sizeof rng_zeros);
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(hm.calls == 4 && ks.reads == 2 &&
+              hosp_count(&log, BLD_EV_PRINT, BLD_PRINT_EQUIP_ALREADY) == 2 &&
+              hosp_count(&log, BLD_EV_WINDOW_FG, 0x0Fu) == 2 &&
+              lk.frames_waited == 100u && st.units[0x0B] == 0x0Du &&
+              log.ev[11].kind == BLD_EV_WINDOW_FG &&
+              log.ev[12].arg0 == BLD_PRINT_EQUIP_ALREADY &&
+              strcmp(log.text[12], "He already has that weapon.") == 0,
+              "bld heavy: 29 duplicate chain")) return 1;
+
+    /* --- Heal loop (always): one draw per occupied slot, signed compare,
+     * downward 8-bit clamp. Caps: 2*6 = 12 (draw 4 even) and 2*7 = 14
+     * (draw 141 odd): 20 -> 12, 5 stays, the empty slot is skipped. --- */
+    bld_dispd2_begin(&st, &log);
+    st.units[0] = 1u;
+    st.units[1] = 2u;
+    st.units[0x0F] = 20u;
+    st.units[BLD_UNIT_STRIDE] = 2u;
+    st.units[BLD_UNIT_STRIDE + 1] = 2u;
+    st.units[BLD_UNIT_STRIDE + 0x0F] = 5u;
+    st.units[2u * BLD_UNIT_STRIDE + 1] = 2u;   /* empty slot 2 */
+    st.units[2u * BLD_UNIT_STRIDE + 0x0F] = 20u;
+    st.units[0x0B] = 0x0Du;
+    st.yesno_cb = heavy_no;
+    hosp_link(&st, &lk, &rs, rng_heal, sizeof rng_heal);
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(lk.rng_draws == 2u && st.units[0x0F] == 12u &&
+              st.units[BLD_UNIT_STRIDE + 0x0F] == 5u &&
+              st.units[2u * BLD_UNIT_STRIDE + 0x0F] == 20u,
+              "bld heavy: 29 heal clamp")) return 1;
+
+    /* Negative cap: (s8)0xFF * 6 = -6; hp -1 > -6 stores (u8)-6 = 0xFA. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0] = 1u;
+    st.units[1] = 0xFFu;
+    st.units[0x0F] = 0xFFu;
+    st.units[0x0B] = 0x0Du;
+    st.yesno_cb = heavy_no;
+    hosp_link(&st, &lk, &rs, rng_heal, sizeof rng_heal);   /* first draw 4 */
+    (void)bld_dispatch_state(NULL, 0x29u, &st);
+    if (check(lk.rng_draws == 1u && st.units[0x0F] == 0xFAu,
+              "bld heavy: 29 heal negative cap")) return 1;
+
+    /* --- 0FDC:1B41 room restore helper. --- */
+    /* E48E != 0: story[0] = backup; saved +0x79/+0x7A are NOT restored; the
+     * unit tail still runs (all +0xC = 8, slot byte 0 from 3FE9, slot 0
+     * byte 0 untouched). */
+    bld_dispd2_begin(&st, &log);
+    for (i = 0; i < BLD_STORY_STRIDE; i++) {
+        st.room.story_backup[i] = (u8)(0x40u + i);
+        st.room.story[0][i] = (u8)(0x80u + i);
+        st.room.story[1][i] = (u8)(0xC0u + i);
+    }
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        st.room.saved_primary[i] = (u8)(0xA0u + i);
+        st.room.saved_secondary[i] = (u8)(0xB0u + i);
+    }
+    st.room.room_active = 1u;
+    st.units[0] = 0x42u;
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        st.units[i * BLD_UNIT_STRIDE + 0x0C] = 0u;
+        st.room.unit_backup[i] = (u8)(0x10u + i);
+        if (i)
+            st.units[i * BLD_UNIT_STRIDE] = (u8)(0x30u + i);
+    }
+    memcpy(rng0, st.rng, sizeof rng0);
+    bld_room_restore(&st);
+    {
+        int ok = memcmp(st.room.story[0], st.room.story_backup,
+                        BLD_STORY_STRIDE) == 0 &&
+                 st.room.story[1][0] == 0xC0u &&
+                 st.room.story[0][0x79] == (u8)(0x40u + 0x79u) &&
+                 st.units[0] == 0x42u &&
+                 memcmp(rng0, st.rng, sizeof rng0) == 0 && log.count == 0;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+            ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
+            if (i)
+                ok = ok && st.units[i * BLD_UNIT_STRIDE] ==
+                           st.room.unit_backup[i];
+        }
+        if (check(ok, "bld 1B41: active branch")) return 1;
+    }
+
+    /* E48E == 0, cur_story = 1: story[1] = story[0] with byte 0 forced 0xFF,
+     * story[0] = backup, +0x79/+0x7A restored to all four slots, stored
+     * untouched when story[0][0] != 0xFF. */
+    bld_dispd2_begin(&st, &log);
+    memset(st.room.story[0], 'A', BLD_STORY_STRIDE);
+    memset(st.room.story[1], 'B', BLD_STORY_STRIDE);
+    memset(st.room.story[2], 'C', BLD_STORY_STRIDE);
+    memset(st.room.story[3], 'D', BLD_STORY_STRIDE);
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        st.room.story[i][0x79] = (u8)(0x31u + i);
+        st.room.story[i][0x7A] = (u8)(0x41u + i);
+    }
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st.room.story_backup[i] = (u8)(0x50u + i);
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        st.room.stored[i] = (u8)(0x60u + i);
+        st.room.saved_primary[i] = (u8)(0x11u + i);
+        st.room.saved_secondary[i] = (u8)(0x21u + i);
+    }
+    st.room.cur_story = 1u;
+    st.room.room_active = 0u;
+    bld_room_restore(&st);
+    if (check(st.room.story[1][0] == 0xFFu &&
+              st.room.story[1][1] == 'A' &&
+              st.room.story[1][0x78] == 'A' &&
+              st.room.story[1][0x79] == 0x12u &&
+              st.room.story[1][0x7A] == 0x22u &&
+              st.room.story[0][0] == 0x50u &&
+              st.room.story[0][1] == 0x51u &&
+              st.room.story[0][0x79] == 0x11u &&
+              st.room.story[0][0x7A] == 0x21u &&
+              st.room.story[2][0x79] == 0x13u &&
+              st.room.story[3][0x7A] == 0x24u &&
+              st.room.stored[1] == 0x61u,
+              "bld 1B41: slot 1")) return 1;
+
+    /* cur_story = 2 with story[0][0] == 0xFF: stored[2] = 0xFF too. */
+    bld_dispd2_begin(&st, &log);
+    memset(st.room.story[0], 'A', BLD_STORY_STRIDE);
+    st.room.story[0][0] = 0xFFu;
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st.room.story_backup[i] = (u8)(0x50u + i);
+    st.room.stored[2] = 0x33u;
+    st.room.cur_story = 2u;
+    bld_room_restore(&st);
+    if (check(st.room.stored[2] == 0xFFu &&
+              st.room.story[2][0] == 0xFFu &&
+              st.room.story[0][0] == 0x50u,
+              "bld 1B41: stored FF")) return 1;
+
+    /* cur_story = 0: self-copy, no backup restore; the saved words land in
+     * slot 0. cur_story = 9 is out of range (OPEN guard: treated as 0). */
+    bld_dispd2_begin(&st, &log);
+    memset(st.room.story[0], 'A', BLD_STORY_STRIDE);
+    st.room.story[0][0] = 0xFFu;
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st.room.story_backup[i] = (u8)(0x50u + i);
+    st.room.saved_primary[0] = 0x77u;
+    st.room.saved_secondary[0] = 0x88u;
+    st.room.cur_story = 0u;
+    bld_room_restore(&st);
+    if (check(st.room.stored[0] == 0xFFu &&
+              st.room.story[0][0] == 0xFFu &&
+              st.room.story[0][1] == 'A' &&
+              st.room.story[0][0x79] == 0x77u &&
+              st.room.story[0][0x7A] == 0x88u,
+              "bld 1B41: slot 0")) return 1;
+    bld_dispd2_begin(&st, &log);
+    memset(st.room.story[0], 'A', BLD_STORY_STRIDE);
+    st.room.story[0][0] = 0xFFu;
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st.room.story_backup[i] = (u8)(0x50u + i);
+    st.room.cur_story = 9u;
+    bld_room_restore(&st);
+    if (check(st.room.stored[0] == 0xFFu &&
+              st.room.story[0][1] == 'A',
+              "bld 1B41: guard")) return 1;
 
     return 0;
 }
