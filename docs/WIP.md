@@ -430,6 +430,28 @@ FIXTURE OK).
   overlaps far-pointer/adjacent data), menu selection fields [56B6]:0178/0168/0198/01A8/01B8,
   fail +25cr quirk, medical level duplicate, C61E max inference, out-of-range state indices.
   Correction: 0x09 has NO `dec` on idx (docs/rebuild/fn1cd3-diff.md fixed).
+- **Room push/pop audit (read-only, 2026-12-19):** `0x21` (`1CD3:1052`→`0FDC:1C9B`, file `0xCE5B`)
+  is a pure state copy + unit mask: for i<0x7D backup story[0] `C724`→`3780` and replace `C724`
+  with static LOCUST template `2965:02F0` (file `0x2B570`, 0x7D bytes, `+0x7B=0`, name
+  `"LOCUST         "`; template table 8 records at `0x2B570..0x2B85E`); for slot 1..7 set
+  `unit[slot].+0xC=3` (`C620`) and `unit[slot-1].+0xC=3` (`C60F`) → all 8 slots +0xC=3,
+  backup `3FE9[slot]=unit[slot].byte0`, clear `unit[slot].byte0=0xFF` (slot0 byte0 untouched);
+  `E48E=1` (2A0F:0E48E). No args/UI/RNG. `0x22` (`1CD3:105A`→`0FDC:1A26`, file `0xCBE6`):
+  saves `story[i].+0x79/+0x7A` → `430E/3FFA` for i<4; clears window, prints `DS:0x17A5`
+  "Which 'Mech will you take into combat?\r" (file `0x3B955`), calls `1467:0B98` party-mech
+  menu (builds candidate list from state[0x18] D324: stored non-FF else story non-FF; stores
+  selection in word `2A0F:0068`; menu id 0x17); backups story[0]→3780, copies
+  `story[cur_story]`→story[0], sets `story[0][0]=D452[cur_story]`; same slot1..7 +0xC=3/
+  3FE9 backup/0xFF clear; `C79D=0` (story0 +0x79), `C79E=0xFF` (+0x7A), `E48E=0`.
+  Correction: no `C794` access; 0x22 is save/load not restore; backup is write-only here;
+  companion restore `0FDC:1B41` (case 0x23) branches on E48E and restores story/units.
+  Correction to AGENTS: true Reko `0FDC` base is `0xB1C0` (`0FDC:0008` file `0xB1C8`), not
+  `0x4E0B`/0x4E13 (same-prologue different function).
+  New fields proposed: `BldRoomState.story_backup[0x7D]`, saved_primary/secondary[4],
+  `unit_backup[8]`, `cur_story` u16, `room_active` u16 (E48E in 2A0F segment, file 0x3A1AE);
+  static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
+  (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
+  mutability, cur_story bounds (original 8 slots unchecked), game intent.
 - **Slice D1 implemented (`310d950` cherry-pick `4eba3c9`):** cases `05` (training: D314/level,
   DS:491A/4EA2/4EB6/4948/4999/4F7E prints, level==4→D315=0, signed16 price formula with unsigned
   32-bit credits compare; success D315=1/C618++/credits-/UI 1FDF; fail D315=0), `06` (stock display:

@@ -529,8 +529,10 @@ and confirm the bytes with `pd`/`px`**, don't trust a symbol name.
 > (`1CD3:0004` → file `0x18134`, jump table `1CD3:1762` → file `0x19892`, verified
 > `55 8b ec b8 34 00 9a dc 2f 7f 18`), `1AE8` base `0x16280`
 > (`1AE8:1AD6` call `0800:48B7` → file `0x17D56`), `0FAE` base `0x11710`
-> (`0FAE:0C63` entry → file `0x12373`), `0FDC` base `0x4E0B`
-> (`0FDC:0008` → file `0x4E13`, `0FDC:01C0` is NOT at `0xFDC0+0x1C0+0x3400`).
+> (`0FAE:0C63` entry → file `0x12373`), `0FDC` base **`0xB1C0`**
+> (`0FDC:0000` bytes `02 3d 17 5e 8b e5 5d cb`, `0FDC:0008` → file `0xB1C8`;
+> file `0x4E13` is a different function with the same prologue — corrected 2026-12-19;
+> `0FDC:01C0` is NOT at `0xFDC0+0x1C0+0x3400`).
 > Data tables: `DS:0x48B3` greeting → file `0x3EA63`, `DS:0x4C18` credits suffix →
 > file `0x3EDC8`, pilot table `DS:0x1CA` → file `0x3A37A` (all `DS+0x3A1B0`).
 >
