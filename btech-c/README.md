@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; delegated UI/RNG bodies documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (25 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/WEAPON replay added). **Render event bridge**
+      with BARRACKS yield integration selftest (25 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2 replay coverage added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -94,9 +94,14 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       **Runtime F1 (`c5e6c77`):** `loop_bld_state_mut`, `loop_bld_set_number_cb`, synchronous
       nested menu/YesNo key-queue callbacks, `w4FBC` mirror, scripted FB skip; real
       `WEAPON.BLD` replay pinned (Enter/Enter; WAIT=0 because menu 0x0F target 0x16D5 is
-      EXIT). Open: delegated UI sub-bodies/variable RNG (`0629(8)`, `11B8:1441`, `2DA8`, live
-      arena fixture), menu17 static rows sync, E4 sound (deferred), FB [458C] demo-recorder +
-      0x48↔F10 mapping, wait `[32AC]` phase, rest of outer 0FDC:0008 cleanup.
+      EXIT). **Runtime F2 (`7c51815`):** length-bounded `text_03f5_len` PRINT bridge,
+      `text_menu_set_rows` menu17 row sync + confirmed-row writeback to `menu_sel`, `loop_bld_feed_event`
+      test hook, real THEATER(F6 N)/ENDMECH(0x2D w4FBC)/ARMOR/COMSTAR/FROB replay pins (all
+      25 OK groups, WEAPON legacy pin unchanged). Open: delegated UI sub-bodies/variable RNG
+      (`0629(8)`, `11B8:1441`, `2DA8`, live arena fixture), menu_sel→table reverse sync, E4
+      sound (deferred), FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest
+      of outer 0FDC:0008 cleanup, BLD snapshot UB/false-HALT + F3a hardening, world→BLD
+      F3b loader/trigger (DS:0x4EC2 name table + MTP layout verified).
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,

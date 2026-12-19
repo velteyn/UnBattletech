@@ -110,6 +110,35 @@ storage quirk — the meaningful name is the trailing full form):
   Weapons Shop · Armor Shop · Lounge · Inaugural Hall · Clothes Shop · Mech Garage · Video Hut
 - (MAP11 has the same 8 as MAP1 — the post-attack variant; MAP14 = cave.)
 
+## Verified BLD filename table & MTP layout (2026-12-19 audit)
+
+- **Slot → BLD filename:** after `0FDC:0008` maps the map argument through
+  `[0x5460]:0x4602` (unless slot `0x12` or `>=0x16`), `0FDC:1D30` indexes the far-pointer
+  table at **`DS:0x4EC2` (EXE file `0x3F072`)**. It has **26 entries**; segment words are
+  link-space `0x36DB` (runtime `0x3858`), strings at `DS:0x478A..0x48B2` (EXE file
+  **`0x3E93A..0x3EA62`**) in index order:
+  `TRAINING, CITADEL, COMSTAR, WEAPON, ARMOR, REPAIR, BARRACKS, LOUNGE, GARAGE, HOSPITAL,
+  ARENA, PARTY, CLOTHES, JAIL, MAYOR, WEAPON2, THEATER, FROB, VIEWDISK, BARRACK2, ENTRANCE,
+  HUT, ENDMECH, INSTRUCT, FINDIT, WINSCENE` (all `.BLD`). Entry 26+ is garbage; original
+  indexes unchecked. MAP1 slots 0..7 map to indices 0..7 (TRAINING..LOUNGE); MAP5 block4
+  `05 05 05 09 09 0F 0F 04` matches the documented GAME5 live table
+  (Mechit-Lube→REPAIR, Hospital→HOSPITAL, Armor→ARMOR).
+- **MTP layout (arithmetic verified on MAP1):** 3 header + 2 dims + `0x80` NPC names +
+  `0x100` building names + 4×`0x20` + `0x10` + `0x08` = **`0x21D`**, then `w*h` tile bytes
+  (MAP1: `0x1000` of `0x121D`). Blocks 2/3 raw words equal the live building-position
+  table (`0x0C2E/0xC072`, `0x0C45/0xC014`, …); block4 (16 B) equals the `[0x4602]` table
+  (`[0x5460]`; byte-identical on MAP1/MAP5; copy mechanism inferred). Tile decode is
+  `(raw & 0x7F) >> 1`; the frozen Godot `MapLoader.cs:72-83` masks *before* shifting and
+  yields Y=25 instead of 57 for `0xC072` — do not port that.
+- **F3b world→BLD harness slice (proposed):** add `world.h/.c` MTP parser + tables;
+  fixture-pin the 26-name table; `loop_enter_bld_slot(slot)` (0x12/≥0x16 bypass, filename
+  resolution, `bld_load` + `bld_load_raw`, stage/interactive, restore); world key dispatch
+  for cursor/unit0 building entry (±1 X, exact Y, `D55C` latch, Yes/No); `--bld NAME` /
+  `--map MAP1 --enter SLOT` test CLI; tests for MAP1 Citadel (34,10)/ComStar (51,10) and
+  TRAINING scripted run. Missing in C: MTP parser, unit positions/formation, tile
+  passability/map, save-state loading, full scancode map, interior art/ANM wiring. See
+  `docs/WIP.md` 2026-12-19 F3 audit.
+
 ## Consequences / corrections
 
 - **The start map is MAP1** (Training Center). This matches the live ComStar/Citadel entrances and the

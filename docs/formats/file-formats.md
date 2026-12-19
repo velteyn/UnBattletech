@@ -72,7 +72,7 @@ Files: BTTITLE, INFOCOM, ENDMECH, BTSTATS, MECHSHAP, BTBORDER.
 ## .MTP (Map Files)
 
 ### MAP1-MAP14 (Standard)
-- **Header**: 3 bytes header + MapSizeX/Y + 0x80 bytes NPC names + 0x100 bytes building names + variable blocks
+- **Header**: 3 bytes header + MapSizeX/Y + 0x80 bytes NPC names + 0x100 bytes building names + variable blocks (**verified layout:** `0x21D` bytes before tile data: + 4×`0x20` + `0x10` + `0x08`; tile decode `(raw & 0x7F) >> 1` — see [`map-bld-triggers.md`](map-bld-triggers.md) §MTP layout)
 - **BlockFormat** (maps 1-2): 8x8 block-encoded tile data
 - **LinearFormat** (maps 3-10): Linear block-encoded tile data
 

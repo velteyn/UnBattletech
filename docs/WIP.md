@@ -491,10 +491,9 @@ FIXTURE OK).
   trace `OP 00E0 F9 menu=1E idx=0 ->00E8`, `OP 026B F9 menu=0F idx=0 ->16D5`, FE1 FC4 FD2 FA1
   PRINT2 WINDOW_FG1 DISPATCH1 HALT1 UI0, **WAIT0** (bytes show menu0x0F target 0x16D5 is EXIT
   so F2/FB at 0x16D3/D4 not executed; brief expectation WAIT2 was wrong), post-FF1,
-  state[0x0E]=0; legacy pin 0x18ff79ad/0xf860e723 preserved. OPEN: static TextWindowTable
-  menu0x17 rows not synced from BldState.menu17_rows (wrap uses static rows in pause+nested
-  paths). Gates clean/25 OK/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
-  fixture/bld_tools all green.
+  state[0x0E]=0; legacy pin 0x18ff79ad/0xf860e723 preserved. OPEN originally menu17 static
+  rows sync — **resolved F2 `7c51815`**. Gates clean/25 OK/209/ai/full-loop strict/ledger/
+  live_shots(4 notes,7 controls)/fixture/bld_tools all green.
 - **Combat outer post-shot 0D39/0D6E + E48E room branch implemented (`9e00983` cherry-pick `dc9f9a2`):**
   `battle_present_post_shot` (1AE8:0D09..0D76): flag_3986!=0→clear flag_4586, then if 2E3A!=0
   (combat_graphics) and not(target 0x0D && room_active) raw 48B7 draw; then flag_4586!=0 &&
@@ -542,6 +541,65 @@ FIXTURE OK).
   position fields (68 unique row candidates, 21 ambiguous, 14 none, 2-4 candidate 4/4; 9 exact-routed
   records no row explains) → needs new capture fields or frame decode, OPEN. `replay_corpus.py check`
   unavailable (no Unicorn venv); `replay_corpus.py build` would overwrite live records (do not run).
+- **BLD runtime F2 implemented (`310e7c5` cherry-pick `7c51815`):** `text_menu_set_rows` (font)
+  writes menu record +6; `loop_bld_feed_event(const BldEvent*)` HARNESS event-level hook into
+  staged session's render bridge (no interpreter state change). B10: `BLD_EV_TEXT`/`PRINT`
+  render via length-bounded `text_03f5_len` with event's exact `str_len`; 32KB `s_bld_textbuf`
+  removed; embedded NUL inside range still terminates as original. Menu 0x17 row sync:
+  `menu17_rows` seeded from static menu record (7) on stage, synced into shared TextWindowTable
+  before every `1E56:0B5E` (pause+nested), confirmed row written back to `BldState.menu_sel[id]`
+  for cases 0x09/0x0B/0x0D (ARMOR uses chosen row); reverse sync menu_sel→table OPEN. Real replay
+  pins in selftest group 25 (all 25 OK, 15 no-data skips): THEATER F6 'N' text/trace
+  `fa67682e`/`1b5fc80b` (FE1 FD1 FC1 FA1 HALT1, yesno answer 0); ENDMECH 0x2D through loop
+  `4ddd81bd`/`fec9cf7c` (FE2 FD3 FC5 FA2 WAIT10 F5 1 HALT1 UI1, `g.w4FBC` 0→1, ps->w4fbc=1);
+  ARMOR `c8e233e9`/`73e68ea3` (credits100→50 D317=1); COMSTAR `f9085a7d`/`79082925`
+  (credits1000→995 holdings[0]=5); FROB `80f72c3a`/`ae5e72c5` (credits10000→3000 D30C[0x30]=1);
+  WEAPON legacy pin `0x18ff79ad`/`0xf860e723` unchanged. Gates clean/25 OK/209/ai/full-loop
+  strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools all green.
+- **BLD runtime F3 audit (read-only, 2026-12-19):** baseline 25 OK groups. **B5 high bug:**
+  `BLD_SNAP_N`=408 (272+24*17) but `snap_take` writes only 407 bytes (state256+units136+credits4+
+  cursor_x2+cursor_y2+margin_l/r2+training1+milestone1+rng3), so 408th byte is uninitialized
+  stack in `memcmp` (UB); snapshot taken before F9/F6 answer and omits many control-flow fields
+  (`room.story/stored/cur_story/room_active`, `menu_sel[]`, `menu17_top/rows`, `menu14_rows`,
+  `text_x/y`, `stock_count`, `draw_col`, `pos_rec/save/src`, `d457/d497/d4d7/d55e`, `arena_*`,
+  `map4602/npc_name/bldg_name`, `adapter/w4fbc/w014a`, `unit_id_counter`); `loop_seen` bypasses
+  HALT only when `link && rng_next`; experiment alternating host `menu_cb` 0/1 false-HALTs on
+  2nd visit after one menu call (adding `menu_cb||yesno_cb||number_cb` bypass runs 10 visits).
+  Changing BLD_SNAP_N to 407 (or extending snapshot with menu_sel, room.story/stored, text_x/y,
+  stock_count, draw_col) leaves 25 OK. F3a fix: set 407/fill; bypass HALT when host answer
+  sources/linked RNG; extend snapshot or link `snapshot_extra`; selftest deterministic self-loop
+  HALT vs alternating staged answers continue vs mutating room.story prevents HALT. **B7:**
+  `loop_stage_bld` resets link/state/bridge/queue/pause but not `s_bld_interactive` (unstage
+  clears it); recommend fresh session interactive OFF reset in stage before callbacks, caller
+  re-enables (alternative persistent mode not cleared on unstage; OPEN decision). **B8:** no
+  host event hook (`event_ctx` NULL; only aggregate counts observable); propose synchronous
+  `LoopBldEventHook hook(void *ctx,const BldEvent *ev)` + `loop_bld_set_event_hook` called at
+  end of `bld_event_bridge`, reset on stage/unstage, borrowed `ev->str`, no reentry; test WEAPON
+  order/string/clear. **B9:** original F5 ignores AX (0FDC.asm 355-363); C nonzero wait is
+  harness extension auto-resumed next frame; post-FF `s_bld_done=1` set before `dispatch_cb(0x0E)`
+  and return discarded; keep default auto-resume (faithful) or opt-in strict pause
+  (`loop_bld_set_dispatch_wait`, `loop_bld_dispatch_case`, `loop_bld_complete_dispatch`); record
+  post-FF return. **B11:** `1F3D:0006(n)` loops n×`207F:0B40` = one full display frame each;
+  `[32AC]` selects retrace entry phase only (set 0 at 0DAB:0B95, 1 at 0DAB:0C7E; F2 1F3D:086A
+  does not set); C wait_frames has no phase, loop installs no `wait_frames` (count-only via
+  rng link); no multi-phase needed, optional `wait_phase` only if real retrace host appears;
+  document omission. **Phase gate:** original `0800` Phase 6 gate `w014A==0 || w01A8!=0` must
+  NOT be added to `phase_bld` (models synchronous `0FDC:01C0` interpreter entered while
+  `w014A` may be 1; case 0x25 clears `w014A` inside script; tests pin both); add comment;
+  w01A8 deferred outer UI phase. **F3b production loader:** `DS:0x4EC2` EXE file `0x3F072` =
+  26-entry far-pointer table of BLD names (segment link 0x36DB/runtime 0x3858; strings DS:0x478A..
+  0x48B2 file 0x3E93A..0x3EA62: TRAINING,CITADEL,COMSTAR,WEAPON,ARMOR,REPAIR,BARRACKS,LOUNGE,
+  GARAGE,HOSPITAL,ARENA,PARTY,CLOTHES,JAIL,MAYOR,WEAPON2,THEATER,FROB,VIEWDISK,BARRACK2,ENTRANCE,
+  HUT,ENDMECH,INSTRUCT,FINDIT,WINSCENE; entry26+ garbage unchecked); entry chain 0800:1C12
+  position check (X ±1/Y exact, D55C latch) → 1A13(1) → 0FDC:0008 slot map → 1D30 table →
+  1F3D:063B open → BLD; MTP layout 0x21D (see map-bld-triggers) verified; block4=[0x4602] on
+  MAP1/MAP5; tile `(raw&0x7F)>>1` (Godot MapLoader masks before shift bug). Missing C: MTP
+  parser, unit positions/formation, tile map/passability, save-state loading, world key dispatch,
+  full scancode map, interior art/ANM wiring; text-level entry feasible. F3b: world.c MTP+name
+  table+fixture, loop_enter_bld_slot, world entry/CLI/keys, tests MAP1 Citadel/ComStar + scripted
+  TRAINING. OPEN decisions: HALT policy, interactive lifetime, hook vs ring, strict dispatch,
+  `[32AC]` phase, w01A8 phase, unit formation source, save loading, MTP quirk, 0x4602 copy
+  mechanism, BLD blocking timer/economy/combat concurrency.
 - **BLD runtime-integration audit (read-only, 2026-12-19):** baseline 24 OK groups. Existing
   wiring: loop_stage_bld/phase_bld/bld_event_bridge render TEXT/WINDOW/CLEAR/CURSOR/FRAME/
   WINDOW_FG/DRAW_TEXT; interactive F9/F6 yield pause; dispatcher/link APIs exist. Missing/risks:

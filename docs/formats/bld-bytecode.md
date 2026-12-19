@@ -264,7 +264,19 @@ Works as:
 > scripted FB double-handling skip; real WEAPON.BLD replay pins (Enter/Enter: menus 1E/0F,
 > trace 00E0->00E8 and 026B->16D5, FE1 FC4 FD2 FA1 PRINT2 WINDOW_FG1 DISPATCH1 HALT1 UI0
 > WAIT0 [menu 0F target 0x16D5 is EXIT so F2/FB not executed], post-FF 1, state[0x0E]=0;
-> legacy pin 0x18ff79ad/0xf860e723 preserved) → 25 OK selftest groups. OPEN: delegated UI bodies and
+> legacy pin 0x18ff79ad/0xf860e723 preserved) → 25 OK selftest groups. BLD runtime F2 (`7c51815`):
+> B10 length-bounded PRINT bridge (`BLD_EV_TEXT`/`PRINT` render via `text_03f5_len` with exact
+> `str_len`, no 32KB textbuf; embedded NUL inside range still stops as original); menu 0x17 row
+> sync (`text_menu_set_rows` writes menu record +6; `menu17_rows` seeded from static record 7 on
+> stage and synced into shared TextWindowTable before every `0B5E` pause/nested; confirmed row
+> written back to `BldState.menu_sel[id]` for 0x09/0x0B/0x0D; reverse sync menu_sel→table OPEN);
+> `loop_bld_feed_event` event-level test hook; real replay pins: THEATER F6 reply N
+> (`fa67682e`/`1b5fc80b`, FE1 FD1 FC1 FA1 HALT1, yesno answer 0), ENDMECH 0x2D through loop
+> (`4ddd81bd`/`fec9cf7c`, FE2 FD3 FC5 FA2 WAIT10 F5 1 HALT1 UI1, `g.w4FBC` 0→1), ARMOR
+> (`c8e233e9`/`73e68ea3`, credits 100→50 D317=1), COMSTAR (`f9085a7d`/`79082925`, credits
+> 1000→995 holdings[0]=5), FROB (`80f72c3a`/`ae5e72c5`, credits 10000→3000 D30C[0x30]=1);
+> 25 OK groups (same count) and all legacy pins incl WEAPON `0x18ff79ad`/`0xf860e723` unchanged.
+> OPEN: delegated UI bodies and
 > variable RNG (0629(8) 12/13+183B:000A, 1441 0/5/10/7, 2DA8 per sprite) need live arena
 > fixture; all 47 cases now have implemented bodies (`docs/WIP.md` 2026-12-19 notes).
 >
@@ -273,7 +285,7 @@ Works as:
 > `0800:522C` writes `25 13 90` (`0x1325`/`0x0090`). C opt-in `BldLink` (`BldState.link`,
 > `rng_next` callback + counters, `loop_bld_set_link`/`loop_bld_link_game_rng`/`loop_bld_wait_ticks`,
 > `bld_rng_seed_new_game` helper; first draw 0xB5, state 92 27 20); default NULL link keeps
-> private `BldState.rng` and all 26 pins unchanged; 25 OK selftest groups (all 47 F5 cases have bodies + runtime F1). Remaining OPEN:
+> private `BldState.rng` and all 26 pins unchanged; 25 OK selftest groups (all 47 F5 cases have bodies + runtime F1/F2). Remaining OPEN:
 > `[56F2]:458C` demo key-recorder branch of FB and `0x48`↔F10 mapping; wait_frames models
 > full frames only (`[32AC]` phase omitted).
 
@@ -506,3 +518,34 @@ match no cases). They are processed at the higher level in callers
 | FINDIT.BLD | 722 | 2 | dialogue | World map clue search |
 | INSTRUCT.BLD | 565 | 2 | dialogue | Jeremiah's cache instruction note |
 | BARRACK2.BLD | 362 | 1 | dialogue | Destroyed barracks, holodisk player |
+
+
+## BLD file-name table & runtime hardening audit (2026-12-19)
+
+**Verified static finding (F3 audit):** `DS:0x4EC2` (EXE file **`0x3F072`**) is the
+26-entry far-pointer table used by `0FDC:0008`/`0FDC:1D30` to select a BLD after the
+map slot→index mapping (`[0x5460]:0x4602`). Segment words are link-space `0x36DB`
+(runtime `0x3858` under the load bias); filename strings live at `DS:0x478A..0x48B2`
+(EXE file **`0x3E93A..0x3EA62`**), in index order:
+`TRAINING, CITADEL, COMSTAR, WEAPON, ARMOR, REPAIR, BARRACKS, LOUNGE, GARAGE, HOSPITAL,
+ARENA, PARTY, CLOTHES, JAIL, MAYOR, WEAPON2, THEATER, FROB, VIEWDISK, BARRACK2, ENTRANCE,
+HUT, ENDMECH, INSTRUCT, FINDIT, WINSCENE` (all `.BLD`). Entry 26+ is garbage; the original
+indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
+`05 05 05 09 09 0f 0f 04` matches the documented GAME5 live table. See
+[`map-bld-triggers.md`](map-bld-triggers.md) for the MTP layout + F3b loader slice.
+
+**Known bug / OPEN (F3a):** `BLD_SNAP_N` is `408` (`272 + 24*17`) but `snap_take` writes
+407 bytes (`bld.c:141-163`) and `memcmp` compares all 408, so the last byte is
+uninitialized stack UB; the snapshot is taken before F9/F6 answers and omits many
+control-flow fields (`room.story/stored/cur_story/room_active`, `menu_sel[]`,
+`menu17_top/rows`, `menu14_rows`, `text_x/y`, `stock_count`, `draw_col`, `pos_*`,
+`d457/d497/d4d7/d55e`, `arena_*`, `map4602/npc_name/bldg_name`, `adapter/w4fbc/w014a`,
+`unit_id_counter`). `loop_seen` only bypasses HALT when a linked `rng_next` exists; an
+experiment with an alternating host `menu_cb` false-HALTs on the 2nd visit after one
+menu call. Also: `loop_stage_bld` resets link/dispatch/callbacks but not
+`s_bld_interactive` (B7); `event_ctx` is forced NULL with no host event hook (B8);
+`BLD_YIELD_DISPATCH` auto-resumes and post-FF `0x0E` return is discarded (B9); loop waits
+are count-only with no `wait_frames` link (B11); `phase_bld` has no `w014A`/`w01A8`
+gate because it models the synchronous `0FDC:01C0` interpreter, not `0800` Phase 6
+(do not add the gate — case 0x25 clears `w014A` inside a script). Full audit + F3a
+fix list in `docs/WIP.md` (2026-12-19).
