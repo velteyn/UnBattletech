@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "fixture_id": "unbtech-exe-e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
-  "description": "Frozen binary fixture for UNBTECH.exe: exact executable hash + byte-anchored function/data slices. File offsets are primary truth; runtime/Reko labels are derived aliases only. See fixtures/README.md.",
+  "description": "Frozen binary fixture for UNBTECH.exe (a locally unpacked analysis working copy derived from the shipped packed BTECH.EXE; NOT an original shipped artifact): exact hash + byte-anchored function/data slices. File offsets refer to this working copy and are primary truth; runtime/Reko labels are derived aliases only. See fixtures/README.md.",
   "golden_rule": {
     "docs": [
       "AGENTS.md",
@@ -19,7 +19,7 @@
     ],
     "size": 260528,
     "sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
-    "note": "Unpacked MS-DOS MZ (MS C 5.x) game executable. original/ is gitignored; hash pins identity."
+    "note": "Locally unpacked MS-DOS MZ (MS C 5.x) working copy created by the project author with exepack.exe -d for manual initial analysis (Ghidra/r2/Reko) because the packed original gave strange tool results at the time. NOT an original shipped artifact; the shipped original is packed BTECH.EXE (152429 B, SHA-256 15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a). Reproducible byte-for-byte from BTECH.EXE via exepack.exe -d. original/ is gitignored; hash pins this derived working copy."
   },
   "ds_file_base": "0x3A1B0",
   "ds_file_base_note": "For runtime DS=0x3858: file = DS*16 + off + 0x1C30 = 0x3A1B0 + off (verified for tables below).",
