@@ -266,7 +266,7 @@ Works as:
 > `0800:522C` writes `25 13 90` (`0x1325`/`0x0090`). C opt-in `BldLink` (`BldState.link`,
 > `rng_next` callback + counters, `loop_bld_set_link`/`loop_bld_link_game_rng`/`loop_bld_wait_ticks`,
 > `bld_rng_seed_new_game` helper; first draw 0xB5, state 92 27 20); default NULL link keeps
-> private `BldState.rng` and all 26 pins unchanged; 15 OK selftest groups. Remaining OPEN:
+> private `BldState.rng` and all 26 pins unchanged; 24 OK selftest groups (all 47 F5 cases have bodies). Remaining OPEN:
 > `[56F2]:458C` demo key-recorder branch of FB and `0x48`↔F10 mapping; wait_frames models
 > full frames only (`[32AC]` phase omitted).
 

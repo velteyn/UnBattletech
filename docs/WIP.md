@@ -452,6 +452,26 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **BLD runtime-integration audit (read-only, 2026-12-19):** baseline 24 OK groups. Existing
+  wiring: loop_stage_bld/phase_bld/bld_event_bridge render TEXT/WINDOW/CLEAR/CURSOR/FRAME/
+  WINDOW_FG/DRAW_TEXT; interactive F9/F6 yield pause; dispatcher/link APIs exist. Missing/risks:
+  (B1 high) nested menu/yesno callbacks from F5 cases run synchronously inside bld_exec and
+  currently return defaults because menu_ready/yesno_ready are only staged by pause path;
+  (B2 high) no loop number_cb API → stock qty always 0; (B3) loop_bld_state() const + staged
+  session reset → no harness staging of credits/units/story/menu; (B4) only w014a/adapter
+  mirrored (w4fbc/cursor/credits/state/units/room not); (B5) HALT_LOOP snapshot omits key
+  queue/menu answers and bypasses only with linked rng; (B6) scripted FB key handled twice
+  when link.scripted+key_buffer_read (bridge still pauses if key_read NULL); (B7) interactive
+  lifetime survives restage while link/dispatcher cleared; (B8) no host event hook; (B9)
+  BLD_YIELD_DISPATCH auto-resumed and post-FF 0x0E return ignored; (B10) PRINT bridge uses
+  NUL text_03f5 not text_03f5_len (latent embedded-NUL issue); (B11) waits synchronous/no
+  multi-phase state. F1 proposed: loop_bld_state_mut, loop_bld_set_number_cb, synchronous
+  nested menu/yesno completion from staged key queue when interactive ON and no pause answer
+  ready (preserve pause path/interactive OFF), w4FBC mirror, scripted FB skip; tests synthetic
+  F5 chain + real WEAPON.BLD replay with Enter/Enter (expected events/trace/pin). OPEN decisions:
+  nested-callback model (sync queue chosen), state architecture (copy vs alias), numeric editor
+  host callback vs port 1543:0CDE, interactive lifetime, auto-dispatch convenience (keep
+  explicit), phase gate w014A==0||w01A8!=0, production BLD resource loader/building trigger.
 - **Arena case 0x23 implemented (`23d25ef` cherry-pick `8da6daf`):** `1CD3:1062` state split +
   UI delegation; all 47 `1CD3:0004` cases 0x01..0x2F now have implemented bodies. New BldState
   host-staged fields `arena_render_10` ([54EA]:0010), `arena_y_4036`/`arena_y_403e`,
@@ -780,8 +800,8 @@ FIXTURE OK).
   `0D39`/`0D6E` at most one per shot stay call-conditional not drawn; (e) 0C63 trailing C614
   loop implemented v36 (`44c06cb`, `battle_clear_empty_c614` + `v36_empty_c614`);
   presentation 240B/06C3/324C/327C audited presentation-only; (f) BLD F2/FB wait + shared RNG
-  `BldLink` implemented (`a4b4f57`, 15 OK groups; slice B `df69133` now 16 OK groups). Next:
-  BLD dispatch slice C (state/UI lower-risk cases; remaining-case audit complete in WIP).
+  `BldLink` implemented (`a4b4f57`, 15 OK groups; eventually all 47 dispatch cases have bodies,
+  24 OK groups). BLD dispatch slices A-E complete; runtime wiring audit in WIP below.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
