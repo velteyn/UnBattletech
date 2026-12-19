@@ -325,7 +325,9 @@ typedef struct {
      * index); owned_{status,x,y}[8] = 0x4072/0x400C/0x403E owned-unit
      * arrays updated when a party story slot 0..3 dies (primary link
      * copies slot x/y, secondary copies x+1 with 0x80 carry adjust);
-     * flag_4586/flag_3986 = 0x4586/0x3986 cleared on kill;
+     * flag_4586/flag_3986 = 0x4586/0x3986 cleared on kill; 3986 is also
+     * set by the Path B damage loop (1AE8:0BA4/0C71) and cleared after
+     * each actioned shot (1AE8:0D76);
      * death_anim_type = 0x37FE (set 0x000F on kill; presentation). */
     u8 target_table[BATTLE_UNITS][BATTLE_TARGET_STAGES];
     u8 wreck_type[16];
@@ -335,6 +337,19 @@ typedef struct {
     u16 flag_4586;
     u16 flag_3986;
     u16 death_anim_type;
+    /* 183B:27C9 object-layer marker ring mirror (real arrays live in the
+     * shared game-state segment [538A]=0x2A0F): d457 = marker/tile id,
+     * d497 = packed high bits (high byte of wordA|wordB; low nibble X
+     * bits 8-11, high nibble Y bits 12-15), d4d7 = X low 7, d517 = Y low 7,
+     * d557 = next-slot word (wraps to 0 after 0x3F). Writer identity of
+     * ids 0x7C/0x7E/0x7F/0x80/0x81 is OPEN (docs/world-map.md); combat
+     * 1E46 tail appends id 0x7C at the target unit + (-1,0) Path A /
+     * (0,-1) Path B. */
+    u8 marker_d457[64];
+    u8 marker_d497[64];
+    u8 marker_d4d7[64];
+    u8 marker_d517[64];
+    u16 marker_d557;
     /* 0x014A combat-active guard: outer passes skip when 0 and the final
      * epilogue (heat dissipation) is skipped as well (1465:000C). */
     u8 combat_active;
@@ -638,7 +653,9 @@ int battle_is_mech_slot(int slot);
  * Tail (BOTH paths, miss ONLY): fires iff target heat_vis (s8) != 0 &&
  * widx in {0x0B,0x10,0x11,0x12} && target heat_range in [0x10,0x3F]:
  * consumes exactly one extra 2D6 (1E46/1E52; roll 5..9 is a no-op,
- * otherwise presentation position call).
+ * otherwise appends marker 0x7C to the D457/D497/D4D7/D517 ring at
+ * target.x+dx / target.y+dy: Path A dx=0xFFFF, Path B dy=0xFFFF, with
+ * high-bit normalization; no further RNG).
  * Hit rule: hit iff (d1+d2) >= tn.
  * HARNESS guards: bad slots or widx>=33 return a zeroed shot. */
 BattleShot battle_fire_shot(BattleState *b, int attacker, int target,

@@ -113,16 +113,20 @@ const u8 combat_skill_tn[384] = {
     0xDB, 0x36, 0xCF, 0x2B, 0xDB, 0x36, 0xEE, 0x2B, 0xDB, 0x36, 0x07, 0x2C,
 };
 
-/* Displayed-text -> stats-record skew lookup (identity + 8 overrides):
- * text name = stats[idx-1] for MG 0x16->0x17, ML 0x0F->0x10, LL 0x10->0x11,
- * PPC 0x11->0x12, AC/2 0x12->0x13, AC/5 0x13->0x14, AC/10 0x14->0x15;
- * SRMissile2 text UNSKEWED (0x1C direct, live-verified 2026-12-11).
+/* Displayed-text -> stats-record skew lookup (identity + 9 overrides):
+ * text name = stats[idx-1] for the run 0x0F..0x16 (ML 0x0F->0x10,
+ * LL 0x10->0x11, PPC 0x11->0x12, AC/2 0x12->0x13, AC/5 0x13->0x14,
+ * AC/10 0x14->0x15, AC/20 0x15->0x16, MG 0x16->0x17) and SRMissile2
+ * 0x1C->0x1D (the old "UNSKEWED 0x1C, live-verified 2026-12-11" claim
+ * was stale: record 0x1C is LRMissil20 and the live SRM2 stat read was
+ * [BP-0x48]=0x1D / canonical idx29, matching
+ * s_weapon_names[29]="SRMissile2"; docs/t3-differential.md:230-232/267).
  * Pairing observed live 2026-11-08; full table in t3 §Weapon table. */
 const u8 combat_text_to_stats[33] = {
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
     0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x10,
     0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x17,
-    0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F,
+    0x18, 0x19, 0x1A, 0x1B, 0x1D, 0x1D, 0x1E, 0x1F,
     0x20,
 };
 
@@ -960,10 +964,22 @@ static int combat_selftest_damage_tn(void)
         return cbad("weapon dmg");
     if (combat_weapons[0x1C].dmg != 1 || combat_weapons[0x1C].flags != 8)
         return cbad("weapon srm2");
-    if (combat_weapon_stats_idx(0x16) != 0x17 ||
-        combat_weapon_stats_idx(0x0F) != 0x10 ||
-        combat_weapon_stats_idx(0x1C) != 0x1C)
-        return cbad("skew map");
+    /* Skew map: every entry is identity except the 9 text->stats+1
+     * overrides {0x0F..0x16, 0x1C} (live pairing 2026-11-08; the prose
+     * "x7+" list in t3 omits text 0x15, whose table entry is +1 too).
+     * SRM2 (0x1C) maps to stats 0x1D (record 0x1C is LRMissil20); the
+     * old pin asserted 0x1C direct and was stale (t3-differential.md:
+     * 230-232/267). */
+    {
+        int ti;
+        for (ti = 0; ti < 33; ti++) {
+            u8 want = (u8)ti;
+            if ((ti >= 0x0F && ti <= 0x16) || ti == 0x1C)
+                want = (u8)(ti + 1);
+            if (combat_weapon_stats_idx((u8)ti) != want)
+                return cbad("skew map");
+        }
+    }
     return 0;
 }
 

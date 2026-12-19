@@ -142,9 +142,11 @@ typedef struct {
     char name[12];
 } CombatWeapon;
 
-/* Text<->stats skew map: displayed text name = stats[idx-1] for the 7
- * skewed pairs (text 0x0F..0x14,0x16 -> stats +1); SRMissile2 text is
- * UNSKEWED (0x1C direct, live-verified 2026-12-11); all else identity.
+/* Text<->stats skew map: displayed text name = stats[idx-1] for the 9
+ * skewed pairs (text 0x0F..0x16, 0x1C -> stats +1); all else identity.
+ * 0x1C is SRMissile2 text -> stats 0x1D (record 0x1C is LRMissil20;
+ * live [BP-0x48]=0x1D, canonical idx29, bld.c
+ * s_weapon_names[29]="SRMissile2"; t3-differential.md:230-232/267).
  * Returns the stats-table index for a displayed-text index.
  * Original: pairing observed live 2026-11-08 (see t3 §Weapon table). */
 u8 combat_weapon_stats_idx(u8 text_idx);

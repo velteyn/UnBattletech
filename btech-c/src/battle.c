@@ -1442,6 +1442,7 @@ static void battle_present_shot(BattleState *b, int attacker, int target,
                                 u8 rng[3])
 {
     int slot;
+    u8 target_visible;
     u16 saved_x = b->cursor_x, saved_y = b->cursor_y;
     if (!b || !b->combat_graphics)
         return;
@@ -1454,6 +1455,12 @@ static void battle_present_shot(BattleState *b, int attacker, int target,
     b->cursor_x = (u16)b->units[slot].x;
     b->cursor_y = (u16)b->units[slot].y;
     battle_map_update_base(b); /* 207F:18EF */
+    /* 1AE8:1A25 (EXE 0x17CAC) reads 42F6[target] BEFORE the 1F09 refresh
+     * at 1AE8:1A8D (EXE 0x17D0D) inside the ANM-name print loop; the
+     * 1AD6 draw below therefore uses this pre-refresh snapshot, not the
+     * value battle_present_0e4b is about to write. */
+    target_visible = (target >= 0 && target < BATTLE_UNITS)
+                         ? b->visible[target] : 0;
     battle_present_0e4b(b, b->cursor_x, b->cursor_y);
     if (target_killed && target >= 0 && target < BATTLE_UNITS) {
         b->units[target].x = post_x;
@@ -1462,7 +1469,7 @@ static void battle_present_shot(BattleState *b, int attacker, int target,
     /* 1AE8:1A07-1AD6: hit -> 19BF(4) -> weapon >= 7 -> 42F6[target] ->
      * name print -> 1ABE(5) -> if [bp-24h] != 0 call 48B7 (entry raw draw). */
     if (hit && widx >= 7 && target >= 0 && target < BATTLE_UNITS &&
-        b->visible[target] &&
+        target_visible &&
         battle_present_anm_index(b, attacker, target, widx) != 0) {
         (void)battle_draw_raw(rng, BATTLE_DRAW_PRESENT_48B7);
     }
@@ -1519,6 +1526,11 @@ static void battle_present_post_shot(BattleState *b, int target, u8 rng[3])
     if (b->flag_4586 != 0 && (int)(s8)b->c620 == mapped &&
         b->combat_graphics != 0)
         (void)battle_draw_raw(rng, BATTLE_DRAW_PRESENT_48B7);
+    /* 1AE8:0D76/0D99 (EXE 0x17015/0x17019): unconditional byte clear
+     * after the 0D39/0D6E 48B7 calls, before the stage advance. Not
+     * gated by 2E3A or by the target: the flag lives for at most one
+     * actioned shot. */
+    b->flag_3986 = 0;
 }
 
 /* 1AE8:1C82..1D58 room/dummy teardown (inside 12C7): runs only when the
@@ -2302,15 +2314,54 @@ static int battle_tail_armed(const BattleUnit *d, u8 widx)
     return in_set;
 }
 
-/* Consume one tail 2D6 (presentation/position tail unmodeled beyond dice).
- * Original: 1465:1E52 (19DD 2D6; roll in [5,9] -> epilogue skip, else
- * 103B:27C9 position call — both presentation-side, OPEN). */
-static void battle_fire_tail(BattleState *b, BattleShot *s, u8 rng[3])
+/* 183B:27C9 object-layer append (EXE call at 1AE8:1EA7; writer body
+ * verified by Reko UNBTECH_183B.c:2636-2663 and docs/world-map.md):
+ *   D457[next]=id; D497[next]=high byte of (wordA|wordB);
+ *   D4D7[next]=wordA&0x7F; bl=next; next++; D517[bl]=wordB&0x7F;
+ *   if (next > 0x3F) next = 0.
+ * The marker id identity is OPEN (0x7C is an animated overlay entry). */
+static void battle_marker_append(BattleState *b, u8 id, u16 word_a, u16 word_b)
 {
-    (void)b;
+    u16 idx = b->marker_d557;
+    /* Defensive bounds guard: the original counter is always 0..0x3F
+     * (incremented then wrapped), so idx < 64 always holds there. */
+    if (idx < 64) {
+        b->marker_d457[idx] = id;
+        b->marker_d497[idx] = (u8)((word_a | word_b) >> 8);
+        b->marker_d4d7[idx] = (u8)(word_a & 0x7F);
+        b->marker_d517[idx] = (u8)(word_b & 0x7F);
+    }
+    b->marker_d557 = (u16)(idx + 1);
+    if (b->marker_d557 > 0x3F)
+        b->marker_d557 = 0;
+}
+
+/* Consume one tail 2D6 and run the 1E46 marker epilogue (EXE 0x180C6):
+ * roll [bp-2] = 19DD 2D6; roll in [5,9] -> return; else x = unit[target].x +
+ * dx, y = unit[target].y + dy (Path A pushes dx=0xFFFF,dy=0 at 0x839;
+ * Path B pushes dx=0,dy=0xFFFF at 0xA99), then if (x&0x80) x &= 0xF7F and
+ * if (y&0x80) y &= 0xF07F, and 183B:27C9(0x7C, x, y). No further RNG. */
+static void battle_fire_tail(BattleState *b, BattleShot *s, int target,
+                             int path_b, u8 rng[3])
+{
+    u8 roll;
     s->d_tail[0] = battle_draw_die(rng, BATTLE_DRAW_TAIL);
     s->d_tail[1] = battle_draw_die(rng, BATTLE_DRAW_TAIL);
     s->tail_fired = 1;
+    roll = (u8)(s->d_tail[0] + s->d_tail[1]);
+    if (roll >= 5 && roll <= 9)
+        return;
+    if (!b || target < 0 || target >= BATTLE_UNITS)
+        return; /* HARNESS guard; original slot is always valid */
+    {
+        u16 x = (u16)((u16)b->units[target].x + (path_b ? 0 : 0xFFFF));
+        u16 y = (u16)((u16)b->units[target].y + (path_b ? 0xFFFF : 0));
+        if (x & 0x80)
+            x &= 0xF7F;
+        if (y & 0x80)
+            y &= 0xF07F;
+        battle_marker_append(b, 0x7C, x, y);
+    }
 }
 
 /* Crit/structure handler (0FAE:11AB, file 0x128BB). Called on every
@@ -2519,9 +2570,18 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
 /* Decoded Path B damage-transfer loop (memory-map §33.1 step 9 + 0x1122
  * map). Returns 1 when a Route-B pass hits Head/CT structure (0x1F/0x20)
  * and raises the kill flag. Pool is consumed in place by value; armor and
- * structure are written on BattleUnit. */
-static int battle_apply_damage_loop(BattleUnit *d, u8 code, u16 pool,
-                                    BattleShot *s, u8 rng[3])
+ * structure are written on BattleUnit.
+ * 1AE8:0BA4/0C71 (EXE 0x16E24/0x16EF1, store of the byte [5676]:0x3986
+ * at 0x16E28/0x16EF5) is the internal-structure flag setter: after the
+ * location byte [bp-0x52] = C724[loc] is compared with the pool
+ * [bp-0x7C], it sets 3986=1 iff loc is 0x1C or 0x21 AND either the pool
+ * exactly equals the location value (0x0B8E jng -> 0x0B96 jnz) or the
+ * pool exceeds it with a nonzero old value (0x0C44 path, 0x0C5F jz /
+ * 0x0C65/0x0C6B loc checks). The byte is cleared unconditionally after
+ * the post-shot 48B7 block (1AE8:0D76/0D99) and by kill cleanup
+ * (1543:0A35). */
+static int battle_apply_damage_loop(BattleState *b, BattleUnit *d, u8 code,
+                                    u16 pool, BattleShot *s, u8 rng[3])
 {
     int kill_flag = 0;
     int iter;
@@ -2546,11 +2606,19 @@ static int battle_apply_damage_loop(BattleUnit *d, u8 code, u16 pool,
             int idx = code - 0x1C;
             u16 cur = d->structure[idx];
             if (pool <= cur) {
+                /* 0x0B96: pool == old (loop pool>0 implies old>0) ->
+                 * 0x0BA4 sets 3986 for loc 0x1C/0x21. */
+                if (pool == cur && (code == 0x1C || code == 0x21))
+                    b->flag_3986 = 1;
                 d->structure[idx] = (u8)(cur - pool);
                 pool = 0;
                 kill_flag |= battle_crit_handler(d, code, s, rng, 1);
                 break;
             }
+            /* 0x0C44: pool -= old; location zeroed; 0x0C71 sets 3986
+             * for loc 0x1C/0x21 only when the old value was nonzero. */
+            if (cur != 0 && (code == 0x1C || code == 0x21))
+                b->flag_3986 = 1;
             pool -= cur;
             d->structure[idx] = 0;
             kill_flag |= battle_crit_handler(d, code, s, rng, 2);
@@ -2826,9 +2894,10 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         s.d_tn[1] = d2;
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
         if (!s.hit) {
-            /* (6m) Miss: tail check, no damage. */
+            /* (6m) Miss: tail check, no damage (Path B 1E46 site 0xA99:
+             * marker at target + (0,-1)). */
             if (battle_tail_armed(d, widx))
-                battle_fire_tail(b, &s, rng);
+                battle_fire_tail(b, &s, target, 1, rng);
             b->phase = BATTLE_POSTFIRE;
             return s;
         }
@@ -2838,7 +2907,7 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         if (widx == 0x20)
             total = (u16)(a->tonnage / 5);
         s.damage = total;
-        kill_flag = battle_apply_damage_loop(d, s.hitloc, total, &s, rng);
+        kill_flag = battle_apply_damage_loop(b, d, s.hitloc, total, &s, rng);
         b->phase = BATTLE_POSTFIRE;
         battle_mark_kill_if_stripped(b, target, kill_flag);
         s.killed = !d->alive;
@@ -2858,8 +2927,9 @@ static BattleShot battle_fire_shot_core(BattleState *b, int attacker,
         s.hit = ((u16)d1 + (u16)d2 >= s.tn) ? 1 : 0;
         b->phase = BATTLE_TOHIT;
         if (!s.hit) {
+            /* Path A 1E46 site 0x839: marker at target + (-1,0). */
             if (battle_tail_armed(d, widx))
-                battle_fire_tail(b, &s, rng);
+                battle_fire_tail(b, &s, target, 0, rng);
             b->phase = BATTLE_POSTFIRE;
             return s;
         }
@@ -7597,10 +7667,14 @@ static int battle_selftest_v35_present_48b7(void)
         return bbad("v35 index 0a0b/other");
 
     battle_draw_ledger_set(&l);
-    for (i = 0; i < 4; i++) {
-        int hit = (i == 0 || i == 2 || i == 3) ? 1 : 0;
+    for (i = 0; i < 5; i++) {
+        int hit = (i == 0 || i == 2 || i == 3 || i == 4) ? 1 : 0;
         u8 widx = (u8)(i == 3 ? 0x1F : 0x10);
-        int want = (i == 0) ? 1 : 0;
+        /* i==0: target visible only AFTER the 1F09/0E4B refresh -> the
+         * 1AD6 gate reads the STALE 42F6[target] (1AE8:1A25 before
+         * 1A8D) -> no draw. i==4: same geometry with 42F6[target]
+         * already set pre-call -> draw (the live-capture pre-state). */
+        int want = (i == 4) ? 1 : 0;
         battle_init(&b);
         b.map.raw_len = 0;
         b.map.gate = 0xFF;
@@ -7614,6 +7688,8 @@ static int battle_selftest_v35_present_48b7(void)
         battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
                         (i == 2) ? 0xFFFF : 0x020F,
                         (i == 2) ? 0xFFFF : 0xC043);
+        if (i == 4)
+            b.visible[12] = 1;
         battle_draw_ledger_reset();
         rng[0] = 0x05; rng[1] = 0x97; rng[2] = 0x5F; /* live round2 pre */
         memcpy(exp, rng, 3);
@@ -7637,8 +7713,9 @@ static int battle_selftest_v35_present_48b7(void)
             return bbad("v35 present rng");
     }
 
-    /* Ledger neutrality: disabled ledger, same hit geometry -> RNG still
-     * advances exactly one raw step (the draw is real behavior). */
+    /* Ledger neutrality: disabled ledger, same hit geometry with the
+     * target already visible pre-call -> RNG still advances exactly one
+     * raw step (the draw is real behavior). */
     battle_draw_ledger_set(NULL);
     battle_init(&b);
     b.map.raw_len = 0;
@@ -7651,6 +7728,7 @@ static int battle_selftest_v35_present_48b7(void)
                     0x0213, 0xC03E);
     battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "E", ARM20, ARM20,
                     0x020F, 0xC043);
+    b.visible[12] = 1;
     rng[0] = 0x05; rng[1] = 0x97; rng[2] = 0x5F;
     memcpy(exp, rng, 3);
     (void)combat_rng_next(exp);
@@ -7780,8 +7858,8 @@ static int battle_selftest_v37_post_shot_48b7(void)
     if (l.total_draws != 0 || memcmp(rng, exp, 3) != 0)
         return bbad("v37 neutral");
 
-    /* B) 3986 byte != 0, 2E3A != 0, target != 0xD -> 0D39 draws once and
-     * clears 4586. */
+    /* B) 3986 byte != 0, 2E3A != 0, target != 0xD -> 0D39 draws once,
+     * clears 4586, and the 0D76 clear zeroes 3986. */
     b.flag_3986 = 1;
     b.flag_4586 = 7;
     battle_draw_ledger_reset();
@@ -7790,31 +7868,35 @@ static int battle_selftest_v37_post_shot_48b7(void)
     battle_present_post_shot(&b, 1, rng);
     if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1 ||
         l.site_calls[BATTLE_DRAW_PRESENT_48B7] != 1 || b.flag_4586 != 0 ||
+        b.flag_3986 != 0 ||
         memcmp(rng, exp, 3) != 0)
         return bbad("v37 0d39 draw + 4586 clear");
 
     /* C) 3986 != 0 but 2E3A == 0: no draw, 4586 still cleared (the store
-     * precedes the 2E3A test). */
+     * precedes the 2E3A test); 3986 cleared at 0D76. */
     b.flag_3986 = 1;
     b.flag_4586 = 7;
     b.combat_graphics = 0;
     battle_draw_ledger_reset();
     battle_present_post_shot(&b, 1, rng);
-    if (l.total_draws != 0 || b.flag_4586 != 0)
+    if (l.total_draws != 0 || b.flag_4586 != 0 || b.flag_3986 != 0)
         return bbad("v37 2E3A gate clear-only");
 
-    /* D) 3986 != 0, 2E3A != 0, target 0xD with E48E != 0 -> skip draw. */
+    /* D) 3986 != 0, 2E3A != 0, target 0xD with E48E != 0 -> skip draw;
+     * 0D76 still clears 3986. */
     b.combat_graphics = 1;
     b.room_active = 1;
     b.flag_3986 = 1;
     battle_draw_ledger_reset();
     memcpy(exp, rng, 3);
     battle_present_post_shot(&b, 0x0D, rng);
-    if (l.total_draws != 0 || memcmp(rng, exp, 3) != 0)
+    if (l.total_draws != 0 || memcmp(rng, exp, 3) != 0 ||
+        b.flag_3986 != 0)
         return bbad("v37 room target skip");
 
-    /* E) same but E48E == 0 -> draw. */
+    /* E) same but E48E == 0 (re-armed 3986) -> draw. */
     b.room_active = 0;
+    b.flag_3986 = 1;
     battle_draw_ledger_reset();
     memcpy(exp, rng, 3);
     (void)combat_rng_next(exp);
@@ -7871,8 +7953,8 @@ static int battle_selftest_v37_post_shot_48b7(void)
         return bbad("v37 c620 sign extend");
 
     /* K) Executor wiring: flags staged zero -> no post-shot draw in a full
-     * AI round; 3986 = 1 -> exactly one extra raw draw per fired shot
-     * (tanky target survives, so kill cleanup never clears 3986). */
+     * AI round; 3986 = 1 -> the first actioned shot's 0D39 draws exactly
+     * once, then 0D76 clears 3986 so no later shot leaks another draw. */
     for (k = 0; k < 2; k++) {
         static const u8 ARM255[BATTLE_LOCS] =
             { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -7902,9 +7984,10 @@ static int battle_selftest_v37_post_shot_48b7(void)
         if (k == 0 && l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 0)
             return bbad("v37 round neutral gates");
         if (k == 1 &&
-            (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != (u32)shots ||
-             l.site_calls[BATTLE_DRAW_PRESENT_48B7] != (u32)shots))
-            return bbad("v37 round one post draw per shot");
+            (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1 ||
+             l.site_calls[BATTLE_DRAW_PRESENT_48B7] != 1 ||
+             b.flag_3986 != 0))
+            return bbad("v37 round one post draw + 0d76 clear");
     }
 
     battle_draw_ledger_set(NULL);
@@ -8028,6 +8111,177 @@ static int battle_selftest_v38_room_dummy(void)
     return 0;
 }
 
+/* V39: 1AE8:0BA4/0C71 internal-structure flag setter + 0D76 clear.
+ * White-box vectors over the decoded damage-transfer loop (EXE
+ * 0x16E24/0x16EF1 stores of [5676]:0x3986 at 0x16E28/0x16EF5) and the
+ * unconditional post-shot clear (EXE 0x17015 store 0x17019).  Other
+ * armor/structure locations are staged 0xFF so a transfer chain cannot
+ * add unrelated passes. HARNESS. */
+static int battle_selftest_v39_structure_flag(void)
+{
+    BattleState b;
+    BattleUnit d;
+    BattleShot s;
+    BattleDrawLedger l;
+    u8 rng[3];
+    int kill;
+
+    /* A) Exact consume: structure[0]=2, code 0x1C, pool 2 -> set. */
+    battle_init(&b);
+    memset(&d, 0, sizeof d);
+    memset(&s, 0, sizeof s);
+    memset(d.armor, 0xFF, sizeof d.armor);
+    memset(d.structure, 0xFF, sizeof d.structure);
+    d.structure[0] = 2;
+    rng[0] = 1; rng[1] = 2; rng[2] = 3;
+    kill = battle_apply_damage_loop(&b, &d, 0x1C, 2, &s, rng);
+    if (b.flag_3986 != 1 || d.structure[0] != 0 || kill != 0)
+        return bbad("v39 exact 1c sets");
+
+    /* B) Overkill from 0x21 (structure[5]=1, pool 3) -> set. */
+    battle_init(&b);
+    memset(&d, 0, sizeof d);
+    memset(&s, 0, sizeof s);
+    memset(d.armor, 0xFF, sizeof d.armor);
+    memset(d.structure, 0xFF, sizeof d.structure);
+    d.structure[5] = 1;
+    rng[0] = 1; rng[1] = 2; rng[2] = 3;
+    (void)battle_apply_damage_loop(&b, &d, 0x21, 3, &s, rng);
+    if (b.flag_3986 != 1 || d.structure[5] != 0)
+        return bbad("v39 overkill 21 sets");
+
+    /* C) Overkill with zero old value: structure[0]=0, code 0x1C,
+     * pool 5 -> no set (0x0C5F jz). */
+    battle_init(&b);
+    memset(&d, 0, sizeof d);
+    memset(&s, 0, sizeof s);
+    memset(d.armor, 0xFF, sizeof d.armor);
+    memset(d.structure, 0xFF, sizeof d.structure);
+    d.structure[0] = 0;
+    rng[0] = 1; rng[1] = 2; rng[2] = 3;
+    (void)battle_apply_damage_loop(&b, &d, 0x1C, 5, &s, rng);
+    if (b.flag_3986 != 0)
+        return bbad("v39 overkill zero-old no set");
+
+    /* D) Exact consume at a non-0x1C/0x21 location: structure[1]=2,
+     * code 0x1D, pool 2 -> no set. */
+    battle_init(&b);
+    memset(&d, 0, sizeof d);
+    memset(&s, 0, sizeof s);
+    memset(d.armor, 0xFF, sizeof d.armor);
+    memset(d.structure, 0xFF, sizeof d.structure);
+    d.structure[1] = 2;
+    rng[0] = 1; rng[1] = 2; rng[2] = 3;
+    (void)battle_apply_damage_loop(&b, &d, 0x1D, 2, &s, rng);
+    if (b.flag_3986 != 0 || d.structure[1] != 0)
+        return bbad("v39 exact 1d no set");
+
+    /* E) Partial consume: structure[0]=5, code 0x1C, pool 2 -> no set,
+     * structure 3 (0x0B96 jnz path). */
+    battle_init(&b);
+    memset(&d, 0, sizeof d);
+    memset(&s, 0, sizeof s);
+    memset(d.armor, 0xFF, sizeof d.armor);
+    memset(d.structure, 0xFF, sizeof d.structure);
+    d.structure[0] = 5;
+    rng[0] = 1; rng[1] = 2; rng[2] = 3;
+    (void)battle_apply_damage_loop(&b, &d, 0x1C, 2, &s, rng);
+    if (b.flag_3986 != 0 || d.structure[0] != 3)
+        return bbad("v39 partial no set");
+
+    /* F) Kill cleanup clears the flag (1543:0A35 byte stores). */
+    battle_init(&b);
+    b.flag_3986 = 9;
+    b.flag_4586 = 7;
+    battle_kill_cleanup(&b, 0);
+    if (b.flag_3986 != 0 || b.flag_4586 != 0)
+        return bbad("v39 kill cleanup clears");
+
+    /* G) No leak: two consecutive post-shot blocks with 3986 armed draw
+     * once total; 0D76 clears between them. */
+    battle_init(&b);
+    battle_draw_ledger_set(&l);
+    b.combat_graphics = 1;
+    b.flag_3986 = 1;
+    b.flag_4586 = 7;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 1, rng);
+    if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1 || b.flag_3986 != 0)
+        return bbad("v39 first post-shot draws + clears");
+    b.flag_4586 = 7;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 1, rng);
+    if (l.total_draws != 0)
+        return bbad("v39 second post-shot no leak");
+    battle_draw_ledger_set(NULL);
+    return 0;
+}
+
+/* V40: 1E46 tail marker epilogue. White-box: one 2D6 (already modeled);
+ * roll 5..9 -> no marker; otherwise 183B:27C9(0x7C, target.x+dx,
+ * target.y+dy) with high-bit normalization and the D457/D497/D4D7/D517/
+ * D557 ring append (Path A dx=0xFFFF, Path B dy=0xFFFF). HARNESS. */
+static int battle_selftest_v40_tail_marker(void)
+{
+    BattleState b;
+    BattleShot s;
+    u8 rng[3];
+    int i, seed_out = -1, seed_in = -1;
+
+    /* Find seeds whose tail 2D6 is outside / inside [5,9]. */
+    for (i = 0; i < 256 && (seed_out < 0 || seed_in < 0); i++) {
+        u8 t[3];
+        u8 d1, d2;
+        t[0] = (u8)i; t[1] = 3; t[2] = 2;
+        memcpy(rng, t, 3);
+        d1 = combat_rng_die(rng);
+        d2 = combat_rng_die(rng);
+        if ((d1 + d2 < 5 || d1 + d2 > 9) && seed_out < 0)
+            seed_out = i;
+        if (d1 + d2 >= 5 && d1 + d2 <= 9 && seed_in < 0)
+            seed_in = i;
+    }
+    if (seed_out < 0 || seed_in < 0)
+        return bbad("v40 seed search");
+
+    /* A) Path B (dy = -1) normalization + packed fields. */
+    battle_init(&b);
+    memset(&s, 0, sizeof s);
+    b.units[0].x = 0x1234;
+    b.units[0].y = 0xC000;
+    rng[0] = (u8)seed_out; rng[1] = 3; rng[2] = 2;
+    battle_fire_tail(&b, &s, 0, 1, rng);
+    if (!s.tail_fired || b.marker_d557 != 1 ||
+        b.marker_d457[0] != 0x7C || b.marker_d4d7[0] != 0x34 ||
+        b.marker_d517[0] != 0x7F || b.marker_d497[0] != 0xB2)
+        return bbad("v40 path B marker");
+
+    /* B) Path A (dx = -1) normalization + packed fields. */
+    b.units[1].x = 0x1200;
+    b.units[1].y = 0x2345;
+    rng[0] = (u8)seed_out; rng[1] = 3; rng[2] = 2;
+    battle_fire_tail(&b, &s, 1, 0, rng);
+    if (b.marker_d557 != 2 ||
+        b.marker_d457[1] != 0x7C || b.marker_d4d7[1] != 0x7F ||
+        b.marker_d517[1] != 0x45 || b.marker_d497[1] != 0x23)
+        return bbad("v40 path A marker");
+
+    /* C) Roll in [5,9] -> no append. */
+    rng[0] = (u8)seed_in; rng[1] = 3; rng[2] = 2;
+    battle_fire_tail(&b, &s, 0, 1, rng);
+    if (b.marker_d557 != 2)
+        return bbad("v40 in-range roll no marker");
+
+    /* D) Ring wraps 0x3F -> 0. */
+    b.marker_d557 = 0x3F;
+    rng[0] = (u8)seed_out; rng[1] = 3; rng[2] = 2;
+    battle_fire_tail(&b, &s, 0, 1, rng);
+    if (b.marker_d557 != 0 || b.marker_d457[0x3F] != 0x7C ||
+        b.marker_d457[0] != 0x7C)
+        return bbad("v40 marker wrap");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -8113,6 +8367,10 @@ int selftest_battle(void)
     if (battle_selftest_v37_post_shot_48b7())
         return 1;
     if (battle_selftest_v38_room_dummy())
+        return 1;
+    if (battle_selftest_v39_structure_flag())
+        return 1;
+    if (battle_selftest_v40_tail_marker())
         return 1;
     if (battle_selftest_perturb())
         return 1;
