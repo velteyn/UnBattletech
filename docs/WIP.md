@@ -387,10 +387,10 @@ FIXTURE OK).
 - **Gates:** clean make, 13 OK groups, combat_diff 209/209, ai_diff OK, full_loop strict
   0 known-open/10 negative controls, round_ledger OK (1 known-open/3 controls), live_shots_diff
   OK (141/141 accounted/13 known-open/6 controls), FIXTURE OK, verify_bld_tools OK.
-- Remaining opens (updated 2026-12-19): outer `1AE8:0D32/0D6E` 48B7 calls call-conditional (not
-  drawn; gates don't fire in live4), 1AD6 modeled; stale-vs-fresh 42F6 cache; live hitloc
-  row/link staging absent; stale corpus metadata (not rewritten); live per-site addresses not
-  separable.
+- Remaining opens (updated 2026-12-19): outer `1AE8:0D32/0D6E` 48B7 gates now modeled v37
+  (`dc9f9a2`; 0BA4 setter of flag_3986 still unmodeled so 0D39 cannot fire naturally yet),
+  E48E room branch modeled v38; stale-vs-fresh 42F6 cache; live hitloc row/link staging absent;
+  stale corpus metadata overlay in flight; live per-site addresses not separable.
 
 **Session 2026-12-19 (BLD F5 dispatch slice A + FF outer 0x0E; post-shot 48B7 draw; BLD/combat runtime audits):**
 - **BLD dispatch slice A landed (`e2dd9c2` cherry-pick `78bb47b`, docs in this commit):** `BldDispatchCb`,
@@ -452,6 +452,22 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Combat outer post-shot 0D39/0D6E + E48E room branch implemented (`9e00983` cherry-pick `dc9f9a2`):**
+  `battle_present_post_shot` (1AE8:0D09..0D76): flag_3986!=0→clear flag_4586, then if 2E3A!=0
+  (combat_graphics) and not(target 0x0D && room_active) raw 48B7 draw; then flag_4586!=0 &&
+  (s8)c620 == mapped target idx (Path A target-4|−4 if >=0xC; Path B target|−8 if >=0xC) &&
+  combat_graphics → raw 48B7(5) draw; each entry 1 raw draw via BATTLE_DRAW_PRESENT_48B7, at most
+  one unless 3986 clear. `battle_present_room_dummy` (1AE8:1C82..1D58): guard dummy_flag!=0,
+  room_active!=0, target==0x0D; calls 17BB/1314/1ECE/18EF/0E4B(1D0C once)/06C3; 0x7D copies to
+  room_story_slot6/7 from staged room_story_src ([569A]:0x65B OPEN); writes slots14/15
+  display_409a=0, d55e=0, facing 4/0, weapon_map 4/0, alive=1, x=0x097D, y=0x8030/0x8070;
+  room_stream both 0x02A0/0x27E8; room_active=0, d32f=1, room_window=4; zero RNG. New BattleState
+  fields dummy_flag/d32f/room_window/room_stream[2][2]/room_story_src/room_story_slot6/7; executor
+  wires room branch after battle_present_shot and post-shot 48B7 after actor 396C clear. Selftests
+  v37_post_shot_48b7 + v38_room_dummy inside selftest_battle; 24 OK groups/26 pins; gates all
+  green. OPEN: 0BA4 setter of flag_3986 not modeled (0D39 can't fire naturally yet), [569A]:0x65B
+  identity, C620 alias b->c620 vs infantry_records[0][0xC], staged dummy_flag writer (0CAF),
+  40A8/A9 slot inference.
 - **T3 / live-shot known-open audit (read-only, 2026-12-19):** baseline `live_shots_diff` 141/141
   accounted, 120 routed/18 partial/3 unroutable/0 hard mismatches/13 known-open notes/6 controls.
   Corpus shots-v1.json immutable (209 records, 108110 B, sha256 e76efffb37cb5a8c6c3c761253a78f91944308e022fb5442fe6241d147c63f5d).

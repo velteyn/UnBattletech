@@ -738,9 +738,20 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   (v36, 44c06cb):** for i=0..15 empty C614 records (`byte0==0xFF`), unit=i+4 (+4 if
   >=0xC); if i!=0 set x/y=FFFF; if unit>=0x10 set D55E=0xFE; if i==0 set D55E[4]=0x96
   (`battle_clear_empty_c614` appended to `battle_dissipate_heat`; C614 read-only, occupied
-  records skipped). Remaining opens: outer `0D39`/`0D6E` draw modeling, stale-vs-fresh
-  `42F6` cache interleaving, `D55E` staging (clip identity only), tail scratch gate, exotic
-  no-target wrap, 193B past-array-end, 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB`
+  records skipped). **Outer post-shot + E48E implemented 2026-12-19 (`dc9f9a2`, v37/v38):**
+  `battle_present_post_shot` (1AE8:0D09..0D76): if flag_3986!=0 clear flag_4586 and call
+  48B7(0x10,0) when 2E3A!=0 unless target 0x0D && E48E!=0; then if flag_4586!=0 &&
+  (s8)C620==mapped story idx (Path A target-4|−4 if >=0xC; Path B target|−8 if >=0xC) &&
+  2E3A!=0 call 48B7(5,0) — each entry 1 raw draw, at most one unless 3986 clear. E48E room
+  branch `battle_present_room_dummy` (1C82..1D58; guard dummy arg7!=0, E48E!=0, target 0x0D):
+  17BB/1314/1ECE/18EF/0E4B(1D0C)/06C3, 0x7D copy to story slots 6/7 ([5648]:CA12/CA8F) from
+  staged room_story_src ([569A]:0x65B OPEN), 40A8/A9=0, D56C/D=0, 392E/397A=4 & 392F/397B=0,
+  stream 0x02A0/0x27E8 both, 4088/4086=1, E48E=0, D32F=1, 4004 slots 14/15=0x097D, 4036
+  slots14/15=0x8030/0x8070, window 4; 0 RNG, 0E4B called once. OPEN: 0BA4 setter of flag_3986
+  not modeled in C damage loop (0D39 cannot fire naturally yet), room source segment identity
+  [569A]:0x65B, C620 alias b->c620 vs infantry_records[0][0xC], staged dummy_flag live writer
+  (0CAF), 40A8/A9 slot inference. Remaining opens: stale-vs-fresh `42F6` cache interleaving,
+  `D55E` staging (clip identity only), tail scratch gate, exotic no-target wrap, 193B past-array-end, 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB`
   name/`DS:0x31A6`, `19BF(0x12)`, `1DCC` delays, `183B:27C9`), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
@@ -3678,7 +3689,7 @@ damage slot (`[BP-0x60]=AX`, `1000:5220`); the training-dummy check `[0x564A]:0x
 index (clip index 1/3/4/7 does not change the count). The two `0D39`/`0D6E` calls in the
 outer post-shot block (above) each consume one raw byte and at most one fires (`0D39` first
 clears `0x4586`); neither gate fires in the tracked live4 capture. C models `1AD6`
-(`BATTLE_DRAW_PRESENT_48B7`, `d1acfad`) and leaves `0D39`/`0D6E` call-conditional. Then `1000:17DC` refreshes the panel, the attack stage is forced to `0xC`
+(`BATTLE_DRAW_PRESENT_48B7`, `d1acfad`); outer `0D39`/`0D6E` are modeled by `battle_present_post_shot` (v37, dc9f9a2), and E48E room teardown by `battle_present_room_dummy` (v38). Then `1000:17DC` refreshes the panel, the attack stage is forced to `0xC`
 (`[0x564E]:0x3800[0xC·[BP-2]+[BP-0x42]] |= 0x80`, `[0x5676]:0x3986=0`), `0000:2EBB` fixes the
 projection and the cursor `0xA44B/0xA44D` is restored, then `[BP-0x42]++` starts the next sub-phase.
 

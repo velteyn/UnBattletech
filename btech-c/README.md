@@ -145,10 +145,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       restore and 18EF base updates (selftests v32/v33).
       **Combat audit (2026-12-19):** A8 `5847` = `1465:12C7` ANM raw draw at `1AD6`
       implemented (`battle_present_anm_index` + `battle_present_shot`, site
-      `present_48b7`, v35); outer `0D39`/`0D6E` call-conditional (not drawn, don't
-      fire in live4); presentation `240B/06C3/324C/327C` no RNG/gated state; E48E
-      branch `1AE8:1D0C` = call 0E4B (0 RNG, room/dummy only); 0C63 trailing C614
-      loop `0EA5-0F1F` implemented v36 (`44c06cb`, `battle_clear_empty_c614`).
+      `present_48b7`, v35); outer `0D39`/`0D6E` modeled by `battle_present_post_shot`
+      (v37, dc9f9a2) and E48E room branch by `battle_present_room_dummy` (v38);
+      presentation `240B/06C3/324C/327C` no RNG/gated state; 0C63 trailing C614 loop
+      `0EA5-0F1F` implemented v36 (`44c06cb`, `battle_clear_empty_c614`).
       **T3 tools (2026-12-18, closed 2026-12-19):** `BattleDrawLedger`/
       `battle_fire_shot_replay` in `battle.c/.h`; `tools/playtest/round_ledger.py`
       matches live4 round draw totals and every per-shot sequence exactly (round2
@@ -159,9 +159,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       controls).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
-      micro-branch; outer `0D39`/`0D6E` call-conditional 48B7 draws; stale-vs-fresh
-      42F6 cache; D55E staging (clip identity only); 16AB presentation; 1AE8:1D0C
-      E48E branch; manual redraw.
+      micro-branch; stale-vs-fresh 42F6 cache; D55E staging (clip identity only); 16AB
+      presentation; 0BA4 setter of flag_3986 (so 0D39 cannot fire naturally yet);
+      manual redraw.
       (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target
