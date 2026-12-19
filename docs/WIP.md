@@ -452,6 +452,24 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **T3 / live-shot known-open audit (read-only, 2026-12-19):** baseline `live_shots_diff` 141/141
+  accounted, 120 routed/18 partial/3 unroutable/0 hard mismatches/13 known-open notes/6 controls.
+  Corpus shots-v1.json immutable (209 records, 108110 B, sha256 e76efffb37cb5a8c6c3c761253a78f91944308e022fb5442fe6241d147c63f5d).
+  13 notes: 9 SRM2 records with stale weapon_idx=28 (canonical 29/0x1D; verified via combat.c
+  table/docs/dr7 live witness + cluster table impossibility of flag8 totals 2/4); `live_srm2_hit_r1`
+  also stale dmg/flag 1/8 vs canonical 2/2; 2 torso records total 4 inconsistent with C interval
+  start (rng_after forward+6; keep total as witness/interval-only); 2 dr2b hitloc_row (s1 row4
+  invalid; static inversion row3 unique but contradicts raw capture/trip field; s3 rows {1,2}
+  ambiguous); 2 QLESS rng_before previous-trip (s29 3 candidate sum4 offsets; s18 2 candidate
+  sum5 offsets; not derivable without fitting; two other QLESS records routed coincidentally).
+  Rewriting corpus would break live_shots_diff 3 hard mismatches unless hiding witnessed fields;
+  immutable overlay recommended (S1): shots-v1.normalize.json pinned to corpus sha with canonical
+  weapon idx 29, stale-field markers, interval-only total check, dr2b/Qless provenance; tool
+  consumes overlay, fixture registers it, negative control; expected 0 hard mismatches, 4 notes
+  (2 dr2b+2 QLESS), 7 controls. 111 non-kick hitloc records lack defender slot/396C/45B6/dir/2D6
+  position fields (68 unique row candidates, 21 ambiguous, 14 none, 2-4 candidate 4/4; 9 exact-routed
+  records no row explains) → needs new capture fields or frame decode, OPEN. `replay_corpus.py check`
+  unavailable (no Unicorn venv); `replay_corpus.py build` would overwrite live records (do not run).
 - **BLD runtime-integration audit (read-only, 2026-12-19):** baseline 24 OK groups. Existing
   wiring: loop_stage_bld/phase_bld/bld_event_bridge render TEXT/WINDOW/CLEAR/CURSOR/FRAME/
   WINDOW_FG/DRAW_TEXT; interactive F9/F6 yield pause; dispatcher/link APIs exist. Missing/risks:
