@@ -416,62 +416,58 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0xD398` | var | `tD398` | Additional data |
 | `0xD399` | var | `tD399` | Additional data |
 
-### SAVE GAME LAYOUT (at segment 0x3092:0xC164 / memory offset)
+### SAVE GAME LAYOUT (verified 2026-12-19)
 
-The save file binary (no extension) has this layout:
+**Container (byte-verified from `0800:32B3` load / `0800:35D3` save):** save files have
+**no extension** (`Game0`… slot digit; loading reads 1 header byte and requires **`0x0C`**),
+size **3913 B = `0x0F49`**, **no checksum, no compression, no overlay**. Base in the saved
+memory image is **`[0x3092]:0xC614`** (NOT `:0xC164`).
 
-| Offset | Size | Description |
-|--------|------|-------------|
-| `0x0000` | 1 | Header byte |
-| `0x0001`-`0x0011` | 17 bytes | Infantry Party[0] (Jason) |
-| `0x0012`-`0x0022` | 17 bytes | Infantry Party[1] |
-| `0x0023`-`0x0033` | 17 bytes | Infantry Party[2] |
-| `0x0034`-`0x0044` | 17 bytes | Infantry Party[3] |
-| `0x0045`-`0x0055` | 17 bytes | Infantry Party[4] |
-| `0x0056`-`0x0066` | 17 bytes | Infantry Party[5] |
-| `0x0067`-`0x0077` | 17 bytes | Infantry Party[6] |
-| `0x0078`-`0x0088` | 17 bytes | Infantry Party[7] |
-| `0x0089`-`0x0099` | 17 bytes | Enemy Infantry[0] |
-| `0x009A`-`0x00AA` | 17 bytes | Enemy Infantry[1] |
-| `0x00AB`-`0x00BB` | 17 bytes | Enemy Infantry[2] |
-| `0x00BC`-`0x00CC` | 17 bytes | Enemy Infantry[3] |
-| `0x00CD`-`0x00DD` | 17 bytes | Enemy Infantry[4] |
-| `0x00DE`-`0x00EE` | 17 bytes | Enemy Infantry[5] |
-| `0x00EF`-`0x00FF` | 17 bytes | Enemy Infantry[6] |
-| `0x0100`-`0x0110` | 17 bytes | Enemy Infantry[7] |
-| `0x0111`-`0x018D` | 125 bytes | Mech: Lance[0] |
-| `0x018E`-`0x020A` | 125 bytes | Mech: Lance[1] |
-| `0x020B`-`0x0287` | 125 bytes | Mech: Lance[2] |
-| `0x0288`-`0x0304` | 125 bytes | Mech: Lance[3] |
-| `0x0305`-`0x0381` | 125 bytes | Mech: Enemy[0] |
-| `0x0382`-`0x03FE` | 125 bytes | Mech: Enemy[1] |
-| `0x03FF`-`0x047B` | 125 bytes | Mech: Enemy[2] |
-| `0x047C`-`0x04F8` | 125 bytes | Mech: Enemy[3] |
-| `0x04F9`-`0x0CF8` | 2048 bytes | World Map Visibility (128×128 bit-packed) |
-| `0x0CF9` | 1 | Citadel Mission Flag |
-| `0x0D50`-`0x0D5D` | 4 bytes | C-Bill value (32-bit) |
-| `0x0D5D` | 8 bytes | Finance: C-Bills + Stock values (DefHes, NasDiv, BakPhar) |
-| `0x0E30`-`0x0E0D` | — | First Aid (offset -0x0D) |
-| `0x0E30`-`0x0E0E` | — | Field Medical Kit (offset -0x0E) |
-| `0x0F45` | 2 | Party map position X |
-| `0x0F47` | 2 | Party map position Y |
+| File offset | Size | Contents |
+|---|---|---|
+| `0x0000` | 1 | Version byte **`0x0C`** (constant written on save; checked on load) |
+| `0x0001`–`0x0F44` | `0xF44` | Raw body: `[0x3092]:0xC614 .. 0xD557` (body offset `k = file-1` ↔ DS `C614+k`) |
+| `0x0F45`–`0x0F46` | 2 | Cursor X from `[0x246C]:A44B` (little-endian word) |
+| `0x0F47`–`0x0F48` | 2 | Cursor Y from `[0x246C]:A44D` (little-endian word) |
+
+**Verified body anchors** (`file = 1 + (DS_offset − 0xC614)`):
+
+| File / DS | Content |
+|---|---|
+| `0x0001` / `C614` | 16×`0x11` unit/pilot records (`C614..C723`; includes enemy infantry records 8–15) |
+| `0x0111` / `C724` | 8×`0x7D` story slots (`C724..CAFB`) |
+| `0x04F9` / `CB0C` | 2048-byte world-map visibility (`128×128` bit-packed) |
+| `0x0CF9` / `D30C` | 256-byte BLD state block (`D30C..D40B`) |
+| `0x0D1D` / `D330` | encounter mask |
+| `0x0D33` / `D346` | star-map flag |
+| `0x0D5D` / `D370` | C-Bills u32 |
+| `0x0D61`–`0x0D6C` / `D374`,`D378`,`D37C` | holdings u32 ×3 (DefHes/NasDiv/BakPhar) |
+| `0x0D7D` / `D390` | 8×`0x1A` shared table (row layout still open; old `0x16B` end note suspect) |
+| `0x0E3D` / `D450` | training flag; `0xE3E` also `D451` milestone byte (GAME5 `01 00`); `0x0E3F` / `D452` stored party |
+| `0x0E43` / `D456` | unit-id counter |
+| `0x0E44`/`0x0E84`/`0x0EC4`/`0x0F04` | marker arrays `D457`/`D497`/`D4D7`/`D517` (64 each) |
+| `0x0F44` / `D557` | marker counter low byte (last body byte; high byte `D558` is outside the body) |
+
+GAME5 cross-checks: credits `57`, holdings `{0,13326,0}`, cursor `0x0215/0xC035` (tile
+`(10,26)`). The old row list (`0x0D50` C-Bill row, `0x0E30..` malformed rows) was
+approximate/superseded; remaining unmapped body fields (`D40C..D44F`, `D50x..D557`) and
+load→save-without-play byte identity are OPEN (see `docs/WIP.md` C6 audit).
 
 **Verified file size (2026-12-18, byte-checked):** all six shipped saves
-(`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6`) are **3913 bytes = 0x0F49**
-(matching the last documented field: `0x0F45`/`0x0F47` words end at `0x0F49`). The
-"4096 B" label in the frozen Godot `SaveManager.cs` and `docs/rebuild/progress.md` is
-wrong; `SaveManager` also indexes a DS offset (`0x0D30C`) inside its 4096-byte buffer, so
-treat that parser as broken, not evidence. Observed `GAME5` == `GAME5.disabled` byte-exact;
-`GAME1` == `GAME1.bak`; `radiff2 -n GAME1 GAME5` = 272 differing bytes. SHA-256: GAME1
+(`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6` and `original/saves/GAME1..6`)
+are **3913 bytes = 0x0F49**. The "4096 B" label in the frozen Godot `SaveManager.cs` and
+`docs/rebuild/progress.md` is wrong; `SaveManager` also indexes a DS offset (`0x0D30C`)
+inside its 4096-byte buffer and assembles the cursor big-endian — treat that parser as
+broken, not evidence. Observed `GAME5` == `GAME5.disabled` byte-exact; `GAME1` ==
+`GAME1.bak`; `radiff2 -n GAME1 GAME5` = 272 differing bytes. SHA-256: GAME1
 `6aa74a4722c6ddd8ae444e35097524535f744430f92e3c8601774d97487d7f1d`, GAME2
 `46ed90e32b3added16805b21a6d056bc873e4994886cf0c94855948e62aff291`, GAME3
 `9993d6e8bf2b950a95fa982be09acf2ebecef1605900c29657424ed6d62a12b9`, GAME4.disabled
 `dd141c418b9eaa96cf6bb85750f345aedb3cb8421a2a624e8931c3563e7cf91`, GAME5
 `973ac8eb8600ee59d85b00c1ff8d99a7710c358277dc7f3fb90850b186be815c`, GAME6
-`ff561b78d2378a81a0af3dbdba9967fcd9ed77974c255595763b28e9263490ed`. The
-save-offset ↔ live `D370/D374/D378/D37C/D390/D55D` mapping, loader/writer code sites, and
-field-level round-trip remain **open** (the table below is approximate: overlapping rows
-`0x0D50/0x0D5D` and malformed `0x0E30-0x0E0D`).
+`ff561b78d2378a81a0af3dbdba9967fcd9ed77974c255595763b28e9263490ed`. Note `GAME1` is
+not a single file: `original/saves/GAME1` differs from `BATTLETECH_CHI/GAME1` (and
+`GAME1_ghidramcp`); pin path+hash.
 
 ### Infantry Character Format (17 bytes each)
 

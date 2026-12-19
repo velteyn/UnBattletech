@@ -509,6 +509,35 @@ FIXTURE OK).
   ranked: 42F6 snapshot (1), 0BA4+0D76 (2), 1E46 marker (3), dummy_flag/E484 writer (4), SRM2
   pin (5), no-target/193B extension (6, keep guards docs only). Combat builder wave19-combat-0ba4
   implementing 1-3+SRM2; docs §3.9b + wiki synced.
+- **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
+  **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
+  requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
+  `0800:02FE..0448`; `183B:000A` saves `A44B/A44D`, clears 40B4 rows to 02, 32C6/3506 queues
+  to FF, arrays/positions, places party/enemy via `DS:3A16/3A1E/3A26/3A2A` (formation tables)
+  through `0800:191B`, calls enemy spawner `0DAB:0D3D`, then round loop `1631:03AB` -> `193B`
+  -> `call far 1AE8:000C` -> `[014A]/D333/374A` checks -> `183B:0CDB..0ED2` rout -> wrap-up
+  `0DAB:0002`; `183B:0CA1` writes `D330=0x7F`. Address correction: combat handler is
+  `1000:458C` (file 0x1458C), not `0800:458C`. Current C `phase_combat` (loop.c 1237-1282)
+  uses legacy `battle_run_round` scripted HOLD orders; no AI plan/positions/map/props/credits/
+  result writeback/rout/D330=0x7F/heat load; `s_combat_story/orders` are harness globals; no
+  party-wipe game-over. Recommended slice **L-AI-1**: `LoopCombatPlan` default SCRIPTED/optional
+  AI; stage positions via formation tables; `b.credits = g.credits` and credit writeback after wrap-up; AI loop
+  `battle_run_round_ai` + `battle_post_round_rout` + `combat_active`/sides; keep v6 scripted
+  path; move `phase_combat` before `phase_economy` (match 0800:0287 order); selftest v41 weak
+  enemy gives 1 round/7 shots/RNG f88978, twin identical, seed 9 gives 2 rounds/9 shots/fafa06
+  (probe). Follow-ups L-AI-2 map staging, L-AI-3 story/credits writeback, C1 spawner 0DAB:0D3D.
+  **C6 save container fully decoded:** 0xF49 = 1 byte 0x0C + 0xF44 body `[0x3092]:C614..D557`
+  + 2-byte `A44B` cursor X + 2-byte `A44D` cursor Y (LE); no checksum/compression/overlay
+  (`0800:32B3` load requires version 0x0C, `0800:35D3` save); body anchors verified (C724 story
+  slots file 0x111, CB0C visibility file 0x4F9, D30C BLD state file 0xCF9, D330 file 0xD1D,
+  D346 file 0xD33, D370 credits file 0xD5D, D374/D378/D37C file 0xD61/65/69, D390 file
+  0xD7D, D450 file 0xE3D, D452 file 0xE3F, D456 file 0xE43, marker arrays 0xE44/84/C4/F04,
+  D557 low byte 0xF44); GAME5 credits 57, holdings {0,13326,0}, cursor 0x0215/0xC035. Docs
+  memory-map §SAVE GAME LAYOUT + file-formats corrected (old base C164/wrong rows superseded;
+  Godot SaveManager 4096/cursor-BE broken). Recommended C6a: new savegame.c/.h container parse/
+  write + accessors + synthetic vector + file-backed all six saves round-trip; fixture GAME5
+  sha 973ac8eb…; OPEN full field map D40C..D44F/D50x..D557, load→save-without-play identity,
+  `[0x3092]` vs live game-state segment relocation, D390 row layout. Wiki/memory synced.
 - **Provenance correction (2026-12-19, author note):** `UNBTECH.exe` is **not an original
   shipped artifact** — it is a locally created unpacked working copy the author made with
   `exepack.exe -d` from shipped EXE-PACKED `BTECH.EXE` for manual initial Ghidra/r2/Reko

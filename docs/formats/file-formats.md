@@ -224,13 +224,16 @@ Layer 4: fn1E56_03F5  — Text renderer with word-wrapping
 
 ## Save Files (No Extension)
 
-Binary save format structure:
-- 8 player infantry characters + 8 enemy infantry (17 bytes each)
-- 4 lance mech slots + 4 enemy mech slots (125 bytes each)
-- Map visibility (2048 bytes, bit-packed 128x128)
-- Mission flags (CitadelMission, CitadelKatrinaVisit)
-- Finance: C-Bills + stock values (DasHas, Nasdiv, BakPhar)
-- Position: map X/Y coordinates
+**Verified container (2026-12-19; canonical detail in
+[`memory-map.md`](memory-map.md#save-game-layout-verified-2026-12-19)):** 3913 B = `0x0F49`,
+no checksum/compression/overlay:
+
+- `0x0000` 1 byte version **`0x0C`** (checked on load; `0800:32B3` load / `0800:35D3` save)
+- `0x0001..0x0F44` `0xF44` bytes raw memory image `[0x3092]:0xC614..0xD557`
+  (16×`0x11` unit/pilot records, 8×`0x7D` story slots, 2048-byte visibility, 256-byte
+  D30C BLD block, flags/timers/holdings/markers — anchors in memory-map.md)
+- `0x0F45..0x0F46` cursor X (`[0x246C]:A44B`, little-endian)
+- `0x0F47..0x0F48` cursor Y (`[0x246C]:A44D`, little-endian)
 
 ---
 
