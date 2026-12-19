@@ -25,6 +25,36 @@
   "ds_file_base_note": "For runtime DS=0x3858: file = DS*16 + off + 0x1C30 = 0x3A1B0 + off (verified for tables below).",
   "address_anchors": [
     {
+      "id": "TABLE_1DE9_209D",
+      "file_offset": "0x21b5d",
+      "length": 64,
+      "bytes_hex": "40434140424140424142424340434143424043424140434143414041434240404043414042414342414240434043414342414342414042414342414343424140",
+      "sha256": "e3a878f25dc4ae8ee2f7efa7da9e85cbce9f2dfd910e5e563e919748165df934",
+      "description": "1DE9:209D 8x8 block template source (64 B; byte-identical to tracked runtime map segments)",
+      "aliases": {"runtime_seg_off": "1DE9:1B5D"},
+      "doc": "docs/engine/viewport.md world-map render slice plan"
+    },
+    {
+      "id": "TABLE_1DE9_211D",
+      "file_offset": "0x21bdd",
+      "length": 32,
+      "bytes_hex": "0001080904050c0d02030a0b06070e0f1011181914151c1d12131a1b16171e1f",
+      "sha256": "513e0371b0a58371b792f51ed10529d120aae199f197cbc006f4afcb232c213b",
+      "description": "1DE9:211D block lookup table (32 B; byte-identical to tracked runtime map segments)",
+      "aliases": {"runtime_seg_off": "1DE9:1BDD"},
+      "doc": "docs/engine/viewport.md world-map render slice plan"
+    },
+    {
+      "id": "TABLE_1DE9_213D",
+      "file_offset": "0x21bfd",
+      "length": 32,
+      "bytes_hex": "0004020601050307080c0a0e090d0b0f1014121611151317181c1a1e191d1b1f",
+      "sha256": "d81bed15e8cec54a6a00a13bb6eb78f69a2e0271ad6f12a627d54d49e623e2d7",
+      "description": "1DE9:213D block lookup table (32 B; byte-identical to tracked runtime map segments)",
+      "aliases": {"runtime_seg_off": "1DE9:1BFD"},
+      "doc": "docs/engine/viewport.md world-map render slice plan"
+    },
+    {
       "id": "rng_19FC_0BC0",
       "file_offset": "0x1c7b0",
       "length": 16,
