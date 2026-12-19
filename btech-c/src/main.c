@@ -2909,6 +2909,8 @@ static int selftest_bld_dispatch(void)
                   "bld disp: loop terminal")) return 1;
         if (check(loop_bld_post_ff_dispatches() == 1,
                   "bld disp: loop post-FF once")) return 1;
+        if (check(loop_bld_post_ff_result() == 0,
+                  "bld disp: loop post-FF result 0")) return 1;
         if (check(loop_bld_state() != NULL &&
                   loop_bld_state()->state[BLD_STATE_31A] == 0,
                   "bld disp: loop post-FF 0E")) return 1;
@@ -7018,6 +7020,68 @@ static int bld_rt_stage(const u8 *stage, size_t len)
     return 1;
 }
 
+/* Event-hook capture (group 25): records the delivered kind order, whether
+ * the hook received its own ctx, and the first TEXT string. */
+typedef struct {
+    BldEventKind kinds[64];
+    unsigned n;
+    int ctx_ok;
+    void *expect_ctx;
+    u8 first_text[256];
+    size_t first_text_len;
+} BldRtHookLog;
+
+static void bld_rt_hook(void *ctx, const BldEvent *ev)
+{
+    BldRtHookLog *log = (BldRtHookLog *)ctx;
+    if (!log || !ev)
+        return;
+    if (ctx == log->expect_ctx)
+        log->ctx_ok = 1;
+    if (log->n < sizeof log->kinds / sizeof log->kinds[0])
+        log->kinds[log->n++] = ev->kind;
+    if (ev->kind == BLD_EV_TEXT && log->first_text_len == 0 && ev->str &&
+        ev->str_len > 0) {
+        size_t n = ev->str_len < sizeof log->first_text - 1u
+                       ? ev->str_len : sizeof log->first_text - 1u;
+        memcpy(log->first_text, ev->str, n);
+        log->first_text[n] = 0;
+        log->first_text_len = n;
+    }
+}
+
+/* Loop-guard dispatch callback (group 25): optionally mutates a field that
+ * the extended snapshot must capture, so a revisit with changed state is not
+ * mistaken for a loop. Returns 0 (immediate). */
+static int s_loop_mut;
+static int bld_rt_loop_mut(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    (void)case_id;
+    if (s_loop_mut && st)
+        st->room.story[0][0] = (u8)(st->room.story[0][0] + 1u);
+    return 0;
+}
+
+/* Post-FF return recording (group 25): a nonzero AX must be recorded but
+ * ignored (the original outer 0FDC:0008 discards it). */
+static int bld_rt_post_ff_ax(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    (void)st;
+    return case_id == 0x0Eu ? 7 : 0;
+}
+
+/* Force a changed stack pattern before a run so a snapshot byte left
+ * uninitialized would make the two runs differ (determinism regression). */
+static void stack_poison(u8 v)
+{
+    volatile u8 buf[512];
+    size_t i;
+    for (i = 0; i < sizeof buf; i++)
+        buf[i] = v;
+}
+
 /* Compare the bridge's 13 event counters against a pinned tuple; prints the
  * observed tuple on mismatch. */
 static int bld_rt_event_mismatch(const unsigned *want)
@@ -7069,6 +7133,8 @@ static int selftest_bld_loop_runtime(void)
     if (check(loop_bld_state_mut() == NULL, "runtime: mut unstaged")) return 1;
     if (check(loop_bld_set_number_cb(bld_rt_number, NULL) == 0,
               "runtime: number cb unstaged")) return 1;
+    if (check(loop_bld_set_event_hook(bld_rt_hook, NULL) == 0,
+              "runtime: event hook unstaged")) return 1;
     memset(simg, 0, sizeof simg);
     memcpy(simg + BLD_BASE, RUNTIME_STREAM, sizeof RUNTIME_STREAM);
     if (check(loop_stage_bld(simg, BLD_BASE + sizeof RUNTIME_STREAM,
@@ -7246,6 +7312,164 @@ static int selftest_bld_loop_runtime(void)
                       LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED) == 0u &&
                   klk.buffer_keys_read == 1u && klk.frames_waited == 1u,
                   "runtime: scripted FB owned by link")) return 1;
+    }
+
+    /* --- Loop guard (HARNESS): exact snapshot + host-answer bypass --- */
+    {
+        static u8 limg[BLD_BASE + 9u];
+        BldState lst;
+        BldStatus s1, s2;
+        u32 f1, f2;
+
+        /* Deterministic self-loop: F9 menu 0 whose table word points back at
+         * itself. Two runs under different stack residue must HALT_LOOP with
+         * identical trace (regression: the old snapshot compared one
+         * uninitialized byte). */
+        memset(limg, 0, sizeof limg);
+        limg[BLD_BASE + 0] = 0xF9u;
+        limg[BLD_BASE + 1] = 0x00u;
+        limg[BLD_BASE + 2] = 0x00u;
+        limg[BLD_BASE + 3] = 0x00u;
+        bld_state_reset(&lst);
+        stack_poison(0xAAu);
+        s1 = bld_run(limg, BLD_BASE + 4u, &lst, 1000);
+        f1 = bld_fnv((const u8 *)lst.trace, lst.trace_len);
+        bld_state_reset(&lst);
+        stack_poison(0x55u);
+        s2 = bld_run(limg, BLD_BASE + 4u, &lst, 1000);
+        f2 = bld_fnv((const u8 *)lst.trace, lst.trace_len);
+        if (check(s1 == BLD_HALT_LOOP && s2 == BLD_HALT_LOOP && f1 == f2 &&
+                  bld_trace_has(&lst, "HALT LOOP at=0000 op=F9"),
+                  "runtime: deterministic self-loop HALT")) return 1;
+
+        /* F9 00 -> ip 4; F5 21 (host dispatcher); F8 -> 0. A stable
+         * dispatcher HALTs on the revisit; a dispatcher that mutates
+         * room.story each call must be seen by the extended snapshot, so the
+         * walk continues to the step cap instead of a false HALT. */
+        memset(limg, 0, sizeof limg);
+        limg[BLD_BASE + 0] = 0xF9u;
+        limg[BLD_BASE + 1] = 0x00u;
+        limg[BLD_BASE + 2] = 0x04u;
+        limg[BLD_BASE + 3] = 0x00u;
+        limg[BLD_BASE + 4] = 0xF5u;
+        limg[BLD_BASE + 5] = 0x21u;
+        limg[BLD_BASE + 6] = 0xF8u;
+        limg[BLD_BASE + 7] = 0x00u;
+        limg[BLD_BASE + 8] = 0x00u;
+        bld_state_reset(&lst);
+        lst.dispatch_cb = bld_rt_loop_mut;
+        s_loop_mut = 0;
+        s1 = bld_run(limg, BLD_BASE + 9u, &lst, 1000);
+        bld_state_reset(&lst);
+        lst.dispatch_cb = bld_rt_loop_mut;
+        s_loop_mut = 1;
+        s2 = bld_run(limg, BLD_BASE + 9u, &lst, 1000);
+        s_loop_mut = 0;
+        if (check(s1 == BLD_HALT_LOOP && s2 == BLD_ERR_STEPS,
+                  "runtime: room.story snapshot prevents false HALT"))
+            return 1;
+
+        /* Alternating host menu answers: F9 17 with two table entries both
+         * pointing at ip 6 (F8 -> 0). Each visit answers a different row,
+         * which the snapshot cannot see, so the host-answer bypass must keep
+         * the walk going (a repeat proof false-HALTs on visit 2). */
+        memset(limg, 0, sizeof limg);
+        limg[BLD_BASE + 0] = 0xF9u;
+        limg[BLD_BASE + 1] = 0x17u;
+        limg[BLD_BASE + 2] = 0x06u;
+        limg[BLD_BASE + 3] = 0x00u;
+        limg[BLD_BASE + 4] = 0x06u;
+        limg[BLD_BASE + 5] = 0x00u;
+        limg[BLD_BASE + 6] = 0xF8u;
+        limg[BLD_BASE + 7] = 0x00u;
+        limg[BLD_BASE + 8] = 0x00u;
+        loop_unstage_bld();
+        if (check(loop_stage_bld(limg, BLD_BASE + 9u, 100000) == 1,
+                  "runtime: menu loop stage")) return 1;
+        loop_bld_set_interactive(1);
+        {
+            int answers = 0;
+            int aguard = 0;
+            while (aguard++ < 400 && answers < 10) {
+                phase_bld();
+                if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU) {
+                    if (answers > 0)
+                        loop_bld_input_push((answers & 1) ? KEY_DOWN
+                                                         : KEY_UP);
+                    loop_bld_input_push(KEY_ENTER);
+                    answers++;
+                }
+            }
+            phase_bld();   /* consume the last answer */
+            if (check(answers == 10 &&
+                      loop_bld_status() == BLD_YIELD_INPUT &&
+                      loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                      loop_bld_input_event_count(
+                          LOOP_BLD_INPUT_EVENT_MENU_CONFIRM) == 10u &&
+                      loop_bld_current_selection() == 1,
+                      "runtime: alternating menu answers no HALT")) return 1;
+        }
+        loop_unstage_bld();
+    }
+
+    /* --- Interactive lifetime: staging starts a fresh session OFF --- */
+    loop_unstage_bld();
+    loop_bld_set_interactive(1);
+    if (check(loop_bld_interactive() == 1,
+              "runtime: pre-stage interactive arm")) return 1;
+    if (check(loop_stage_bld(simg, BLD_BASE + sizeof RUNTIME_STREAM,
+                             100000) == 1,
+              "runtime: lifetime stage")) return 1;
+    if (check(loop_bld_interactive() == 0,
+              "runtime: stage resets interactive")) return 1;
+    loop_bld_set_interactive(1);
+    if (check(loop_bld_interactive() == 1,
+              "runtime: post-stage interactive")) return 1;
+    loop_unstage_bld();
+    if (check(loop_bld_interactive() == 0,
+              "runtime: unstage clears interactive")) return 1;
+
+    /* Event-hook lifetime: a fresh stage resets the hook. */
+    {
+        BldRtHookLog hlog2;
+        BldEvent ev;
+        memset(&hlog2, 0, sizeof hlog2);
+        if (check(loop_stage_bld(simg, BLD_BASE + sizeof RUNTIME_STREAM,
+                                 100000) == 1,
+                  "runtime: hook lifetime stage")) return 1;
+        if (check(loop_bld_set_event_hook(bld_rt_hook, &hlog2) == 1,
+                  "runtime: hook lifetime install")) return 1;
+        if (check(loop_stage_bld(simg, BLD_BASE + sizeof RUNTIME_STREAM,
+                                 100000) == 1,
+                  "runtime: hook lifetime restage")) return 1;
+        memset(&ev, 0, sizeof ev);
+        ev.kind = BLD_EV_SOUND;
+        if (check(loop_bld_feed_event(&ev) == 1 && hlog2.n == 0,
+                  "runtime: hook reset on stage")) return 1;
+        loop_unstage_bld();
+    }
+
+    /* --- Post-FF outer 0x0E: AX recorded but ignored --- */
+    {
+        static u8 fimg[BLD_BASE + 1u];
+        memset(fimg, 0, sizeof fimg);
+        fimg[BLD_BASE] = 0xFFu;
+        loop_unstage_bld();
+        if (check(loop_stage_bld(fimg, BLD_BASE + 1u, 1000) == 1,
+                  "runtime: post-FF stage")) return 1;
+        if (check(loop_bld_set_dispatcher(bld_rt_post_ff_ax, NULL) == 1,
+                  "runtime: post-FF dispatcher")) return 1;
+        guard = 0;
+        while (loop_bld_active() && guard++ < 100)
+            phase_bld();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF &&
+                  loop_bld_post_ff_dispatches() == 1u &&
+                  loop_bld_post_ff_result() == 7,
+                  "runtime: post-FF result recorded")) return 1;
+        loop_unstage_bld();
+        if (check(loop_bld_post_ff_result() == 0,
+                  "runtime: post-FF result reset")) return 1;
     }
 
     /* --- Length-bounded PRINT bridge: the exact event length is honored,
@@ -7564,14 +7788,68 @@ static int selftest_bld_loop_runtime(void)
         g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
         if (check(loop_bld_link_game_rng(1) == 1,
                   "runtime: WEAPON link")) return 1;
-        guard = 0;
-        while (loop_bld_active() && guard++ < 1000) {
-            LoopBldPauseKind pk = loop_bld_pause_kind();
-            if (pk == LOOP_BLD_PAUSE_MENU)
-                loop_bld_input_push(KEY_ENTER);
-            else if (pk == LOOP_BLD_PAUSE_YESNO)
-                loop_bld_input_push('Y');
-            phase_bld();
+        /* Event hook: same replay, capturing kind order and the first TEXT
+         * string; the bridge counters must agree event for event. */
+        {
+            static const BldEventKind WKINDS[] = {
+                BLD_EV_WINDOW, BLD_EV_CLEAR, BLD_EV_FRAME, BLD_EV_TEXT,
+                BLD_EV_CLEAR, BLD_EV_TEXT, BLD_EV_TEXT, BLD_EV_CURSOR,
+                BLD_EV_TEXT, BLD_EV_DISPATCH, BLD_EV_WINDOW_FG,
+                BLD_EV_PRINT, BLD_EV_PRINT, BLD_EV_HALT
+            };
+            static const char WFIRST_TEXT[] =
+                "A mountain of flesh, covered with tattoos and hair, grunts "
+                "to you as you enter the dimly lit shop.  He is polishing a "
+                "knife to a blinding shine, while keeping one eye on you."
+                "\r\rWill you:\rBrowse\rTalk to others\rLeave";
+            BldRtHookLog hlog;
+            memset(&hlog, 0, sizeof hlog);
+            hlog.expect_ctx = &hlog;
+            if (check(loop_bld_set_event_hook(bld_rt_hook, &hlog) == 1,
+                      "runtime: WEAPON hook install")) return 1;
+            guard = 0;
+            while (loop_bld_active() && guard++ < 1000) {
+                LoopBldPauseKind pk = loop_bld_pause_kind();
+                if (pk == LOOP_BLD_PAUSE_MENU)
+                    loop_bld_input_push(KEY_ENTER);
+                else if (pk == LOOP_BLD_PAUSE_YESNO)
+                    loop_bld_input_push('Y');
+                phase_bld();
+            }
+            if (check(hlog.ctx_ok &&
+                      hlog.n == sizeof WKINDS / sizeof WKINDS[0] &&
+                      memcmp(hlog.kinds, WKINDS, sizeof WKINDS) == 0,
+                      "runtime: WEAPON hook order")) return 1;
+            if (check(hlog.first_text_len == strlen(WFIRST_TEXT) &&
+                      memcmp(hlog.first_text, WFIRST_TEXT,
+                             hlog.first_text_len) == 0,
+                      "runtime: WEAPON hook string")) return 1;
+            {
+                unsigned hk;
+                int mismatch = 0;
+                for (hk = 0; hk < (unsigned)BLD_EV_KIND_COUNT; hk++) {
+                    unsigned got = 0, j;
+                    for (j = 0; j < hlog.n; j++)
+                        if ((unsigned)hlog.kinds[j] == hk)
+                            got++;
+                    if (got != loop_bld_event_count((BldEventKind)hk))
+                        mismatch = 1;
+                }
+                if (check(!mismatch, "runtime: WEAPON hook counts"))
+                    return 1;
+            }
+            /* NULL clears the hook and its ctx: a later synthetic event is
+             * not delivered. */
+            if (check(loop_bld_set_event_hook(NULL, NULL) == 1,
+                      "runtime: WEAPON hook clear")) return 1;
+            {
+                BldEvent ev;
+                unsigned before = hlog.n;
+                memset(&ev, 0, sizeof ev);
+                ev.kind = BLD_EV_SOUND;   /* not an asserted WEAPON count */
+                if (check(loop_bld_feed_event(&ev) == 1 && hlog.n == before,
+                          "runtime: hook cleared")) return 1;
+            }
         }
         ps = loop_bld_state();
         fe = loop_bld_event_count(BLD_EV_WINDOW);

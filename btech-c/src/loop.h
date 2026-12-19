@@ -35,6 +35,11 @@ void phase_render(void);
 /* Building/story layer: dispatcher text + room continuation.
  * Original: fn1CD3_17C6, fn1E56_03F5, fn1E56_0388, fn0800_1A13/4DC7
  * (runs when w014A == 0 || w01A8 != 0).
+ * PHASE GATE (verified, intentional): that w014A/w01A8 gate belongs to the
+ * 0800 main loop, NOT here. phase_bld models the synchronous 0FDC:01C0
+ * interpreter the Phase 6 block enters; inside it the gate is not
+ * re-tested, w014A may still be 1, and dispatch case 0x25 clears w014A
+ * from inside the script. w01A8 is the deferred outer UI phase.
  * HARNESS-staged resumable slice with verified render-event bridge: when a
  * BLD session is staged (loop_stage_bld), each call advances the resumable
  * interpreter to its next yield (text or input) or terminal status (one
@@ -71,7 +76,12 @@ void phase_bld(void);
  * a resumable replay with the bridge event sink attached. step_cap is passed
  * to bld_run_yield/bld_resume. Returns 1 when staged; NULL or len==0 clears
  * the session (returns 0). len > 32768 is rejected (returns 0, prior session
- * cleared). Unstage resets bridge state/counters cleanly. */
+ * cleared). Unstage resets bridge state/counters cleanly.
+ * Interactive lifetime: staging starts a FRESH session with interactive mode
+ * OFF (the same state unstage leaves); any pre-stage
+ * loop_bld_set_interactive(1) is discarded. Callers re-enable it AFTER
+ * staging. (A persistent mode that survives unstage was rejected: it would
+ * leak input semantics between unrelated sessions.) */
 int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap);
 void loop_unstage_bld(void);
 /* Audit after phase_bld calls: active while staged and not terminal;
@@ -114,15 +124,48 @@ unsigned loop_bld_event_count(BldEventKind kind);
  * session is staged or ev is NULL. */
 int loop_bld_feed_event(const BldEvent *ev);
 
+/* --- Host event hook (HARNESS observation API, not ported behavior) ---
+ * LoopBldEventHook is called synchronously at the END of bld_event_bridge
+ * for every delivered BLD event (after the bridge has handled it: the bridge
+ * stays the sink and the render path is untouched; the hook is an observer,
+ * never a second sink). It runs on the interpreter's stack:
+ *  - ev (and ev->str) is borrowed ONLY for the duration of the call; copy
+ *    anything you need to keep.
+ *  - Do NOT reenter phase_bld / loop_stage_bld / loop_unstage_bld, and do
+ *    not mutate the session through loop_bld_state_mut() from the hook (the
+ *    interpreter is mid-walk). Read-only audit calls (loop_bld_state,
+ *    loop_bld_window, counters, ...) are safe.
+ * loop_bld_set_event_hook installs hook/ctx (ctx is passed through
+ * unchanged; NULL hook clears and also clears ctx). Returns 1 when a session
+ * is staged, 0 otherwise. The hook is session-scoped: loop_stage_bld and
+ * loop_unstage_bld both reset it (install it after staging). */
+typedef void (*LoopBldEventHook)(void *ctx, const BldEvent *ev);
+int loop_bld_set_event_hook(LoopBldEventHook hook, void *ctx);
+
 /* Install the F5 1CD3:0004(case) dispatcher on the staged session (staging
  * API, not ported behavior). cb NULL removes it (back to the legacy
  * flush/yield path). Returns 1 when staged, 0 when no session is active.
  * The same callback serves F5 during the walk and the single outer 0x0E
- * call after the FF exit flag. loop_bld_post_ff_dispatches reports how many
- * post-FF outer dispatches ran for the staged session (0 when unstaged or
- * before the terminal). */
+ * call after the FF exit flag.
+ *
+ * DISPATCH AUTO-RESUME (faithful): the original F5 is a plain synchronous
+ * far call and IGNORES the dispatcher's AX (0FDC:01C0, 0x355-0x363). A
+ * nonzero BldDispatchCb return only makes a RESUMABLE walk yield
+ * BLD_YIELD_DISPATCH as a HARNESS extension; phase_bld then resumes on the
+ * next call without waiting for any host completion. A strict-pause API
+ * (loop_bld_set_dispatch_wait / loop_bld_dispatch_case /
+ * loop_bld_complete_dispatch) is NOT implemented: it would be a harness
+ * extension with no original counterpart and is documented OPEN.
+ *
+ * loop_bld_post_ff_dispatches reports how many post-FF outer dispatches ran
+ * for the staged session (0 when unstaged or before the terminal).
+ * loop_bld_post_ff_result reports the AX the outer 0FDC:0008
+ * 1CD3:0004(0x0E) call returned (0 before that call / when unstaged). The
+ * original DISCARDS that AX; the value is recorded for audit only and a
+ * nonzero result does not pause or re-run anything. */
 int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx);
 unsigned loop_bld_post_ff_dispatches(void);
+int loop_bld_post_ff_result(void);
 
 /* Attach an opt-in BldLink (bld.h) to the staged BLD session: shared E8 RNG
  * source and/or F2/FB wait+key services. The link is caller-owned and must
@@ -132,7 +175,15 @@ unsigned loop_bld_post_ff_dispatches(void);
  * installs a loop-owned RNG-only link drawing from the shared game state
  * (g.rng_s0..2, the same 207F:0BC0 roller as map/economy/combat).
  * loop_bld_wait_ticks reports the attached link's accumulated display
- * retraces (F2 requests 50, FB's 0x48 marker 30, the FB buffer path 1). */
+ * retraces (F2 requests 50, FB's 0x48 marker 30, the FB buffer path 1).
+ * WAIT MODEL (B11, verified): 1F3D:0006(n) loops n times over 207F:0B40, one
+ * full display retrace per iteration; [32AC] only selects the retrace entry
+ * phase (set 0 at 0DAB:0B95, 1 at 0DAB:0C7E; F2's 1F3D:086A does not set
+ * it). BldLink.wait_frames therefore models a frame COUNT only, with no
+ * [32AC] phase and no multi-phase state machine; phase_bld's RNG link
+ * installs no blocking wait_frames, so waits are count-only
+ * (loop_bld_wait_ticks) plus the WAIT_DELAY/WAIT_KEY audit events. A
+ * wait_phase field would only be needed with a real retrace host. */
 int loop_bld_set_link(BldLink *link);
 int loop_bld_link_game_rng(int on);
 unsigned long loop_bld_wait_ticks(void);

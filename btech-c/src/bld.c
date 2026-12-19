@@ -118,14 +118,70 @@ static int tr_sdec(BldState *st, s32 v)
  * staged callbacks (menu 0 / Yes). A script whose choice-0 edge cycles back
  * to the same prompt would spin forever accumulating screen rewrites, so the
  * replay halts instead: revisiting an F9/F6 _ip with a byte-identical machine
- * snapshot (state, credits, cursor, legacy F0 bytes, flags, RNG) under deterministic
- * inputs proves the future repeats exactly. File-static, cleared on every
- * bld_run entry. */
+ * snapshot under deterministic inputs proves the future repeats exactly.
+ * File-static, cleared on every bld_run/bld_run_yield entry.
+ *
+ * BldSnap is the exact snapshot encoding. Every member is a u8 array, so the
+ * struct has alignment 1 and no padding: sizeof(BldSnap) is precisely the
+ * number of compared bytes. snap_take writes every member (after a defensive
+ * memset), so memcmp can never read an uninitialized byte. The old encoding
+ * declared 408 bytes but wrote only 407 (state 256 + units 136 + credits 4 +
+ * cursor 4 + F0 margins 2 + flags 2 + RNG 3), leaving the last byte
+ * undefined in the comparison (fixed 2026-12-19). */
+typedef struct {
+    u8 state[BLD_STATE_N];
+    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u8 credits[4];
+    u8 cursor_x[2];
+    u8 cursor_y[2];
+    u8 margin_l;
+    u8 margin_r;
+    u8 training_complete;
+    u8 milestone;
+    u8 rng[3];
+    /* F5 dispatch / room / UI staging state. These are written by dispatch
+     * cases between two visits to the same F9/F6 site, so omitting them
+     * could prove a false loop (e.g. a room push/pop or stock trade that
+     * changes the answer path). */
+    u8 room_story[BLD_STORY_SLOTS][BLD_STORY_STRIDE];
+    u8 room_stored[BLD_STORY_SLOTS];
+    u8 room_cur_story[2];
+    u8 room_active[2];
+    u8 menu_sel[BLD_MENU_SEL_N * 2u];
+    u8 menu17_top[2];
+    u8 menu17_rows[2];
+    u8 menu14_rows[2];
+    u8 text_x[2];
+    u8 text_y[2];
+    u8 stock_count[2];
+    u8 draw_col[2];
+    u8 pos_rec[BLD_POS_RECS * 10u];   /* per record: x,y,w4,w6 words then b8,b9 */
+    u8 pos_save_x[BLD_POS_RECS * 2u];
+    u8 pos_save_y[BLD_POS_RECS * 2u];
+    u8 pos_src[8];                   /* x,y,w4,w6 */
+    u8 d457[BLD_MARK_N];
+    u8 d497[BLD_MARK_N];
+    u8 d4d7[BLD_MARK_N];
+    u8 d55e[BLD_D55E_N];
+    u8 arena_render_10[2];
+    u8 arena_y_4036[2];
+    u8 arena_y_403e[2];
+    u8 arena_sel_406a[2];
+    u8 arena_grid[9];                /* [row][col] flattened */
+    u8 map4602[BLD_MAP4602_N];
+    u8 npc_name[BLD_NPC_N * BLD_NAME_LEN];
+    u8 bldg_name[BLD_BLDG_N * BLD_NAME_LEN];
+    u8 adapter[2];
+    u8 w4fbc[2];
+    u8 w014a[2];
+    u8 unit_id_counter;
+} BldSnap;
+
 #define BLD_LOOP_SLOTS 32
-#define BLD_SNAP_N (272 + BLD_UNIT_SLOTS * BLD_UNIT_STRIDE)
+
 static struct {
     unsigned ip;
-    u8 snap[BLD_SNAP_N];
+    BldSnap snap;
     int used;
 } s_loop[BLD_LOOP_SLOTS];
 static unsigned s_loop_next;
@@ -138,50 +194,110 @@ static void loop_reset(void)
     s_loop_next = 0;
 }
 
-static void snap_take(const BldState *st, u8 *snap)
+/* Little-endian field encoders (the original is an x86 little-endian
+ * machine, so the byte order mirrors memory). */
+static void snap16(u8 *p, u16 v)
 {
-    size_t k = 0;
-    memcpy(snap + k, st->state, sizeof st->state);
-    k += sizeof st->state;
-    memcpy(snap + k, st->units, sizeof st->units);
-    k += sizeof st->units;
-    snap[k++] = (u8)st->credits;
-    snap[k++] = (u8)(st->credits >> 8);
-    snap[k++] = (u8)(st->credits >> 16);
-    snap[k++] = (u8)(st->credits >> 24);
-    snap[k++] = (u8)st->cursor_x;
-    snap[k++] = (u8)(st->cursor_x >> 8);
-    snap[k++] = (u8)st->cursor_y;
-    snap[k++] = (u8)(st->cursor_y >> 8);
-    snap[k++] = st->margin_l;
-    snap[k++] = st->margin_r;
-    snap[k++] = st->training_complete;
-    snap[k++] = st->milestone;
-    snap[k++] = st->rng[0];
-    snap[k++] = st->rng[1];
-    snap[k++] = st->rng[2];
+    p[0] = (u8)v;
+    p[1] = (u8)(v >> 8);
+}
+
+static void snap32(u8 *p, u32 v)
+{
+    p[0] = (u8)v;
+    p[1] = (u8)(v >> 8);
+    p[2] = (u8)(v >> 16);
+    p[3] = (u8)(v >> 24);
+}
+
+static void snap_take(const BldState *st, BldSnap *snap)
+{
+    unsigned i;
+    memset(snap, 0, sizeof *snap);   /* every compared byte defined */
+    memcpy(snap->state, st->state, sizeof st->state);
+    memcpy(snap->units, st->units, sizeof st->units);
+    snap32(snap->credits, st->credits);
+    snap16(snap->cursor_x, st->cursor_x);
+    snap16(snap->cursor_y, st->cursor_y);
+    snap->margin_l = st->margin_l;
+    snap->margin_r = st->margin_r;
+    snap->training_complete = st->training_complete;
+    snap->milestone = st->milestone;
+    memcpy(snap->rng, st->rng, sizeof st->rng);
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        memcpy(snap->room_story[i], st->room.story[i], BLD_STORY_STRIDE);
+        snap->room_stored[i] = st->room.stored[i];
+    }
+    snap16(snap->room_cur_story, st->room.cur_story);
+    snap16(snap->room_active, st->room.room_active);
+    for (i = 0; i < BLD_MENU_SEL_N; i++)
+        snap16(snap->menu_sel + i * 2u, st->menu_sel[i]);
+    snap16(snap->menu17_top, st->menu17_top);
+    snap16(snap->menu17_rows, st->menu17_rows);
+    snap16(snap->menu14_rows, st->menu14_rows);
+    snap16(snap->text_x, st->text_x);
+    snap16(snap->text_y, st->text_y);
+    snap16(snap->stock_count, st->stock_count);
+    snap16(snap->draw_col, st->draw_col);
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        u8 *p = snap->pos_rec + i * 10u;
+        snap16(p + 0, st->pos_rec[i].x);
+        snap16(p + 2, st->pos_rec[i].y);
+        snap16(p + 4, st->pos_rec[i].w4);
+        snap16(p + 6, st->pos_rec[i].w6);
+        p[8] = st->pos_rec[i].b8;
+        p[9] = st->pos_rec[i].b9;
+        snap16(snap->pos_save_x + i * 2u, st->pos_save_x[i]);
+        snap16(snap->pos_save_y + i * 2u, st->pos_save_y[i]);
+    }
+    snap16(snap->pos_src + 0, st->pos_src_x);
+    snap16(snap->pos_src + 2, st->pos_src_y);
+    snap16(snap->pos_src + 4, st->pos_src_w4);
+    snap16(snap->pos_src + 6, st->pos_src_w6);
+    memcpy(snap->d457, st->d457, sizeof st->d457);
+    memcpy(snap->d497, st->d497, sizeof st->d497);
+    memcpy(snap->d4d7, st->d4d7, sizeof st->d4d7);
+    memcpy(snap->d55e, st->d55e, sizeof st->d55e);
+    snap16(snap->arena_render_10, st->arena_render_10);
+    snap16(snap->arena_y_4036, st->arena_y_4036);
+    snap16(snap->arena_y_403e, st->arena_y_403e);
+    snap16(snap->arena_sel_406a, st->arena_sel_406a);
+    for (i = 0; i < 9u; i++)
+        snap->arena_grid[i] = st->arena_grid[i / 3u][i % 3u];
+    memcpy(snap->map4602, st->map4602, sizeof st->map4602);
+    memcpy(snap->npc_name, st->npc_name, sizeof snap->npc_name);
+    memcpy(snap->bldg_name, st->bldg_name, sizeof snap->bldg_name);
+    snap16(snap->adapter, st->adapter);
+    snap16(snap->w4fbc, st->w4fbc);
+    snap16(snap->w014a, st->w014a);
+    snap->unit_id_counter = st->unit_id_counter;
 }
 
 /* Returns 1 when this (ip, snapshot) was seen before: the walk from here
  * repeats exactly, so halt as HALT_LOOP. Otherwise records it. */
 static int loop_seen(unsigned ip, const BldState *st)
 {
-    u8 snap[BLD_SNAP_N];
+    BldSnap snap;
     unsigned i;
-    /* A linked shared RNG advances state that is NOT in this snapshot
-     * (BldLink is host-owned), so a repeat cannot be proven: never report
-     * HALT_LOOP in that mode. The step cap still guards runaway scripts. */
-    if (st->link && st->link->rng_next)
+    /* Host-owned answer sources advance state that is NOT in this snapshot
+     * (BldLink and the staged callbacks are caller-owned), so a repeat
+     * cannot be proven: never report HALT_LOOP in that mode. This is the
+     * same guard the linked shared RNG already used; the menu/yesno/number
+     * callbacks were the missing part (a self-looping F9 site with
+     * alternating host answers false-HALTed on the second visit because the
+     * answer is produced after the snapshot). The step cap still guards
+     * runaway scripts. */
+    if ((st->link && st->link->rng_next) || st->menu_cb || st->yesno_cb ||
+        st->number_cb)
         return 0;
-    snap_take(st, snap);
+    snap_take(st, &snap);
     for (i = 0; i < (unsigned)BLD_LOOP_SLOTS; i++) {
         if (s_loop[i].used && s_loop[i].ip == ip &&
-            memcmp(s_loop[i].snap, snap, sizeof snap) == 0)
+            memcmp(&s_loop[i].snap, &snap, sizeof snap) == 0)
             return 1;
     }
     s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].ip = ip;
-    memcpy(s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].snap, snap,
-           sizeof snap);
+    s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].snap = snap;
     s_loop[s_loop_next % (unsigned)BLD_LOOP_SLOTS].used = 1;
     s_loop_next++;
     return 0;

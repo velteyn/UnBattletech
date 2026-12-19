@@ -803,7 +803,11 @@ typedef enum {
                              * identical machine snapshot under deterministic
                              * staged inputs: the original would be waiting
                              * for a keypress that never comes (documented
-                             * open exit, not a failure) */
+                             * open exit, not a failure). Never reported while
+                             * a host answer source is installed
+                             * (BldLink.rng_next, menu_cb, yesno_cb or
+                             * number_cb): their state is not part of the
+                             * snapshot, so the step cap guards instead. */
     BLD_YIELD_TEXT = 8,     /* legacy HARNESS resumable replay flushed a
                              * text segment: text[yield_text_off ..
                              * +yield_text_len) is the flushed segment plus

@@ -236,6 +236,12 @@ static int s_bld_started;
 static int s_bld_done;
 static unsigned s_bld_post_ff_count; /* outer 0FDC:0008 1CD3:0004(0x0E) */
 static int s_bld_post_ff_done;
+static int s_bld_post_ff_result;    /* recorded AX of that outer 0x0E call */
+
+/* Optional host event hook (loop.h): observed synchronously at the end of
+ * bld_event_bridge; caller-owned, never stored past stage/unstage. */
+static LoopBldEventHook s_bld_event_hook;
+static void *s_bld_event_hook_ctx;
 
 /* Render-bridge state (HARNESS wiring of verified interpreter events). */
 static TextWindowTable s_bld_table;
@@ -471,6 +477,9 @@ static void bld_bridge_reset(void)
         s_bld_ev_counts[i] = 0;
     s_bld_post_ff_count = 0;
     s_bld_post_ff_done = 0;
+    s_bld_post_ff_result = 0;
+    s_bld_event_hook = NULL;
+    s_bld_event_hook_ctx = NULL;
     bld_bridge_input_reset();
 }
 
@@ -560,6 +569,11 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
     default:
         break;
     }
+    /* Host event hook last: the bridge has already handled the event (the
+     * hook is an observer, never a second sink; see loop.h for the
+     * synchronous/borrowed-string/reentry contract). */
+    if (s_bld_event_hook)
+        s_bld_event_hook(s_bld_event_hook_ctx, ev);
 }
 
 int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
@@ -572,6 +586,10 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
     s_bld_len = len;
     s_bld_step_cap = step_cap;
     s_bld_link = NULL;   /* fresh session: no link (pins stay default) */
+    s_bld_interactive = 0; /* fresh session: interactive OFF (same as
+                           * unstage); the caller re-enables after staging.
+                           * A pre-stage loop_bld_set_interactive(1) does
+                           * not survive into the new session. */
     bld_state_reset(&s_bld_state);
     bld_bridge_reset();
     /* Menu 0x17's row count is live memory shared with 1E56:0B5E; a fresh
@@ -669,6 +687,15 @@ int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx)
     return 1;
 }
 
+int loop_bld_set_event_hook(LoopBldEventHook hook, void *ctx)
+{
+    if (!s_bld_active)
+        return 0;
+    s_bld_event_hook = hook;
+    s_bld_event_hook_ctx = hook ? ctx : NULL;
+    return 1;
+}
+
 /* 207F:0BC0 shared draw over the game's 3-byte state (g.rng_s0..2, the same
  * roller map/economy/combat use). */
 static u8 bld_game_rng(void *ctx)
@@ -714,6 +741,11 @@ unsigned long loop_bld_wait_ticks(void)
 unsigned loop_bld_post_ff_dispatches(void)
 {
     return s_bld_post_ff_count;
+}
+
+int loop_bld_post_ff_result(void)
+{
+    return s_bld_post_ff_result;
 }
 
 static int bld_bridge_enter_pause(void);
@@ -1008,20 +1040,26 @@ static void bld_bridge_after_status(void)
     }
     if (s_bld_status == BLD_YIELD_DISPATCH)
         return;   /* F5 dispatcher asked to wait: the next phase_bld call
-                   * resumes after the F5 (headless simplification: no host
-                   * completion is required for the slice-A immediate cases) */
+                   * resumes after the F5. The original F5 is a plain
+                   * synchronous far call that ignores AX (0FDC:01C0
+                   * 0x355-0x363); the nonzero-return yield is a HARNESS
+                   * extension of resumable walks, so no host completion is
+                   * required (strict-pause API is documented OPEN in loop.h). */
     s_bld_done = 1;
     /* Outer 0FDC:0008: after fn0FDC_01C0 returns on the FF exit flag it
      * calls 1CD3:0004(0x0E) once (file 0xb274: mov ax,0Eh; push ax;
      * call far 1CD3:0004; add sp,2). The rest of that outer function
-     * (window/room post-processing) is out of scope. */
+     * (window/room post-processing) is out of scope. The original ignores
+     * this call's AX; loop_bld_post_ff_result records it for audit only. */
     if (s_bld_status == BLD_HALT_FF && !s_bld_post_ff_done) {
+        int ax;
         s_bld_post_ff_done = 1;
         if (s_bld_state.dispatch_cb)
-            (void)s_bld_state.dispatch_cb(s_bld_state.dispatch_ctx, 0x0Eu,
-                                          &s_bld_state);
+            ax = s_bld_state.dispatch_cb(s_bld_state.dispatch_ctx, 0x0Eu,
+                                         &s_bld_state);
         else
-            (void)bld_dispatch_state(NULL, 0x0Eu, &s_bld_state);
+            ax = bld_dispatch_state(NULL, 0x0Eu, &s_bld_state);
+        s_bld_post_ff_result = ax;
         s_bld_post_ff_count++;
     }
 }
@@ -1029,6 +1067,15 @@ static void bld_bridge_after_status(void)
 void phase_bld(void)
 {
     u16 w014a, w4fbc;
+    /* Phase gate (verified, intentional): the original 0800 main loop runs
+     * its Phase 6 BLD/text block only when w014A == 0 || w01A8 != 0, but
+     * phase_bld models the SYNCHRONOUS 0FDC:01C0 interpreter that block
+     * enters: once inside, the gate is not re-tested, w014A may still be 1
+     * (the world map stays rendered), and dispatch case 0x25 clears w014A
+     * from inside the script. Adding the 0800 gate here would be wrong;
+     * w01A8 belongs to the deferred outer UI phase. Existing tests pin both
+     * (case 0x25 clears GameState.w014A; a staged session runs with
+     * g.w014A == 1). */
     if (!s_bld_active || s_bld_done)
         return;
     /* Staged mirror of the world-render gate [2A0F:014A]: case 0x25 clears
