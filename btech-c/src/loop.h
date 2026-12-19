@@ -53,9 +53,11 @@ void phase_render(void);
  * BldState.w014a mirrors GameState.w014A around each phase so dispatcher
  * case 0x25 can clear the render gate. Legacy BLD_YIELD_TEXT slices are NOT
  * fed to the window.
- * Menu input (F9/F6) still uses BldState default callbacks and the caller
- * audits text/trace via loop_bld_state(). With nothing staged this is a
- * no-op, so normal startup behavior is unchanged. */
+ * Interactive F9 highlight menu / F6 Yes-No prompt input is implemented via
+ * the staged key queue + loop_bld_set_interactive APIs (default OFF keeps
+ * legacy auto-resume callbacks); callers audit text/trace via
+ * loop_bld_state(). With nothing staged this is a no-op, so normal startup
+ * behavior is unchanged. */
 void phase_bld(void);
 
 /* HARNESS staging for phase_bld (not ported behavior): copy a DECRYPTED BLD
