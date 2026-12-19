@@ -100,6 +100,21 @@
  * dedicated fields instead of extending state[]. */
 #define BLD_POS_RECS 8u
 
+/* Case 0x0C (0FDC:17B9) supporting tables. All identities are runtime
+ * data staged by the host; the defaults are zero:
+ *   map4602  [5460]:4602 building-group table (runtime MTP-derived; the
+ *            identity OPEN). Only the first 8 entries are scanned for
+ *            D319 (state[0x0D]); duplicates resolve to the first match.
+ *   npc_name 246C:A461 NPC names, 8 entries of 16 NUL-padded bytes
+ *            (runtime MTP 0x05..0x85, OPEN).
+ *   bldg_name 246C:A561 building names, 16 entries of 16 NUL-padded bytes
+ *            (runtime MTP 0x85..0x185, OPEN). Case 0x0C indexes it with
+ *            D398[j] & 7, so only entries 0..7 are reachable there. */
+#define BLD_MAP4602_N 16u
+#define BLD_NPC_N 8u
+#define BLD_BLDG_N 16u
+#define BLD_NAME_LEN 16u
+
 /* Descriptor menu selection mirrors. [56B6] points at the static 16-byte
  * descriptor table (EXE file 0x2B9B0, len 0x368) whose menu records start
  * at 0x90: menu id m record = 0x90 + m*16 and 1E56:0B9B stores the confirmed
@@ -451,8 +466,33 @@ typedef enum {
                                  * (0FDC:15E6 swap prompt) */
     BLD_PRINT_EQUIP_TO,          /* DS:0x16B4 file 0x3B864 (5 B) " to:\r" */
     BLD_PRINT_EQUIP_DROP_IT,     /* DS:0x16BA file 0x3B86A (7 B) "Drop it" */
-    BLD_PRINT_EQUIP_ALREADY      /* DS:0x16C2 file 0x3B872 (25 B) "He already
+    BLD_PRINT_EQUIP_ALREADY,     /* DS:0x16C2 file 0x3B872 (25 B) "He already
                                  * has that weapon." */
+    /* building talk (F5 case 0x0C = 0FDC:17B9, append-only). Fixed strings
+     * are verified EXE bytes, DS-relative: file = DS + 0x3A1B0. */
+    BLD_PRINT_NOBODY_INTERESTED, /* DS:0x16DE file 0x3B88E (47 B) "Nobody
+                                 * here seems interested in talking to
+                                 * you." */
+    BLD_PRINT_LOOK_AROUND,      /* DS:0x170E file 0x3B8BE (25 B) "You look
+                                 * around and see:\r" */
+    BLD_PRINT_NPC_NAME,         /* dynamic BldState.npc_name[arg1], 16-byte
+                                 * NUL-padded MTP string */
+    BLD_PRINT_DONE,             /* DS:0x1728 file 0x3B8D8 (4 B) "Done" */
+    BLD_PRINT_HI_JASON,         /* DS:0x172D file 0x3B8DD (51 B) "Hi, Jason,
+                                 * how are you?  I just stopped in here to " */
+    BLD_PRINT_ACTIVITY,         /* DS:0x4E32 far-pointer table entry
+                                 * (s16)(s8)D319 (16 entries, file 0x3EFE2);
+                                 * arg1 = the signed index. The original
+                                 * indexes unchecked: outside 0..15 is OPEN
+                                 * (NULL payload). */
+    BLD_PRINT_AFTER_HERE,       /* DS:0x1761 file 0x3B911 (45 B) "  After I'm
+                                 * done here, I'm going over to the " */
+    BLD_PRINT_BLDG_NAME,        /* dynamic BldState.bldg_name[arg1], 16-byte
+                                 * NUL-padded MTP string */
+    BLD_PRINT_PERIOD,           /* DS:0x178F file 0x3B93F (1 B) "." */
+    BLD_PRINT_BUMP             /* DS:0x4E5E far-pointer table entry (RNG &
+                                 * 7) (8 entries, file 0x3F00E); arg1 = the
+                                 * drawn row 0..7 */
 } BldPrintSource;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
@@ -510,6 +550,25 @@ typedef enum {
     BLD_UI_0FDC_0629,   /* case 0x01 1CD3:015F tail: 0FDC:0629((s8)D30C[0])
                          * scene request. arg1 = the sign-extended scene id
                          * state[0]; the body is OPEN. */
+    /* heavy cases (append-only) */
+    BLD_UI_11B8_104E,   /* case 0x1E 1CD3:0ED2 (file 0x19002): lcall
+                         * 11B8:104E party generation. The body builds a
+                         * COMMANDO party member from the static 2965:0x467
+                         * template, stages story/unit slots and draws the
+                         * shared RNG (3+9N with N=(RNG&3)+0xA, plus
+                         * variable 183B:000A(0xFFFF)); it is delegated to
+                         * the host (body OPEN). arg1 = 0 (the call pushes
+                         * no argument). */
+    BLD_UI_1CD3_2D,     /* case 0x2D 1CD3:15DD (file 0x1970D): the
+                         * renderer/sound/wait transition chain (w4FBA
+                         * branches, ENDMECH.CMP / STARLEAG.ICN loads,
+                         * palette, blits, 0800:28CC(2), 1F3D:086A delay,
+                         * 1F3D:0259 key wait, 207F:1FBE, 0800:4CAC(1),
+                         * 1E56:0388 clear). It draws no RNG and writes no
+                         * story/unit state; the interpreter models the
+                         * persistent w4FBC 0 -> 1 write pair and reports
+                         * the chain. arg1 = 0 (composite request, no
+                         * single pushed argument). */
     BLD_UI_ID_COUNT
 } BldUiId;
 
@@ -566,6 +625,10 @@ struct BldState {
                              * 3=MCGA). Default 2 (EGA boot); the loop
                              * bridge copies GameState.w4FBA before each
                              * phase. Dispatcher case 0x0A reads it. */
+    u16 w4fbc;              /* w4FBC mirror ([56CE]:4FBC, the transition
+                             * flag read only by 1F3D:049D's CGA tail).
+                             * Default 0; dispatcher case 0x2D writes 0 then
+                             * 1 around the renderer/sound/wait chain. */
     u8 unit_id_counter;     /* bD456, the pilot id printed by dispatcher
                              * case 0x26. Outside the 256-byte D30C window
                              * (D456-D30C = 0x14A). Default 1 (the
@@ -579,7 +642,12 @@ struct BldState {
     u8 d55e[BLD_D55E_N];    /* aD55E [569C] party flags (cases 0x1B/0x2E:
                              * 0 or 0x92 per story slot) */
     BldPosRec pos_rec[BLD_POS_RECS]; /* aD390 [569E] saved-position
-                             * records, stride 0x1A (cases 0x2A/0x2B) */
+                             * records, stride 0x1A (cases 0x2A/0x2B; case
+                             * 0x0C reads b8 group/status and b9 activity) */
+    u8 map4602[BLD_MAP4602_N]; /* [5460]:4602 building-group table (case
+                             * 0x0C; runtime identity OPEN, host-staged) */
+    char npc_name[BLD_NPC_N][BLD_NAME_LEN]; /* 246C:A461 (case 0x0C) */
+    char bldg_name[BLD_BLDG_N][BLD_NAME_LEN]; /* 246C:A561 (case 0x0C) */
     u16 pos_save_x[BLD_POS_RECS]; /* [56C8]:4024 saved cursor x */
     u16 pos_save_y[BLD_POS_RECS]; /* [56BC]:4056 saved cursor y */
     u16 pos_src_x;          /* [56CA]:4572 entry 0 (case 0x2B source) */
@@ -593,6 +661,8 @@ struct BldState {
                              * and case 0x0D writes id 0x17. */
     u16 menu17_top;         /* [56B6]:0202 menu 0x17 record +2: top row */
     u16 menu17_rows;        /* [56B6]:0206 menu 0x17 record +6: row count */
+    u16 menu14_rows;        /* [54A0]:01D6 menu 0x14 record +6: row count
+                             * written by case 0x0C (= flagged count + 1) */
     u16 text_x;             /* [2A0F:3748] text cursor X mirror */
     u16 text_y;             /* [2A0F:374E] text cursor Y mirror; case 0x06
                              * draws at this row and case 0x0D copies it */
@@ -1031,6 +1101,45 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   OPEN). A final 0800:1732(0) (BLD_UI_0800_1732; AL ->
  *                   [56A8]:409A, OPEN) and the 0FDC:0629((s8)state[0])
  *                   scene request (BLD_UI_0FDC_0629; body OPEN) end the case.
+ *   0x0C 1CD3:0AEA (file 0x18C1A) lcall 0FDC:17B9 (file 0xC979; only
+ *                   caller). Building talk / NPC list. i = first index 0..7
+ *                   with map4602[i] == state[0x0D] (D319), else 8
+ *                   (duplicates resolve first). CLEAR (1E56:0388);
+ *                   count = 0; for j<8 with pos_rec[j].b9 (D399) != 0:
+ *                   last_g = (pos_rec[j].b8 (D398) >> 4) & 7 (the local is
+ *                   overwritten for EVERY active slot, so it ends as the
+ *                   group of the LAST active slot, not the matched i);
+ *                   if last_g == i: flags[j] = 1, count++. count == 0:
+ *                   PRINT DS:0x16DE "Nobody here seems interested in
+ *                   talking to you.", key wait, return. PRINT DS:0x170E
+ *                   "You look around and see:\r"; for flagged j PRINT
+ *                   npc_name[j] + newline DS:0x4FA0; PRINT DS:0x1728
+ *                   "Done"; menu14_rows ([54A0]:01D6, menu 0x14 record +6)
+ *                   = count + 1; sel = menu_cb(0x14) (NULL = 0);
+ *                   menu_sel[0x14] = sel. sel == count: return. Special:
+ *                   if state[0x2D] (D339) != 0 && last_g == 7 && sel == 0
+ *                   && flags[0]: state[0x2E] (D33A) = 1, pos_rec[0].b9 = 0,
+ *                   return (no clear/key wait). Else state[0x2E] = 0;
+ *                   CLEAR; if state[0x04] (D310, world map active) != 0:
+ *                   exactly ONE raw RNG draw (207F:0BC0, & 7, no
+ *                   rejection), PRINT DS:0x4E5E[(draw&7)*4] bump line,
+ *                   key wait, return. Else PRINT DS:0x172D; PRINT
+ *                   DS:0x4E32[((s16)(s8)D319)*4] activity line (16 entries;
+ *                   outside 0..15 is OPEN, NULL payload); PRINT DS:0x1761;
+ *                   for flagged j: sel--; if sel >= 0 continue; else k =
+ *                   pos_rec[j].b8 & 7, PRINT bldg_name[k] + DS:0x178F ".",
+ *                   key wait, break.
+ *   0x1E 1CD3:0ED2 (file 0x19002) lcall 11B8:104E party generation: UI
+ *                   request BLD_UI_11B8_104E (arg1 0). The body (static
+ *                   COMMANDO template 2965:0x467, story/unit staging, RNG
+ *                   3+9N with N=(RNG&3)+0xA + 183B:000A(0xFFFF)) is OPEN;
+ *                   the dispatcher stages nothing and draws no RNG.
+ *   0x2D 1CD3:15DD (file 0x1970D) renderer/sound/wait transition: w4fbc
+ *                   ([56CE]:4FBC) = 0, UI request BLD_UI_1CD3_2D (arg1 0;
+ *                   the chain loads ENDMECH.CMP / STARLEAG.ICN, palette,
+ *                   blits, sound 0800:28CC(2), delay 1F3D:086A, key wait
+ *                   1F3D:0259, 207F:1FBE, 0800:4CAC(1), clear 1E56:0388;
+ *                   body OPEN), w4fbc = 1. No RNG, no story/unit writes.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
  * case is a documented no-op here (remaining bodies are later slices).
  * Unit field reads/writes with a signed bD31A*0x11 index outside the 8

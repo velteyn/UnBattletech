@@ -1682,6 +1682,52 @@ static const u8 s_equip_drop_it[] = "Drop it";        /* DS:0x16BA file 0x3B86A 
 static const u8 s_equip_already[] =
     "He already has that weapon.";                   /* DS:0x16C2 file 0x3B872 (25 B) */
 
+/* --- F5 dispatch case 0x0C (0FDC:17B9 building talk, append-only; all
+ * bytes verified 2026-12-19 against UNBTECH.exe, DS-relative data:
+ * file = DS + 0x3A1B0). --- */
+static const u8 s_nobody_interested[] =
+    "Nobody here seems interested in talking to you."; /* DS:0x16DE file 0x3B88E (47 B) */
+static const u8 s_look_around[] =
+    "You look around and see:\r";                     /* DS:0x170E file 0x3B8BE (25 B) */
+static const u8 s_done[] = "Done";                     /* DS:0x1728 file 0x3B8D8 (4 B) */
+static const u8 s_hi_jason[] =
+    "Hi, Jason, how are you?  I just stopped in here to "; /* DS:0x172D file 0x3B8DD (51 B) */
+static const u8 s_after_here[] =
+    "  After I'm done here, I'm going over to the ";   /* DS:0x1761 file 0x3B911 (45 B) */
+static const u8 s_period[] = ".";                      /* DS:0x178F file 0x3B93F (1 B) */
+/* DS:0x4E5E far-pointer table, 8 entries (file 0x3F00E): bump lines
+ * printed when the world map is active (case 0x0C, index RNG & 7). */
+static const char *const s_bump[8] = {
+    "Go away, kid, you bother me.",                    /* DS:0x4504 */
+    "Wait your turn.  I'll be done soon.  Kids these days...", /* DS:0x4521 */
+    "Back offa me or I'll knock your block off.",      /* DS:0x4559 */
+    "Excuse me, but I'm trying to do something here.  Please go away.", /* DS:0x4584 */
+    "I don't have time to chat about the weather.",    /* DS:0x45C5 */
+    "What's the big idea, bumpin' into me like that?", /* DS:0x45F2 */
+    "Whatcha lookin' for, buried treasure?",           /* DS:0x4622 */
+    "Know what you need?  A good, swift kick... hey!  Come back here!" /* DS:0x4648 */
+};
+/* DS:0x4E32 far-pointer table, 16 entries (file 0x3EFE2): activity lines
+ * indexed by (s16)(s8)D319; entry 8 is the empty string. */
+static const char *const s_activity[16] = {
+    "go on a training mission.  Hey, you see that fool?  He took a Locust out on mission two!", /* DS:0x4375 */
+    "hone some of my weapon skills in the combat class.", /* DS:0x43CE */
+    "buy me some of that Baker stock.  I'll make a fortune if they don't go broke.", /* DS:0x4401 */
+    "buy a new pistol.",                              /* DS:0x444F */
+    "get me one of those flak vests.",                 /* DS:0x4461 */
+    "watch the men work, and see if I can't learn something.", /* DS:0x4481 */
+    "catch up on my sleep.",                          /* DS:0x44B9 */
+    "boogie.",                                        /* DS:0x44CF */
+    "",                                               /* DS:0x44D7 (empty) */
+    "buy a MedKit.",                                  /* DS:0x44D8 */
+    "watch some good 'Mech combat.",                  /* DS:0x44E6 */
+    "Go away, kid, you bother me.",                    /* DS:0x4504 */
+    "Wait your turn.  I'll be done soon.  Kids these days...", /* DS:0x4521 */
+    "Back offa me or I'll knock your block off.",      /* DS:0x4559 */
+    "Excuse me, but I'm trying to do something here.  Please go away.", /* DS:0x4584 */
+    "I don't have time to chat about the weather."     /* DS:0x45C5 */
+};
+
 /* DS:0x2ED8 (file 0x3D088) weapon name table: 33 entries of 0x11 bytes,
  * NUL-terminated (entry 32 "Kick" pads with spaces). Indexed unchecked by
  * (s8)C61F in the original; out-of-table is OPEN. */
@@ -1816,6 +1862,123 @@ static void bld_disp_equip(BldState *st, s16 arg)
         arg = (s16)(s8)old;            /* cbw of the old weapon */
         if (++guard >= BLD_EQUIP_PASS_GUARD)
             return;                   /* OPEN: original waits on the user */
+    }
+}
+
+/* Length of a 16-byte NUL-padded MTP name buffer (246C:A461/A561): the
+ * original 03F5 stops at the first NUL; a buffer without one is bounded at
+ * BLD_NAME_LEN. */
+static size_t bld_name_len(const char *s)
+{
+    size_t n = 0;
+    while (n < BLD_NAME_LEN && s[n] != '\0')
+        n++;
+    return n;
+}
+
+/* 0FDC:17B9 (file 0xC979), the only body of 1CD3:0AEA (case 0x0C). The
+ * building-talk flow: group-filter the saved-position records against
+ * D319, list the matching NPCs, run menu 0x14, then either the world-map
+ * bump line (one raw RNG draw) or the activity/building line. See bld.h
+ * for the full verified contract. The runtime tables [5460]:4602,
+ * 246C:A461/A561 and the far-pointer tables [54A2]/[54A4] are staged by
+ * the host (identities OPEN). */
+static void bld_disp_talk(BldState *st)
+{
+    u8 flags[BLD_UNIT_SLOTS];   /* [bp-8..bp-1] */
+    unsigned i, j, count = 0;
+    s16 last_g = 0;            /* [bp-0Eh]: group of the LAST active slot */
+    int sel;                   /* [bp-10h] */
+    u8 d319 = st->state[0x0Du];
+
+    i = BLD_UNIT_SLOTS;        /* 8 = no group matched */
+    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+        if (st->map4602[j] == d319) {  /* cmp es:[bx+4602h],al */
+            i = j;
+            break;             /* duplicates resolve to the first match */
+        }
+    }
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+        flags[j] = 0u;
+        if (st->pos_rec[j].b9 == 0u)   /* D399 activity flag */
+            continue;
+        /* mov al,D398; sub ah,ah; sar ax,4; and ax,7: the store happens
+         * for EVERY active slot, so last_g ends as the last one's group. */
+        last_g = (s16)((st->pos_rec[j].b8 >> 4) & 7u);
+        if (last_g != (s16)i)
+            continue;
+        flags[j] = 1u;
+        count++;
+    }
+    if (count == 0u) {
+        bld_disp_print(st, BLD_PRINT_NOBODY_INTERESTED, 0u,
+                       s_nobody_interested,
+                       sizeof s_nobody_interested - 1u);
+        bld_disp_keywait(st);  /* 1F3D:0259 */
+        return;
+    }
+    bld_disp_print(st, BLD_PRINT_LOOK_AROUND, 0u, s_look_around,
+                   sizeof s_look_around - 1u);
+    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+        if (!flags[j])
+            continue;
+        bld_disp_print(st, BLD_PRINT_NPC_NAME, (u16)j,
+                       (const u8 *)st->npc_name[j],
+                       bld_name_len(st->npc_name[j]));
+        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                       sizeof s_newline - 1u);  /* 1CD3:181E */
+    }
+    bld_disp_print(st, BLD_PRINT_DONE, 0u, s_done, sizeof s_done - 1u);
+    st->menu14_rows = (u16)(count + 1u);  /* [54A0]:01D6 */
+    sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x14u) : 0;
+    st->menu_sel[0x14] = (u16)sel;        /* 0B5E stores the row at +8 */
+    if (sel == (int)count)
+        return;                  /* jmp 19DB: no clear, no D33A write */
+    if (st->state[0x2Du] != 0u && last_g == 7 && sel == 0 && flags[0]) {
+        st->state[0x2Eu] = 1u;    /* D33A = 1 */
+        st->pos_rec[0].b9 = 0u;   /* D399[0] = 0 */
+        return;                  /* jmp 19DB: no clear */
+    }
+    st->state[0x2Eu] = 0u;        /* D33A = 0 */
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    if (st->state[0x04] != 0u) {  /* D310 world-map active */
+        u8 r = (u8)(bld_rng_draw(st) & 7u);  /* 19B2: ONE 207F:0BC0 draw */
+        bld_disp_print(st, BLD_PRINT_BUMP, r, (const u8 *)s_bump[r],
+                       strlen(s_bump[r]));
+        bld_disp_keywait(st);
+        return;
+    }
+    bld_disp_print(st, BLD_PRINT_HI_JASON, 0u, s_hi_jason,
+                   sizeof s_hi_jason - 1u);
+    {
+        /* cbw; shl bx,1 twice: (s16)(s8)D319 indexes the 16 far pointers
+         * unchecked in the original (OOB reads adjacent DS data: OPEN). */
+        int idx = (int)(s8)d319;
+        if (idx >= 0 && idx < 16)
+            bld_disp_print(st, BLD_PRINT_ACTIVITY, (u16)(s16)idx,
+                           (const u8 *)s_activity[idx],
+                           strlen(s_activity[idx]));
+        else
+            bld_disp_print(st, BLD_PRINT_ACTIVITY, (u16)(s16)idx, NULL, 0u);
+    }
+    bld_disp_print(st, BLD_PRINT_AFTER_HERE, 0u, s_after_here,
+                   sizeof s_after_here - 1u);
+    for (j = 0; j < BLD_UNIT_SLOTS; j++) {
+        unsigned k;
+        if (!flags[j])
+            continue;
+        sel--;                   /* dec word [bp-10h] */
+        if (sel >= 0)            /* jns */
+            continue;
+        k = (unsigned)(st->pos_rec[j].b8 & 7u);
+        bld_disp_print(st, BLD_PRINT_BLDG_NAME, (u16)k,
+                       (const u8 *)st->bldg_name[k],
+                       bld_name_len(st->bldg_name[k]));
+        bld_disp_print(st, BLD_PRINT_PERIOD, 0u, s_period,
+                       sizeof s_period - 1u);
+        bld_disp_keywait(st);
+        break;
     }
 }
 
@@ -2069,6 +2232,10 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         bld_disp_ui2(st, BLD_UI_0FDC_15E6, (u16)(idx + 1u), 0u);
         break;
     }
+    case 0x0Cu: /* 1CD3:0AEA (file 0x18C1A): lcall 0FDC:17B9; jmp 17C0.
+                 * Building talk / NPC list (only caller). */
+        bld_disp_talk(st);
+        break;
     case 0x0Du: { /* 1CD3:0B26 (file 0x18C56): unit-slot picker. */
         u8 list[BLD_UNIT_SLOTS];
         unsigned n = 0;
@@ -2200,6 +2367,16 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x2Cu: /* 1CD3:0CE0: 11B8:1762 */
         bld_disp_ui(st, BLD_UI_11B8_1762, 0u);
         break;
+    case 0x2Du: /* 1CD3:15DD (file 0x1970D): renderer/sound/wait
+                 * transition. The persistent writes are [56CE]:4FBC = 0
+                 * then = 1 around the chain; the chain itself (loads,
+                 * palette, blits, 0800:28CC(2), delay, key wait,
+                 * 207F:1FBE, 0800:4CAC(1), clear) is a delegated UI
+                 * request (body OPEN). No RNG, no story/unit writes. */
+        st->w4fbc = 0u;
+        bld_disp_ui(st, BLD_UI_1CD3_2D, 0u);
+        st->w4fbc = 1u;
+        break;
     case 0x27u: /* 1CD3:13E6: 1467:0002(1) */
         bld_disp_ui(st, BLD_UI_1467_0002, 1u);
         break;
@@ -2301,6 +2478,15 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         st->state[BLD_STATE_31C] = n;
         break;
     }
+    case 0x1Eu: /* 1CD3:0ED2 (file 0x19002): lcall 11B8:104E party
+                 * generation. The body builds a COMMANDO party member from
+                 * the static 2965:0x467 template, stages story/unit slots
+                 * and draws the shared RNG (3+9N with N=(RNG&3)+0xA plus
+                 * variable 183B:000A(0xFFFF)); it is delegated to the host
+                 * as a UI request (body OPEN), so nothing is staged and no
+                 * RNG is drawn here. */
+        bld_disp_ui(st, BLD_UI_11B8_104E, 0u);
+        break;
     case 0x1Fu: /* 1CD3:0EDA: bD32B = C621[bD31A*0x11] (unit +0x0D). */
         st->state[BLD_STATE_32B] =
             bld_unit_byte(st, st->state[BLD_STATE_31A], 0x0Du);

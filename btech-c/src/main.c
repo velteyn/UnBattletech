@@ -71,6 +71,7 @@ static int selftest_bld_dispatch_d2(void); /* HARNESS: defined below selftest */
 static int selftest_bld_room_pushpop(void); /* HARNESS: defined below selftest */
 static int selftest_bld_hospital(void); /* HARNESS: defined below selftest */
 static int selftest_bld_heavy1(void); /* HARNESS: defined below selftest */
+static int selftest_bld_heavy2(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -269,6 +270,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 hospital 18 fee tiers + 1431:000A heal/dice/cooldown green)\n");
     if (selftest_bld_heavy1() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 heavy 01 enter-building + 29 equip/HP clamp + 0FDC:1B41 restore green)\n");
+    if (selftest_bld_heavy2() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 heavy2 0C building talk + 1E/2D UI delegation green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -7669,6 +7672,344 @@ static int selftest_bld_heavy1(void)
     if (check(st.room.stored[0] == 0xFFu &&
               st.room.story[0][1] == 'A',
               "bld 1B41: guard")) return 1;
+
+    return 0;
+}
+
+/* --- Phase B BLD F5 heavy cases 2 (0x0C building talk, 0x1E/0x2D UI
+ * delegation). All fixed strings and far-pointer tables are verified EXE
+ * bytes (see bld.c). --- */
+typedef struct {
+    u8 state[BLD_STATE_N];
+    u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    u32 credits;
+    u8 rng[3];
+    BldPosRec rec[BLD_POS_RECS];
+    BldRoomState room;
+    u16 menu_sel[BLD_MENU_SEL_N];
+    u16 menu14_rows;
+} H2Snap;
+
+static void h2_snap(H2Snap *s, const BldState *st)
+{
+    memcpy(s->state, st->state, sizeof s->state);
+    memcpy(s->units, st->units, sizeof s->units);
+    s->credits = st->credits;
+    memcpy(s->rng, st->rng, sizeof s->rng);
+    memcpy(s->rec, st->pos_rec, sizeof s->rec);
+    s->room = st->room;
+    memcpy(s->menu_sel, st->menu_sel, sizeof s->menu_sel);
+    s->menu14_rows = st->menu14_rows;
+}
+
+static int h2_same(const H2Snap *s, const BldState *st)
+{
+    return memcmp(s->state, st->state, sizeof s->state) == 0 &&
+           memcmp(s->units, st->units, sizeof s->units) == 0 &&
+           s->credits == st->credits &&
+           memcmp(s->rng, st->rng, sizeof s->rng) == 0 &&
+           memcmp(s->rec, st->pos_rec, sizeof s->rec) == 0 &&
+           memcmp(&s->room, &st->room, sizeof s->room) == 0 &&
+           memcmp(s->menu_sel, st->menu_sel, sizeof s->menu_sel) == 0 &&
+           s->menu14_rows == st->menu14_rows;
+}
+
+/* Sink wrapper for case 0x2D: records w4FBC at the moment the chain request
+ * is reported (the original writes 0 before the render and 1 after). */
+static BldState *g_h2_st;
+static u16 g_h2_w4fbc_at_ui;
+
+static void h2_sink(void *ctx, const BldEvent *ev)
+{
+    if (ev && ev->kind == BLD_EV_UI && ev->arg0 == BLD_UI_1CD3_2D &&
+        g_h2_st)
+        g_h2_w4fbc_at_ui = g_h2_st->w4fbc;
+    tw_ev_sink(ctx, ev);
+}
+
+static int selftest_bld_heavy2(void)
+{
+    BldState st;
+    static TwEvLog log;
+    static H2Snap snap;
+    HeavyMenu hm;
+    BldLink lk;
+    BldRngSeq rs;
+    BldKeySrc ks;
+    u8 rng0[3];
+
+    /* New fields default to zero (w4FBC 0, no staged tables/names). */
+    bld_state_reset(&st);
+    if (check(st.w4fbc == 0u && st.menu14_rows == 0u &&
+              st.map4602[0] == 0u && st.map4602[BLD_MAP4602_N - 1u] == 0u &&
+              st.npc_name[0][0] == '\0' && st.bldg_name[0][0] == '\0',
+              "bld heavy2: new field defaults")) return 1;
+    if (check(bld_dispatch_state(NULL, 0x0Cu, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x1Eu, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x2Du, NULL) == 0,
+              "bld heavy2: null state")) return 1;
+
+    /* --- Case 0x0C (0FDC:17B9), no group match: CLEAR + DS:16DE, key
+     * wait, no RNG draw and no menu call. --- */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 5u;                 /* D319: 4602 all zero -> i = 8 */
+    st.menu_sel[0x14] = 7u;              /* not reset by the case */
+    memset(&hm, 0, sizeof hm);
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(log.count == 2 && log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_NOBODY_INTERESTED &&
+              strcmp(log.text[1],
+                     "Nobody here seems interested in talking to you.") == 0 &&
+              hm.calls == 0 && st.menu_sel[0x14] == 7u &&
+              st.menu14_rows == 0u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld heavy2: 0C nobody")) return 1;
+
+    /* The key wait consumes exactly one key from the linked source. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 5u;
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x0Du;
+    ks.nkeys = 1u;
+    ks.fill = -1;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(ks.reads == 1 && lk.keys_read == 1u,
+              "bld heavy2: 0C keywait")) return 1;
+
+    /* --- Case 0x0C, matched group with two active slots, menu row 0:
+     * NPC list, Done, rows = count + 1, then the activity/building line
+     * (world map inactive) selecting the first flagged slot. --- */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 3u;                 /* D319 */
+    st.map4602[2] = 3u;                 /* group 2 matches */
+    st.pos_rec[0].b9 = 1u;
+    st.pos_rec[0].b8 = 0x25u;            /* group 2 */
+    st.pos_rec[2].b9 = 1u;
+    st.pos_rec[2].b8 = 0x2Au;            /* group 2 */
+    strcpy(st.npc_name[0], "Zeke");
+    strcpy(st.npc_name[2], "Marco");
+    strcpy(st.bldg_name[5], "Starport");
+    memset(&hm, 0, sizeof hm);
+    hm.next = 0;
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(log.count == 13 && hm.calls == 1 &&
+              log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_LOOK_AROUND &&
+              strcmp(log.text[1], "You look around and see:\r") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_NPC_NAME && log.ev[2].arg1 == 0u &&
+              strcmp(log.text[2], "Zeke") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[4].arg0 == BLD_PRINT_NPC_NAME && log.ev[4].arg1 == 2u &&
+              strcmp(log.text[4], "Marco") == 0 &&
+              log.ev[5].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[6].arg0 == BLD_PRINT_DONE &&
+              st.menu14_rows == 3u && st.menu_sel[0x14] == 0u &&
+              log.ev[7].kind == BLD_EV_CLEAR &&
+              log.ev[8].arg0 == BLD_PRINT_HI_JASON &&
+              log.ev[9].arg0 == BLD_PRINT_ACTIVITY &&
+              log.ev[9].arg1 == 3u &&
+              strcmp(log.text[9], "buy a new pistol.") == 0 &&
+              log.ev[10].arg0 == BLD_PRINT_AFTER_HERE &&
+              log.ev[11].arg0 == BLD_PRINT_BLDG_NAME &&
+              log.ev[11].arg1 == 5u &&
+              strcmp(log.text[11], "Starport") == 0 &&
+              log.ev[12].arg0 == BLD_PRINT_PERIOD &&
+              st.state[0x2E] == 0u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld heavy2: 0C normal")) return 1;
+
+    /* Menu row 1 selects the SECOND flagged slot (sel decremented per
+     * flagged slot until negative). */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 3u;
+    st.map4602[2] = 3u;
+    st.pos_rec[0].b9 = 1u;
+    st.pos_rec[0].b8 = 0x25u;
+    st.pos_rec[2].b9 = 1u;
+    st.pos_rec[2].b8 = 0x2Au;
+    strcpy(st.bldg_name[2], "Weapon");
+    memset(&hm, 0, sizeof hm);
+    hm.next = 1;
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(st.menu_sel[0x14] == 1u &&
+              log.ev[11].arg0 == BLD_PRINT_BLDG_NAME &&
+              log.ev[11].arg1 == 2u &&
+              strcmp(log.text[11], "Weapon") == 0,
+              "bld heavy2: 0C nested select")) return 1;
+
+    /* The cancel row (sel == count) returns right after the menu: no
+     * second CLEAR, no D33A write, no RNG draw. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 3u;
+    st.map4602[2] = 3u;
+    st.pos_rec[0].b9 = 1u;
+    st.pos_rec[0].b8 = 0x25u;
+    st.pos_rec[2].b9 = 1u;
+    st.pos_rec[2].b8 = 0x2Au;
+    st.state[0x2E] = 0xAAu;
+    memset(&hm, 0, sizeof hm);
+    hm.next = 2;
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(log.count == 7 &&
+              log.ev[6].arg0 == BLD_PRINT_DONE &&
+              st.state[0x2E] == 0xAAu && st.menu_sel[0x14] == 2u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld heavy2: 0C cancel row")) return 1;
+
+    /* Special: D339 != 0, last active group 7, row 0, flags[0] ->
+     * D33A = 1, D399[0] = 0, immediate return (no clear). */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 7u;
+    st.state[0x2D] = 1u;                 /* D339 */
+    st.map4602[7] = 7u;
+    st.pos_rec[0].b9 = 1u;
+    st.pos_rec[0].b8 = 0x70u;
+    st.pos_rec[1].b9 = 1u;
+    st.pos_rec[1].b8 = 0x71u;            /* LAST active slot, group 7 */
+    memset(&hm, 0, sizeof hm);
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(log.count == 7 && st.state[0x2E] == 1u &&
+              st.pos_rec[0].b9 == 0u && st.pos_rec[1].b9 == 1u &&
+              hm.calls == 1,
+              "bld heavy2: 0C special")) return 1;
+
+    /* Same but the LAST active slot is group 3: not special, the normal
+     * activity path runs and D33A is cleared. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 7u;
+    st.state[0x2D] = 1u;
+    st.state[0x2E] = 0x55u;
+    st.map4602[7] = 7u;
+    st.pos_rec[0].b9 = 1u;
+    st.pos_rec[0].b8 = 0x70u;
+    st.pos_rec[1].b9 = 1u;
+    st.pos_rec[1].b8 = 0x31u;            /* LAST active slot, group 3 */
+    memset(&hm, 0, sizeof hm);
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(st.state[0x2E] == 0u &&
+              log.ev[5].kind == BLD_EV_CLEAR &&
+              log.ev[7].arg0 == BLD_PRINT_ACTIVITY &&
+              log.ev[7].arg1 == 7u &&
+              strcmp(log.text[7], "boogie.") == 0 &&
+              log.ev[9].arg0 == BLD_PRINT_BLDG_NAME &&
+              log.ev[9].arg1 == 0u,
+              "bld heavy2: 0C last group")) return 1;
+
+    /* World map active: exactly ONE raw draw (masked & 7, no rejection)
+     * then the bump line and a key wait. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0D] = 3u;
+    st.state[0x04] = 1u;                 /* D310 */
+    st.map4602[2] = 3u;
+    st.pos_rec[0].b9 = 1u;
+    st.pos_rec[0].b8 = 0x25u;
+    memset(&hm, 0, sizeof hm);
+    st.menu_cb = heavy_menu;
+    st.cb_ctx = &hm;
+    hosp_link(&st, &lk, &rs, (const u8 *)"\x05", 1u);
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    if (check(lk.rng_draws == 1u && rs.calls == 1 &&
+              log.count == 7 && log.ev[5].kind == BLD_EV_CLEAR &&
+              log.ev[6].arg0 == BLD_PRINT_BUMP && log.ev[6].arg1 == 5u &&
+              strcmp(log.text[6],
+                     "What's the big idea, bumpin' into me like that?") == 0 &&
+              st.state[0x2E] == 0u,
+              "bld heavy2: 0C bump")) return 1;
+
+    /* Activity table guard: (s16)(s8)D319 outside 0..15 is OPEN (NULL).
+     * D319 = 0xFF is -1; D319 = 16 is past the 16 entries. */
+    {
+        static const u8 d319s[2] = { 0xFFu, 16u };
+        static const u16 slots[2] = { 0u, 4u };
+        unsigned t;
+        for (t = 0; t < 2u; t++) {
+            bld_dispd2_begin(&st, &log);
+            st.state[0x0D] = d319s[t];
+            st.map4602[slots[t]] = d319s[t];
+            st.pos_rec[0].b9 = 1u;
+            st.pos_rec[0].b8 = (u8)(slots[t] << 4);
+            memset(&hm, 0, sizeof hm);
+            st.menu_cb = heavy_menu;
+            st.cb_ctx = &hm;
+            (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+            if (check(log.ev[7].arg0 == BLD_PRINT_ACTIVITY &&
+                      log.ev[7].arg1 == (u16)(s16)(s8)d319s[t] &&
+                      log.ev[7].str_len == 0u,
+                      "bld heavy2: 0C activity oob")) return 1;
+        }
+    }
+
+    /* No sink attached: the same paths run without events. */
+    bld_state_reset(&st);
+    st.state[0x0D] = 1u;
+    st.map4602[0] = 1u;
+    st.pos_rec[0].b9 = 1u;
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    st.state[0x04] = 1u;
+    (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    (void)bld_dispatch_state(NULL, 0x2Du, &st);
+    if (check(st.w4fbc == 1u, "bld heavy2: null sink")) return 1;
+
+    /* --- Case 0x1E (1CD3:0ED2): delegated 11B8:104E party generation.
+     * One UI request, no state/RNG/menu side effects. --- */
+    bld_dispd2_begin(&st, &log);
+    st.menu_sel[0x14] = 3u;
+    st.unit_id_counter = 1u;
+    h2_snap(&snap, &st);
+    hosp_link(&st, &lk, &rs, (const u8 *)"\x07", 1u);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    if (check(log.count == 1 && log.ev[0].kind == BLD_EV_UI &&
+              log.ev[0].arg0 == BLD_UI_11B8_104E &&
+              log.ev[0].arg1 == 0u &&
+              lk.rng_draws == 0u && rs.calls == 0 && lk.keys_read == 0u &&
+              st.unit_id_counter == 1u && h2_same(&snap, &st),
+              "bld heavy2: 1E ui request")) return 1;
+
+    /* --- Case 0x2D (1CD3:15DD): w4FBC 0 -> 1 and one delegated chain
+     * request; no other state and no RNG. The sink sees w4FBC == 0 at
+     * request time (the 1 write comes after the chain). --- */
+    {
+        static const u16 priors[2] = { 0u, 1u };
+        unsigned t;
+        for (t = 0; t < 2u; t++) {
+            bld_dispd2_begin(&st, &log);
+            st.w4fbc = priors[t];
+            st.event_sink = h2_sink;
+            g_h2_st = &st;
+            g_h2_w4fbc_at_ui = 0xFFFFu;
+            h2_snap(&snap, &st);
+            hosp_link(&st, &lk, &rs, (const u8 *)"\x07", 1u);
+            (void)bld_dispatch_state(NULL, 0x2Du, &st);
+            if (check(st.w4fbc == 1u && g_h2_w4fbc_at_ui == 0u &&
+                      log.count == 1 && log.ev[0].kind == BLD_EV_UI &&
+                      log.ev[0].arg0 == BLD_UI_1CD3_2D &&
+                      log.ev[0].arg1 == 0u &&
+                      lk.rng_draws == 0u && rs.calls == 0 &&
+                      h2_same(&snap, &st),
+                      "bld heavy2: 2D transition")) return 1;
+            g_h2_st = NULL;
+        }
+    }
 
     return 0;
 }
