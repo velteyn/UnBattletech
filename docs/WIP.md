@@ -441,6 +441,15 @@ FIXTURE OK).
   which 1AE8 48B7 site fired live (1AD6 now implemented; 0D39/0D6E call-conditional not drawn;
   stale-vs-fresh 42F6 cache open), tail scratch gate, room-mode block, degenerate 193B/no-target,
   111 hitloc records lacking defender staging, corpus metadata.
+- **0FAE:0C63 trailing C614 loop ported (`9185b80` cherry-pick `44c06cb`):** verified runtime
+  label link segment 0E31, function file 0x12373, trailing loop 0EA5 file 0x125B5 bytes match
+  listing; loop i=0..15, processes only C614 record byte0==0xFF (record ES:[i*0x11+0xC614]),
+  unit=i+4 (+4 if >=0xC => i0..7→4..11, i8..15→16..23), i!=0 x/y (0x4036/0x4004)=0xFFFF
+  (order y then x, same value), unit>=0x10 D55E=0xFE, i==0 D55E[4]=0x96; C614 read-only.
+  New `battle_clear_empty_c614` appended to `battle_dissipate_heat`; selftest
+  `v36_empty_c614`; live4 exercises empty records (r1 records 3-10,14; later 11,15) but
+  cannot discriminate writes (dead units already x/y FFFF, D55E not checkpointed) — no
+  regression; full-loop strict/ledger/combat/ai unchanged. Remaining opens unaffected.
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 
@@ -455,7 +464,8 @@ FIXTURE OK).
   `battle_run_round_exec_core`); `03AB` destination/melee `097C`/D333/D331 done in v21–v23.
   **Open residual:** executor approximations in `combat-system.md` §3.9 (outer `0D39`/`0D6E`
   48B7 call-conditional, stale-vs-fresh 42F6 cache, residual no-target wrap extension, 16AB
-  presentation, 0C63 trailing C614 loop, manual redraw); `0800:0E4B` helper/wiring v32/v33 done
+  presentation, manual redraw); 0C63 trailing C614 loop ported v36 (`44c06cb`); `0800:0E4B`
+  helper/wiring v32/v33 done
   (`32AE`/`3750`/`45CE`/`4554` gated strictly); 1AE8:1AD6 48B7/ANM draw implemented `d1acfad`
   (round2 exact, 0 known-open). v31 closed rout draw `183B:0EC2` + `396C` actor clear
   `1AE8:1E28`; combat audit verified A8/12C7 ANM draw conditional spec and presentation-only
@@ -503,8 +513,9 @@ FIXTURE OK).
   4 negative controls; live per-site addresses not separable); (d) A8 `1000:521D→5847` =
   `1465:12C7` conditional 1 raw draw `1AD6→48B7` now implemented (`d1acfad`); outer
   `0D39`/`0D6E` at most one per shot stay call-conditional not drawn; (e) 0C63 trailing C614
-  loop spec decoded (unported); presentation 240B/06C3/324C/327C audited presentation-only.
-  Next: BLD slices B+, 0C63 trailing loop, shared RNG/F2-FB wait.
+  loop implemented v36 (`44c06cb`, `battle_clear_empty_c614` + `v36_empty_c614`);
+  presentation 240B/06C3/324C/327C audited presentation-only. Next: BLD slices B+,
+  shared RNG/F2-FB wait.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail

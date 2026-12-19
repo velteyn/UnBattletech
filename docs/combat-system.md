@@ -734,13 +734,14 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   (story 0x7D copies, cursor/UI words 0x02A0/0x27E8, 392E/397A=4, 4086/4088=1, E48E=0,
   D32F=1, 4020..4054 words, window 4) — low priority without room fixture. **Presentation-
   only:** `240B`/`06C3`/`324C`/`327C`/`17BB`/`1ECE`/`1314`/`18EF` carry no RNG and no gated
-  state; `09ED` write modeled/gated exact. **0FAE:0C63 trailing loop 0EA5-0F1F decoded:**
-  for i=0..15 empty C614 records: unit=i+4 (+4 if >=0xC); if i!=0 set x/y=FFFF; if
-  unit>=0x10 set D55E=0xFE; if i==0 set D55E[4]=0x96 (unported). Remaining opens: outer
-  `0D39`/`0D6E` draw modeling, stale-vs-fresh `42F6` cache interleaving, `D55E` staging (clip
-  identity only), tail scratch gate, exotic no-target wrap, 193B past-array-end,
-  16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
-  delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
+  state; `09ED` write modeled/gated exact. **0FAE:0C63 trailing loop 0EA5-0F1F implemented
+  (v36, 44c06cb):** for i=0..15 empty C614 records (`byte0==0xFF`), unit=i+4 (+4 if
+  >=0xC); if i!=0 set x/y=FFFF; if unit>=0x10 set D55E=0xFE; if i==0 set D55E[4]=0x96
+  (`battle_clear_empty_c614` appended to `battle_dissipate_heat`; C614 read-only, occupied
+  records skipped). Remaining opens: outer `0D39`/`0D6E` draw modeling, stale-vs-fresh
+  `42F6` cache interleaving, `D55E` staging (clip identity only), tail scratch gate, exotic
+  no-target wrap, 193B past-array-end, 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB`
+  name/`DS:0x31A6`, `19BF(0x12)`, `1DCC` delays, `183B:27C9`), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
@@ -963,9 +964,9 @@ Implemented in `btech-c/src/{battle.h,battle.c}` from the verified
   - Live fixture gate: `python3 tools/playtest/ai_diff.py` replays
     `fixtures/runtime/ai_round_game5_v2.json` (full 1DE9 map segment in fixture; plan 576/576
     paths + round 3920/396C + negative control; **0 known-open notes**).
-- **Open (updated 2026-12-18 v29):** post-round `[09ED]` change; 16AB presentation;
+- **Open (updated 2026-12-19 v36):** post-round `[09ED]` change; 16AB presentation;
   exotic no-target wrap extension (`bp-2 == 0x00FF`); 193B beyond-array guard; 0C63
-  enemy-group quirk; manual redraw.
+  enemy-group quirk (trailing C614 cleanup now ported); manual redraw.
 
 ### 4. TARGETING / LINE OF SIGHT & RANGE CHECK
 
@@ -3504,10 +3505,11 @@ occasionally relieved.
 (party `ptrArg04[g]`, enemy `ptrArg04[g+0xC]`); C's per-unit `round_count` is faithful.
 The upper clamp truly applies `heat[party g]` only (enemy heat never clamped; C replicates,
 `v12`). C now also clears `heat_pool` for inactive mapped story slots (original clears at
-0CFE→0E81). **Trailing loop 0EA5–0F1F decoded 2026-12-19 (unported):** for i=0..15, if
-`C614_record[i].byte0 != 0xFF` continue; `unit=i+4` (if `unit>=0xC` add 4 → i8..15 map to
-16..23); if `i!=0` set `x[unit]=y[unit]=0xFFFF`; if `unit>=0x10` set `D55E[unit]=0xFE`;
-if `i==0` set `D55E[4]=0x96`.
+0CFE→0E81). **Trailing loop 0EA5–0F1F decoded and implemented 2026-12-19 (v36, 44c06cb,
+`battle_clear_empty_c614`):** for i=0..15, if `C614_record[i].byte0 != 0xFF` continue;
+`unit=i+4` (if `unit>=0xC` add 4 → i8..15 map to 16..23); if `i!=0` set
+`x[unit]=y[unit]=0xFFFF` (0x4036 then 0x4004); if `unit>=0x10` set `D55E[unit]=0xFE`;
+if `i==0` set `D55E[4]=0x96`; C614 records unchanged.
 
 ### 24.3 Effects
 - **To-hit penalty** (main effect): compare the penalty `0x6E` against thresholds **8 / 13 / 17 / 24**;
