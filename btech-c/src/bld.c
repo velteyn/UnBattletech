@@ -1157,6 +1157,151 @@ static void bld_disp_armor(BldState *st, void *ctx)
     bld_disp_keywait(st);
 }
 
+/* --- F5 dispatch room push/pop (cases 0x21/0x22, 1CD3:1052/105A bodies
+ * 0FDC:1C9B / 0FDC:1A26; verified from the EXE bytes 2026-12-19) --- */
+
+/* DS:0x17A5 file 0x3B955 (39 B): party-mech menu prompt printed by
+ * 0FDC:1A26 (1A77) before the 1467:0B98 menu. The trailing CR advances the
+ * text cursor Y like 03F5's 0x0D handler. */
+static const u8 s_room_prompt[] = "Which 'Mech will you take into combat?\r";
+
+/* [54B0]:02F0 mech template: [54B0] holds 0x27E8 (DS:0x54B0 file 0x3F660)
+ * and the loader adds segment 0x17D, so runtime 2965:02F0 = EXE file
+ * 0x2B570. One 0x7D-byte story record: "LOCUST         " + stats, with
+ * +0x79 = 0 (pilot id), +0x7A = 0xFF and +0x7B = 0. 0FDC:1C9B copies all
+ * 0x7D bytes over story slot 0. Only this default mech is needed; the
+ * other stored mech templates are OPEN. */
+static const u8 s_room_mech_template[BLD_STORY_STRIDE] = {
+    0x4Cu, 0x4Fu, 0x43u, 0x55u, 0x53u, 0x54u, 0x20u, 0x20u, 0x20u, 0x20u,
+    0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x00u, 0x14u, 0x04u, 0x08u, 0x08u,
+    0x08u, 0x0Au, 0x04u, 0x08u, 0x08u, 0x02u, 0x02u, 0x02u, 0x03u, 0x05u,
+    0x04u, 0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xCFu, 0xCFu, 0x06u, 0x64u,
+    0x64u, 0xFFu, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x08u,
+    0x00u, 0x18u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x22u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x18u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x22u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x22u,
+    0x00u, 0x22u, 0x00u, 0x11u, 0x00u, 0x00u, 0x04u, 0x08u, 0x08u, 0x08u,
+    0x0Au, 0x04u, 0x08u, 0x08u, 0x02u, 0x02u, 0x02u, 0x03u, 0x05u, 0x04u,
+    0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xCFu, 0xCFu, 0x64u, 0x64u, 0xFFu,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x01u, 0x00u, 0xFFu, 0x00u, 0x00u
+};
+
+/* Shared tail of 0FDC:1C9B / 0FDC:1A26 (1CE4/1AE9 loop slot 1..7):
+ * unit[slot]+0xC = 3 and unit[slot-1]+0xC = 3 (C620/C60F with the 0x11
+ * stride: the union makes all 8 slots' +0xC 3), then unit[slot] byte 0 goes
+ * to the 3FE9 backup and the slot byte becomes 0xFF. Slot 0 byte 0 is
+ * never touched. */
+static void bld_disp_room_units(BldState *st)
+{
+    unsigned i;
+    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+        size_t o = (size_t)i * BLD_UNIT_STRIDE;
+        st->units[o + 0x0Cu] = 3u;             /* C620[slot] */
+        st->units[o - BLD_UNIT_STRIDE + 0x0Cu] = 3u; /* C60F[slot] */
+        st->room.unit_backup[i] = st->units[o]; /* a3FE9 */
+        st->units[o] = (u8)BLD_UNIT_EMPTY;      /* C614[slot] = 0xFF */
+    }
+}
+
+/* 0FDC:1C9B (1CD3:1052 case 0x21): push the room. story[0] is backed up to
+ * 2A0F:3780 and replaced by the LOCUST template, units are aliased/cleared
+ * and room_active becomes 1. No arguments, UI or RNG. */
+static void bld_disp_room_push(BldState *st)
+{
+    unsigned i;
+    for (i = 0; i < BLD_STORY_STRIDE; i++) {
+        st->room.story_backup[i] = st->room.story[0][i];
+        st->room.story[0][i] = s_room_mech_template[i];
+    }
+    bld_disp_room_units(st);
+    st->room.room_active = 1u;                 /* 2A0F:E48E word */
+}
+
+/* 1467:0B98 (file 0x10608; called at 0FDC:1A84 as 0C67:0B98): party-mech
+ * menu. State modelled exactly: D558[4] zeroed; cur_story (2A0F:0068) = 0;
+ * candidates from stored[i] (state[0x18] != 0) or story[i][0] != 0xFF;
+ * cur_story = D558[0]; menu17_top = text_y ([2A0F:374E]); per candidate a
+ * story string print (03F5, up to the first NUL within 0x7D) + newline
+ * (1CD3:181E); menu17_rows = count; menu record 0x17 +8 = 0; sel =
+ * 1E56:0B5E(0x17) (menu_cb, NULL = 0); cur_story = D558[sel];
+ * menu17_top = 1. The pilot-name (story +0x79 through DS:0x1CA), "'s "
+ * (DS:0x2900) and the state[0x18] stored/name formatter prints are OPEN;
+ * only the state-relevant prints are emitted. */
+static void bld_disp_party_menu(BldState *st)
+{
+    u8 list[BLD_STORY_SLOTS];
+    unsigned count = 0, i;
+    int sel;
+
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        list[i] = 0u;
+    st->room.cur_story = 0u;
+    if (st->state[0x18u] != 0u) {              /* D324 */
+        for (i = 0; i < BLD_STORY_SLOTS; i++)
+            if (st->room.stored[i] != 0xFFu)
+                list[count++] = (u8)i;
+    } else {
+        for (i = 0; i < BLD_STORY_SLOTS; i++)
+            if (st->room.story[i][0] != 0xFFu)
+                list[count++] = (u8)i;
+    }
+    st->room.cur_story = list[0];              /* cbw D558[0], 0 when empty */
+    st->menu17_top = st->text_y;               /* [56B6]:0202 = [374E] */
+    for (i = 0; i < count; i++) {
+        unsigned slot = list[i];
+        const u8 *s = st->room.story[slot];
+        size_t n = 0;
+        st->room.cur_story = slot;             /* stored per printed row */
+        while (n < BLD_STORY_STRIDE && s[n] != 0u)
+            n++;                              /* unterminated -> guard */
+        bld_disp_print(st, BLD_PRINT_ROOM_MECH, (u16)slot, s, n);
+        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                       sizeof s_newline - 1u);
+    }
+    st->menu17_rows = (u16)count;              /* [56B6]:0206 */
+    st->menu_sel[0x17u] = 0u;                  /* [56B6]:0208 = 0 */
+    sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x17u) : 0;
+    if (sel >= 0 && (unsigned)sel < BLD_STORY_SLOTS) {
+        st->room.cur_story = list[sel];
+        st->menu_sel[0x17u] = (u16)sel;        /* 0B5E stores the row */
+    } else {
+        /* Original reads D558[sel] unchecked (8 story slots): OPEN. */
+        st->room.cur_story = 0u;
+    }
+    st->menu17_top = 1u;                       /* [56B6]:0202 = 1 */
+}
+
+/* 0FDC:1A26 (1CD3:105A case 0x22): pop the room. Saves +0x79/+0x7A of all
+ * four story slots, shows the prompt and party menu, swaps the selected
+ * slot into story[0] (byte 0 from D452), aliases/clears the units, sets
+ * C79D = 0 / C79E = 0xFF and clears room_active. No arguments, no RNG. */
+static void bld_disp_room_pop(BldState *st)
+{
+    unsigned i;
+    unsigned slot;
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        st->room.saved_primary[i] = st->room.story[i][0x79];
+        st->room.saved_secondary[i] = st->room.story[i][0x7A];
+    }
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0, 0, NULL, 0); /* 1E56:0388 */
+    bld_disp_print(st, BLD_PRINT_ROOM_PROMPT, 0u, s_room_prompt,
+                   sizeof s_room_prompt - 1u);                  /* 1A77 */
+    bld_disp_party_menu(st);                                    /* 1A84 */
+    slot = st->room.cur_story;   /* guarded to 0..3 by the menu model */
+    if (slot >= BLD_STORY_SLOTS)  /* original 8 slots unchecked: OPEN */
+        slot = 0u;
+    for (i = 0; i < BLD_STORY_STRIDE; i++) {
+        st->room.story_backup[i] = st->room.story[0][i];
+        st->room.story[0][i] = st->room.story[slot][i];
+    }
+    st->room.story[0][0] = st->room.stored[slot];  /* C724 = D452[cur] */
+    bld_disp_room_units(st);
+    st->room.story[0][0x79] = 0u;                  /* C79D */
+    st->room.story[0][0x7A] = 0xFFu;               /* C79E */
+    st->room.room_active = 0u;                    /* 2A0F:E48E */
+}
+
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
 {
     unsigned i;
@@ -1568,6 +1713,14 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         break;
     case 0x20u: /* 1CD3:0EF3 (file 0x19023): personal armour repair. */
         bld_disp_armor(st, ctx);
+        break;
+    case 0x21u: /* 1CD3:1052 (file 0x19182): lcall 0FDC:1C9B; jmp 17C0.
+                 * Room push (no args/UI/RNG). */
+        bld_disp_room_push(st);
+        break;
+    case 0x22u: /* 1CD3:105A (file 0x1918A): lcall 0FDC:1A26; jmp 17C0.
+                 * Room pop with the 1467:0B98 party menu (no args/RNG). */
+        bld_disp_room_pop(st);
         break;
     case 0x25u: /* 1CD3:139A: [56BA]:014A (w014A) = 0; C614[0] = 0xFF. */
         st->w014a = 0;

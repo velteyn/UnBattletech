@@ -15,9 +15,11 @@
  * (0x03/0x0F/0x15/0x17/0x1B/0x2A/0x2B/0x2E state writes plus 0x12/0x13/0x14/
  * 0x27/0x28/0x2C UI requests emitted as BLD_EV_UI), plus the shop/training
  * slice D1 (0x05 training buy, 0x06 stock display, 0x09 armour buy,
- * 0x0B weapon buy, 0x0D unit-slot picker) and slice D2 (0x07/0x08 stock
- * trading, 0x20 personal armour repair); remaining shop/room case bodies
- * are later slices. The opt-in BldLink supplies the verified runtime services
+ * 0x0B weapon buy, 0x0D unit-slot picker), slice D2 (0x07/0x08 stock
+ * trading, 0x20 personal armour repair) and the room push/pop cases
+ * (0x21/0x22: 0FDC:1C9B/1A26 story+unit swap with the 1467:0B98 party
+ * menu); remaining case bodies are later slices. The opt-in BldLink
+ * supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
  * marked HARNESS.
@@ -119,6 +121,18 @@
 typedef struct {
     u8 story[BLD_STORY_SLOTS][BLD_STORY_STRIDE]; /* aC724 slots 0..3 */
     u8 stored[BLD_STORY_SLOTS]; /* aD452 stored party array (0x1C/0x1D) */
+    /* Room push/pop staging (F5 cases 0x21/0x22 = 0FDC:1C9B / 0FDC:1A26;
+     * every address is in the 2A0F segment, 8 story slots in the original):
+     * a3780 story[0] backup (0x7D bytes), a430E/a3FFA per-slot +0x79/+0x7A
+     * saved before the party menu, a3FE9 unit-slot byte-0 backups (shared
+     * with 11B8:152F / case 0x23), a0068 the selected story slot (word) and
+     * aE48E the room-active flag (word, initial 0). */
+    u8 story_backup[BLD_STORY_STRIDE];   /* 2A0F:3780 */
+    u8 saved_primary[BLD_STORY_SLOTS];   /* 2A0F:430E slots 0..3 */
+    u8 saved_secondary[BLD_STORY_SLOTS]; /* 2A0F:3FFA slots 0..3 */
+    u8 unit_backup[BLD_UNIT_SLOTS];      /* 2A0F:3FE9 slots 0..7 */
+    u16 cur_story;                      /* 2A0F:0068 */
+    u16 room_active;                    /* 2A0F:E48E */
 } BldRoomState;
 
 /* One saved-position record (D390 + i*0x1A). Only the fields 1CD3 touches
@@ -380,7 +394,13 @@ typedef enum {
     BLD_PRINT_ARMOR_NOT_ENOUGH,    /* DS:0x4CEE */
     BLD_PRINT_ARMOR_FINISHED,      /* DS:0x4D14 */
     BLD_PRINT_ARMOR_PATCHED,       /* DS:0x4D4F */
-    BLD_PRINT_ARMOR_GOOD_NEW     /* DS:0x4D67 */
+    BLD_PRINT_ARMOR_GOOD_NEW,     /* DS:0x4D67 */
+    /* room push/pop (F5 cases 0x21/0x22, append-only) */
+    BLD_PRINT_ROOM_PROMPT,        /* DS:0x17A5 "Which 'Mech will you take
+                                  * into combat?\r" (39 B, 0FDC:1A26) */
+    BLD_PRINT_ROOM_MECH          /* dynamic story[arg1] NUL-terminated text
+                                  * (1467:0B98 candidate line, bounded by
+                                  * the 0x7D stride) */
 } BldPrintSource;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
@@ -834,8 +854,33 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   1631:1FDF. Then PRINT DS:0x4CEE + (repaired any ?
  *                   DS:0x4D14 : DS:0x4D4F) when diff != 0, else PRINT
  *                   DS:0x4D67; key wait. No RNG.
+ * and the room push/pop cases (no args, no RNG):
+ *   0x21 1CD3:1052 (file 0x19182) lcall 0FDC:1C9B; jmp 1CD3:17C0 (epilogue).
+ *                   for i<0x7D: story_backup[i] (2A0F:3780) = story[0][i];
+ *                   story[0][i] = [54B0]:02F0 template (runtime 2965:02F0 =
+ *                   EXE file 0x2B570, the LOCUST record). For slot 1..7:
+ *                   unit[slot]+0xC = 3 and unit[slot-1]+0xC = 3 (so all 8
+ *                   slots' +0xC become 3); unit_backup[slot] (2A0F:3FE9) =
+ *                   unit[slot] byte 0; unit[slot] byte 0 = 0xFF (slot 0
+ *                   byte 0 untouched). room_active (2A0F:E48E) = 1.
+ *   0x22 1CD3:105A (file 0x1918A) lcall 0FDC:1A26; jmp 1CD3:17C0.
+ *                   for i<4: saved_primary[i] (2A0F:430E) = story[i][0x79],
+ *                   saved_secondary[i] (2A0F:3FFA) = story[i][0x7A].
+ *                   CLEAR (1E56:0388); PRINT DS:0x17A5 prompt; party-mech
+ *                   menu 1467:0B98: list[4] zeroed, cur_story (2A0F:0068)
+ *                   = 0, fill list from stored[i] (state[0x18] != 0) or
+ *                   story[i][0] != 0xFF, cur_story = list[0], menu17_top =
+ *                   text_y, one PRINT per candidate story string (up to the
+ *                   first NUL within 0x7D) + PRINT newline, menu17_rows =
+ *                   count, menu sel 0x17 = 0, sel = menu_cb(0x17) (NULL=0),
+ *                   cur_story = list[sel], menu17_top = 1. Then for i<0x7D:
+ *                   story_backup[i] = story[0][i]; story[0][i] =
+ *                   story[cur_story][i]; story[0][0] = stored[cur_story];
+ *                   the same unit +0xC/backup/0xFF loop; story[0][0x79] = 0
+ *                   (C79D); story[0][0x7A] = 0xFF (C79E); room_active = 0.
+ *                   The inverse restore path 0FDC:1B41 (case 0x23) is OPEN.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
- * case is a documented no-op here (shop/room bodies are later slices).
+ * case is a documented no-op here (remaining bodies are later slices).
  * Unit field reads/writes with a signed bD31A*0x11 index outside the 8
  * staged records are guarded (the original accesses adjacent memory
  * unchecked: OPEN). Returns 0 (immediate) always. */

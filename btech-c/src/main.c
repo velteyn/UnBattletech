@@ -68,6 +68,7 @@ static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_c(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_d(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_d2(void); /* HARNESS: defined below selftest */
+static int selftest_bld_room_pushpop(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -260,6 +261,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 dispatch slice D1 05/06/09/0B/0D shop+training+slot picker green)\n");
     if (selftest_bld_dispatch_d2() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 dispatch slice D2 07/08 stock trading + 20 armour repair green)\n");
+    if (selftest_bld_room_pushpop() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 room push/pop 21/22 story+unit swap + party menu green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -5450,6 +5453,285 @@ static int selftest_bld_dispatch_d2(void)
     (void)bld_dispatch_state(NULL, 0x20u, &st);
     if (check(st.credits == 0u && st.units[0x0E] == 25u,
               "bld dispD2: no sink repair")) return 1;
+
+    return 0;
+}
+
+/* --- Phase B BLD F5 dispatch room push/pop (1CD3:0004 cases 0x21/0x22 =
+ * 0FDC:1C9B / 0FDC:1A26). Synthetic BldState/event sink; the 1467:0B98
+ * party menu is driven by a staged menu callback and the prompt/story
+ * prints land in the event log. Neither case draws RNG. --- */
+typedef struct {
+    int idx;
+    int calls;
+    int last_id;
+} BldRoomMenuSrc;
+
+static int bld_room_menu(void *ctx, u8 menu_id)
+{
+    BldRoomMenuSrc *s = (BldRoomMenuSrc *)ctx;
+    s->calls++;
+    s->last_id = (int)menu_id;
+    return s->idx;
+}
+
+/* One 0x7D-byte story slot: filler everywhere, a NUL-terminated text at 0
+ * (byte 0 = 0xFF when text is NULL = empty slot), then +0x79/+0x7A. */
+static void bld_room_fill_slot(BldState *st, unsigned slot, const char *text,
+                               u8 primary, u8 secondary, u8 filler)
+{
+    u8 *p = st->room.story[slot];
+    memset(p, filler, BLD_STORY_STRIDE);
+    if (text) {
+        size_t n = strlen(text);
+        memcpy(p, text, n + 1u);
+    } else {
+        p[0] = 0xFFu;
+    }
+    p[0x79] = primary;
+    p[0x7A] = secondary;
+}
+
+static int selftest_bld_room_pushpop(void)
+{
+    BldState st;
+    static TwEvLog log;
+    BldRoomMenuSrc msel;
+    u8 rng0[3];
+    u8 old0[BLD_STORY_STRIDE];
+    u8 src[BLD_STORY_STRIDE];
+    u8 want[BLD_STORY_STRIDE];
+    u8 oldunits[BLD_UNIT_SLOTS];
+    unsigned i;
+
+    /* New room fields default to zero; story slots stay empty. */
+    bld_state_reset(&st);
+    {
+        int zero = st.room.room_active == 0u && st.room.cur_story == 0u;
+        for (i = 0; i < BLD_STORY_STRIDE; i++)
+            zero = zero && st.room.story_backup[i] == 0u;
+        for (i = 0; i < BLD_STORY_SLOTS; i++)
+            zero = zero && st.room.saved_primary[i] == 0u &&
+                   st.room.saved_secondary[i] == 0u &&
+                   st.room.story[i][0] == 0xFFu;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+            zero = zero && st.room.unit_backup[i] == 0u;
+        if (check(zero, "bld room: new field defaults")) return 1;
+    }
+
+    /* --- Case 0x21 (0FDC:1C9B): push. --- */
+    bld_dispd2_begin(&st, &log);
+    for (i = 0; i < BLD_STORY_STRIDE; i++)
+        st.room.story[0][i] = (u8)(0xA0u + (i & 0x0Fu));
+    st.room.story[0][0] = 'Z';
+    st.room.story[0][0x79] = 0x11u;
+    st.room.story[0][0x7A] = 0x22u;
+    memcpy(old0, st.room.story[0], sizeof old0);
+    st.units[0] = 0x42u;
+    st.units[0x0C] = 0u;
+    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+        st.units[i * BLD_UNIT_STRIDE] = (u8)(0x10u + i);
+        oldunits[i] = st.units[i * BLD_UNIT_STRIDE];
+        st.units[i * BLD_UNIT_STRIDE + 0x0C] = 0u;
+    }
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x21u, &st);
+    if (check(memcmp(st.room.story_backup, old0, BLD_STORY_STRIDE) == 0,
+              "bld room: 21 story backup")) return 1;
+    if (check(memcmp(st.room.story[0], "LOCUST         ", 15) == 0 &&
+              st.room.story[0][0x10] == 0x14u &&
+              st.room.story[0][0x29] == 0xFFu &&
+              st.room.story[0][0x79] == 0u &&
+              st.room.story[0][0x7A] == 0xFFu &&
+              st.room.story[0][0x7B] == 0u &&
+              st.room.story[0][0x7C] == 0u,
+              "bld room: 21 template")) return 1;
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        if (check(st.units[i * BLD_UNIT_STRIDE + 0x0C] == 3u,
+                  "bld room: 21 unit +0C")) return 1;
+    }
+    if (check(st.units[0] == 0x42u, "bld room: 21 slot0 byte0")) return 1;
+    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+        if (check(st.room.unit_backup[i] == oldunits[i] &&
+                  st.units[i * BLD_UNIT_STRIDE] == 0xFFu,
+                  "bld room: 21 unit backup/clear")) return 1;
+    }
+    if (check(st.room.unit_backup[0] == 0u,
+              "bld room: 21 backup slot0")) return 1;
+    if (check(st.room.room_active == 1u && log.count == 0 &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld room: 21 active/no rng/no events")) return 1;
+
+    /* The aliased +0xC bytes are the same memory case 0x1C writes: after
+     * the push, 0x1C still sets all 8 slots to 8 and leaves room_active. */
+    (void)bld_dispatch_state(NULL, 0x1Cu, &st);
+    {
+        int all8 = 1;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+            all8 = all8 && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
+        if (check(all8 && st.room.room_active == 1u,
+                  "bld room: 21 then 1C")) return 1;
+    }
+
+    /* --- Case 0x22 (0FDC:1A26): pop, D324 == 0 story filter. --- */
+    bld_dispd2_begin(&st, &log);
+    bld_room_fill_slot(&st, 0, "ALPHA", 0x10u, 0x20u, 0x41u);
+    bld_room_fill_slot(&st, 1, "BRAVO", 0x11u, 0x21u, 0x42u);
+    bld_room_fill_slot(&st, 2, NULL, 0x12u, 0x22u, 0x43u);
+    bld_room_fill_slot(&st, 3, "DELTA", 0x13u, 0x23u, 0x44u);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        st.room.stored[i] = (u8)(0xAAu + i);
+    st.text_y = 5u;
+    st.text_x = 7u;
+    memcpy(old0, st.room.story[0], sizeof old0);
+    memcpy(src, st.room.story[1], sizeof src);
+    st.units[0] = 0x55u;
+    for (i = 1; i < BLD_UNIT_SLOTS; i++)
+        st.units[i * BLD_UNIT_STRIDE] = (u8)i;
+    memset(&msel, 0, sizeof msel);
+    msel.idx = 1;
+    st.menu_cb = bld_room_menu;
+    st.cb_ctx = &msel;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(st.room.saved_primary[0] == 0x10u &&
+              st.room.saved_primary[1] == 0x11u &&
+              st.room.saved_primary[2] == 0x12u &&
+              st.room.saved_primary[3] == 0x13u &&
+              st.room.saved_secondary[0] == 0x20u &&
+              st.room.saved_secondary[1] == 0x21u &&
+              st.room.saved_secondary[2] == 0x22u &&
+              st.room.saved_secondary[3] == 0x23u,
+              "bld room: 22 saved 79/7A")) return 1;
+    if (check(msel.calls == 1 && msel.last_id == 0x17 &&
+              st.room.cur_story == 1u && st.menu17_rows == 3u &&
+              st.menu_sel[0x17] == 1u && st.menu17_top == 1u,
+              "bld room: 22 menu state")) return 1;
+    if (check(log.count == 8 && log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_ROOM_PROMPT &&
+              strcmp(log.text[1],
+                     "Which 'Mech will you take into combat?\r") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_ROOM_MECH && log.ev[2].arg1 == 0u &&
+              strcmp(log.text[2], "ALPHA") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[4].arg1 == 1u && strcmp(log.text[4], "BRAVO") == 0 &&
+              log.ev[5].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[6].arg1 == 3u && strcmp(log.text[6], "DELTA") == 0 &&
+              log.ev[7].arg0 == BLD_PRINT_NEWLINE,
+              "bld room: 22 events")) return 1;
+    if (check(st.text_y == 9u && st.text_x == 0u,
+              "bld room: 22 text cursor")) return 1;
+    memcpy(want, src, sizeof want);
+    want[0] = 0xABu;
+    want[0x79] = 0u;
+    want[0x7A] = 0xFFu;
+    if (check(memcmp(st.room.story_backup, old0, BLD_STORY_STRIDE) == 0 &&
+              memcmp(st.room.story[0], want, BLD_STORY_STRIDE) == 0,
+              "bld room: 22 story swap")) return 1;
+    {
+        int all3 = 1;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++)
+            all3 = all3 && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 3u;
+        if (check(all3 && st.units[0] == 0x55u,
+                  "bld room: 22 unit +0C")) return 1;
+    }
+    for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+        if (check(st.room.unit_backup[i] == (u8)i &&
+                  st.units[i * BLD_UNIT_STRIDE] == 0xFFu,
+                  "bld room: 22 unit backup/clear")) return 1;
+    }
+    if (check(st.room.room_active == 0u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld room: 22 inactive/no rng")) return 1;
+
+    /* --- D324 != 0: filter on the stored array instead. --- */
+    bld_dispd2_begin(&st, &log);
+    bld_room_fill_slot(&st, 0, "ALPHA", 0u, 0u, 0x41u);
+    bld_room_fill_slot(&st, 1, "BRAVO", 0u, 0u, 0x42u);
+    bld_room_fill_slot(&st, 2, "CHARLIE", 0u, 0u, 0x43u);
+    bld_room_fill_slot(&st, 3, "DELTA", 0u, 0u, 0x44u);
+    st.room.stored[0] = 0xAAu;
+    st.room.stored[1] = 0xFFu;
+    st.room.stored[2] = 0xBBu;
+    st.room.stored[3] = 0xFFu;
+    st.state[0x18] = 1u;              /* D324 */
+    memcpy(src, st.room.story[2], sizeof src);
+    msel.idx = 1;
+    msel.calls = 0;
+    st.menu_cb = bld_room_menu;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    memcpy(want, src, sizeof want);
+    want[0] = 0xBBu;
+    want[0x79] = 0u;
+    want[0x7A] = 0xFFu;
+    if (check(st.room.cur_story == 2u && st.menu17_rows == 2u &&
+              memcmp(st.room.story[0], want, BLD_STORY_STRIDE) == 0,
+              "bld room: 22 stored filter/copy")) return 1;
+    if (check(log.count == 6 && log.ev[2].arg1 == 0u &&
+              strcmp(log.text[2], "ALPHA") == 0 &&
+              log.ev[4].arg1 == 2u && strcmp(log.text[4], "CHARLIE") == 0,
+              "bld room: 22 stored filter events")) return 1;
+
+    /* Last list row and NULL menu default (index 0). */
+    bld_dispd2_begin(&st, &log);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        bld_room_fill_slot(&st, i, "M", (u8)i, 0u, 0x40u);
+    msel.idx = 3;
+    msel.calls = 0;
+    st.menu_cb = bld_room_menu;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(st.room.cur_story == 3u && st.menu_sel[0x17] == 3u &&
+              st.menu17_rows == 4u, "bld room: 22 last row")) return 1;
+
+    bld_dispd2_begin(&st, &log);
+    bld_room_fill_slot(&st, 0, "A", 0u, 0u, 0u);
+    bld_room_fill_slot(&st, 1, "B", 0u, 0u, 0u);
+    bld_room_fill_slot(&st, 2, NULL, 0u, 0u, 0u);
+    bld_room_fill_slot(&st, 3, NULL, 0u, 0u, 0u);
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(st.room.cur_story == 0u && st.menu_sel[0x17] == 0u &&
+              st.menu17_rows == 2u, "bld room: 22 null menu")) return 1;
+
+    /* Out-of-range menu row: the original reads D558[sel] unchecked
+     * (OPEN); the guard keeps cur_story 0 and leaves the record word 0. */
+    bld_dispd2_begin(&st, &log);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        bld_room_fill_slot(&st, i, "M", 0u, 0u, 0x40u);
+    msel.idx = 9;
+    msel.calls = 0;
+    st.menu_cb = bld_room_menu;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(st.room.cur_story == 0u && st.menu_sel[0x17] == 0u,
+              "bld room: 22 sel oob guard")) return 1;
+
+    /* Unterminated story slot: print is bounded by the 0x7D stride. */
+    bld_dispd2_begin(&st, &log);
+    memset(st.room.story[0], 'X', BLD_STORY_STRIDE);
+    memset(st.room.story[1], 'Y', BLD_STORY_STRIDE);
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(log.count == 6 && log.ev[2].str_len == BLD_STORY_STRIDE &&
+              log.ev[4].str_len == BLD_STORY_STRIDE,
+              "bld room: 22 unterminated guard")) return 1;
+
+    /* NULL state and a missing sink are tolerated; state writes still run. */
+    if (check(bld_dispatch_state(NULL, 0x21u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x22u, NULL) == 0,
+              "bld room: null state")) return 1;
+    bld_state_reset(&st);
+    st.event_sink = NULL;
+    (void)bld_dispatch_state(NULL, 0x21u, &st);
+    if (check(st.room.room_active == 1u && st.room.story[0][0] == 'L',
+              "bld room: 21 no sink")) return 1;
+    bld_state_reset(&st);
+    st.event_sink = NULL;
+    bld_room_fill_slot(&st, 0, "A", 0u, 0u, 0u);
+    (void)bld_dispatch_state(NULL, 0x22u, &st);
+    if (check(st.room.room_active == 0u && st.room.cur_story == 0u &&
+              st.room.story[0][0] == 0u,
+              "bld room: 22 no sink")) return 1;
 
     return 0;
 }
