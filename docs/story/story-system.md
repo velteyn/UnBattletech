@@ -117,7 +117,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x15` | EQUIP_SLOT6 | 1CD3:0C5C: same guard/deduct, unit +0xA++ (C61E), unit +0x10 OR 2 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
 | `0x16` | CHECK_EQUIP_SLOT6 | Query: `bD31B = bC623[bD31A] & 0x02` (slot 6 flag) |
 | `0x17` | HOSPITAL_SCAN | 1CD3:0CF8: D325=0; for 8 slots occupied (C614!=FF): if (s16)C623 != (s16)(10*(s8)C615) D325=1 |
-| `0x18` | GARAGE_SERVICE | Paid service dispatch. Reads cost from table 0x4F6E indexed by `bD326`. Debits credits, calls `fn1431_000A` for service. Insufficient funds: shows message + grants 25cr pity |
+| `0x18` | HOSPITAL_HEAL | 1CD3:0D44: D326 0 free; 1..7 fee 4F6E signed; fail 4FA0/4F7E+delay+keywait+credits+=0x19 + UI1FDF; success deduct + 1431:000A (D335 cooldown, doctor max C61E, nested 17, loc8/tables, 2601 dice+1D6 rejection RNG, C623 cap, D335=3F) + UI1FDF (C hospital 0x18) |
 | `0x19` | FLAG_D450 | **Set `bD450 = 1`** — training complete marker |
 | `0x1A` | FLAG_D451 | **Set `bD451 = 1`** — milestone marker |
 | `0x1B` | GOTO_2E_SHARED | Shared path with case 0x2E |

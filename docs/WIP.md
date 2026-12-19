@@ -452,6 +452,23 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Hospital case 0x18 + 1431:000A implemented (`54c3685` cherry-pick `b5ddf57`):** BLD_STATE_325/326/335
+  = state offsets 0x19/0x1A/0x29; BLD_UI_0800_4CAC appended; BLD_PRINT_HOSP_* and PRESS_KEY
+  appended. Verified corrections: fee read `mov ax,[bx+4F6E]; cwd` signed word (same 0..7);
+  cooldown branch does NOT call 0x17 and never writes D325; level text 1 First Aid / 2 Adv.
+  First Aid / 3 Adv. First Aid / 4 Field Surgery / 5+ Hospital Surgery; treatment text 1
+  MedKit / 2 Field Surgery Kit / 3,4 Hospital Facilities ("torn cloth strips" unreferenced);
+  dice index 4*loc0C+loc8; doctor scan slots0..7 strict signed max C61E(+0xA); free-path pilot
+  DS:1CA[unit[loc6].byte0]; 0800:19F3 1D6 rejection only RNG via bld_rng_draw; +0x19 carry
+  unreachable fee<=750. 0x18: level=(s8)state[0x1A]; 0→1431:000A(0) no UI1FDF; else
+  price=(s32)(s16)4F6E[level]; fail→newline+Come back+delay/drain+keywait+credits+=0x19+UI1FDF;
+  success→credits-=price, 1431:000A(level), UI1FDF. 1431:000A: D335 cooldown window7+25A4/25CF+
+  delay+keywait; doctor max; nested 0x17; no-wounded paid silent/free 2591+drain+keywait;
+  window1/frame1/clear, treat loc8 overrides, tables quirks, fg 0A/1; per occupied cur!=cap
+  newline+pilot+2587 dice=2601[4*skill+treat] mult/rolls 1D6 rejection, C623=min(cur+mult*sum,
+  10*C615); tail fg0F delay+drain+Press key+keywait+UI 0800:4CAC(0)+D335=0x3F.
+  New `selftest_bld_hospital` → **21 OK groups**; gates all green. OPEN: fee>7, dice index>=32,
+  0800:4CAC body, host rendering/timing, +25 purpose, 25DE entry0 garbage; remaining 01/0C/1E/23/29/2D.
 - **Room push/pop implemented (`ce56c9c` cherry-pick `a6cb2f2`):** cases `0x21`/`0x22`
   (1CD3:1052/105A→0FDC:1C9B file 0xCE5B / 0FDC:1A26 file 0xCBE6; true 0FDC base 0xB1C0).
   `BldRoomState` adds story_backup[0x7D] (3780), saved_primary[4] (430E), saved_secondary[4]
@@ -460,7 +477,8 @@ FIXTURE OK).
   FNV 0x74bf06d6, name "LOCUST         ", +0x79=0/+0x7A=FF/+0x7B=0), slot1..7 unit[slot]+0xC=3
   and unit[slot-1]+0xC=3 (all 8 slots), unit_backup[slot]=byte0, byte0=0xFF (slot0 byte0
   untouched), room_active=1; no events/RNG. 0x22: saved +0x79/+0x7A slots0..3; CLEAR; PRINT
-  DS:17A5 "Which 'Mech will you take into combat?" (39 B); 1467:0B98 party menu model
+  DS:17A5 "Which 'Mech will you take into combat?
+" (39 B); 1467:0B98 party menu model
   (candidates stored[i]!=FF if state[0x18] D324!=0 else story[i][0]!=FF; cur_story=list[0];
   per candidate PRINT story bytes to NUL + NEWLINE; menu17_rows=count, menu_sel[0x17]=0,
   menu_cb(0x17), cur_story=list[sel], menu17_top=1); backup story[0]→3780, copy

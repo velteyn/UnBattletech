@@ -174,7 +174,7 @@ Works as:
 | `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy. Opt-in `BldLink` (a4b4f57) counts 50 retraces and drains keys (`bld_link_drain`, `0800:2A2B` / `1F3D:002F`+`0259`), default NULL keeps pins. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; PRINT/UI/DRAW_TEXT, menu_sel staging) plus slice D2 (`07,08` stock trading via number_cb/menu 7, `20` armour repair via yes/no + nested 0x0A; draw_col staging) plus room push/pop `21/22` (story/unit backup+LOCUST template+1467:0B98 party menu); NULL callback keeps legacy harness/pins. Remaining `18`/arena/mission/combat cases in docs/WIP. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; PRINT/UI/DRAW_TEXT, menu_sel staging) plus slice D2 (`07,08` stock trading via number_cb/menu 7, `20` armour repair via yes/no + nested 0x0A; draw_col staging) plus room push/pop `21/22` (story/unit backup+LOCUST template+1467:0B98 party menu) plus hospital `18`/1431:000A (fee tiers, 25cr quirk, doctor scan, 2601 dice/1D6 RNG, C623 cap, D335 cooldown); NULL callback keeps legacy harness/pins. Remaining `01/0C/1E/23/29/2D` cases in docs/WIP. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
@@ -233,9 +233,14 @@ Works as:
 > room_active; 0x22 saved_primary/secondary[4], clear+prompt DS:17A5, 1467:0B98 party
 > menu candidates/menu17/CUR_STORY, story load + stored[cur] byte0, C79D=0/C79E=FF,
 > room_active=0; BldRoomState fields story_backup/saved_*/unit_backup/cur_story/room_active;
-> BLD_PRINT_ROOM_PROMPT/ROOM_MECH appended); 20 OK selftest groups. Case table `1CD3:1762`
-> file `0x19892` (47 entries). Remaining cases `18` hospital heal + arena/mission/combat
-> (`01/0C/0D?/1E/23/29/2D`; 0x0C/1E/2D still documented no-ops/UI) are open (`docs/WIP.md` 2026-12-19 notes).
+> BLD_PRINT_ROOM_PROMPT/ROOM_MECH appended); hospital (`b5ddf57`) implements 0x18 +
+> 1431:000A (fees DS:4F6E signed word/cwd; 25cr fail quirk; D335 cooldown; doctor max scan
+> C61E+0xA slots0..7; nested 0x17; loc8/treatment tables; 2601 dice + 1D6 rejection via
+> bld_rng_draw; C623 cap 10*C615; tail delay/"\rPress a key."/UI 0800:4CAC/D335=0x3F;
+> BLD_STATE_325/326/335 + BLD_UI_0800_4CAC + BLD_PRINT_HOSP_* appended); 21 OK selftest
+> groups. Case table `1CD3:1762` file `0x19892` (47 entries). Remaining cases
+> `01/0C/1E/23/29/2D` (arena/mission/combat; 0x0C/1E/2D documented no-ops/UI) are open
+> (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -321,7 +326,7 @@ The argument `wArg04` selects the interaction type.
 | `0x15` | EQUIP_SLOT6 | 1CD3:0C5C: same guard/deduct as 0x0F; unit +0xA (`C61E`)++; unit +0x10 (`C624`) OR= 2; `bD31A=1`; UI 1631:1FDF. Else `bD31A=0`. C slice C. |
 | `0x16` | CHECK_EQUIP_SLOT6 | Test bit 0x02 of `bC623[1][bD31A]`. |
 | `0x17` | HOSPITAL_SCAN (was CHECK_UNEQUIPPED) | Binary `1CD3:0CF8`: `D325` (`state[0x19]`)=0; loop 8 slots; skip `C614==0xFF`; if `(s16)C623` (+0xF signed byte) != `(s16)(10*(s8)C615)` (+1 signed byte) set `D325=1`. Entry half of hospital heal (`0x18`). C slice C. |
-| `0x18` | HOSPITAL_HEAL (listed as REPAIR_SERVICE — it heals people) | Binary `1CD3:0D44`: if `bD326==0`: free `fn1431_000A(0)` (self-heal). Else: price `DS:0x4F6E[D326]` (0/50/…/750), dword-check vs `tD370/tD372`, deduct, `fn1431_000A(D326)`. Insufficient funds → message + `tD370 += 0x19` (purpose OPEN). Full dice mechanic: `combat-system.md` §23.8. |
+| `0x18` | HOSPITAL_HEAL | 1CD3:0D44: level=(s8)state[0x1A] D326; level==0 → 1431:000A(0) free (no 1FDF); else price=(s32)(s16)4F6E[level] (0,50,100,150,200,400,600,750; cwd sign-extended), unsigned credits compare; fail → newline 4FA0+4F7E+50-frame delay/drain+keywait+credits+=0x19 (+carry)+UI 1FDF; success → credits-=price, 1431:000A(level), UI 1FDF. 1431:000A: D335!=0 cooldown→window7 reset+25A4/25CF+delay+keywait (no 17 call/D325 write); doctor signed max C61E(+0xA) slots0..7; nested 0x17; no-wounded paid silent/free window7+2591+drain+keywait; window1/frame1/clear, loc8 1+(D450?1:0), force3 if doctor>=3&&D451, paid loc8=2/4 if level>2 & doctor text; level/treatment text tables 25DE/25DA/25EE quirks; fg 0A/1; per occupied cur!=cap newline+pilot+2587, dice=2601[4*skill+treat] high-nibble mult/low-nibble rolls, 1D6 0800:19F3 rejection, C623=min(cur+mult*sum,10*C615); tail fg0F+delay+drain+Press key+keywait+UI 0800:4CAC(0)+D335=0x3F. C hospital 0x18/1431. |
 | `0x19` | FLAG_D450 | Set `bD450 = 1`. Story progression: training complete marker. |
 | `0x1A` | FLAG_D451 | Set `bD451 = 1`. Story progression: milestone marker. |
 | `0x1B` | RESET_BUILDING | 1CD3:0E54: for i<4: `d55e[i]=0`; if story slot i byte0 != 'L' (0x4C) `d55e[i]=0x92`; emit UI `1467:0002(0)`. C slice C (d55e[4] field). |
