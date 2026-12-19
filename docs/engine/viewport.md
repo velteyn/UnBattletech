@@ -1242,3 +1242,52 @@ Small items that were condensed during the move; kept here so nothing is lost:
 - **Startup keycode alias**: the raw key `1`–`4` is temporarily stored at `t4FBA` before the `-= 0x31`
   normalisation to `w4FBA`.
 - **Adapter-2 (EGA) text render**: `1E56:03F5` → `1F3D:00D5` → `2251` writes 8×8 font glyphs directly into `A000`; `0377` is an optional object/tile blitter, not the text renderer.
+
+
+## Minimal world-map render slice plan (read-only audit 2026-12-19; corrected anchors)
+
+- **Address space:** `1314`/`13D9`/`18EF` are `207F` routines (there is no `fn0800_1314`;
+  `1CD3:1314` is only a BLD UI `2DA8` call site). Reko `246C` = runtime `1DE9` render
+  segment; its EXE image starts file `0x1FAC0` (`runtime_phys = file - 0x1C30`; check
+  `TABLE_0971_DIR16` file `0x1FD00` = `1DE9:0240`). **Corrected static anchors** (earlier
+  audit offsets were 0x400 too low): `TABLE_1DE9_209D` file `0x21B5D` len 64 sha
+  `e3a878f2…`, `TABLE_1DE9_211D` file `0x21BDD` len 32 sha `513e0371…`,
+  `TABLE_1DE9_213D` file `0x21BFD` len 32 sha `d81bed15…` — byte-identical to both
+  tracked runtime map segments and now fixture anchors. Do not anchor `0x424`/`0x664`
+  (zero in EXE, runtime-filled) or the `0xC1D` block (overlaps the runtime MTP buffer at
+  `0x101D`).
+- **Verified per-frame pipeline (EGA `tB764=2`):** main loop Phase 5 runs `207F:1314`
+  (9× `13D9` rebuilds the 24×24 property window at `1DE9:7AD`, grid1 `0x424`/grid2 `0x664`,
+  template `0xC1D+grid1*64`, tables `0x211D`/`0x213D`, block `0x209D`) → `207F:18EF`
+  (13×12 16×16 tiles from atlas `A400` into `AC00`; 182 painter calls; mode-2 mapping
+  `1C83=13` always, `1BDF=13` iff Y odd else 0, `1B71=156 (+13 iff Y even)`; tile=`prop>>3`,
+  `A400+tile*32`, dest stride `0x28`) → `1F3D:06C3`→`207F:245C`→`24D7` commits `AC00`
+  cols 13..39 to `A000` (27 B/row × 200; 4-plane write mode 1). `1DF8` writes
+  `[09ED]/[09EF]/[09F1]`; no RNG in this chain. `0800:051B` paints the marker/unit layer
+  into `AC00` separately; the EGA left-panel writer is OPEN.
+- **C inventory / gaps:** exact `battle_map_13d9` / `battle_map_rebuild_1314` /
+  `battle_map_update_base` exist but require `raw_len >= 0x3000`; world-map `grid1` values
+  `0x90..0x9F` reach template offsets `0x301D..0x33DD`, so the current cap is too small for
+  world rendering (needs 64K segment model). Missing: `18EF` composer, `A400` atlas
+  builder/`0260` planar expander, planar→chunky conversion, per-plane `24D7` wrapper, and
+  the `phase_render` world call (`phase_render` remains heartbeat). `world.c` discards raw
+  MTP tile bytes after parsing. **OPEN decode links:** `A400` atlas source chain (which
+  writer / `MAP.ICN` vs `MAP.MTP`; naive 16-tile layout matched 0/240), `0x424`/`0x664`
+  population (`0800:2EF0` ramp `0x90++` per 8×8 block; `0x10` grid source unmapped),
+  left-panel EGA writer, cursor/unit/marker overlay, movement/scroll, palette loader
+  `1F3D:0525`.
+- **Proposed slices:** **W0** expose the map-window core with a 64K segment
+  (`map_window_13d9/rebuild/base_1df8`) preserving v25/`ai_diff`; **W1**
+  `render_world_compose` / `render_world_commit` / `render_planar_to_chunky` with caller-owned
+  `A400` + prop window and the exact `18EF` loop; **W2** CLI `--render-world MAP1 OUT.ppm`
+  and optional `phase_render` world path when `loop_world_map()!=NULL && w014A!=0`
+  (heartbeat otherwise); **W3** capture/differential fixture (`1DE9` full segment, `A400`,
+  `AC00`, `A000`, cursor) with AC00/A000 byte equality. Gates: G1 synthetic call census/
+  parity/stride, G2 boundary blocks, G3 commit/planar→chunky, G4 capture diff.
+- **Reference hashes (not gates yet):** live coherent `map_plane{0..3}.bin` set has AC strip
+  FNV `0x97f0ee3e`, full chunky `A000` `0xfa1baa06`, map region `0x3622a872`, left panel
+  `0xa50bcf3d`, `A400` `0x65552d71`; cursor/inputs were not recorded, so they cannot be
+  pinned until staging matches. The 11:39 `plane*.bin` set is incoherent
+  (`AC00` vs `A000` differ 15877/21600) and must not be paired.
+- **HARNESS boundaries:** staged `1DE9` segment and `A400` atlas, black left panel, no
+  cursor/unit/marker sprites or animation, adapter 2 only; all decode links above OPEN.

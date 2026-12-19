@@ -830,6 +830,27 @@ FIXTURE OK).
   04F9+swap defer/014A dual role; C1 spawner supplies enemy fire/markers/374A. Corrected
   test vectors: 393C marker only -> 0 draws, credits +2. No code changed; docs
   combat-system §20.3d/§25.6.8/§25.6.13 + economy/world-map/story-system/WIP/wiki synced.
+- **World-map render slice audit (read-only, 2026-12-19):** verified minimal EGA world render
+  pipeline and added canonical `engine/viewport.md` section. Address correction: `1314`/
+  `13D9`/`18EF` are `207F` routines (no `fn0800_1314`; `1CD3:1314` only BLD `2DA8` UI).
+  Reko `246C` = runtime `1DE9`; EXE image file base `0x1FAC0`. Corrected static anchors
+  (earlier audit off by 0x400): `TABLE_1DE9_209D` file `0x21B5D` len64 sha `e3a878f2…`,
+  `TABLE_1DE9_211D` file `0x21BDD` len32 sha `513e0371…`, `TABLE_1DE9_213D` file `0x21BFD`
+  len32 sha `d81bed15…` (byte-identical to both tracked runtime map segments; fixture
+  anchors added). Pipeline: `207F:1314` (9× `13D9` 24×24 prop window) → `207F:18EF`
+  (13×12 tiles from `A400` into `AC00`; 182 calls; mode2 `1C83=13`, `1BDF=13 if Y odd else
+  0`, `1B71=156/169`; tile=prop>>3, dest stride 0x28) → `1F3D:06C3`/`245C`/`24D7` commit
+  cols 13..39 to `A000`; no RNG; `0800:051B` marker/unit layer separate; EGA left-panel
+  writer OPEN. C gaps: exact `13D9/1314/1DF8` in battle.c but 0x3000 cap too small for world
+  grid1 0x90..0x9F (needs 64K segment); no `18EF` composer/A400 atlas builder/0260/planar→
+  chunky/24D7 plane wrapper; `phase_render` heartbeat; world.c discards raw MTP bytes.
+  OPEN decode links: A400 atlas source chain (0/240 naive layout), 0x424/0x664 grid
+  population, left EGA panel, cursor/unit/marker overlay, movement/scroll, palette loader
+  0525. Proposed W0 shared map-window core 64K, W1 `18EF` composer+commit+planar→chunky,
+  W2 `--render-world MAP1 OUT.ppm`/optional phase_render hook, W3 capture diff. Reference
+  live hashes (not gates; cursor unrecorded): AC strip `0x97f0ee3e`, full chunky `0xfa1baa06`,
+  map region `0x3622a872`, left panel `0xa50bcf3d`, A400 `0x65552d71`; 11:39 plane set
+  incoherent (must not pair). No code changed; docs viewport/WIP/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body

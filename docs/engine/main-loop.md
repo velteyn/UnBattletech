@@ -91,3 +91,5 @@ fn0800_0000(wArg04):
 - Composer `2A93` table population (combat suspected — E4 staging).
 - Color planes beyond the committed strip; stacked cursor labels (original or missing-clear bug?).
 - Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, 4-plane latch copy `AC00→A000` cols 13–39 (earlier 5400/5400 compared only the selected read plane; full-plane dump 2026-12-17 confirms 4 planes).
+
+See `viewport.md` "Minimal world-map render slice plan (audit 2026-12-19; corrected anchors)" for the verified C world-render gaps, static `1DE9` fixture anchors and proposed W0-W3 slices.
