@@ -172,6 +172,53 @@ int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx);
 unsigned loop_bld_post_ff_dispatches(void);
 int loop_bld_post_ff_result(void);
 
+/* --- Outer 0FDC:0008 post-FF cleanup (0FDC:015D..01BB) ---
+ * The original runs this synchronously after fn0FDC_01C0 returns on the FF
+ * exit flag and after the 1CD3:0004(0x0E) call (0FDC:00B4..00C9):
+ *   0FDC:015D..0179  1E56:0281(4); 1E56:0388; 1E56:0281(3)
+ *                     (select 4 / clear / select 3; calls at 0161/0169/0172)
+ *   0FDC:017A..0185  0800:4CAC(1)  roster summary panel (call at 017E;
+ *                     body OPEN)
+ *   0FDC:0186        only when the BLD index [bp+6] == 0x14 and D342
+ *                     (state[0x36]) != 0 (cmp at 0190): D118[i*0x10] = 0
+ *                     for i < 8 (loop 019D) and 135D:0004 (call at 01B7;
+ *                     state subset in bld_outer_cleanup; the rest of
+ *                     135D:0004 is OPEN).
+ * HARNESS timing: the F4 harness observes the terminal status at the end of
+ * the phase call that reaches it and completes the outer epilogue on the
+ * NEXT phase_bld call (the same deferred boundary as the world restore), so
+ * the terminal window/state stay auditable for one call. The window steps
+ * are applied directly to the staged TextWindowTable/window (the original
+ * calls 1E56 outside the interpreter; no synthetic BLD_EV_WINDOW/CLEAR are
+ * injected into the interpreter event counters). The 0800:4CAC(1) request is
+ * recorded in BldState.outer_ui_id/outer_ui_arg (BLD_UI_0800_4CAC, 1).
+ * loop_bld_outer_ledger returns the ordered steps of the last epilogue
+ * (pointer valid until the next stage/unstage) and loop_bld_outer_runs the
+ * number of epilogues run for the current session (0 or 1). */
+typedef enum {
+    LOOP_BLD_OUTER_WINDOW = 0,   /* arg = window descriptor id */
+    LOOP_BLD_OUTER_CLEAR,        /* 1E56:0388 */
+    LOOP_BLD_OUTER_UI           /* arg = BldUiId, arg2 = routine argument */
+} LoopBldOuterKind;
+
+typedef struct {
+    u8 kind;
+    u16 arg;
+    u16 arg2;
+} LoopBldOuterStep;
+
+unsigned loop_bld_outer_ledger(const LoopBldOuterStep **steps);
+unsigned loop_bld_outer_runs(void);
+
+/* Stage the BLD file index [bp+6] used by the outer cleanup conditional
+ * (HARNESS staging, not ported behavior; valid 0..25, negative = unset).
+ * loop_enter_bld_slot/loop_enter_bld_name set it automatically from the
+ * resolved BLD name index; loop_stage_bld leaves it unset. Returns 1 when a
+ * session is staged, 0 otherwise. loop_bld_entry_index returns the staged
+ * index or -1 when unset/unstaged. */
+int loop_bld_set_entry_index(int index);
+int loop_bld_entry_index(void);
+
 /* Attach an opt-in BldLink (bld.h) to the staged BLD session: shared E8 RNG
  * source and/or F2/FB wait+key services. The link is caller-owned and must
  * stay valid while staged; NULL detaches. Staging/unstaging resets it (a

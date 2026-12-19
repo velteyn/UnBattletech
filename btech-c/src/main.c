@@ -87,6 +87,7 @@ static int selftest_bld_heavy1(void); /* HARNESS: defined below selftest */
 static int selftest_bld_heavy2(void); /* HARNESS: defined below selftest */
 static int selftest_bld_arena(void); /* HARNESS: defined below selftest */
 static int selftest_bld_ui_small(void); /* HARNESS: defined below selftest */
+static int selftest_bld_outer(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -315,6 +316,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
     if (selftest_savegame() != 0) return 1;
     printf("selftest: OK (phaseC: C6a save container parse/write + anchors + GAME1..6 round-trip green)\n");
+    if (selftest_bld_outer() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD outer 0FDC:0008 cleanup windows/UI + slot14 D342/135D:0004 state green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -9712,6 +9715,250 @@ static int selftest_bld_ui_small(void)
               lk.frames_waited == 2u,
               "ui small: 0CDE scripted")) return 1;
 
+    return 0;
+}
+
+/* --- Phase B BLD outer 0FDC:0008 cleanup (0FDC:015D..01BA) ---
+ * The epilogue runs on the phase_bld call AFTER the terminal FF status
+ * (deferred outer boundary, loop.h). The unconditional sequence
+ * 1E56:0281(4)/0388/0281(3)/0800:4CAC(1) is audited through the ordered
+ * ledger; the 0800:4CAC(1) body stays OPEN and is recorded as a BldUiId
+ * request. The conditional 135D:0004 state prefix runs only for entry
+ * index 0x14 && state[0x36] (D342) != 0. */
+static int s_outer_mut;
+static int bld_outer_mut_cb(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    (void)case_id;
+    if (s_outer_mut && st)
+        st->d118[0][0] = (u8)(st->d118[0][0] + 1u);
+    return 0;
+}
+
+/* Stage a one-byte FF image and prefill the outer-cleanup inputs. Returns
+ * 1 when staged. */
+static int bld_outer_stage(void)
+{
+    static u8 oimg[BLD_BASE + 1u];
+    BldState *st;
+    unsigned i, j;
+    memset(oimg, 0, sizeof oimg);
+    oimg[BLD_BASE] = 0xFFu;
+    loop_unstage_bld();
+    if (!loop_stage_bld(oimg, BLD_BASE + 1u, 1000))
+        return 0;
+    st = loop_bld_state_mut();
+    if (!st)
+        return 0;
+    st->state[0x36] = 1u;                     /* D342 */
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+        rec[0] = (u8)i;
+        rec[0x0C] = (u8)(0x30u + i);
+        rec[0x0D] = (u8)(0x60u + i);
+    }
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        st->room.story[i][0] = (u8)(0x41u + i);
+        st->room.story[i][1] = (u8)(0x51u + i);
+    }
+    for (i = 0; i < BLD_D118_N; i++)
+        for (j = 0; j < BLD_D118_STRIDE; j++)
+            st->d118[i][j] = (u8)(0x80u + i + j);
+    st->cursor_x = 0x1111u;
+    st->cursor_y = 0x2222u;
+    return 1;
+}
+
+/* Drive the staged session to its FF terminal. */
+static int bld_outer_terminal(void)
+{
+    int guard = 0;
+    while (loop_bld_active() && guard++ < 10)
+        phase_bld();
+    return guard < 10 && loop_bld_status() == BLD_HALT_FF;
+}
+
+/* Negative control: the unconditional sequence runs but the conditional
+ * 135D:0004 state subset must not (entry != 0x14 or D342 == 0). */
+static int bld_outer_no_cond(const char *label, int entry)
+{
+    const LoopBldOuterStep *steps;
+    const BldState *ps;
+    unsigned i;
+    int ok;
+    if (!bld_outer_stage())
+        return 1;
+    if (entry >= 0)
+        (void)loop_bld_set_entry_index(entry);
+    if (!bld_outer_terminal())
+        return 1;
+    phase_bld();   /* deferred outer boundary */
+    ps = loop_bld_state();
+    if (!ps)
+        return check(0, label);
+    ok = loop_bld_outer_ledger(&steps) == 4u &&
+         steps[0].kind == LOOP_BLD_OUTER_WINDOW && steps[0].arg == 4u &&
+         steps[1].kind == LOOP_BLD_OUTER_CLEAR &&
+         steps[2].kind == LOOP_BLD_OUTER_WINDOW && steps[2].arg == 3u &&
+         steps[3].kind == LOOP_BLD_OUTER_UI &&
+         steps[3].arg == (u16)BLD_UI_0800_4CAC && steps[3].arg2 == 1u &&
+         ps != NULL && ps->outer_135d_calls == 0u &&
+         ps->cursor_x == 0x1111u && ps->cursor_y == 0x2222u;
+    for (i = 0; i < BLD_D118_N; i++)
+        ok = ok && ps->d118[i][0] == (u8)(0x80u + i);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        ok = ok && ps->story_saved_3248[i] == 0u &&
+             ps->room.story[i][0] == (u8)(0x41u + i);
+    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        ok = ok && ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0C] ==
+                       (u8)(0x30u + i);
+    return check(ok, label);
+}
+
+static int selftest_bld_outer(void)
+{
+    const LoopBldOuterStep *steps;
+    const BldState *ps;
+    const TextWindow *bw;
+    unsigned i, n;
+    int ok;
+
+    /* --- 1. Unconditional sequence + conditional subset (0x14 && D342). --- */
+    if (!bld_outer_stage())
+        return 1;
+    if (check(loop_bld_entry_index() == -1,
+              "outer: entry index unset by default")) return 1;
+    if (check(loop_bld_set_entry_index(0x14) == 1 &&
+              loop_bld_entry_index() == 0x14,
+              "outer: stage entry 0x14")) return 1;
+    if (!bld_outer_terminal())
+        return 1;
+    /* Terminal call: post-FF 0x0E ran; the epilogue is deferred. */
+    ps = loop_bld_state();
+    if (check(loop_bld_post_ff_dispatches() == 1u &&
+              loop_bld_outer_runs() == 0u &&
+              loop_bld_outer_ledger(&steps) == 0u &&
+              ps != NULL && ps->d118[0][0] == 0x80u &&
+              ps->story_saved_3248[0] == 0u &&
+              ps->outer_135d_calls == 0u,
+              "outer: epilogue deferred past terminal")) return 1;
+    phase_bld();   /* deferred outer boundary: epilogue runs here */
+    ps = loop_bld_state();
+    bw = loop_bld_window();
+    n = loop_bld_outer_ledger(&steps);
+    if (!ps)
+        return 1;
+    if (check(loop_bld_outer_runs() == 1u && n == 4u &&
+              steps[0].kind == LOOP_BLD_OUTER_WINDOW &&
+              steps[0].arg == 4u &&
+              steps[1].kind == LOOP_BLD_OUTER_CLEAR &&
+              steps[2].kind == LOOP_BLD_OUTER_WINDOW &&
+              steps[2].arg == 3u &&
+              steps[3].kind == LOOP_BLD_OUTER_UI &&
+              steps[3].arg == (u16)BLD_UI_0800_4CAC &&
+              steps[3].arg2 == 1u,
+              "outer: ledger order/args")) return 1;
+    /* 1E56:0281(4)/0388/0281(3) applied to the bridge table/window: the
+     * live window is the id3 descriptor, cleared (cursor 0,0). The
+     * 0800:4CAC(1) body is OPEN and not rendered. */
+    if (check(bw != NULL && bw->left_x == 1u && bw->top_y == 0x0Du &&
+              bw->width == 0x0Bu && bw->height == 0x0Bu &&
+              bw->fg == 0x0Fu && bw->bg == 0u &&
+              bw->cur_x == 0u && bw->cur_y == 0u,
+              "outer: window 3 selected and cleared")) return 1;
+    if (check(ps != NULL &&
+              ps->outer_ui_id == (u16)BLD_UI_0800_4CAC &&
+              ps->outer_ui_arg == 1u && ps->outer_135d_calls == 1u &&
+              ps->cursor_x == 0x0C06u && ps->cursor_y == 0xC07Eu,
+              "outer: UI request + 135D cursor")) return 1;
+    ok = 1;
+    for (i = 0; i < BLD_D118_N; i++)
+        ok = ok && ps->d118[i][0] == 0u &&
+             ps->d118[i][1] == (u8)(0x81u + i);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        ok = ok && ps->story_saved_3248[i] == (u8)(0x41u + i) &&
+             ps->room.story[i][0] == 0xFFu &&
+             ps->room.story[i][1] == (u8)(0x51u + i);
+    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        ok = ok && ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0C] == 0u &&
+             ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0D] ==
+                 (u8)(0x60u + i);
+    if (check(ok, "outer: 135D state subset exact")) return 1;
+    /* The outer sequence never enters the interpreter event counters and
+     * the generic UI record stays untouched (0800:4CAC(1) is delegated). */
+    if (check(loop_bld_last_ui_id() == -1 && loop_bld_last_ui_arg() == -1 &&
+              loop_bld_event_count(BLD_EV_UI) == 0u &&
+              loop_bld_event_count(BLD_EV_WINDOW) == 0u &&
+              loop_bld_event_count(BLD_EV_CLEAR) == 0u,
+              "outer: bridge counters untouched")) return 1;
+    /* Once per session. */
+    phase_bld();
+    if (check(loop_bld_outer_runs() == 1u &&
+              loop_bld_outer_ledger(&steps) == 4u,
+              "outer: epilogue once per session")) return 1;
+
+    /* --- 2. Negative controls: no conditional branch. --- */
+    if (bld_outer_no_cond("outer: entry != 0x14 skips 135D", 0x13))
+        return 1;
+    if (!bld_outer_stage())
+        return 1;
+    (void)loop_bld_set_entry_index(0x14);
+    loop_bld_state_mut()->state[0x36] = 0u;   /* D342 == 0 */
+    if (!bld_outer_terminal())
+        return 1;
+    phase_bld();
+    ps = loop_bld_state();
+    if (check(ps != NULL && ps->outer_135d_calls == 0u &&
+              ps->d118[0][0] == 0x80u && ps->room.story[0][0] == 0x41u &&
+              ps->cursor_x == 0x1111u,
+              "outer: D342 == 0 skips 135D")) return 1;
+    if (bld_outer_no_cond("outer: unset entry skips 135D", -1))
+        return 1;
+
+    /* --- 3. Staging bounds + entry index from the world/BLD entry path. --- */
+    loop_unstage_bld();
+    if (check(loop_bld_set_entry_index(0x14) == 0 &&
+              loop_bld_entry_index() == -1,
+              "outer: staging needs a session")) return 1;
+    if (loop_enter_bld_name("ENTRANCE") == LOOP_BLD_ENTER_OK) {
+        if (check(loop_bld_entry_index() == 0x14,
+                  "outer: ENTRANCE entry index 0x14")) return 1;
+        loop_unstage_bld();
+    } else {
+        selftest_skip("outer entry index from BLD name",
+                      "original/bld/ENTRANCE.BLD");
+    }
+
+    /* --- 4. BldSnap covers d118: a dispatcher mutation between two F9
+     * visits must not be mistaken for a loop. --- */
+    {
+        static u8 limg[BLD_BASE + 9u];
+        BldState lst;
+        BldStatus s1, s2;
+        memset(limg, 0, sizeof limg);
+        limg[BLD_BASE + 0] = 0xF9u;
+        limg[BLD_BASE + 1] = 0x00u;
+        limg[BLD_BASE + 2] = 0x04u;
+        limg[BLD_BASE + 3] = 0x00u;
+        limg[BLD_BASE + 4] = 0xF5u;
+        limg[BLD_BASE + 5] = 0x0Eu;
+        limg[BLD_BASE + 6] = 0xF8u;
+        limg[BLD_BASE + 7] = 0x00u;
+        limg[BLD_BASE + 8] = 0x00u;
+        bld_state_reset(&lst);
+        lst.dispatch_cb = bld_outer_mut_cb;
+        s_outer_mut = 0;
+        s1 = bld_run(limg, BLD_BASE + 9u, &lst, 1000);
+        bld_state_reset(&lst);
+        lst.dispatch_cb = bld_outer_mut_cb;
+        s_outer_mut = 1;
+        s2 = bld_run(limg, BLD_BASE + 9u, &lst, 1000);
+        s_outer_mut = 0;
+        if (check(s1 == BLD_HALT_LOOP && s2 == BLD_ERR_STEPS,
+                  "outer: d118 snapshot prevents false HALT")) return 1;
+    }
+
+    loop_unstage_bld();
     return 0;
 }
 

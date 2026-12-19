@@ -163,6 +163,14 @@ typedef struct {
     u8 d497[BLD_MARK_N];
     u8 d4d7[BLD_MARK_N];
     u8 d55e[BLD_D55E_N];
+    /* Outer 0FDC:0008 cleanup state: D118 records, the [54FC]:3248 save
+     * table, the staged entry index and the cleanup audit outputs. */
+    u8 d118[BLD_D118_N * BLD_D118_STRIDE];
+    u8 story_saved_3248[BLD_STORY_SLOTS];
+    u8 entry_index[2];
+    u8 outer_ui_id[2];
+    u8 outer_ui_arg[2];
+    u8 outer_135d_calls[2];
     u8 arena_render_10[2];
     u8 arena_y_4036[2];
     u8 arena_y_403e[2];
@@ -262,6 +270,13 @@ static void snap_take(const BldState *st, BldSnap *snap)
     memcpy(snap->d497, st->d497, sizeof st->d497);
     memcpy(snap->d4d7, st->d4d7, sizeof st->d4d7);
     memcpy(snap->d55e, st->d55e, sizeof st->d55e);
+    memcpy(snap->d118, st->d118, sizeof st->d118);
+    memcpy(snap->story_saved_3248, st->story_saved_3248,
+           sizeof st->story_saved_3248);
+    snap16(snap->entry_index, st->entry_index);
+    snap16(snap->outer_ui_id, st->outer_ui_id);
+    snap16(snap->outer_ui_arg, st->outer_ui_arg);
+    snap16(snap->outer_135d_calls, st->outer_135d_calls);
     snap16(snap->arena_render_10, st->arena_render_10);
     snap16(snap->arena_y_4036, st->arena_y_4036);
     snap16(snap->arena_y_403e, st->arena_y_403e);
@@ -596,6 +611,46 @@ void bld_pos_src_set(BldState *st, u16 x, u16 y, u16 w4, u16 w6)
     st->pos_src_w6 = w6;
 }
 
+void bld_set_entry_index(BldState *st, int index)
+{
+    if (!st)
+        return;
+    st->entry_index = index < 0 ? (u16)BLD_ENTRY_INDEX_NONE : (u16)index;
+}
+
+void bld_outer_cleanup(BldState *st)
+{
+    unsigned i;
+    if (!st)
+        return;
+    /* 0FDC:017A..0185: 0800:4CAC(1). The routine body is OPEN (see bld.h);
+     * the request is recorded here instead of entering the interpreter's
+     * generic BLD_EV_UI stream. */
+    st->outer_ui_id = (u16)BLD_UI_0800_4CAC;
+    st->outer_ui_arg = 1u;
+    /* 0FDC:0186: cmp word ptr [bp+6h],14h; jnz. [bp+6] is the BLD index
+     * after the slot map. */
+    if (st->entry_index != 0x14u)
+        return;
+    /* 0FDC:0190: cmp byte ptr es:[0D342h],0; jz. D342 - D30C = 0x36. */
+    if (st->state[0x36u] == 0u)
+        return;
+    /* 0FDC:0198..01B5: bx = i << 4; es:[bx + D118h] = 0. ONE byte per
+     * 0x10-byte record. */
+    for (i = 0; i < BLD_D118_N; i++)
+        st->d118[i][0] = 0u;
+    /* 0FDC:01B7: call far 135D:0004, state prefix only (file 0xE9D4). */
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {   /* 135D:0014 */
+        st->story_saved_3248[i] = st->room.story[i][0];
+        st->room.story[i][0] = 0xFFu;
+    }
+    for (i = 0; i < BLD_UNIT_SLOTS; i++)      /* 135D:0051 */
+        st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 0u;
+    st->cursor_x = 0x0C06u;                   /* 135D:006C [54FE]:A44B */
+    st->cursor_y = 0xC07Eu;                   /* 135D:0077 [5500]:A44D */
+    st->outer_135d_calls++;
+}
+
 void bld_state_reset(BldState *st)
 {
     memset(st, 0, sizeof *st);
@@ -605,6 +660,7 @@ void bld_state_reset(BldState *st)
     st->rng[0] = COMBAT_RNG_DEFAULT_S0;
     st->rng[1] = COMBAT_RNG_DEFAULT_S1;
     st->rng[2] = COMBAT_RNG_DEFAULT_S2;
+    st->entry_index = (u16)BLD_ENTRY_INDEX_NONE;
     bld_units_clear(st);
     bld_room_reset(&st->room);
 }

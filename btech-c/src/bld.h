@@ -104,6 +104,21 @@
 /* Entries in each [53CA]:4564 / [53CC]:4596 word table indexed by a byte. */
 #define BLD_POS_TABLE_N 256u
 
+/* aD118: eight 16-byte records at [545C]:D118 (D118 - D30C = -0x1F4, so
+ * outside the 256-byte D30C window: modelled as a dedicated field). The outer
+ * 0FDC:0008 cleanup clears byte 0 of every record (bx = i << 4) when the
+ * entered BLD index is 0x14 and D342 (state[0x36]) != 0, then calls
+ * 135D:0004 (0FDC:0198..01BB). The rest of each record is untouched and its
+ * identity is OPEN. */
+#define BLD_D118_N 8u
+#define BLD_D118_STRIDE 0x10u
+
+/* fn0FDC_0008 [bp+6] is the BLD file index after the [5460]:4602 slot map
+ * (0FDC:002D..003F: slots != 0x12 and < 0x16 are remapped); 0FDC:0179
+ * compares it with 0x14 (ENTRANCE.BLD in the DS:0x4EC2 26-name table).
+ * BLD_ENTRY_INDEX_NONE = no entry index staged (harness default). */
+#define BLD_ENTRY_INDEX_NONE 0xFFFFu
+
 /* Case 0x0C (0FDC:17B9) supporting tables. All identities are runtime
  * data staged by the host; the defaults are zero:
  *   map4602  [5460]:4602 building-group table (runtime MTP-derived; the
@@ -544,7 +559,12 @@ typedef enum {
                          * 0x0E+2*i via CS:4AA6), calls 1631:1FDF and then
                          * selects window 4 / frame 4; it is delegated to
                          * the host (body OPEN). arg1 = 0 (the pushed
-                         * argument; 0 skips the 1E56:0388 clear). */
+                         * argument; 0 skips the 1E56:0388 clear). The outer
+                         * 0FDC:0008 cleanup calls the same routine with
+                         * arg 1 (0800:4CAC(1), so the clear runs); that
+                         * request is recorded in BldState.outer_ui_id/
+                         * outer_ui_arg, not in the generic BLD_EV_UI
+                         * bridge counters. */
     /* heavy cases 0x01/0x29 (append-only) */
     BLD_UI_0800_48B7,   /* case 0x01 1CD3:00AC: 0800:48B7(0,0) when
                          * [56A0]:3938 == 0. The routine draws one raw RNG
@@ -718,6 +738,20 @@ struct BldState {
     u8 d4d7[BLD_MARK_N];    /* aD4D7 [569E] marker array (case 0x03) */
     u8 d55e[BLD_D55E_N];    /* aD55E [569C] party flags (cases 0x1B/0x2E:
                              * 0 or 0x92 per story slot) */
+    u8 d118[BLD_D118_N][BLD_D118_STRIDE]; /* [545C]:D118 records; the outer
+                             * 0FDC:0008 cleanup clears [i][0] for i<8 when
+                             * entry_index == 0x14 && state[0x36] != 0 */
+    u8 story_saved_3248[BLD_STORY_SLOTS]; /* [54FC]:3248 saved story[i][0]
+                             * (135D:0004 state prefix) */
+    u16 entry_index;        /* fn0FDC_0008 [bp+6] BLD file index after the
+                             * [5460]:4602 slot map; BLD_ENTRY_INDEX_NONE =
+                             * unset. Only the outer cleanup conditional
+                             * reads it (loop_bld_set_entry_index stages it;
+                             * loop_enter_bld_* sets it from the name). */
+    u16 outer_ui_id;        /* BLD_UI_0800_4CAC requested by the outer
+                             * 0FDC:0008 cleanup (0800:4CAC(1)) */
+    u16 outer_ui_arg;       /* 1 (0FDC:0179 pushes 1) */
+    u16 outer_135d_calls;   /* times the 135D:0004 state subset ran */
     BldPosRec pos_rec[BLD_POS_RECS]; /* aD390 [569E] saved-position
                              * records, stride 0x1A (cases 0x2A/0x2B; case
                              * 0x0C reads b8 group/status and b9 activity) */
@@ -1298,6 +1332,30 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
  * w6 [56CC]:4596). The tables' full identity/length beyond entry 0 is OPEN
  * (they are map position tables shared with 0800 code); NULL is a no-op. */
 void bld_pos_src_set(BldState *st, u16 x, u16 y, u16 w4, u16 w6);
+
+/* Stage the BLD file index fn0FDC_0008 receives in [bp+6] after its
+ * [5460]:4602 slot map (valid indexes 0..25; 0x14 = ENTRANCE.BLD). A negative
+ * index stores BLD_ENTRY_INDEX_NONE (unset). The outer 0FDC:0008 cleanup uses
+ * it only for its 0x14 conditional; NULL is a no-op. */
+void bld_set_entry_index(BldState *st, int index);
+
+/* Outer 0FDC:0008 post-interpreter cleanup, state part (0FDC:017A..01BB).
+ * The caller owns the unconditional window sequence verified at
+ * 0FDC:015D..0179 (1E56:0281(4), 1E56:0388, 1E56:0281(3)); this function
+ * records the 0800:4CAC(1) request (0FDC:017A..0185: outer_ui_id =
+ * BLD_UI_0800_4CAC, outer_ui_arg = 1) and runs the conditional state subset
+ * at 0FDC:0186..01BB: only when entry_index == 0x14 and state[0x36] (D342)
+ * != 0:
+ *   for i < 8: d118[i][0] = 0            (0FDC:019D; bx = i << 4, ONE byte)
+ *   135D:0004 state prefix (file 0xE9D4, verified bytes):
+ *     for i < 4: story_saved_3248[i] = story[i][0]; story[i][0] = 0xFF
+ *     for i < 8: units[i*0x11 + 0xC] = 0
+ *     cursor_x = 0xC06 ([54FE]:A44B); cursor_y = 0xC07E ([5500]:A44D)
+ * The rest of 135D:0004 is OPEN and not run: 207F:00D1(0x1B0,0x2FE8),
+ * 0800:28CC(2), the 0x240-byte 0xD0 fill at [5502]:0x564, 0800:2DA8(4,0x0E),
+ * the [5504]:0x9F3 marker clear, [5506]:4FBC=1, the 1F3D blits, 135D:0AB6,
+ * the unit +0xC = 8 tail and the recursive 0FDC:0008(0x17). */
+void bld_outer_cleanup(BldState *st);
 
 /* Verified 207F:3BB6 (16-bit) / 207F:3BD2 (32-bit) integer formatter.
  * Writes a NUL-terminated string to out (cap > 0) and returns its length.

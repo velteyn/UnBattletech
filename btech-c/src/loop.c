@@ -261,6 +261,14 @@ static unsigned s_bld_post_ff_count; /* outer 0FDC:0008 1CD3:0004(0x0E) */
 static int s_bld_post_ff_done;
 static int s_bld_post_ff_result;    /* recorded AX of that outer 0x0E call */
 
+/* Outer 0FDC:0008 epilogue (0FDC:015D..01BA): ordered ledger of the
+ * window/UI steps plus the once-per-session guard (see loop.h). */
+#define LOOP_BLD_OUTER_STEPS 4u
+static LoopBldOuterStep s_bld_outer[LOOP_BLD_OUTER_STEPS];
+static unsigned s_bld_outer_n;
+static unsigned s_bld_outer_runs;
+static int s_bld_outer_done;
+
 /* Optional host event hook (loop.h): observed synchronously at the end of
  * bld_event_bridge; caller-owned, never stored past stage/unstage. */
 static LoopBldEventHook s_bld_event_hook;
@@ -508,6 +516,9 @@ static void bld_bridge_reset(void)
     s_bld_post_ff_count = 0;
     s_bld_post_ff_done = 0;
     s_bld_post_ff_result = 0;
+    s_bld_outer_n = 0;
+    s_bld_outer_runs = 0;
+    s_bld_outer_done = 0;
     s_bld_event_hook = NULL;
     s_bld_event_hook_ctx = NULL;
     bld_bridge_input_reset();
@@ -676,6 +687,9 @@ static int loop_enter_bld_image(const char *name)
         return LOOP_BLD_ENTER_BAD_IMAGE;
     if (!loop_stage_bld(img, len, 100000))
         return LOOP_BLD_ENTER_STAGE_FAILED;
+    /* The BLD index fn0FDC_0008 receives in [bp+6] is the resolved file
+     * index; the outer cleanup conditional compares it with 0x14. */
+    bld_set_entry_index(&s_bld_state, world_bld_name_index(name));
     loop_bld_set_interactive(1);
     return LOOP_BLD_ENTER_OK;
 }
@@ -1134,6 +1148,33 @@ int loop_bld_post_ff_result(void)
     return s_bld_post_ff_result;
 }
 
+unsigned loop_bld_outer_ledger(const LoopBldOuterStep **steps)
+{
+    if (steps)
+        *steps = s_bld_outer;
+    return s_bld_outer_n;
+}
+
+unsigned loop_bld_outer_runs(void)
+{
+    return s_bld_outer_runs;
+}
+
+int loop_bld_set_entry_index(int index)
+{
+    if (!s_bld_active)
+        return 0;
+    bld_set_entry_index(&s_bld_state, index);
+    return 1;
+}
+
+int loop_bld_entry_index(void)
+{
+    if (!s_bld_active || s_bld_state.entry_index == BLD_ENTRY_INDEX_NONE)
+        return -1;
+    return (int)s_bld_state.entry_index;
+}
+
 static int bld_bridge_enter_pause(void);
 static int bld_bridge_process_pause(void);
 static void bld_bridge_after_status(void);
@@ -1450,6 +1491,40 @@ static void bld_bridge_after_status(void)
     }
 }
 
+/* Apply one outer-cleanup window step to the bridge window and append it to
+ * the ledger (HARNESS audit; the original calls 1E56 directly outside the
+ * interpreter, so no BLD_EV_* events are synthesized here - see loop.h). */
+static void bld_outer_window_step(u8 kind, u16 arg, u16 arg2)
+{
+    if (s_bld_outer_n < LOOP_BLD_OUTER_STEPS) {
+        s_bld_outer[s_bld_outer_n].kind = kind;
+        s_bld_outer[s_bld_outer_n].arg = arg;
+        s_bld_outer[s_bld_outer_n].arg2 = arg2;
+        s_bld_outer_n++;
+    }
+    if (kind == (u8)LOOP_BLD_OUTER_WINDOW)
+        (void)text_window_select(&s_bld_table, &s_bld_window, arg);
+    else if (kind == (u8)LOOP_BLD_OUTER_CLEAR)
+        text_window_clear(&s_bld_window);
+}
+
+/* Outer 0FDC:0008 epilogue (0FDC:015D..01BA), once per terminal FF on the
+ * deferred outer boundary (loop.h). */
+static void bld_outer_epilogue(void)
+{
+    if (s_bld_outer_done)
+        return;
+    s_bld_outer_done = 1;
+    s_bld_outer_runs++;
+    bld_outer_window_step((u8)LOOP_BLD_OUTER_WINDOW, 4u, 0u); /* 0FDC:015D */
+    bld_outer_window_step((u8)LOOP_BLD_OUTER_CLEAR, 0u, 0u);  /* 0FDC:0162 */
+    bld_outer_window_step((u8)LOOP_BLD_OUTER_WINDOW, 3u, 0u); /* 0FDC:0167 */
+    bld_outer_cleanup(&s_bld_state);                          /* 0FDC:0172 */
+    bld_outer_window_step((u8)LOOP_BLD_OUTER_UI,
+                          s_bld_state.outer_ui_id,
+                          s_bld_state.outer_ui_arg);
+}
+
 /* F4 key routing: an active BLD session owns the keyboard; keys are queued
  * for the interactive bridge (menus, Yes/No, wait-key) and never reach the
  * world. Returns 1 when consumed. */
@@ -1483,7 +1558,11 @@ void phase_bld(void)
     if (s_bld_done) {
         /* F4: a world-entered session is restored on the call AFTER its
          * terminal status, so the terminal status and text/trace FNV stay
-         * auditable for one call (loop.h). */
+         * auditable for one call (loop.h). The outer 0FDC:0008 epilogue
+         * (window/UI sequence + conditional 135D:0004 state subset) rides
+         * the same deferred boundary. */
+        if (s_bld_status == BLD_HALT_FF)
+            bld_outer_epilogue();
         if (s_world_bld)
             world_bld_return();
         return;
