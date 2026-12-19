@@ -98,15 +98,15 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x02` | SHOW_GREETING | 1CD3:0187: story slot 0 byte 0 `'L'`→Locust string; `'W'`→Wasp+tail; else→Chameleon+tail, via `03F5` (C slice B PRINT events) |
 | `0x03` | EXIT_BUILDING | 1CD3:01C2: story0 byte0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if D310==0 clear D4D7/D497/D457 entries with (D457&0x7E)==0x7C (C slice C) |
 | `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
-| `0x05` | BUY_ITEM_SINGLE | Single item: `C618[bD314] += 1`, `tD370 -= C618[bD314] * 125 + 75` |
-| `0x06` | SHOW_PLAYER_ITEMS | Display player's owned items (`aD374[n] != 0`) for potential sale |
+| `0x05` | BUY_ITEM_SINGLE (training) | 1CD3:02A5: level=C618[D314] signed, prints 491A/4EA2[level]/4EB6[D314]; level==4→4948,D315=0; price=(s16)(level*0x7D+0x4B) unsigned check; success D315=1,C618[D314]++,credits-=price,UI 1FDF; fail 4999+4F7E,D315=0 (C slice D1) |
+| `0x06` | SHOW_PLAYER_ITEMS (stock) | 1CD3:037A: credits draw row1 fg 1/2; E482=0; holdings D374+4i nonzero → window fg 0F, print stock name 4E7E[i], draw holding at text_y; E482++; none→49D3 (C slice D1) |
 | `0x07` | BUY_ITEM_BULK | Bulk buy at 1 cr/unit: `fn1543_0CDE`→qty, `aD374[sel] += qty`, `tD370 -= qty` |
 | `0x08` | SELL_ITEM_BULK | Bulk sell at 1 cr/unit: `fn1543_0CDE`→qty, `aD374[sel] -= qty`, `tD370 += qty` |
-| `0x09` | REPAIR_ARMOR (was mislabeled HOSPITAL_HEAL) | Binary `1CD3:09C7`: price check → deduct, `fn1631_1FDF` cost display, restore `C622` to `4DDB` max via `fn0FDC_13DE`. People-healing is case `0x17` → `fn1431:000A` (see §17.11b) |
+| `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] or [0x0D] if D316; no dec; price u32 4F26[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 13DE(idx,4DDB[idx]); else silent (C slice D1) |
 | `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
-| `0x0B` | BUY_WITH_UNIT_SEL | Purchase + unit selection. Cost from table 0x4F44/0x4F46. Calls `fn1631_1FDF` + `fn0FDC_15E6` |
+| `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
 | `0x0C` | CLOSE_ACTION | Close current shop/action via `fn0FDC_17B9` |
-| `0x0D` | EQUIPMENT_MENU | Equipment selection from unit slots. Lists items at `0xC61C[stride 0x11]`, calls `fn1E56_03F5` + `fn1E56_0B5E` for menu. Stores selected unit index in `bD31A` |
+| `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E; menu17_top=text_y, rows=D31A+1, sel[0x17]=0; occupied slots 0..7 print pilot name+newline into list; menu_cb(0x17); D31A=list[sel] (C slice D1) |
 | `0x0E` | COUNT_UNIT_SLOTS | Count occupied units (8 slots `bC614[]`, stride 0x11). Result in `bD31A` |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500 → -500, signed slot=D31A*0x11, unit +9++ (C61D), unit +0x10 OR 1 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
 | `0x10` | CHECK_EQUIP_SLOT5 | Query: `bD31B = bC623[bD31A] & 0x01` (slot 5 flag) |

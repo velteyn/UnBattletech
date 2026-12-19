@@ -174,7 +174,7 @@ Works as:
 | `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy. Opt-in `BldLink` (a4b4f57) counts 50 retraces and drains keys (`bld_link_drain`, `0800:2A2B` / `1F3D:002F`+`0259`), default NULL keeps pins. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests); NULL callback keeps legacy harness/pins. Remaining D-F cases in docs/WIP. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; new PRINT/UI/DRAW_TEXT cases, menu_sel staging); NULL callback keeps legacy harness/pins. Remaining D2/E-F cases in docs/WIP. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
@@ -217,9 +217,15 @@ Works as:
 > d55e[4], BldPosRec/pos_save_x/y/pos_src staging, single cursorY++ on 2A) and UI/mode
 > request cases `12,13,14,27,28,2C` (`BLD_EV_UI`, `BldUiId`: 11B8:0002/080A/0925/1762/152F,
 > 1467:0002 arg 0/1, 1631:1FDF; helper bodies OPEN, no RNG drawn; 0x28 D334=1 iff w014a==0);
-> loop_bld_last_ui_id/arg; 17 OK selftest groups. Case table `1CD3:1762` file `0x19892`
-> (47 entries). Remaining slices D-F (shop/party/room/mission/combat) are open
-> (`docs/WIP.md` 2026-12-19 notes).
+> loop_bld_last_ui_id/arg; slice D1 (`4eba3c9`) adds `05/06/09/0B/0D`: verified
+> training/stock strings (BldPrintSource appended), `menu_sel[0x29]`/menu17_top/rows/text_x/y/
+> stock_count state, UI 0FDC:13DE/15E6 append-only ids (arg1/arg2 pushed words), case 0x05
+> training purchase (level/skill text, unsigned price check, credits/units/V315), 0x06 stock
+> draws/holdings/E482/None, 0x09 armour buy (price 4F26[idx*4], no dec — doc corrected),
+> 0x0B weapon buy (menu 10/11/12 selection, sel-1, price 4F44[idx*4]), 0x0D unit-slot menu
+> (0x0E count, pilot+CR prints, menu_cb(0x17), D31A=list[sel]); 18 OK selftest groups. Case
+> table `1CD3:1762` file `0x19892` (47 entries). Remaining slices D2/E-F
+> (07/08/18/20 + room/mission/combat) are open (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -286,15 +292,15 @@ The argument `wArg04` selects the interaction type.
 | `0x02` | SHOW_GREETING | 1CD3:0187: read `2A0F:C724` = story slot 0 byte 0. `'L'` → `03F5` `DS:48B3` "Locust, the results are hardly surprising. "; `'W'` → `DS:48DF` "Wasp" then `DS:48EE` ", the results are all the more impressive. "; else (incl. 0xFF) → `DS:48E4` "Chameleon" then `DS:48EE`. Reads only; C emits PRINT event(s) (slice B). |
 | `0x03` | EXIT_BUILDING | 1CD3:01C2: story slot0 byte0=0xFF; `C620`=8; cursor_x (`A44B`)=0x0C2E; cursor_y (`A44D`)=0xC076; if `state[4]` (`D310`)==0 loop i<0x40: if `(D457[i]&0x7E)==0x7C` clear D4D7/D497/D457[i]. C slice C (marker arrays D457/D497/D4D7). |
 | `0x04` | SHOW_SHOP_ITEMS | 1CD3:0231: loop i=0..2, reads contiguous `C614+4+i` (`aC618[i]`) signed byte; value `(s16)((s8)b*0x7D+0x4B)`; `207F:3BB6` signed decimal then `1F3D:00D5(str, col=0x27-strlen, row=i+5, fg=0x0A, bg=0)`. Reads only; C emits 3 DRAW_TEXT events (slice B). |
-| `0x05` | BUY_ITEM_SINGLE | Show single-item purchase prompt. Price = `C618[bD314] * 125 + 75`. If affordable: increment `C618[bD314]`, deduct price from `tD370`. Special text if type=4. |
-| `0x06` | SHOW_PLAYER_ITEMS | Check `w4FBA` flag. Display credits. Loop 3 item slots showing player-owned name/qty. `wE482` tracks count. If empty show "nothing to sell". |
+| `0x05` | BUY_ITEM_SINGLE (training) | 1CD3:02A5: D314=state[0x08] signed; level=C618[D314] signed (4+D314 flat); print DS:491A intro, DS:4EA2[level] level text, DS:4EB6[D314] skill text; level==4 → DS:4948, D315=0. Else price=(s16)(level*0x7D+0x4B) sign-extended, unsigned compare vs credits; success: D315=1, C618[D314]++, credits-=price, UI 1631:1FDF; fail: DS:4999+DS:4F7E, D315=0. C slice D1. |
+| `0x06` | SHOW_PLAYER_ITEMS (stock) | 1CD3:037A: fg=adapter0?1:2; DRAW_TEXT credits at col 0x27-len,row1; E482=0; for i<3 if u32 D374+4i (state[0x68+4i])!=0: window fg=0F, print stock name 4E7E[i] (with CR), DRAW_TEXT holding at col 0x27-len,row=text_y; E482++; if none print 49D3 "\rNone". C slice D1. |
 | `0x07` | BUY_ITEM_BULK | Bulk buy at 1 cr/unit. Get selection via `fn1E56_0B5E(0x07)`. Get quantity via `fn1543_0CDE` (capped by `tD370` credits). `aD374[sel] += qty`, `tD370 -= qty`. |
 | `0x08` | SELL_ITEM_BULK | Bulk sell at 1 cr/unit. Get selection. Get quantity via `fn1543_0CDE` (capped by `aD374[sel]` owned qty). `aD374[sel] -= qty`, `tD370 += qty`. |
-| `0x09` | REPAIR_ARMOR (was mislabeled HOSPITAL_HEAL) | Binary `1CD3:09C7`: read price from `w0178` or `w0168`. If affordable (check `tD372`/`tD370`): deduct cost, call `fn1631_1FDF` (cost display) and `fn0FDC_13DE` with `(type, 4DDB[type])` to restore armour `C622` to max. People-healing is case `0x17` → `fn1431:000A` (see `story-system.md` §17.11b, `combat-system.md` §23.7/§23.8). |
+| `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] (word 0178) or menu_sel[0x0D] (0168) if D316!=0 (NO decrement); D317=0; price=u32 4F26[idx*4] (entry0 far-pointer 0x36DB48A6 OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:13DE(idx, (s8)4DDB[idx]); else silent. C slice D1 (13DE body OPEN). |
 | `0x0A` | SHOW_CREDITS | 1CD3:096F: `207F:3BD2` signed 32-bit decimal of `tD372:tD370` (credits); writes window fg word `2A0F:37FE` = 2, or 1 when `DS:4FBA` adapter == 0; prints digits via `03F5`, then `DS:4C18` bytes `06 0F 2E` (fg=0x0F then '.'). No game-state write; C emits WINDOW_FG + 2 PRINT events (slice B). |
-| `0x0B` | BUY_QUANTITY | Purchase with quantity tracking. Read base price. Apply modifiers for bulk (0x06 or 0x09). If affordable: deduct, call `fn0FDC_15E6` (increment count). |
+| `0x0B` | BUY_QUANTITY (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); if D318==6 sel=menu_sel[0x11]+6 (01A8); if D318==9 sel=menu_sel[0x12]+9 (01B8); idx=sel-1; D317=0; price=u32 4F44[idx*4] (2,10,100,10,20,35,40,80,250,1500; out-of-table OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:15E6(idx+1); else silent. C slice D1. |
 | `0x0C` | CLOSE_ACTION | Single call to `fn0FDC_17B9`. Return to prior menu. |
-| `0x0D` | SHOW_INVENTORY | Recursively call case 0x0E to count items. Loop 8 slots reading item names from string table. Call `fn1E56_0B5E(0x17)` for selection. |
+| `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E (D31A=count occupied 1..7); zero 8-byte list; menu17_top=text_y (374E), menu17_rows=D31A+1, menu_sel[0x17]=0; for slots 0..7 occupied print pilot name (DS:1CA) + newline 4FA0, list[n++]=slot; sel=menu_cb(0x17); D31A=list[sel] (zero-filled unused rows→0; sel out of 0..7 OPEN). C slice D1. |
 | `0x0E` | COUNT_INVENTORY | Count non-empty inventory slots. Set `bD31A` to count. |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: if credits >= 500 (unsigned 32-bit `D372!=0 || D370>=0x1F4`): credits-=500; signed `slot=(s8)bD31A*0x11`; unit +9 (`C61D`)++; unit +0x10 (`C624`) OR= 1; `bD31A=1`; UI 1631:1FDF. Else `bD31A=0`, no UI. C slice C. |
 | `0x10` | CHECK_EQUIP_SLOT5 | Test bit 0x01 of `bC623[1][bD31A]`. Store in `bD31B`. |

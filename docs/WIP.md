@@ -419,6 +419,32 @@ FIXTURE OK).
   NULL/0 PRINT); `[4FBE]` wrap counter and game-side D456 management OPEN. Loop bridge
   PRINT/WINDOW_FG/DRAW_TEXT tested; new `selftest_bld_dispatch_b` → **16 OK groups**. Gates
   clean/209/ai/full-loop strict/ledger/live_shots/fixture/bld_tools all green.
+- **Slice D audit (read-only, 2026-12-19):** helper contracts decoded: `1543:0CDE` 32-bit decimal editor
+  (digits/Enter/Esc/Backspace, 7 digits, no RNG), `1631:1FDF` credits display, `0FDC:13DE`/`15E6`
+  hand-me-down armour/weapon dialogs (no RNG), `1431:000A` hospital heal (dice table DS:0x2601,
+  1D6 rejection RNG, cap, D335=0x3F; level text table quirk at 25DA/25DE duplicate level3),
+  `0800:1A13` Yes/No. Strings/tables: combined DS:0x4E7E far-pointer array (stocks 0..2, armor
+  names 3..8, level text 9..13, skill text 14..16, BLD names 17..42), medical text 25E2, weapon
+  names 2ED8 (0x11 stride, 33 entries), armor max 4DDB/4DDC, prices 4F26/4F44/4F3E/4F6E, heal dice
+  2601. Slice D1 = 05/06/09/0B/0D; D2 = 07/08/18/20. OPEN: 4F26/4F44 index origins (entry0
+  overlaps far-pointer/adjacent data), menu selection fields [56B6]:0178/0168/0198/01A8/01B8,
+  fail +25cr quirk, medical level duplicate, C61E max inference, out-of-range state indices.
+  Correction: 0x09 has NO `dec` on idx (docs/rebuild/fn1cd3-diff.md fixed).
+- **Slice D1 implemented (`310d950` cherry-pick `4eba3c9`):** cases `05` (training: D314/level,
+  DS:491A/4EA2/4EB6/4948/4999/4F7E prints, level==4→D315=0, signed16 price formula with unsigned
+  32-bit credits compare; success D315=1/C618++/credits-/UI 1FDF; fail D315=0), `06` (stock display:
+  fg 1/2, credits DRAW_TEXT row1, E482=0/stock_count, u32 holdings state[0x68+4i], window fg 0F,
+  stock names+CR, holding DRAW_TEXT at text_y, none→49D3), `09` (armour buy: menu_sel 0x0E/0x0D,
+  D317=0, u32 4F26[idx*4], unsigned credits check, deduct, D317=1, UI 1FDF, UI 0FDC:13DE idx/4DDB[idx]),
+  `0B` (weapon buy: menu_sel 0x10 + D318 6→0x11+6 / 9→0x12+9, idx=sel-1, u32 4F44[idx*4],
+  credits check, UI 1FDF+0FDC:15E6(idx+1)), `0D` (unit picker: case 0x0E count, menu17_top=text_y,
+  rows=count+1, sel17=0, pilot+newline prints, menu_cb(0x17), D31A=list[sel], zero-filled unused
+  rows→0). BldPrintSource appended 9 verified sources (TRAIN_INTRO/LEVEL/SKILL/MAXED/POOR/COMEBACK,
+  STOCK_NAME/NONE, NEWLINE); BldUiId appended 0FDC_13DE/15E6 with arg2 convention; new BldState
+  menu_sel[0x29], menu17_top/rows, text_x/y, stock_count; bld_disp_print mirrors CR linefeed
+  (x=0,y++) skipping 03F5 operand bytes (operator/width/scroll OPEN). Out-of-table indices guarded
+  OPEN (no entries invented). New selftest group `selftest_bld_dispatch_d` → **18 OK groups**; gates
+  clean/209/ai/full-loop strict/ledger/live_shots/fixture/bld_tools all green.
 - **Slice C implemented (`c420e3a` cherry-pick `9fdb216`):** `bld_dispatch_state` adds state
   cases `0x03` (story0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if state[4]==0 clear
   D4D7/D497/D457 when (D457&0x7E)==0x7C), `0x0F/0x15` (credits>=500 unsigned, deduct 500,

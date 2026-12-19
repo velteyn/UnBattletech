@@ -33,10 +33,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — interactive menu/Yes-No and F5 dispatch slices A-C implemented; slices D-F open.
+      is a no-op — interactive menu/Yes-No and F5 dispatch slices A-C+D1 implemented; slices D2/E-F open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (17 OK groups; BldLink/F2/FB + dispatch slices B/C added). **Render event bridge**
+      with BARRACKS yield integration selftest (18 OK groups; BldLink/F2/FB + dispatch slices B/C/D1 added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -70,7 +70,11 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       d55e[4], BldPosRec/pos_save_x/y/pos_src staging, single cursorY++ on 2A)
       plus UI-request cases `12/13/14/27/28/2C` emitted as `BLD_EV_UI` (`BldUiId`;
       helper bodies OPEN, no RNG drawn; 0x28 D334 if w014a==0); `loop_bld_last_ui_id/arg`.
-      Open: F5 slices D-F (shop/party/room/mission/combat), E4 sound (deferred),
+      **F5 dispatch slice D1 (`4eba3c9`):** cases `05` training purchase, `06` stock
+      display, `09` armour buy, `0B` weapon buy, `0D` unit-slot menu; verified
+      training/level/skill/stock strings, `menu_sel[0x29]` + menu17/text_x/y/stock_count
+      staging, UI `0FDC:13DE`/`15E6` (arg1/arg2), case 0x09 no-dec correction.
+      Open: F5 slices D2/E-F (07/08/18/20 + room/mission/combat), E4 sound (deferred),
       FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest of outer
       0FDC:0008 cleanup.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
