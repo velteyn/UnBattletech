@@ -563,8 +563,19 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   intentionally has no `w014A==0 || w01A8!=0` gate (models synchronous `0FDC:01C0`; case
   0x25 clears `w014A` inside script; `w01A8` deferred outer UI phase).
 - Gates: clean make 0 warnings; selftest 25 OK with data and 25 OK + 15 skips without data;
-  ASan+UBSan selftest clean 25 OK; combat_diff 209/209; ai_diff OK; full_loop strict
+  ASan+UBSan selftest clean 25 OK (at F3a; F3b adds group 26, see below); combat_diff 209/209; ai_diff OK; full_loop strict
   0 known-open/10 controls; round_ledger 0 known-open/4 controls; live_shots 141/141
   4 notes/7 controls; verify_fixture OK; verify_bld_tools ALL CHECKS PASSED.
-- Remaining OPEN: strict dispatch pause API, `menu_sel→table` reverse sync, F3b world→BLD
-  loader/trigger, delegated UI bodies/variable RNG, D55E/combat opens (see combat-system).
+- **F3b world→BLD entry landed (`a34459f` cherry-pick `c0e1faa`):** new `world.c/.h`
+  (MTP parser verified offsets 0x00 header/0x03 w/0x04 h/0x05 NPC 0x80/0x85 names 0x100/
+  0x185 X/0x1A5 Y/0x1C5+0x1E5 alt cursor/0x205 slot map/0x215 tail/0x21D tiles
+  `(raw&0x7F)>>1`; 26-name BLD table EXE file 0x3F072 strings 0x3E93A..0x3EA63; slot
+  resolve 0x12/>=0x16 bypass; building trigger Y exact X exact/±1 scan 0..0xB; D55C latch;
+  WorldUnit gate; loop_enter_bld_slot/name + LoopBldEnterStatus; CLI --bld/--map --enter).
+  TRAINING via loader pin HALT_FF text FNV `ec9bc5ab` trace FNV `3a8baee2` events
+  `8 4 6 2 0 2 4 2 1 0 0 0 0 0`; `selftest_bld_world` → **26 OK groups** (data and no-data
+  green; 21 skips without data). All 26 BLD replay pins unchanged.
+- Remaining OPEN: strict dispatch pause API, `menu_sel→table` reverse sync, full world
+  movement/key dispatch/formation/passability/save loading/interior art, MTP header byte
+  semantics, slot over-read, 0x4602 copy mechanism, delegated UI bodies/variable RNG,
+  D55E/combat opens (see combat-system).

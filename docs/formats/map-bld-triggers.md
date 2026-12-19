@@ -123,21 +123,41 @@ storage quirk — the meaningful name is the trailing full form):
   indexes unchecked. MAP1 slots 0..7 map to indices 0..7 (TRAINING..LOUNGE); MAP5 block4
   `05 05 05 09 09 0F 0F 04` matches the documented GAME5 live table
   (Mechit-Lube→REPAIR, Hospital→HOSPITAL, Armor→ARMOR).
-- **MTP layout (arithmetic verified on MAP1):** 3 header + 2 dims + `0x80` NPC names +
-  `0x100` building names + 4×`0x20` + `0x10` + `0x08` = **`0x21D`**, then `w*h` tile bytes
-  (MAP1: `0x1000` of `0x121D`). Blocks 2/3 raw words equal the live building-position
-  table (`0x0C2E/0xC072`, `0x0C45/0xC014`, …); block4 (16 B) equals the `[0x4602]` table
-  (`[0x5460]`; byte-identical on MAP1/MAP5; copy mechanism inferred). Tile decode is
-  `(raw & 0x7F) >> 1`; the frozen Godot `MapLoader.cs:72-83` masks *before* shifting and
-  yields Y=25 instead of 57 for `0xC072` — do not port that.
-- **F3b world→BLD harness slice (proposed):** add `world.h/.c` MTP parser + tables;
-  fixture-pin the 26-name table; `loop_enter_bld_slot(slot)` (0x12/≥0x16 bypass, filename
-  resolution, `bld_load` + `bld_load_raw`, stage/interactive, restore); world key dispatch
-  for cursor/unit0 building entry (±1 X, exact Y, `D55C` latch, Yes/No); `--bld NAME` /
-  `--map MAP1 --enter SLOT` test CLI; tests for MAP1 Citadel (34,10)/ComStar (51,10) and
-  TRAINING scripted run. Missing in C: MTP parser, unit positions/formation, tile
-  passability/map, save-state loading, full scancode map, interior art/ANM wiring. See
-  `docs/WIP.md` 2026-12-19 F3 audit.
+- **MTP layout (verified 2026-12-19 against `fn0800_2EF0`, MAP1/MAP2/MAP5 bytes):**
+  `0x00` 3 header bytes (semantics OPEN; all zero on shipped maps) · `0x03` width ·
+  `0x04` height · `0x05` `0x80` NPC names → `246C:A461` · `0x85` `0x100` building names
+  (16-byte fields at `slot*0x10`) → `246C:A561` · `0x185` block0 X → `3092:4564`
+  (`[0x53CA]` live building X) · `0x1A5` block1 Y → `3092:4596` (`[0x53CC]` live Y) ·
+  `0x1C5`/`0x1E5` blocks 2/3 → `3092:39B4/39D4` (alternate cursor, `11B8:101C` restore) ·
+  `0x205` 16-byte slot map → `3092:4602` (`[0x5460]`) · `0x215` 8-byte tail → `3092:3768`
+  (`0800:2831` per-slot index) · `0x21D` `w*h` tile bytes (`(raw & 0x7F) >> 1`).
+  MAP1: 64×64, X `0x0C2E/0x0C45/0x0C66/0x0C20…`, Y `0xC072/0xC014/0xC014/0xC02C…`,
+  slot map identity; MAP2 64×64 slot map `08 0a 02 05 09 03 04 07 0b 0c 08 11 04 02 07 05`;
+  MAP5 32×32 slot map `05 05 05 09 09 0F 0F 04 04 05 05 06 06 07 00 01`.
+  `MAP15.MTP` is the 768-byte star map (not this format; rejected by parser).
+  Earlier audit prose that said blocks 2/3 held the live X/Y tables was wrong — loader
+  bytes prove blocks 0/1 do, blocks 2/3 are the alternate cursor tables.
+- **F3b world→BLD loader/entry landed (`a34459f` cherry-pick `c0e1faa`, 2026-12-19):**
+  new `btech-c/src/world.c/.h` (`world_map_parse/load/free`, `world_tile_at`,
+  `world_slot_active`, `world_building_name`, `world_bld_name`, `world_bld_name_index`,
+  `world_bld_index_for_slot`, `world_bld_for_slot`, `world_check_building_trigger`,
+  `WorldTrigger`/`world_trigger_step/unit/reset`, `WorldUnit`, `world_read_file`,
+  `world_set_repo_root`); 26-name table verified entry-by-entry at EXE file `0x3F072`
+  (segments link `0x36DB`/runtime `0x3858`, strings file `0x3E93A..0x3EA63`). Slot map:
+  `world_bld_index_for_slot` applies `slot_map[slot]` when `slot != 0x12 && slot < 0x16`
+  else uses slot directly; original over-reads for slots 16/17/19/20/21 (C returns -1
+  guard, OPEN). Trigger: `world_check_building_trigger` scans slots 0..0xB in order (Y
+  exact, X exact or ±1 around tentative unit position; first wins; original does not gate
+  on active slot; pending move delta / ±1 window detail OPEN); `world_trigger_step`
+  applies `[D55C]` latch (`[0x5386]:0xD55C`); `world_trigger_unit` adds `0x406A` gate.
+  `loop_enter_bld_slot(map,slot)` / `loop_enter_bld_name(name)` + `LoopBldEnterStatus`/
+  `loop_bld_enter_str` resolve/load/decrypt and stage a BLD; CLI `--bld NAME` and
+  `--map MAP1 [--enter SLOT]`. Real TRAINING entry through `loop_enter_bld_slot`:
+  `HALT_FF`, text FNV `ec9bc5ab`, trace FNV `3a8baee2`, events `8 4 6 2 0 2 4 2 1 0 0 0 0 0`
+  (pinned in new selftest group `selftest_bld_world` → **26 OK groups**; all 26 BLD replay
+  pins unchanged). OPEN: full world movement/key dispatch, unit formation, tile
+  passability, save loading, interior art/ANM wiring, MTP header byte semantics, original
+  slot over-read, `0x4602` copy mechanism, pending move delta wording.
 
 ## Consequences / corrections
 

@@ -591,6 +591,25 @@ FIXTURE OK).
   position fields (68 unique row candidates, 21 ambiguous, 14 none, 2-4 candidate 4/4; 9 exact-routed
   records no row explains) → needs new capture fields or frame decode, OPEN. `replay_corpus.py check`
   unavailable (no Unicorn venv); `replay_corpus.py build` would overwrite live records (do not run).
+- **BLD world entry F3b landed (`a34459f` cherry-pick `c0e1faa`):** new world.c/.h MTP parser
+  (verified fn0800_2EF0 offsets: 0x00 3 header OPEN all zero/0x03 w/0x04 h/0x05 0x80 NPC
+  names→246C:A461/0x85 0x100 building names 16B fields→246C:A561/0x185 X→3092:4564 [0x53CA]/
+  0x1A5 Y→3092:4596 [0x53CC]/0x1C5+0x1E5 alt cursor→3092:39B4/39D4/0x205 slot map→3092:4602
+  [0x5460]/0x215 tail8→3092:3768/0x21D tiles `(raw&0x7F)>>1`; MAP15 768B star map rejected;
+  MAP1 64x64 X 0x0C2E/0x0C45..., Y 0xC072/0xC014...; MAP2/MAP5 slot maps verified),
+  26-name BLD table verified entry-by-entry EXE file 0x3F072 segs 0x36DB strings
+  0x3E93A..0x3EA63; slot resolve slot_map when slot!=0x12&&slot<0x16 else direct (over-read
+  slots 16/17/19/20/21 guarded -1); world_check_building_trigger scans 0..0xB Y exact X
+  exact/±1 around tentative unit pos first wins (original no active gate); WorldTrigger
+  latch [0x5386]:D55C; WorldUnit gate 0x406A; loop_enter_bld_slot/name + LoopBldEnterStatus/
+  loop_bld_enter_str; CLI --bld NAME and --map MAP1 [--enter SLOT]. TRAINING via loader:
+  HALT_FF text FNV ec9bc5ab trace FNV 3a8baee2 events 8 4 6 2 0 2 4 2 1 0 0 0 0 0; new
+  selftest_bld_world → 26 OK groups (data; no-data green 21 skips), 26 BLD pins unchanged.
+  Gates clean/26 OK/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
+  bld_tools all green. OPEN full world movement/key dispatch/formation/passability/save
+  loading/interior art wiring, MTP header semantics, slot over-read, 0x4602 copy mechanism,
+  pending move delta around ±1 window. Corrected map-bld-triggers audit prose: blocks 0/1
+  are live X/Y, blocks 2/3 are alt cursor tables. Docs/wiki/memory synced.
 - **BLD runtime F3a landed (`5f1cad7` cherry-pick `fc5e45a`):** B5 snapshot fixed/replaced with
   `BldSnap` struct of only u8 arrays (alignment 1, no padding, memset, exact sizeof compared;
   old 408-vs-407 uninit UB gone), extended with all requested fields (room.story/stored/cur_story/

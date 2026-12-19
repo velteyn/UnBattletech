@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; delegated UI/RNG bodies documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (25 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening added). **Render event bridge**
+      with BARRACKS yield integration selftest (26 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -97,16 +97,22 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       EXIT). **Runtime F2 (`7c51815`):** length-bounded `text_03f5_len` PRINT bridge,
       `text_menu_set_rows` menu17 row sync + confirmed-row writeback to `menu_sel`, `loop_bld_feed_event`
       test hook, real THEATER(F6 N)/ENDMECH(0x2D w4FBC)/ARMOR/COMSTAR/FROB replay pins (all
-      25 OK groups, WEAPON legacy pin unchanged). Open: delegated UI sub-bodies/variable RNG
+      25 OK groups then, 26 after F3b, WEAPON legacy pin unchanged). Open: delegated UI sub-bodies/variable RNG
       (`0629(8)`, `11B8:1441`, `2DA8`, live arena fixture), menu_sel→table reverse sync, E4
       sound (deferred), FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest
-      of outer 0FDC:0008 cleanup, strict dispatch pause API, world→BLD F3b loader/trigger
-      (DS:0x4EC2 name table + MTP layout verified). **Combat slice `2a577ca`:** 3986
+      of outer 0FDC:0008 cleanup, strict dispatch pause API, full world movement/formation/
+      save/interior wiring, MTP header byte semantics. **World entry F3b (`c0e1faa`):**
+      `world.c/.h` MTP parser (verified offsets 0x00/0x03/0x04/0x05/0x85/0x185/0x1A5/0x1C5/
+      0x1E5/0x205/0x215/0x21D), 26-name BLD table EXE 0x3F072, slot resolver (0x12/>=0x16
+      bypass), building trigger (Y exact, X ±1, D55C latch), `loop_enter_bld_slot/name` +
+      CLI `--bld`/`--map --enter`, TRAINING pin (text FNV ec9bc5ab, trace 3a8baee2),
+      `selftest_bld_world` → **26 OK groups** data/no-data (21 skips no-data).
+      **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
       ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`
       exact-size extended snapshot (fixes 408-vs-407 uninit UB) + host-answer HALT bypass,
       fresh-stage interactive OFF, `LoopBldEventHook` observer, `loop_bld_post_ff_result`,
-      phase-gate/wait comments; 25 OK selftests both data/no-data + ASan/UBSan clean.
+      phase-gate/wait comments; 25 OK selftests then, ASan/UBSan clean.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
