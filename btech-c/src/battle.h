@@ -236,7 +236,11 @@ typedef enum {
     BATTLE_DRAW_PATH_A_CONFIRM,  /* 1465:13659 Path A confirm 2D6 */
     BATTLE_DRAW_ROUT,            /* 183B:0EC2 post-round rout raw */
     BATTLE_DRAW_WRAP_SCRAP,      /* 0DAB:042A wrap scrap raw */
-    BATTLE_DRAW_PRESENT_48B7,    /* 1AE8:1AD6 -> 0800:48B7 ANM entry raw */
+    BATTLE_DRAW_PRESENT_48B7,    /* every 0800:48B7 entry raw draw:
+                                 * 1AE8:1AD6 ANM player (battle_present_shot)
+                                 * and the outer post-shot 0D39/0D6E calls
+                                 * (battle_present_post_shot); each entry
+                                 * consumes exactly one raw 0BC0 byte */
     BATTLE_DRAW_SITE_COUNT
 } BattleDrawSite;
 
@@ -351,6 +355,24 @@ typedef struct {
     u8 step_blocked;          /* [558C] 0D57E */
     s16 move_mp;              /* [561A] 3770 */
     u8 room_active;           /* [559C] E48E */
+    /* 1AE8:1C82..1D58 room/dummy teardown staging (E48E!=0, target slot
+     * 0x0D, dummy flag arg7). Zero RNG: 0800:0E4B at 1D0C is the pure
+     * render-cache update. Fields whose home segments live outside the
+     * combat library mirror the raw original addresses; the verified ASM
+     * writes are implemented in battle_present_room_dummy. */
+    u8 dummy_flag;            /* 1AE8 arg7 [bp-3Ah] (0CAF sets 1 after the
+                               * 1543:0A35 room kill cleanup); staged,
+                               * exact live writer OPEN */
+    u8 d32f;                  /* [5648]:0xD32F := 1; mirrors
+                               * BldState.state[0x23] arena escape flag */
+    u8 room_window;           /* 1E56:0281(id) selected window := 4 */
+    u16 room_stream[2][2];    /* [5640]:0x22E / 0x232 far-pointer pairs
+                               * (offset, segment) := 0x02A0,0x27E8 both
+                               * (Reko prints the relocated 2FE8) */
+    u8 room_story_src[BATTLE_STORY_STRIDE];   /* staged [569A]:0x65B source
+                                              * (segment identity OPEN) */
+    u8 room_story_slot6[BATTLE_STORY_STRIDE]; /* [5648]:0xCA12 = story slot 6 */
+    u8 room_story_slot7[BATTLE_STORY_STRIDE]; /* [5648]:0xCA8F = story slot 7 */
     /* 03AB destination/selection support (2026-12-18): */
     u8 d331;                  /* [558E]:D331 traitor slot helper */
     u8 d333;                  /* [558E]:D333 traitor latch */

@@ -1432,10 +1432,10 @@ static int battle_present_anm_index(const BattleState *b, int attacker,
  * After 1F09 the original may call 0800:48B7 at 1AD6 (the ANM player) with
  * [bp-24h]; it is reached only for a HIT with weapon index >= 7 when
  * 42F6[target] (the 0E4B visible cache) is set, and its entry consumes one
- * raw 0BC0 byte regardless of the clip index.  The 0D32/0D6E 48B7 calls
- * after 12C7 returns stay unmodeled (0D32 needs 0x3986, 0D6E needs
- * 0x4586 and C620 == target story index -- neither fires in the captured
- * battle; see docs/combat-system.md §25.5d). */
+ * raw 0BC0 byte regardless of the clip index.  The two outer post-shot
+ * 48B7 calls at 1AE8:0D39/0D6E are modeled separately by
+ * battle_present_post_shot (called after this one by the executor).
+ */
 static void battle_present_shot(BattleState *b, int attacker, int target,
                                 int target_killed, int post_x, int post_y,
                                 u16 pre_x, u16 pre_y, u8 widx, int hit,
@@ -1468,6 +1468,118 @@ static void battle_present_shot(BattleState *b, int attacker, int target,
     }
     b->cursor_x = saved_x;
     b->cursor_y = saved_y;
+}
+
+/* 1AE8:0D09..0D76 outer post-shot 0800:48B7 calls (after 12C7 returns).
+ * Verified against file 0x16280+0xCFA..0xD80:
+ *   0D01: if byte[3986]==0 -> 0D41
+ *   0D09: word[4586]=0
+ *   0D18: if word[2E3A]==0 -> 0D41
+ *   0D20: if target slot [bp-28h]==0x0D:
+ *   0D2A:   if word[E48E]!=0 -> 0D41
+ *   0D39: 48B7(0x10, 0)   (push 0; push 0x10)
+ *   0D41: if word[4586]==0 -> 0D76
+ *   0D4D: if (s8)byte[C620] != mapped target idx [bp-0Ch] -> 0D76
+ *   0D5F: if word[2E3A]==0 -> 0D76
+ *   0D6E: 48B7(5, 0)      (push 0; push 5)
+ * 0800:48B7 entry (0800:4900 -> 207F:0BC0) consumes exactly one raw byte
+ * before any argument use, so each call = one raw draw.  The 3986 byte is
+ * the internal-structure flag (0BA4 sets it when structure 0x1C/0x21 is
+ * exactly consumed; 1543:0A35 clears it on room kill cleanup) and 4586 is
+ * the crit-notification word.  Neither gate fires in the tracked live4
+ * capture.  The C620 read is record 0's byte at [5648]:0xC620 (aliased by
+ * b->infantry_records[0][0x0C] and b->c620; the presentation field is used
+ * here, exact alias OPEN).  Mapped idx = Path A target-4 (-4 more if >=0xC)
+ * or Path B target (-8 if >=0xC), per 0758/091D. */
+static int battle_shot_story_idx(int target)
+{
+    int idx;
+    if (target < 0)
+        return -1;
+    if (battle_is_mech_slot(target))
+        return (target >= 0x0C) ? target - 8 : target;
+    idx = target - 4;
+    if (idx >= 0x0C)
+        idx -= 4;
+    return idx;
+}
+
+static void battle_present_post_shot(BattleState *b, int target, u8 rng[3])
+{
+    int mapped;
+    if (!b || target < 0 || target >= BATTLE_UNITS)
+        return;
+    mapped = battle_shot_story_idx(target);
+    if ((u8)(b->flag_3986 & 0xFFu) != 0) {
+        b->flag_4586 = 0;
+        if (b->combat_graphics != 0 &&
+            !(target == 0x0D && b->room_active != 0))
+            (void)battle_draw_raw(rng, BATTLE_DRAW_PRESENT_48B7);
+    }
+    if (b->flag_4586 != 0 && (int)(s8)b->c620 == mapped &&
+        b->combat_graphics != 0)
+        (void)battle_draw_raw(rng, BATTLE_DRAW_PRESENT_48B7);
+}
+
+/* 1AE8:1C82..1D58 room/dummy teardown (inside 12C7): runs only when the
+ * dummy flag arg7 [bp+12] != 0, E48E != 0 and target slot [bp+8] == 0x0D.
+ * Zero RNG.  Calls modeled: 0800:17BB(slot0 Y,X) -> 207F:1314(cursor) ->
+ * 207F:1ECE(0,0x2A02,0x4314) save -> 0800:240B -> 207F:18EF ->
+ * 0800:0E4B (1D0C, battle_present_0e4b) -> 1F3D:06C3.  UI calls
+ * (1CD3:17C6/17EA with DS:0x4209 "Arena" line + DS:0x4235 Kurita UrbanMech
+ * line, 0800:19BF(7), 1F3D:0259 key wait) are presentation-only and not
+ * modeled.  The 0x7D copy at 1D32 writes story slots 6 and 7
+ * ([5648]:0xCA12/0xCA8F; verified by 0800:4DC7 new-game init clearing
+ * C724,C7A1,...,CA12,CA8F in 0x7D steps) from [569A]:0x65B (segment
+ * identity OPEN).  Raw writes at 1D58: 40A8/40A9=0 (409A slots 14/15),
+ * D56C/D56D=0 (D55E slots 14/15), 392E=4 / 397A=4 and 392F=0 / 397B=0
+ * (3920/396C slots 14/15), [5640]:0x232/0x234 and 0x22E/0x230 =
+ * 0x02A0/0x27E8, 4088/4086=1 (406A slots 15/14 alive), E48E=0, D32F=1,
+ * 4022/4020=0x097D (4004 slots 15/14 X), 4052=0x8030 / 4054=0x8070
+ * (4036 slots 14/15 Y), then 1E56:0281(4) select window 4.
+ * The cursor is left at slot0's coords by 17BB in the original; the outer
+ * 0D9F/0DC4 restores A44B/A44D afterwards, so C restores it here. */
+static void battle_present_room_dummy(BattleState *b, int target_slot)
+{
+    u16 saved_x, saved_y;
+    int i;
+    if (!b || !b->room_active || !b->dummy_flag || target_slot != 0x0D)
+        return;
+    saved_x = b->cursor_x;
+    saved_y = b->cursor_y;
+    b->cursor_x = (u16)b->units[0].x; /* 0800:17BB reads 4036/4004 slot 0 */
+    b->cursor_y = (u16)b->units[0].y;
+    battle_map_rebuild_1314(b);              /* 207F:1314 */
+    battle_present_save_window(b);           /* 207F:1ECE mode 0 */
+    battle_map_update_base(b);               /* 207F:18EF */
+    battle_present_0e4b(b, b->cursor_x, b->cursor_y); /* 1D0C 0800:0E4B */
+    b->cursor_x = saved_x;
+    b->cursor_y = saved_y;
+    for (i = 0; i < BATTLE_STORY_STRIDE; i++) {
+        b->room_story_slot7[i] = b->room_story_src[i]; /* [5648]:0xCA8F */
+        b->room_story_slot6[i] = b->room_story_src[i]; /* [5648]:0xCA12 */
+    }
+    b->units[15].display_409a = 0; /* [5642]:0x40A9 */
+    b->units[14].display_409a = 0; /* [5642]:0x40A8 */
+    b->units[15].d55e = 0;         /* [567A]:0xD56D */
+    b->units[14].d55e = 0;         /* [567A]:0xD56C */
+    b->facing[14] = 4;             /* [5644]:0x392E */
+    b->weapon_map[14] = 4;         /* [563C]:0x397A */
+    b->facing[15] = 0;             /* [5644]:0x392F */
+    b->weapon_map[15] = 0;         /* [563C]:0x397B */
+    b->room_stream[1][0] = 0x02A0; /* [5640]:0x232 */
+    b->room_stream[1][1] = 0x27E8; /* [5640]:0x234 */
+    b->room_stream[0][0] = 0x02A0; /* [5640]:0x22E */
+    b->room_stream[0][1] = 0x27E8; /* [5640]:0x230 */
+    b->units[15].alive = 1;        /* [5632]:0x4088 */
+    b->units[14].alive = 1;        /* [5632]:0x4086 */
+    b->room_active = 0;           /* [5660]:0xE48E */
+    b->d32f = 1;                  /* [5648]:0xD32F */
+    b->units[15].x = 0x097D;       /* [5638]:0x4022 */
+    b->units[14].x = 0x097D;       /* [5638]:0x4020 */
+    b->units[14].y = 0x8030;       /* [5636]:0x4052 */
+    b->units[15].y = 0x8070;       /* [5636]:0x4054 */
+    b->room_window = 4;           /* 1E56:0281(4) */
 }
 
 /* --- 0800:0E4B render-cache tables (raw EXE DS file base 0x3A1B0) ---
@@ -3443,10 +3555,19 @@ static int battle_run_round_exec_core(BattleState *b, u8 rng[3],
                         battle_present_shot(b, i, t, killed, post_x, post_y,
                                             pre_tx, pre_ty, (u8)widx,
                                             (int)res.hit, rng);
+                    /* 1AE8:1C82..1D58 room/dummy teardown runs inside
+                     * 12C7 (dummy flag + E48E + target 0x0D), before the
+                     * 1E28 actor 396C clear. */
+                    if (active_at_entry)
+                        battle_present_room_dummy(b, t);
                     /* 1AE8:1E28-1E34: after presentation (gated on
                      * [3858:2E3A]!=0; live capture had combat graphics
                      * enabled) clear actor 396C direction to 0xFF. */
                     b->weapon_map[i] = 0xFF;
+                    /* 1AE8:0D09..0D76 outer post-shot 48B7 calls (after
+                     * 12C7 returns; each entry = one raw draw). */
+                    if (active_at_entry)
+                        battle_present_post_shot(b, t, rng);
                 }
                 shots++;
                 b->target_table[i][st] = (u8)(cell | 0x80);
@@ -7628,6 +7749,285 @@ static int battle_selftest_v36_empty_c614(void)
     return 0;
 }
 
+/* V37: outer post-shot 0800:48B7 gates (1AE8:0D09..0D76, file
+ * 0x16280+0xCFA..0xD80).  Both calls enter 0800:48B7, whose entry always
+ * consumes exactly one raw 0BC0 byte; the first block clears 4586, so at
+ * most one of the two fires per shot unless 3986 is clear. HARNESS. */
+static int battle_selftest_v37_post_shot_48b7(void)
+{
+    static const u8 ARM20[BATTLE_LOCS] =
+        { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+    BattleState b;
+    BattleDrawLedger l;
+    u8 rng[3], exp[3];
+    int shots, k;
+
+    /* [bp-0Ch] mapped target index: Path B target or -8, Path A -4/-8. */
+    if (battle_shot_story_idx(0) != 0 || battle_shot_story_idx(3) != 3 ||
+        battle_shot_story_idx(12) != 4 || battle_shot_story_idx(15) != 7 ||
+        battle_shot_story_idx(4) != 0 || battle_shot_story_idx(11) != 7 ||
+        battle_shot_story_idx(16) != 8 || battle_shot_story_idx(23) != 15)
+        return bbad("v37 mapped story idx");
+
+    battle_init(&b);
+    battle_draw_ledger_set(&l);
+    rng[0] = 0x05; rng[1] = 0x97; rng[2] = 0x5F;
+
+    /* A) neither flag -> no draw, no state change. */
+    battle_draw_ledger_reset();
+    memcpy(exp, rng, 3);
+    battle_present_post_shot(&b, 1, rng);
+    if (l.total_draws != 0 || memcmp(rng, exp, 3) != 0)
+        return bbad("v37 neutral");
+
+    /* B) 3986 byte != 0, 2E3A != 0, target != 0xD -> 0D39 draws once and
+     * clears 4586. */
+    b.flag_3986 = 1;
+    b.flag_4586 = 7;
+    battle_draw_ledger_reset();
+    memcpy(exp, rng, 3);
+    (void)combat_rng_next(exp);
+    battle_present_post_shot(&b, 1, rng);
+    if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1 ||
+        l.site_calls[BATTLE_DRAW_PRESENT_48B7] != 1 || b.flag_4586 != 0 ||
+        memcmp(rng, exp, 3) != 0)
+        return bbad("v37 0d39 draw + 4586 clear");
+
+    /* C) 3986 != 0 but 2E3A == 0: no draw, 4586 still cleared (the store
+     * precedes the 2E3A test). */
+    b.flag_3986 = 1;
+    b.flag_4586 = 7;
+    b.combat_graphics = 0;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 1, rng);
+    if (l.total_draws != 0 || b.flag_4586 != 0)
+        return bbad("v37 2E3A gate clear-only");
+
+    /* D) 3986 != 0, 2E3A != 0, target 0xD with E48E != 0 -> skip draw. */
+    b.combat_graphics = 1;
+    b.room_active = 1;
+    b.flag_3986 = 1;
+    battle_draw_ledger_reset();
+    memcpy(exp, rng, 3);
+    battle_present_post_shot(&b, 0x0D, rng);
+    if (l.total_draws != 0 || memcmp(rng, exp, 3) != 0)
+        return bbad("v37 room target skip");
+
+    /* E) same but E48E == 0 -> draw. */
+    b.room_active = 0;
+    battle_draw_ledger_reset();
+    memcpy(exp, rng, 3);
+    (void)combat_rng_next(exp);
+    battle_present_post_shot(&b, 0x0D, rng);
+    if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1 ||
+        memcmp(rng, exp, 3) != 0)
+        return bbad("v37 room target draw");
+
+    /* F) 3986 == 0, 4586 != 0, C620 == mapped idx (12 -> 4), 2E3A != 0 ->
+     * 0D6E draws once and does NOT clear 4586. */
+    b.flag_3986 = 0;
+    b.flag_4586 = 7;
+    b.c620 = 4;
+    battle_draw_ledger_reset();
+    memcpy(exp, rng, 3);
+    (void)combat_rng_next(exp);
+    battle_present_post_shot(&b, 12, rng);
+    if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1 ||
+        b.flag_4586 != 7 || memcmp(rng, exp, 3) != 0)
+        return bbad("v37 0d6e draw no clear");
+
+    /* G) C620 mismatch -> no draw. */
+    b.c620 = 5;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 12, rng);
+    if (l.total_draws != 0)
+        return bbad("v37 c620 mismatch");
+
+    /* H) 2E3A == 0 -> no draw. */
+    b.c620 = 4;
+    b.combat_graphics = 0;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 12, rng);
+    if (l.total_draws != 0)
+        return bbad("v37 0d6e 2E3A gate");
+
+    /* I) Both gates armed: 0D39 clears 4586 first, so exactly one draw. */
+    b.combat_graphics = 1;
+    b.flag_3986 = 1;
+    b.flag_4586 = 7;
+    b.c620 = 4;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 12, rng);
+    if (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 1)
+        return bbad("v37 at most one draw");
+
+    /* J) C620 sign-extended: 0x84 never equals a positive mapped idx. */
+    b.flag_3986 = 0;
+    b.flag_4586 = 7;
+    b.c620 = 0x84;
+    battle_draw_ledger_reset();
+    battle_present_post_shot(&b, 12, rng);
+    if (l.total_draws != 0)
+        return bbad("v37 c620 sign extend");
+
+    /* K) Executor wiring: flags staged zero -> no post-shot draw in a full
+     * AI round; 3986 = 1 -> exactly one extra raw draw per fired shot
+     * (tanky target survives, so kill cleanup never clears 3986). */
+    for (k = 0; k < 2; k++) {
+        static const u8 ARM255[BATTLE_LOCS] =
+            { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+              0xFF };
+        u8 st255[BATTLE_STRUCT] =
+            { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        battle_init(&b);
+        battle_add_unit(&b, 0, SIDE_PARTY, KIND_MECH, "MECH", ARM20, ARM20,
+                        0, 0);
+        battle_add_unit(&b, 12, SIDE_ENEMY, KIND_MECH, "WASP", ARM255,
+                        ARM255, 20, 0);
+        b.units[0].crit_slots[0] = 0x18; /* raw -> idx 0x17, anm idx 0 */
+        b.units[0].ammo_stage[0] = 1;
+        b.units[0].walk_mp = 4;
+        b.units[0].actuators[0] = 0x07;
+        b.units[0].actuators[1] = 0x07;
+        b.units[12].walk_mp = 4;
+        b.units[12].actuators[0] = 0;
+        b.units[12].actuators[1] = 0;
+        (void)battle_set_unit_structure(&b, 12, st255);
+        b.flag_3986 = (u8)k;
+        rng[0] = 4; rng[1] = 3; rng[2] = 2;
+        battle_draw_ledger_reset();
+        shots = battle_run_round_ai(&b, rng, combat_weapons);
+        if (shots < 1)
+            return bbad("v37 round fired");
+        if (k == 0 && l.site_draws[BATTLE_DRAW_PRESENT_48B7] != 0)
+            return bbad("v37 round neutral gates");
+        if (k == 1 &&
+            (l.site_draws[BATTLE_DRAW_PRESENT_48B7] != (u32)shots ||
+             l.site_calls[BATTLE_DRAW_PRESENT_48B7] != (u32)shots))
+            return bbad("v37 round one post draw per shot");
+    }
+
+    battle_draw_ledger_set(NULL);
+    return 0;
+}
+
+/* V38: 1AE8:1C82..1D58 room/dummy teardown.  Guards: dummy flag arg7
+ * [bp+12] != 0, E48E != 0, target slot [bp+8] == 0x0D.  Zero RNG; the only
+ * call with side effects is 0800:0E4B at 1D0C (pure cache update). */
+static int battle_selftest_v38_room_dummy(void)
+{
+    BattleState b;
+    BattleDrawLedger l;
+    int i, k;
+
+    battle_draw_ledger_set(&l);
+
+    /* A) Each guard alone skips every write. */
+    for (k = 0; k < 3; k++) {
+        battle_init(&b);
+        b.room_active = (k == 0) ? 0 : 1;
+        b.dummy_flag = (k == 1) ? 0 : 1;
+        b.units[0].x = 0x020C;
+        b.units[0].y = 0xC037;
+        b.cursor_x = 0x1111;
+        b.cursor_y = 0x2222;
+        b.d32f = 0x33;
+        b.room_window = 0x44;
+        b.units[14].x = 0x5555;
+        b.units[15].y = 0x6666;
+        b.facing[14] = 0x77;
+        b.room_story_src[0] = 0x99;
+        b.room_story_slot6[0] = 0xAA;
+        battle_draw_ledger_reset();
+        battle_present_room_dummy(&b, (k == 2) ? 0x0C : 0x0D);
+        if (b.room_active != ((k == 0) ? 0 : 1) || b.d32f != 0x33 ||
+            b.room_window != 0x44 || b.units[14].x != 0x5555 ||
+            b.units[15].y != 0x6666 || b.facing[14] != 0x77 ||
+            b.room_story_slot6[0] != 0xAA || b.cursor_x != 0x1111 ||
+            b.cursor_y != 0x2222 || l.total_draws != 0)
+            return bbad("v38 guard skip");
+    }
+
+    /* B) Taken branch: exact writes, 0E4B cache call, story copies, no
+     * RNG, cursor restored. */
+    battle_init(&b);
+    b.map.gate = 0xFF;
+    memset(b.map.props, 0x11, sizeof b.map.props);
+    b.room_active = 1;
+    b.dummy_flag = 1;
+    b.units[0].x = 0x020C;
+    b.units[0].y = 0xC037;
+    b.units[12].x = 0x020F;
+    b.units[12].y = 0xC043;
+    for (i = 0; i < BATTLE_STORY_STRIDE; i++)
+        b.room_story_src[i] = (u8)(i ^ 0x5A);
+    b.room_story_slot6[0] = 0xAA;
+    b.room_story_slot7[0] = 0xBB;
+    b.units[14].display_409a = 0x77;
+    b.units[15].display_409a = 0x88;
+    b.units[14].d55e = 0x77;
+    b.units[15].d55e = 0x88;
+    b.units[14].x = 0x1111;
+    b.units[15].x = 0x2222;
+    b.units[14].y = 0x3333;
+    b.units[15].y = 0x4444;
+    b.units[14].alive = 0;
+    b.units[15].alive = 0;
+    b.facing[14] = 0x77;
+    b.facing[15] = 0x77;
+    b.weapon_map[14] = 0x77;
+    b.weapon_map[15] = 0x77;
+    b.cursor_x = 0x1111;
+    b.cursor_y = 0x2222;
+    battle_draw_ledger_reset();
+    battle_present_room_dummy(&b, 0x0D);
+    if (b.room_active != 0)
+        return bbad("v38 E48E cleared");
+    if (b.d32f != 1)
+        return bbad("v38 D32F set");
+    if (b.room_window != 4)
+        return bbad("v38 window 4");
+    if (b.room_stream[0][0] != 0x02A0 || b.room_stream[0][1] != 0x27E8 ||
+        b.room_stream[1][0] != 0x02A0 || b.room_stream[1][1] != 0x27E8)
+        return bbad("v38 stream words");
+    if (b.units[14].display_409a != 0 || b.units[15].display_409a != 0 ||
+        b.units[14].d55e != 0 || b.units[15].d55e != 0)
+        return bbad("v38 409A/D55E slots 14/15");
+    if (b.facing[14] != 4 || b.weapon_map[14] != 4 ||
+        b.facing[15] != 0 || b.weapon_map[15] != 0)
+        return bbad("v38 3920/396C slots 14/15");
+    if (b.units[14].alive != 1 || b.units[15].alive != 1)
+        return bbad("v38 406A slots 14/15");
+    if (b.units[14].x != 0x097D || b.units[15].x != 0x097D ||
+        b.units[14].y != 0x8030 || b.units[15].y != 0x8070)
+        return bbad("v38 4004/4036 slots 14/15");
+    for (i = 0; i < BATTLE_STORY_STRIDE; i++) {
+        if (b.room_story_slot6[i] != b.room_story_src[i] ||
+            b.room_story_slot7[i] != b.room_story_src[i])
+            return bbad("v38 story 0x7D copies");
+    }
+    if (b.cursor_x != 0x1111 || b.cursor_y != 0x2222)
+        return bbad("v38 cursor restored");
+    if (b.map.base != 0x80)
+        return bbad("v38 18EF base");
+    if (memcmp(b.map_window_save, b.map.props, BATTLE_MAP_WINDOW) != 0)
+        return bbad("v38 1ECE window save");
+    if (!b.visible[12])
+        return bbad("v38 0E4B call visible[12]");
+    if (l.total_draws != 0)
+        return bbad("v38 zero RNG");
+
+    /* C) Second call is inert (E48E now 0). */
+    b.room_story_src[0] ^= 0xFF;
+    battle_present_room_dummy(&b, 0x0D);
+    if (b.room_story_slot6[0] == b.room_story_src[0] || b.d32f != 1 ||
+        b.room_window != 4)
+        return bbad("v38 second call inert");
+
+    battle_draw_ledger_set(NULL);
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -7709,6 +8109,10 @@ int selftest_battle(void)
     if (battle_selftest_v35_present_48b7())
         return 1;
     if (battle_selftest_v36_empty_c614())
+        return 1;
+    if (battle_selftest_v37_post_shot_48b7())
+        return 1;
+    if (battle_selftest_v38_room_dummy())
         return 1;
     if (battle_selftest_perturb())
         return 1;
