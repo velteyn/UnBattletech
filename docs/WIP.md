@@ -452,10 +452,28 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Heavy2 cases 0x0C/0x1E/0x2D implemented (`42d671a` cherry-pick `d9b48da`):** `0x0C`
+  (`1CD3:0AEA`→`0FDC:17B9`, full flow verified against bytes): new BldState fields
+  `map4602[16]`, `npc_name[8][16]`, `bldg_name[16][16]`, `menu14_rows`; new print sources
+  NOBODY_INTERESTED/LOOK_AROUND/NPC_NAME/DONE/HI_JASON/ACTIVITY/AFTER_HERE/BLDG_NAME/PERIOD/BUMP
+  with all 24 string/table bytes verified vs EXE (fixed 16DE/170E/1728/172D/1761/178F, 8 bump
+  4E5E, 16 activity 4E32); flow: i=map4602[0..7]==D319 else 8; CLEAR; flags/count over
+  D399!=0 & g=(D398>>4)&7==i with last_g=last active slot; count==0→PRINT 16DE+keywait; PRINT
+  170E + flagged npc_name+newline + 1728; menu14_rows=count+1, menu_cb(0x14), menu_sel[0x14];
+  sel==count→return no clear/D33A; special D339&&last_g==7&&sel==0&&flags[0]→D33A=1,D399[0]=0
+  return no clear; else D33A=0, CLEAR; D310!=0→one raw bld_rng_draw&7 + bump[4E5E[row*4]] +
+  keywait; else PRINT 172D + activity[4E32[(s16)(s8)D319]] + 1761 + selected bldg_name[D398[j]&7]
+  + 178F + keywait. `0x1E`: UI request BLD_UI_11B8_104E arg0 only (COMMANDO template/story/unit
+  staging/RNG 3+9N+variable OPEN/delegated, no drawing). `0x2D`: BldState.w4fbc field, set 0
+  then 1 around UI request BLD_UI_1CD3_2D arg0 (renderer/sound/wait chain OPEN/delegated);
+  no RNG/story/unit writes. New selftest group `selftest_bld_heavy2` → **23 OK groups**;
+  gates all green. OPEN: runtime map4602/MTP name buffers, D319>15 activity, menu0x14 host
+  window, 11B8:104E body, 2D chain body/keywait; remaining 0x23 arena.
 - **Heavy cases 0x29/0x01 + 0FDC:1B41 implemented (`c100073` cherry-pick `6a18183`):**
   `0x29` (`1CD3:140D` file 0x1953D): D31A raw byte!=0 then cbw bound n; loop i=0..n arg=0x0D,
   i>0 arg-=RNG&1 raw draw (draws=n), call 0FDC:15E6 state semantics (≤1 occupied writes C61F;
-  2+ interactive CLEAR/Give/weapon/to: + pilot/text_x=0A/weapon/newline + Drop it + menu_cb(4)
+  2+ interactive CLEAR/Give/weapon/to:
+ + pilot/text_x=0A/weapon/newline + Drop it + menu_cb(4)
   chain swap; duplicate DS:16C2 at (0x14,0) fg0F + delay + keywait; carried old weapon repeats
   while nonzero; pass guard 16 OPEN); D31A==0 branch CLEAR+4D8A+weapon DS:2ED8+0x11*C61F
   (33 names verified)+4DA4+yesno(1) (Yes→C61F=0x0D); heal loop occupied slots one raw RNG,
