@@ -457,6 +457,22 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Combat audit slice landed (`2575632` cherry-pick `2a577ca`):** battle.c/h, combat.c/h only;
+  ASM verified 1AE8 base 0x16280 (1AD6+base=0x17D56). `battle_apply_damage_loop` sets
+  `flag_3986` on exact-consume loc 0x1C/0x21 (`1AE8:0BA4` file 0x16E24/store 0x16E28) and
+  overkill old!=0 (`1AE8:0C71` 0x16EF1/0x16EF5, `[bp-0x7C]-=[bp-0x52]` zeroed); clear at
+  `1AE8:0D76` point (file 0x17019 after 0D39/0D6E before stage advance; `battle_present_post_shot`);
+  kill clear preserved (0EC0:0B28). `battle_present_shot` snapshots `42F6[target]` before
+  `0E4B` and gates `1AD6` on stale value (v35 stale no-draw vs pre-visible control draw).
+  `combat_text_to_stats[0x1C]=0x1D` + full 33-entry skew pin (`{0x0F..0x16,0x1C}→+1` else
+  identity; no gameplay caller). `1E46` marker epilogue: `battle_marker_append` mirrors
+  `D457/D497/D4D7/D517/D557` in BattleState `marker_d457/d497/d4d7/d517/marker_d557`;
+  Path A dx=0xFFFF, Path B dy=0xFFFF, `&0xF7F`/`&0xF07F` normalization, roll5..9 no-op;
+  selftests v39 (0BA4/0C71/0D76 vectors) + v40 (marker ring/normalization/no-op/wrap),
+  v35/v37 updated. Gates clean/25 OK data+no-data/209/ai/full-loop strict/ledger/live_shots
+  (4 notes,7 controls)/fixture/bld_tools all green. OPEN: marker id 0x7C identity, D497/D517
+  tier semantics, tail scratch-gate attribution, C620 alias, D55E staging, no-target/193B
+  guards, room 0x65B, E484, dummy_flag writer. Docs contest §3.9b/t3/WIP/wiki/memory synced.
 - **Combat executor/presentation audit (read-only, 2026-12-19):** baseline full_loop strict green.
   **3986 writers verified (4 sites):** `1AE8:0BA4` (EXE 0x16E24/store 0x16E28) exact-consumption
   loc `[bp-0x60]==0x1C||0x21` after `[bp-0x7C]==C724[loc]`; `1AE8:0C71` (0x16EF1/0x16EF5)

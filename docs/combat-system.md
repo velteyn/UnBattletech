@@ -753,15 +753,22 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   17BB/1314/1ECE/18EF/0E4B(1D0C)/06C3, 0x7D copy to story slots 6/7 ([5648]:CA12/CA8F) from
   staged room_story_src ([569A]:0x65B OPEN), 40A8/A9=0, D56C/D=0, 392E/397A=4 & 392F/397B=0,
   stream 0x02A0/0x27E8 both, 4088/4086=1, E48E=0, D32F=1, 4004 slots 14/15=0x097D, 4036
-  slots14/15=0x8030/0x8070, window 4; 0 RNG, 0E4B called once. OPEN: 0BA4/0C71 setter +
-  0D76 clear of flag_3986 (decoded, fix in flight — see §3.9b), room source segment identity
+  slots14/15=0x8030/0x8070, window 4; 0 RNG, 0E4B called once. **Combat audit slice landed
+  2026-12-19 (`2a577ca`, v35/v37/v39/v40):** `battle_apply_damage_loop` sets `flag_3986`
+  on exact-consume/overkill loc 0x1C/0x21 (`1AE8:0BA4/0C71`), `battle_present_post_shot`
+  clears it at the `1AE8:0D76` point (after 0D39/0D6E, before stage advance; kill-clear
+  preserved), `battle_present_shot` snapshots `42F6[target]` before `0E4B` and gates `1AD6`
+  on the stale value, `1E46` tail appends marker 0x7C to mirrored ring arrays
+  `marker_d457/d497/d4d7/d517` (`battle_marker_append`, target + Path A (-1,0) / Path B
+  (0,-1) with `&0xF7F`/`&0xF07F` normalization; roll 5..9 no-op; no extra RNG), and
+  `combat_text_to_stats[0x1C]=0x1D` skew pin corrected. OPEN: room source segment identity
   [569A]:0x65B, C620 alias b->c620 vs infantry_records[0][0xC] (alias proven statically,
-  writer semantics open), staged dummy_flag live writer (0CAF), 40A8/A9 slot inference.
-  Remaining opens: `42F6` pre-refresh snapshot gate (decoded, fix in flight), `D55E` staging
-  (clip identity only; needs live capture), tail `1E46` marker write (decoded deterministic,
-  needs marker arrays), exotic no-target wrap (C guard; original unbounded), 193B past-array-end
-  (C guard equivalent for reachable states), 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB`
-  name/`DS:0x31A6`, `19BF(0x12)`, `1DCC` delays, `183B:27C9`), manual redraw.
+  writer semantics open), staged dummy_flag live writer (0CAF), 40A8/A9 slot inference,
+  marker id 0x7C meaning / D497/D517 semantics. Remaining opens: `D55E` staging (clip
+  identity only; needs live capture), exotic no-target wrap (C guard; original unbounded),
+  193B past-array-end (C guard equivalent for reachable states), tail scratch-gate
+  attribution, 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`,
+  `19BF(0x12)`, `1DCC` delays, `183B:27C9`), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
 
 ##### §3.9b Combat audit 2026-12-19 — remaining opens decoded
@@ -775,19 +782,20 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   (EXE 0x11358) kill cleanup `4586=0; 3986=0` (already modeled). Consumer `1AE8:0D01..0D6E`:
   `3986!=0` clears `4586=0` first, then `48B7(0x10,0)` if `2E3A!=0` and not(target 0x0D ∧
   E48E!=0); the second gate `4586!=0 ∧ C620==mapped_target ∧ 2E3A!=0` -> `48B7(5,0)` can
-  never follow a first-gate draw; each entry consumes one raw `0BC0` byte. C currently modeled
-  only the consumer and kill clear (not 0BA4/0C71 setter nor 0D76 clear) — **fix in flight**
-  (wave19-combat-0ba4). White-box vectors: structure[0]=2 code 0x1C pool 2 -> flag 1/struct 0/
-  kill 0; structure[5]=1 code 0x21 pool 3 -> flag 1; structure[0]=0 code 0x1C pool 5 -> flag 0;
-  structure[1]=2 code 0x1D pool 2 -> flag 0; structure[0]=5 code 0x1C pool 2 -> flag 0/struct 3.
+  never follow a first-gate draw; each entry consumes one raw `0BC0` byte. **C implemented
+  `2a577ca` (v39):** `battle_apply_damage_loop` sets both cases, `battle_present_post_shot`
+  clears at 0D76, kill clear preserved. White-box vectors: structure[0]=2 code 0x1C pool 2 ->
+  flag 1/struct 0/kill 0; structure[5]=1 code 0x21 pool 3 -> flag 1; structure[0]=0 code 0x1C
+  pool 5 -> flag 0; structure[1]=2 code 0x1D pool 2 -> flag 0; structure[0]=5 code 0x1C pool 2
+  -> flag 0/struct 3.
 - **`42F6` stale-vs-fresh read order (verified):** only writer `0800:0E4B` (clear EXE
   0x4296/0x5965; set 0x43C6/0x46AB/0x5A57; `[567E]`). In `fn1AE8_12C7` the `1A25` gate at
   EXE 0x17CAC reads `42F6[target]` **before** the refresh `1A8D` at 0x17D0D; the `1AD6` draw
   (0x17D56) is gated only by `[bp-0x24]`. Other reads: 0x17764, 0x17907/0x17912/0x17920,
-  0x1798A; refreshes at 0x17772/0x17BCA/0x17D0D/0x17D63. C `battle_present_shot` currently calls
-  0E4B first and tests the fresh `visible[target]` (fix in flight: snapshot before 0E4B).
-  Discriminating vector: units 0/1/12 at 0x020C,0xC037 / 0x0213,0xC03E / 0x020F,0xC043, props
-  0x11, c620=0, attacker 1, target 12, widx=0x10, hit, d55e[1]=0, stale visible[12]=0 ->
+  0x1798A; refreshes at 0x17772/0x17BCA/0x17D0D/0x17D63. **C implemented `2a577ca` (v35):**
+  `battle_present_shot` snapshots `42F6[target]` before `0E4B` and gates `1AD6` on the stale
+  value. Discriminating vector: units 0/1/12 at 0x020C,0xC037 / 0x0213,0xC03E / 0x020F,0xC043,
+  props 0x11, c620=0, attacker 1, target 12, widx=0x10, hit, d55e[1]=0, stale visible[12]=0 ->
   post-refresh visible[12]=1 (fresh draws 1; stale snapshot draws 0). Live4 has no
   discriminating shot (solid strict either way). **`D55E` staging stays OPEN:** only read for
   clip identity at 1AE8:1623/1639 (EXE 0x178AA/0x178C0); kill block writes D55E[target]=0 later
@@ -796,13 +804,16 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
 - **Tail `1E46` (verified deterministic):** `fn1AE8_1E46` at EXE 0x180C6: one `0800:19DD` 2D6
   (0x180D2; C already consumes dice); roll 5..9 no-op; else `183B:27C9(0x7C,x,y)` at EXE
   0x18127 with x/y = unit coords + pushed deltas (`{0,0xFFFF}` from 0839, `{0xFFFF,0}` from
-  0A99) normalized `x &= 0xF7F`, `y &= 0xF07F`; no further RNG; marker write only. Needs
-  marker-array model (`D457/D4D7/D517/D497/D557`); no RNG effect.
+  0A99) normalized `x &= 0xF7F`, `y &= 0xF07F`; no further RNG; marker write only.
+  **C implemented `2a577ca` (v40):** `battle_marker_append` mirrors
+  `D457/D4D7/D517/D497/D557` in `BattleState.marker_d457/d497/d4d7/d517/marker_d557`;
+  Path A (-1,0) / Path B (0,-1); marker id 0x7C meaning and D497/D517 tier semantics stay
+  OPEN; tail scratch-gate attribution OPEN.
 - **Static facts:** `[55D8]:0x40B4` path array ends at 0x42F4, immediately followed by
   `[567E]:0x42F6` visibility (same link segment 0x2892; slot 23 abuts, 14th pair unreachable);
   `C614 + 0x0C == C620` (record byte 0x0C is literally C620 — alias statically proven; unifying
   C fields semantics still open); SRM2 text index `0x1C -> stats 0x1D` (record 0x1C is LRM20;
-  `combat.c` comment/pin `==0x1C` stale, fix in flight).
+  `combat.c` comment/pin fixed `2a577ca`; full 33-entry skew pin).
 - **Must not change without live capture:** D55E staging/clip identity, `[569A]:0x65B`
   room-story source segment, C620/infantry_records[0][0x0C] writer unification, unbounded 193B
   path/order overruns, no-target re-wrap past 0x17, E484 0x1F/0x20 continuation.
@@ -2962,7 +2973,7 @@ AC/2/5/10/20, LRM5/10/15/20, SRM2/4/6, MG, Flamer — stats verified tabletop-ac
 
 - **Mounted somewhere:** SmallLaser (15), Med Laser (16), LargeLaser (17, Chameleon only),
   mech MachineGun (23), SRM2 (29, Wasp only), SRM4 (30), SRM6 (31, Commando only).
-  **Text-index skew:** weapon text index is stats idx−1 for 0x1C→0x1D (SRMissile2; stats record 0x1C is LRM20 dmg1 flags08); the `combat.c` `combat_text_to_stats[0x1C]==0x1C` comment/pin was stale 2026-12-11 text superseded 2026-12-12 (fix in flight wave19-combat-0ba4).
+  **Text-index skew:** weapon text index is stats idx−1 for 0x1C→0x1D (SRMissile2; stats record 0x1C is LRM20 dmg1 flags08); the `combat.c` `combat_text_to_stats[0x1C]==0x1C` comment/pin was stale 2026-12-11 text superseded 2026-12-12; fixed `2a577ca` (0x1C→0x1D + full 33-entry skew pin).
 - **Never mounted in any save:** PPC (18), AutoCann/2 (19), AutoCann/5 (20), AutoCann/10 (21),
   AutoCann/20 (22), mech Flamer (24), LRM5/10/15/20 (25–28) — **10 of 17 mech weapons are dead
   data in practice**. No shop path sells mech weapons (`WEAPON.BLD` sells personal 0–11;

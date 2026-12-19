@@ -101,7 +101,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       (`0629(8)`, `11B8:1441`, `2DA8`, live arena fixture), menu_sel→table reverse sync, E4
       sound (deferred), FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest
       of outer 0FDC:0008 cleanup, strict dispatch pause API, world→BLD F3b loader/trigger
-      (DS:0x4EC2 name table + MTP layout verified). **Runtime F3a (`fc5e45a`):** `BldSnap`
+      (DS:0x4EC2 name table + MTP layout verified). **Combat slice `2a577ca`:** 3986
+      `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
+      ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`
       exact-size extended snapshot (fixes 408-vs-407 uninit UB) + host-answer HALT bypass,
       fresh-stage interactive OFF, `LoopBldEventHook` observer, `loop_bld_post_ff_result`,
       phase-gate/wait comments; 25 OK selftests both data/no-data + ASan/UBSan clean.

@@ -120,9 +120,10 @@ live runs where stateful, corpus records always):
   writeback, loop_bld_feed_event, THEATER/ENDMECH/ARMOR/COMSTAR/FROB pins) landed (25 OK
   groups). F3a runtime hardening landed (`fc5e45a`: BldSnap exact-size extended snapshot +
   host-answer HALT bypass, fresh-stage interactive OFF, LoopBldEventHook, post-FF result,
-  phase-gate/waits comments; strict dispatch pause OPEN). Next: F3b world→BLD loader/trigger
-  (DS:0x4EC2 26-name table, MTP 0x21D layout verified). Unlocks scripted everything (menus,
-  shops, story).
+  phase-gate/waits comments; strict dispatch pause OPEN). Combat audit slice landed
+  (`2a577ca`: 3986 setter/0D76 clear, 42F6 pre-refresh gate, 1E46 marker ring, SRM2 skew pin;
+  v35/v37/v39/v40). Next: F3b world→BLD loader/trigger (DS:0x4EC2 26-name table, MTP 0x21D
+  layout verified). Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.
