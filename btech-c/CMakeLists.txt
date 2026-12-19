@@ -43,6 +43,7 @@ add_executable(btech-c
     src/scene.c
     src/bld.c
     src/world.c
+    src/savegame.c
 )
 
 if(MSVC)

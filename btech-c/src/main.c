@@ -14,6 +14,7 @@
 #include "scene.h"
 #include "bld.h"
 #include "world.h"
+#include "savegame.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +92,7 @@ static int selftest_bld_loop_runtime(void); /* HARNESS: defined below selftest *
 static int selftest_bld_world(void); /* HARNESS: defined below selftest */
 static int selftest_bld_world_loop(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
+static int selftest_savegame(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -305,6 +307,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
     printf("selftest: OK (phaseB: scene nibbles/DAC/staticity/perturb green)\n");
+    if (selftest_savegame() != 0) return 1;
+    printf("selftest: OK (phaseC: C6a save container parse/write + anchors + GAME1..6 round-trip green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -10418,6 +10422,203 @@ static int bld_cli_run_map(const char *map_name, int slot, int do_enter)
         return rc;
     }
     world_map_free(&m);
+    return 0;
+}
+
+/* HARNESS helpers for the save-container selftest: DS offset -> body index
+ * (body_index = DS_offset - 0xC614; see savegame.h) and a little-endian u32
+ * writer for building the synthetic vector. */
+static size_t sg_off(u16 ds)
+{
+    return (size_t)(ds - SAVEGAME_DS_BASE);
+}
+
+static void sg_put32(SaveGame *sg, u16 ds, u32 v)
+{
+    sg->body[sg_off(ds) + 0] = (u8)(v & 0xFF);
+    sg->body[sg_off(ds) + 1] = (u8)((v >> 8) & 0xFF);
+    sg->body[sg_off(ds) + 2] = (u8)((v >> 16) & 0xFF);
+    sg->body[sg_off(ds) + 3] = (u8)((v >> 24) & 0xFF);
+}
+
+/* --- C6a save container: HARNESS (not ported behavior) ---
+ * Synthetic vector pins the container layout (version/cursor LE/body) and
+ * every anchor accessor; file-backed checks pin parse -> write byte
+ * identity against the real saves. DS offset formula:
+ * body index = DS offset - 0xC614, file offset = 1 + body index
+ * (docs/formats/memory-map.md §SAVE GAME LAYOUT). */
+static int selftest_savegame(void)
+{
+    static u8 vec[SAVEGAME_TOTAL];
+    static u8 out[SAVEGAME_TOTAL];
+    static u8 raw[0x1000];
+    SaveGame sg, back;
+    size_t n, len;
+    u32 w0, w1, w2;
+    const u8 *p;
+    u8 b;
+    int i;
+
+    /* --- Synthetic container: parse/write byte-exact --- */
+    memset(vec, 0, sizeof vec);
+    vec[0] = SAVEGAME_VERSION;
+    for (i = 0; i < (int)SAVEGAME_BODY; i++)
+        vec[1 + i] = (u8)(i * 7 + 3);
+    /* cursor X 0x0215 / Y 0xC035 little-endian (GAME5 values) */
+    vec[1 + SAVEGAME_BODY] = 0x15;
+    vec[2 + SAVEGAME_BODY] = 0x02;
+    vec[3 + SAVEGAME_BODY] = 0x35;
+    vec[4 + SAVEGAME_BODY] = 0xC0;
+    if (check(savegame_parse(vec, sizeof vec, &sg),
+              "save: synthetic parse")) return 1;
+    if (check(sg.version == SAVEGAME_VERSION &&
+              sg.cursor_x == 0x0215 && sg.cursor_y == 0xC035 &&
+              memcmp(sg.body, vec + 1, SAVEGAME_BODY) == 0,
+              "save: synthetic fields")) return 1;
+    n = savegame_write(&sg, out, sizeof out);
+    if (check(n == SAVEGAME_TOTAL &&
+              memcmp(out, vec, SAVEGAME_TOTAL) == 0,
+              "save: synthetic byte-exact round-trip")) return 1;
+    if (check(savegame_write(&sg, out, SAVEGAME_TOTAL - 1) == 0,
+              "save: write short cap")) return 1;
+    if (check(savegame_write(NULL, out, sizeof out) == 0,
+              "save: write NULL sg")) return 1;
+    if (check(savegame_write(&sg, NULL, sizeof out) == 0,
+              "save: write NULL out")) return 1;
+    if (check(!savegame_parse(NULL, SAVEGAME_TOTAL, &sg),
+              "save: parse NULL data")) return 1;
+    if (check(!savegame_parse(vec, SAVEGAME_TOTAL, NULL),
+              "save: parse NULL out")) return 1;
+    if (check(!savegame_parse(vec, 0, &sg), "save: parse empty")) return 1;
+    if (check(!savegame_parse(vec, SAVEGAME_TOTAL - 1, &sg),
+              "save: parse truncated")) return 1;
+    if (check(!savegame_parse(vec, SAVEGAME_TOTAL + 1, &sg),
+              "save: parse oversized")) return 1;
+    vec[0] = 0x0B;
+    if (check(!savegame_parse(vec, SAVEGAME_TOTAL, &sg),
+              "save: parse bad version")) return 1;
+    vec[0] = SAVEGAME_VERSION;
+
+    /* --- Anchor accessors: distinct values at every verified anchor --- */
+    memset(&sg, 0, sizeof sg);
+    sg.version = SAVEGAME_VERSION;
+    sg.cursor_x = 0x0215;
+    sg.cursor_y = 0xC035;
+    sg_put32(&sg, SAVEGAME_DS_CREDITS, 0x11223344u);
+    sg_put32(&sg, SAVEGAME_DS_HOLDINGS, 0x55667788u);
+    sg_put32(&sg, (u16)(SAVEGAME_DS_HOLDINGS + 4), 0x99AABBCCu);
+    sg_put32(&sg, (u16)(SAVEGAME_DS_HOLDINGS + 8), 0xDEADBEEFu);
+    memcpy(sg.body + sg_off(SAVEGAME_DS_STORY), "CHAMELEON", 9);
+    sg.body[sg_off(SAVEGAME_DS_UNITS) + SAVEGAME_UNIT_STRIDE] = 0x5A;
+    sg.body[sg_off(SAVEGAME_DS_VISIBILITY)] = 0xA5;
+    sg.body[sg_off(SAVEGAME_DS_VISIBILITY) +
+            SAVEGAME_VISIBILITY_BYTES - 1] = 0x5A;
+    sg.body[sg_off(SAVEGAME_DS_STATE)] = 0x3C;
+    sg.body[sg_off(SAVEGAME_DS_STATE) + SAVEGAME_STATE_BYTES - 1] = 0xC3;
+    sg.body[sg_off(SAVEGAME_DS_SHARED) +
+            7 * SAVEGAME_SHARED_STRIDE + SAVEGAME_SHARED_STRIDE - 1] = 0x77;
+    sg.body[SAVEGAME_BODY - 1] = 0x40;   /* D557 marker index low byte */
+    {
+        static const u16 mk[SAVEGAME_MARKER_ARRAYS] = {
+            SAVEGAME_DS_MARKER_ID, SAVEGAME_DS_MARKER_HI,
+            SAVEGAME_DS_MARKER_X,  SAVEGAME_DS_MARKER_Y
+        };
+        for (i = 0; i < SAVEGAME_MARKER_ARRAYS; i++) {
+            sg.body[sg_off(mk[i])] = (u8)(0x10 + i);
+            sg.body[sg_off(mk[i]) + SAVEGAME_MARKER_COUNT - 1] =
+                (u8)(0x20 + i);
+        }
+    }
+    if (check(savegame_credits(&sg, &w0) && w0 == 0x11223344u,
+              "save: credits LE")) return 1;
+    if (check(savegame_holdings(&sg, 0, &w0) && w0 == 0x55667788u &&
+              savegame_holdings(&sg, 1, &w1) && w1 == 0x99AABBCCu &&
+              savegame_holdings(&sg, 2, &w2) && w2 == 0xDEADBEEFu,
+              "save: holdings")) return 1;
+    if (check(!savegame_holdings(&sg, 3, &w0) &&
+              !savegame_holdings(&sg, -1, &w0) &&
+              !savegame_holdings(&sg, 0, NULL),
+              "save: holdings bounds")) return 1;
+    p = savegame_story_slot(&sg, 0);
+    if (check(p && strncmp((const char *)p, "CHAMELEON", 9) == 0,
+              "save: story slot name")) return 1;
+    if (check(savegame_story_slot(&sg, SAVEGAME_STORY_SLOTS) == NULL &&
+              savegame_story_slot(&sg, -1) == NULL,
+              "save: story slot bounds")) return 1;
+    p = savegame_unit_record(&sg, 1);
+    if (check(p && p[0] == 0x5A, "save: unit record")) return 1;
+    if (check(savegame_unit_record(&sg, SAVEGAME_UNITS) == NULL,
+              "save: unit record bounds")) return 1;
+    p = savegame_visibility(&sg);
+    if (check(p && p[0] == 0xA5 &&
+              p[SAVEGAME_VISIBILITY_BYTES - 1] == 0x5A,
+              "save: visibility span")) return 1;
+    p = savegame_state_block(&sg);
+    if (check(p && p[0] == 0x3C &&
+              p[SAVEGAME_STATE_BYTES - 1] == 0xC3,
+              "save: state block span")) return 1;
+    p = savegame_shared_table_row(&sg, 7);
+    if (check(p && p[SAVEGAME_SHARED_STRIDE - 1] == 0x77,
+              "save: shared table row")) return 1;
+    if (check(savegame_shared_table_row(&sg, SAVEGAME_SHARED_ROWS) == NULL,
+              "save: shared table bounds")) return 1;
+    for (i = 0; i < SAVEGAME_MARKER_ARRAYS; i++) {
+        p = savegame_marker_array(&sg, i);
+        if (check(p && p[0] == (u8)(0x10 + i) &&
+                  p[SAVEGAME_MARKER_COUNT - 1] == (u8)(0x20 + i),
+                  "save: marker array span")) return 1;
+    }
+    if (check(savegame_marker_array(&sg, SAVEGAME_MARKER_ARRAYS) == NULL,
+              "save: marker array bounds")) return 1;
+    if (check(savegame_byte(&sg, SAVEGAME_DS_BASE, &b) && b == 0 &&
+              savegame_byte(&sg, SAVEGAME_DS_END, &b) && b == 0x40,
+              "save: byte anchors")) return 1;
+    if (check(!savegame_byte(&sg, (u16)(SAVEGAME_DS_BASE - 1), &b) &&
+              !savegame_byte(&sg, (u16)(SAVEGAME_DS_END + 1), &b) &&
+              !savegame_byte(&sg, SAVEGAME_DS_BASE, NULL) &&
+              !savegame_byte(NULL, SAVEGAME_DS_BASE, &b),
+              "save: byte bounds")) return 1;
+    n = savegame_write(&sg, out, sizeof out);
+    if (check(n == SAVEGAME_TOTAL && savegame_parse(out, n, &back),
+              "save: accessor write/parse")) return 1;
+    if (check(back.version == sg.version &&
+              memcmp(back.body, sg.body, SAVEGAME_BODY) == 0 &&
+              back.cursor_x == sg.cursor_x &&
+              back.cursor_y == sg.cursor_y,
+              "save: accessor round-trip")) return 1;
+
+    /* --- File-backed: real saves must parse -> write byte-identically.
+     * original/ is gitignored local data: skip loudly when absent.
+     * GAME1 differs between original/saves and BATTLETECH_CHI (and
+     * GAME1_ghidramcp), so only the bytes actually read are pinned,
+     * never a GAME1 hash. GAME5 cross-checks the verified anchors. --- */
+    for (i = 1; i <= 6; i++) {
+        char rel[40];
+        snprintf(rel, sizeof rel, "original/saves/GAME%d", i);
+        if (!world_read_file(rel, raw, sizeof raw, &len)) {
+            selftest_skip("save parse/write round-trip", rel);
+            continue;
+        }
+        if (check(len == SAVEGAME_TOTAL, "save: file size 0xF49")) return 1;
+        if (check(savegame_parse(raw, len, &sg), "save: file parse")) return 1;
+        n = savegame_write(&sg, out, sizeof out);
+        if (check(n == SAVEGAME_TOTAL, "save: file write length")) return 1;
+        if (check(memcmp(raw, out, SAVEGAME_TOTAL) == 0,
+                  "save: file byte identity")) return 1;
+        if (i == 5) {
+            if (check(savegame_credits(&sg, &w0) && w0 == 57u,
+                      "save: GAME5 credits 57")) return 1;
+            if (check(savegame_holdings(&sg, 0, &w0) && w0 == 0u &&
+                      savegame_holdings(&sg, 1, &w1) && w1 == 13326u &&
+                      savegame_holdings(&sg, 2, &w2) && w2 == 0u,
+                      "save: GAME5 holdings {0,13326,0}")) return 1;
+            if (check(sg.cursor_x == 0x0215 && sg.cursor_y == 0xC035,
+                      "save: GAME5 cursor 0x0215/0xC035")) return 1;
+            p = savegame_story_slot(&sg, 0);
+            if (check(p && strncmp((const char *)p, "CHAMELEON", 9) == 0,
+                      "save: GAME5 story0 CHAMELEON")) return 1;
+        }
+    }
     return 0;
 }
 
