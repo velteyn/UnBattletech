@@ -14,7 +14,7 @@ The core loop runs continuously while `w0152` (offset `0x0152`) is zero. Phase o
 ```
 fn0800_0000(wArg04):
     fn207F_2FDC(0x30)         // alloca/stack probe (__chkstk); reserves frame
-    fn0800_48B7(0x0F)         // Init state machine (fn0800_1B8E sub-dispatch)
+    fn0800_48B7(0x0F, 0)      // play_anm(15, 0): ANM player + scene staging (entry draws 207F:0BC0)
     while (w0152 == 0):
         // PHASE 1: INPUT
         if (fn1F3D_002F() == 0): fn1F3D_0006(1); continue;   // timer decrement, no key

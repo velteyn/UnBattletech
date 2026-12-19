@@ -171,20 +171,20 @@ Works as:
 | `ef` | -17 | `~0x10` | CHECK_CREDITS | 2 bytes value + 2-byte LE target (verified vs Reko `case ~0x10`: value word, then 32-bit `tD372:tD370` compare via helper; affordable → jump to target, else +2 skip) | Read 2-byte signed value. Compare 32-bit `tD372:tD370`: `tD372 < 0`, or (`tD372 == 0` and value > `tD370`) → skip the 2-byte target (insufficient funds); else jump to LE target. Rebuild gap (2026-12-11): `BldInterpreter` reads only the value word and never branches (logs FAIL) — same desync class as ED. |
 | `f0` | -16 | `~0x0F` | SET_TEXT_CURSOR | 2 bytes (`cbw` each) | Read two signed bytes; set text cursor X (`2A0F:3748`) and Y (`2A0F:374E`) (`[5468]/[546A]=2A0F`; `0FDC:0367`). **Not text margins.** |
 | `f1` | -15 | `~0x0E` | ADD_TO_STATE | 2 bytes | Read 2 bytes: byte1=index into state array at `D30C`, byte2=value to add. `state[index] += value`. State array is indexed by byte from `DS:0x545C->bD30C` offset. |
-| `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: delay `1F3D:0006(0x32)` then `0800:2A2B` key/display wait loop (`1F3D:0259` while kbhit/`[3938]`). **No text render and no text flush** (`0FDC:0337`); current C harness flush/yield is legacy harness behavior. |
+| `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy; bridge tick/drain fix spec pending. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`); no text flush/yield in original (C harness yields at F5). |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + slice A `bld_dispatch_state` implement pure-state cases (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return); NULL callback keeps legacy harness/pins. Slice A details and remaining B-F cases in docs/WIP. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
 | `f9` | -7 | `~0x06` | JUMP_INDEXED | 1 byte | Read 1 byte menuId, call `fn1E56_0B5E(menuId)` → selection index. Read WORD at `base + ip + 2 + index*2` (`0FDC:0268..028C`, file `0xb428..0xb457`: call `0B5E` at `0xb436`, word read via `05F7` at `0xb44f`) → new IP (absolute). **Original performs no table-length scan, no `maxEntries` clamp, no bounds check**; scan-ahead is only a rebuild/converter rule. C `btech-c` keeps explicit image bounds only: entry must fit in `[ip+2,end)` else `BLD_ERR_TRUNC` (overflow-safe huge-index guard), target `<= end` else `BLD_ERR_OOB`, and resumable `BLD_YIELD_INPUT` defers callback/table checks. Table-less sites (HOSPITAL@632, WEAPON etc) are not scan-ahead truncation in the original. |
 | `fa` | -6 | `~0x05` | WINDOW_FRAME | 1 byte | Read frame id, call `1E56:0004(id)` = 9-patch window frame (far-pointer table DS:4FA4, shapes at DS:0x29D8 + 0x320/0x338/0x350, 12 words each, sentinel `0x00FF`; ids 0..4). Not a sprite (`0FDC:0252`). |
-| `fb` | -5 | `~0x04` | WAIT_KEY | 0 bytes | Call `1F3D:0259` key read/display sync (`0FDC:024A`); no text flush in original (C harness flush/yield is legacy). |
+| `fb` | -5 | `~0x04` | WAIT_KEY | 0 bytes | Call `1F3D:0259`: read key (`0259` loops on `0x48`, tick wait 0x1E if `0x48` else 1 frame; kbhit discards key + sets `[0152]=1`, `0x50` sets `[0152]=1`); no text flush (`0FDC:024A`). C bridge currently one-phase pause/auto-ack nuance. |
 | `fc` | -4 | `~0x03` | RENDER_INLINE_TEXT | NUL-terminated string | `ptr=base+ip` (byte after opcode); call `1E56:03F5(ptr)` directly; then `207F:3B9E(ptr)` (bounded strlen) and `ip += strlen+1` (`0FDC:021D`). Inline string bytes are literal ASCII/03F5 controls; original has no stream text accumulator (C harness currently models `<0xE4` bytes as accumulated text and FC as flush). |
 | `fd` | -3 | `~0x02` | CLEAR_WINDOW | 0 bytes | Call `1E56:0388`: fill current window rect with bg and reset text cursor (0,0) (`0FDC:0215`). Not font2/no-op. |
 | `fe` | -1 | `~0x01` | SELECT_WINDOW | 1 byte | Read signed window id (`cbw`), call `1E56:0281(id)`: load 16-byte descriptor from `[56DE]` table (static EXE file `0x2B9B0`), saving live fg/bg/cursorX/Y back to previous descriptor if `[4FA2]!=0` (`0FDC:01FF`). Not font select. |
-| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop (outer `0FDC:0008` then calls `1CD3:0004(0x0E)`; `0FDC:01F7`). No text flush in original (C harness flush/yield is legacy). |
+| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop; outer `0FDC:0008` then calls `1CD3:0004(0x0E)` (`bD31A` = occupied units 1..7; `0FDC:01F7`/`00B4-00C7`). C loop bridge runs post-FF 0x0E once via dispatcher (or `bld_dispatch_state`); rest of outer 0008 cleanup open. |
 
 > **Original vs C harness render stream (verified 2026-12-18).** Original `0FDC:01C0` has no
 > text accumulator and no text flush at F2/FB/F5/FF; only `FC` renders inline NUL-terminated
@@ -194,8 +194,9 @@ Works as:
 > the verified render path is implemented as a synchronous event sink (`BldEvent`/`BldEventSink`
 > in `bld.h`: TEXT/WINDOW/CLEAR/FRAME/CURSOR/WAIT/DISPATCH/HALT/SOUND) bridged in `loop.c` to
 > the embedded static `TextWindowTable` + `TextWindow` (`text_window_select/clear/03f5`).
-> `FRAME` ids are recorded only (9-patch pixels/0004/01E7/0AE5/275C open); WAIT/DISPATCH/SOUND/HALT
-> are audit counters; F6/F9 still use harness callbacks. Do not treat harness `BLD_YIELD_TEXT`
+> `FRAME` draws 9-patch pixels (`text_frame_draw`) and records the id; F9 menu/F6 Yes-No
+> run the interactive key engines (`198262e`), default OFF keeps legacy callbacks; WAIT/DISPATCH/
+> SOUND/HALT are audit counters unless a dispatcher is installed. Do not treat harness `BLD_YIELD_TEXT`
 > slices as original `03F5` call boundaries (e.g. BARRACKS emits `FE 06 FD FA 00 FC "You are..."`; original renders
 > that inline string before the F9 input).
 >
@@ -204,6 +205,16 @@ Works as:
 > windows id0..8 at `+id*16`, menus at `0x90+id*16`, shape arrays at `0x320..0x367`. Static
 > values differ from live snapshot `live_descriptors.bin` (which has runtime mutations/scratch).
 > See `docs/engine/viewport.md` Window/menu UI engine and fixture anchor `TABLE_WINDOW_DESCRIPTORS`.
+
+> **F5/FF dispatch (2026-12-19):** slice A implements `BldDispatchCb` + `bld_dispatch_state`
+> for pure-state `1CD3:0004` cases (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`) and post-FF outer
+> `0x0E`; case table `1CD3:1762` file `0x19892` (47 entries). Remaining case slices B-F
+> (text/shop/party/room/renderer) are open (`docs/WIP.md` 2026-12-19 note).
+>
+> **Shared RNG / new-game seed:** original BLD E8 calls global `207F:0BC0` (`3858:4FC0`),
+> same as battle/map/economy; new-game title path `0800:522C` writes `25 13 90`
+> (`0x1325`/`0x0090`). C `BldState.rng` is private for pinned replays; opt-in `BldLink`
+> accessor design pending (keeps 26 pins unchanged).
 
 ### Operand Encoding
 

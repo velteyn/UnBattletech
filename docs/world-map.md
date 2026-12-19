@@ -213,7 +213,7 @@ The world map data flow is:
 |---|---|---|
 | `fn0800_2A93` | `0800:2A93` | **64-entry marker/object overlay painter** (not base map); culls/relocates D457/D497/D4D7/D517 entries, animates 0x7C–0x7F, calls 0377 (AC00) or 28EB (staging) |
 | `fn0800_1AFD` | `0800:1AFD` | ANM frame step / CGA frame expansion helper (`23EC` decode → `0163`→`246C:336B` on w4FBA=0); not a world-map tile copy |
-| `fn0800_48B7` | `0800:48B7` | State machine init -- clears buffer, sets up source pointers |
+| `fn0800_48B7` | `0800:48B7` | ANM player `play_anm(index, mode)` (`ES=[53FE]` writes `'O'` filename; see combat §28.1a); for staged indices copies `0x3F00` B `3092:12 -> 246C:42C3` + clears `0x1E78` B at `244B` (`49CE`, calls `1AFD`); entry `4900` draws `207F:0BC0` once |
 | `fn0800_051B` | `0800:051B` | Main unit processing -- calls tile renderer, initializes unit data |
 | `fn183B_27C9` | `183B:27C9` | Writes to tile data arrays (0xD457, 0xD497, 0xD4D7, 0xD517) |
 | `fn207F:28EB` | `207F:28EB` | Tile blit to framebuffer |

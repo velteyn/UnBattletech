@@ -714,15 +714,31 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   live values, `map_window_save` 0x240 staging; selftest `v33_present_wiring`. Full-loop
   fixture updated with `4554_hex` (127,085 B, sha `4bccfb90…`); comparator strict-gates
   32AE/3750/45CE/4554/`map_base` at every checkpoint with 10 negative controls. **T3
-  ledger/replay (2026-12-18):** `BattleDrawLedger` instruments all 1AE8 inline draw sites
-  (raw 0BC0 advances incl. rejections) + `battle_fire_shot_replay(tn_override)`;
-  `round_ledger.py` matches live4 round totals/per-shot (round2 known-open: one unmodeled
-  post-shot `0800:48B7` presentation raw draw, live shot1 +1 / shot2 -1 rejection realign);
+  ledger/replay (2026-12-18, closed 2026-12-19):** `BattleDrawLedger` instruments all 1AE8
+  inline draw sites (raw 0BC0 advances incl. rejections) + `battle_fire_shot_replay
+  (tn_override)`; `round_ledger.py` matches live4 round totals and every per-shot sequence
+  exactly — round2 `[9,12,13]` with `present_48b7` modeled at `1AE8:1AD6` (`d1acfad`,
+  0 known-open, 4 negative controls; the old known-open allowance removed);
   `live_shots_diff.py` routes all 141 live records (120 routed, 18 partial, 3 unroutable,
-  0 hard mismatches, 13 explicit known-open corpus/row/QLESS notes). A8 `1000:521D→5847` draw
-  count remains unproven. Remaining opens: paint/sprite side effects (`240B`/`06C3`/324C/327C),
-  `1AE8:1D0C` E48E room branch, post-shot `0800:48B7` presentation RNG, post-round `09ED`,
-  exotic no-target wrap, 193B past-array-end,
+  0 hard mismatches, 13 explicit known-open corpus/row/QLESS notes). **Combat audit
+  2026-12-19:** A8 `1000:521D→5847` = `1465:12C7` (file `0x17547`): `1AD6 -> 0800:48B7`
+  (`play_anm`; entry `0800:4900` unconditionally consumes 1 raw `0BC0` byte) once per shot
+  when hit ∧ widx>=7 ∧ target visible `42F6[target]!=0` ∧ `[BP-0x24]!=0` (`[BP-0x24]=1` widx
+  0x0A/0x0B & target `<4` or `0xC..0xF`; `=4/7` party firer widx 0x0F..0x12 with D55E 0/!=0;
+  `=3` enemy firer target slot 0 & D55E!=0). Implemented as `battle_present_anm_index` +
+  `battle_present_shot` raw draw (`BATTLE_DRAW_PRESENT_48B7`, v35). Post-`12C7` return
+  `0D39`/`0D6E` (outer `1AE8:000C`) each 1 raw draw at most one/shot (full block 0..2; first
+  clears 0x4586), both call-conditional/not drawn in C (neither fires in live4).
+  `1E52` tail is in `1E46`, not `12C7`. **`1AE8:1D0C` E48E branch** = `call 0E4B`
+  in room/dummy block `1C9A..1D58` (E48E!=0, target 0x0D, dummy flag): 0 RNG; state/UI writes
+  (story 0x7D copies, cursor/UI words 0x02A0/0x27E8, 392E/397A=4, 4086/4088=1, E48E=0,
+  D32F=1, 4020..4054 words, window 4) — low priority without room fixture. **Presentation-
+  only:** `240B`/`06C3`/`324C`/`327C`/`17BB`/`1ECE`/`1314`/`18EF` carry no RNG and no gated
+  state; `09ED` write modeled/gated exact. **0FAE:0C63 trailing loop 0EA5-0F1F decoded:**
+  for i=0..15 empty C614 records: unit=i+4 (+4 if >=0xC); if i!=0 set x/y=FFFF; if
+  unit>=0x10 set D55E=0xFE; if i==0 set D55E[4]=0x96 (unported). Remaining opens: outer
+  `0D39`/`0D6E` draw modeling, stale-vs-fresh `42F6` cache interleaving, `D55E` staging (clip
+  identity only), tail scratch gate, exotic no-target wrap, 193B past-array-end,
   16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`, `19BF(0x12)`, `1DCC`
   delays, `183B:27C9`), 0FAE:0C63 trailing empty-C614 loop (0EA5–0F1F), manual redraw.
   C order-entry packing is `((y>>12)&0xF)<<4|((x>>8)&0xF)`.
@@ -3488,8 +3504,10 @@ occasionally relieved.
 (party `ptrArg04[g]`, enemy `ptrArg04[g+0xC]`); C's per-unit `round_count` is faithful.
 The upper clamp truly applies `heat[party g]` only (enemy heat never clamped; C replicates,
 `v12`). C now also clears `heat_pool` for inactive mapped story slots (original clears at
-0CFE→0E81). **Open:** the trailing loop 0EA5–0F1F (empty C614 records: sets unit X/Y=FFFF
-and D55E=0xFE/0x96 for some indices) is not ported; semantics UNKNOWN.
+0CFE→0E81). **Trailing loop 0EA5–0F1F decoded 2026-12-19 (unported):** for i=0..15, if
+`C614_record[i].byte0 != 0xFF` continue; `unit=i+4` (if `unit>=0xC` add 4 → i8..15 map to
+16..23); if `i!=0` set `x[unit]=y[unit]=0xFFFF`; if `unit>=0x10` set `D55E[unit]=0xFE`;
+if `i==0` set `D55E[4]=0x96`.
 
 ### 24.3 Effects
 - **To-hit penalty** (main effect): compare the penalty `0x6E` against thresholds **8 / 13 / 17 / 24**;
@@ -3652,7 +3670,13 @@ damage slot (`[BP-0x60]=AX`, `1000:5220`); the training-dummy check `[0x564A]:0x
 **d. After `5847` (`527D`…`5344`).** If the internal-structure flag `[0x5676]:0x3986` is set:
 `[0x564C]:0x4586=0`, and when `[0x5646]:0x2E3A ≠ 0` call `0000:5FB7(0x10,0)`. If
 `[0x564C]:0x4586 ≠ 0` **and** `[0x5648]:0xC620 == [BP-0xc]` **and** `[0x5646]:0x2E3A ≠ 0` →
-`0000:5FB7(0x5,0)`. Then `1000:17DC` refreshes the panel, the attack stage is forced to `0xC`
+`0000:5FB7(0x5,0)`. **RNG note (inside `12C7`/`5847`):** the attack-clip site `1AE8:1AD6`
+(`0000:5FB7`/`0800:48B7` = `play_anm`) is called only on hit ∧ widx>=7 ∧ `42F6[target]!=0`
+∧ `[BP-0x24]!=0`, and its entry always consumes one raw `207F:0BC0` byte regardless of clip
+index (clip index 1/3/4/7 does not change the count). The two `0D39`/`0D6E` calls in the
+outer post-shot block (above) each consume one raw byte and at most one fires (`0D39` first
+clears `0x4586`); neither gate fires in the tracked live4 capture. C models `1AD6`
+(`BATTLE_DRAW_PRESENT_48B7`, `d1acfad`) and leaves `0D39`/`0D6E` call-conditional. Then `1000:17DC` refreshes the panel, the attack stage is forced to `0xC`
 (`[0x564E]:0x3800[0xC·[BP-2]+[BP-0x42]] |= 0x80`, `[0x5676]:0x3986=0`), `0000:2EBB` fixes the
 projection and the cursor `0xA44B/0xA44D` is restored, then `[BP-0x42]++` starts the next sub-phase.
 
@@ -4613,11 +4637,13 @@ linear addresses, which are `+0x1700` from the file's physical layout — do not
 
 Fixed indices seen: **`O0` (cockpit), `O2` (portrait), `O5` (pilot), `O16` (mech firing), `O1`/`O3`/`O4`/`O7`** (attack clips, below).
 
-**Combat attack-clip selector (site 4).** In the presenter `ghidra_guess_1000_5847`, `[BP-0x24]` is the
-clip index and is set by the attack kind (`Reko` @ `1000:59D2`/`5BB2`/`5BC8`/`5BCF`):
-`[BP-0x24]=1` when `[BP+8] ∈ [0,4) ∪ [0xC,0x10)`; `=3` when the class-3 branch and `[BP+6]≥0xC` and the
-unit field `[BX+0xD55E]≠0`; `=4` when `[BX+0xD55E]==0`; `=7` when `[BX+0xD55E]!=0`. So a combat attack
-plays **`O1`/`O3`/`O4`/`O7`** (site 4) plus the post-fire `O16`/`O5`.
+**Combat attack-clip selector (site 4).** In the presenter `ghidra_guess_1000_5847` (= `1465:12C7`),
+`[BP-0x24]` is the clip index and is set by the attack kind (`Reko` @ `1AE8:143B/1608-1654`):
+`[BP-0x24]=1` when weapon index ∈ {0x0A,0x0B} and `[BP+8]` (target slot) ∈ [0,4) ∪ [0xC,0x10);
+`=3` when weapon 0x0F..0x12, firer `[BP+6]≥0xC` (enemy), target slot 0 and `D55E[firer]≠0`;
+`=4` when weapon 0x0F..0x12 and party firer (`<0xC`) with `D55E[firer]==0`; `=7` when party
+firer with `D55E[firer]!=0`. So a combat attack plays **`O1`/`O3`/`O4`/`O7`** (site 4) plus the
+post-fire `O16`/`O5`; the `play_anm` entry consumes 1 raw `0BC0` byte regardless of the clip id.
 
 **Sites 7–9 are driven by a byte-script interpreter** — `fcn.00007f80(script_far_ptr)` (found via `pdc`):
 it reads opcode bytes through `ES:SI` (`ES`=`[bp+8]`, `SI`=`[bp+6]`), and for opcodes `0xE4`–`0xFF`

@@ -371,10 +371,9 @@ FIXTURE OK).
   round3 `[2]`, round4 `[4]` exact. C site breakdown: r1 hitloc28/tohit28/cluster4/crit_roll14/
   crit_die8/crit_mark1 (calls 22/20/4/12/7/1); r2 hitloc7/tohit7/cluster3/crit_roll15/
   crit_die2; r3 path_a_confirm2; r4 path_a_confirm4. **Known-open:** round2 live `[9,12,13]`
-  vs C `[8,13,13]` = unmodeled post-shot `0800:48B7` presentation raw draw (`0800:48B7` entry
-  unconditionally calls `207F:0BC0`; callable from `1AE8:0D32/0D6E/1AD6` under post-shot
-  flags/visibility; live extra byte `0x77`, next shot die rejects `&7=7`, totals realign at
-  shot3; round total 34 exact). 3 negative controls.
+  vs C `[8,13,13]` = unmodeled post-shot `0800:48B7` presentation raw draw (closed 2026-12-19:
+  modeled at `1AE8:1AD6`, C now `[9,12,13]`, 0 known-open; `0800:48B7` entry calls `207F:0BC0`;
+  live extra byte `0x77`, next shot die rejects `&7=7`, totals realign at shot3). 3 negative controls.
 - **Live-shot resolver:** `tools/playtest/live_shots_replay.c` + `live_shots_diff.py` route all
   141 `kind=shot` corpus records through C: **120 routed, 18 partial, 3 unroutable, 0 hard
   mismatches**. Routed: C 2D6 sum == recorded tn_roll, hit exact, rng_after exact 125 /
@@ -388,9 +387,60 @@ FIXTURE OK).
 - **Gates:** clean make, 13 OK groups, combat_diff 209/209, ai_diff OK, full_loop strict
   0 known-open/10 negative controls, round_ledger OK (1 known-open/3 controls), live_shots_diff
   OK (141/141 accounted/13 known-open/6 controls), FIXTURE OK, verify_bld_tools OK.
-- Remaining opens: post-shot `0800:48B7` presentation RNG draws, A8 `1000:521D→5847` draw count,
-  live hitloc row/link staging absent, stale corpus metadata (not rewritten), live per-site
-  addresses not separable.
+- Remaining opens (updated 2026-12-19): outer `1AE8:0D32/0D6E` 48B7 calls call-conditional (not
+  drawn; gates don't fire in live4), 1AD6 modeled; stale-vs-fresh 42F6 cache; live hitloc
+  row/link staging absent; stale corpus metadata (not rewritten); live per-site addresses not
+  separable.
+
+**Session 2026-12-19 (BLD F5 dispatch slice A + FF outer 0x0E; post-shot 48B7 draw; BLD/combat runtime audits):**
+- **BLD dispatch slice A landed (`e2dd9c2` cherry-pick `78bb47b`, docs in this commit):** `BldDispatchCb`,
+  `BldState.dispatch_cb/ctx`, `BLD_YIELD_DISPATCH`, `BldRoomState` (`story[4][0x7D]`,
+  `stored[4]`, reset/story/stored staging APIs), `BldState.w014a` mirror; `bld_dispatch_state`
+  implements verified pure-state cases `0x0E` (bD31A = occupied units 1..7), `0x10/0x16`
+  (bD31B = unit+0x10 &1/&2), `0x11` (bD31C = occupied story slots 0..3), `0x19/0x1A`
+  (D450/D451 flags), `0x1C` (story byte0→D452 + clear story byte0, C620/C664 slots 4..7
+  +0xC=8), `0x1D` (signed A..Z count of D452), `0x1F` (bD32B = unit+0x0D), `0x25`
+  (w014A=0, C614[0]=FF), `0x2F` (signed C623[0]>5 -=4); state offsets bD31A=0x0E,
+  bD31B=0x0F, bD31C=0x10, bD32B=0x1F; jump table file 0x19892 verified 47 entries.
+  Default NULL dispatcher keeps 26 pins byte-identical; F5 callback runs after operand
+  (nonzero return yields BLD_YIELD_DISPATCH in resumable walks; one-shot treats as continue).
+  `loop_bld_set_dispatcher`, `loop_bld_post_ff_dispatches`; loop runs outer 0FDC:0008
+  `1CD3:0004(0x0E)` once after BLD_HALT_FF and mirrors w014A to GameState.w014A.
+  New selftest group → **14 OK groups**.
+- **BLD audit (read-only):** all 47 `1CD3:0004` cases classified (pure state/text/shop/party/
+  room/renderer/combat); slices B-F proposed (text/decimals; shop+numeric editor 1543:0CDE;
+  unit/party heal helpers 13DE/15E6/1431; building/room state 17B9/1B9B/1A26/position saves/
+  1467; renderer/room/0629). F2 = 50 vertical-retrace frames (`1F3D:086A` → `0006(0x32)` →
+  `0800:2A2B` drains pending keys); FB = `1F3D:0259` key + tick waits; fix spec: loop
+  wait_ticks counter, F2 drains queue, FB configurable timeout/no-hang. Shared RNG: original
+  BLD E8 uses same `207F:0BC0` state at 3858:4FC0 as battle/map/economy; new-game title path
+  `0800:522C` re-seeds `25 13 90` (`0x1325/0x0090`); opt-in `BldLink` accessors proposed to
+  keep 26 pins unchanged. E4 sound remains WONT_DO/deferred (audit event only).
+- **Post-shot 48B7 draw landed (`af2a38d` cherry-pick `d1acfad`):** `battle_present_anm_index()`
+  decodes `[BP-0x24]` (widx `0x0F..0x12`: party firer `<0xC` → 4, or 7 if `D55E[firer]!=0`;
+  enemy firer → 3 only when target slot 0 and `D55E[firer]!=0`; widx `0x0A/0x0B` → 1 for
+  target `<4` or `0xC..0xF`). `battle_present_shot` now takes attacker/widx/hit/rng and emits
+  `BATTLE_DRAW_PRESENT_48B7` (raw `0BC0`) under hit ∧ widx>=7 ∧ `visible[target]` (42F6 cache)
+  ∧ anm_index!=0; new ledger site `present_48b7`, selftest `v35_present_48b7`. Round2 C
+  per-shot now == live `[9,12,13]`; `round_ledger.py` requires exact per-shot match (known-open
+  allowance removed, 4 negative controls incl. old `[8,13,13]` rejected). **0 known-open**;
+  all other rounds/rout/wrap and full-loop strict unchanged. Remaining opens: `0D32/0D6E`
+  outer `1AE8:000C` 48B7 calls stay call-conditional (not drawn; gates do not fire in live4),
+  stale-vs-fresh `42F6` cache interleaving, `D55E` not staged (clip identity only, not count).
+- **Combat audit (read-only):** A8 `1000:5847` = `1465:12C7` file 0x17547 is NOT zero-draw:
+  one transitive RNG path `1465:1AD6 -> 017D:48B7` (`play_anm`, file 0x7D00 `017D:4900`
+  unconditional 1 raw 0BC0 draw); guard at 1ACA: hit ∧ widx>=7 ∧ target visible 42F6!=0 ∧
+  [BP-0x24]!=0; [BP-0x24]=1 (widx 0A/0B & target mech), 3/4/7 (widx 0F..12 actor/target/D55E
+  conditions). Post-fire 0D39/0D6E each 1 raw draw at most one per shot (full block 0..2
+  draws). `1E52` tail is in `1E46`, not 12C7. E48E branch `1AE8:1D0C` is `call 0E4B` in
+  room/dummy block 1C9A..1D58, 0 RNG, state/UI writes + clears E48E; only target 0x0D,
+  E48E!=0, dummy flag; low priority. `240B`/`06C3`/`324C`/`327C`/`17BB`/`1ECE`/`1314`/`18EF`
+  are presentation-only (no RNG/no gated state); `09ED` write is modeled/gated exact;
+  `0FAE:0C63` trailing C614 loop 0EA5-0F1F decoded: for empty C614 records clear unit x/y
+  to FFFF except i=0, D55E=0xFE for unit>=0x10, i=0 sets D55E[4]=0x96. Remaining opens:
+  which 1AE8 48B7 site fired live (1AD6 now implemented; 0D39/0D6E call-conditional not drawn;
+  stale-vs-fresh 42F6 cache open), tail scratch gate, room-mode block, degenerate 193B/no-target,
+  111 hitloc records lacking defender staging, corpus metadata.
 
 ## Open items (deduplicated — canonical details live in the linked docs)
 
@@ -403,11 +453,13 @@ FIXTURE OK).
   §3.3. **Wired (2026-12-18):** producer + autonomous round executor (`battle_ai_plan_all_ex`,
   `battle_run_round_ai`, `battle_run_round_manual`, `battle_run_round_exec` sharing
   `battle_run_round_exec_core`); `03AB` destination/melee `097C`/D333/D331 done in v21–v23.
-  **Open residual:** executor approximations in `combat-system.md` §3.9 (post-round `09ED`,
-  residual no-target wrap extension, `16AB` presentation, 0C63 trailing C614 loop, manual
-  redraw) and `0800:0E4B` renderer (`32AE`/`3750` terrain/tile caches — legacy C names
-  `heat_vis`/`heat_range` — plus `45CE`/`4554`, not simulated; checkpoints staged). v31
-  closed between-round rout draw `183B:0EC2` and `396C` actor clear `1AE8:1E28`.
+  **Open residual:** executor approximations in `combat-system.md` §3.9 (outer `0D39`/`0D6E`
+  48B7 call-conditional, stale-vs-fresh 42F6 cache, residual no-target wrap extension, 16AB
+  presentation, 0C63 trailing C614 loop, manual redraw); `0800:0E4B` helper/wiring v32/v33 done
+  (`32AE`/`3750`/`45CE`/`4554` gated strictly); 1AE8:1AD6 48B7/ANM draw implemented `d1acfad`
+  (round2 exact, 0 known-open). v31 closed rout draw `183B:0EC2` + `396C` actor clear
+  `1AE8:1E28`; combat audit verified A8/12C7 ANM draw conditional spec and presentation-only
+  items; 0C63 trailing loop spec decoded; E48E branch details mapped (low priority).
 - **A6 kill cleanup** — ported (`battle_kill_cleanup`, `v14_kill_cleanup`, spec
   [`combat-system.md`](combat-system.md) §7.14.6). Micro-open: room/dummy `E48E` branch
   (`C995`/`0x4084`, helper `0EC0:0C72` body unrecovered); old `0000:EB34` description is a
@@ -447,9 +499,12 @@ FIXTURE OK).
   v32/v33 (`6f3f41c`/`abe31b5`) and 32AE/3750/45CE/4554/map_base gated strictly every
   checkpoint; remaining presentation paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch;
   (c) `BattleDrawLedger` + `round_ledger.py` implemented for 1AE8 inline sites (round totals
-  exact; round2 one known-open post-shot 0800:48B7 presentation raw draw; live per-site
-  addresses not separable); (d) `PLAN.md` A8 (`1000:521D→5847`) draw count still unproven.
-  Next: 48B7 presentation RNG / A8 draw count / presentation details.
+  exact; round2 exact `[9,12,13]` with `present_48b7` modeled at `1AE8:1AD6`, 0 known-open,
+  4 negative controls; live per-site addresses not separable); (d) A8 `1000:521D→5847` =
+  `1465:12C7` conditional 1 raw draw `1AD6→48B7` now implemented (`d1acfad`); outer
+  `0D39`/`0D6E` at most one per shot stay call-conditional not drawn; (e) 0C63 trailing C614
+  loop spec decoded (unported); presentation 240B/06C3/324C/327C audited presentation-only.
+  Next: BLD slices B+, 0C63 trailing loop, shared RNG/F2-FB wait.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail

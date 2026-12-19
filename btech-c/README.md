@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — real menu-input/F5 dispatcher still open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (13 OK groups). **Render event bridge**
+      with BARRACKS yield integration selftest (14 OK groups). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -52,8 +52,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       (`7e412fc`): `text_frame_*` ports `1E56:0004/01E7`/`207F:275C`, embedded
       verified BTBORDER 8-cell page (256 B; original `207F:22F8` signed-repeat
       RLE fixed, FNV `0x06efbe26`), frame ids 0..4 drawn via FRAME event.
-      Open: F5 `1CD3:0004` body, E4 sound, FF outer dispatch, F2 tick timing/
-      FB pause nuance.
+      **F5 dispatch slice A (`78bb47b`):** `BldDispatchCb`, `BLD_YIELD_DISPATCH`,
+      `bld_dispatch_state` pure-state cases `0E/10/11/16/19/1A/1C/1D/1F/25/2F`,
+      `BldRoomState` staging, FF outer `1CD3:0004(0x0E)` once via dispatch
+      (`loop_bld_set_dispatcher`, `loop_bld_post_ff_dispatches`); default NULL
+      keeps legacy pins. Open: F5 slices B-F (text/shop/party/room), E4 sound
+      (deferred), F2 50-frame tick/drain + FB wait nuance, shared RNG `BldLink`
+      bridge, rest of outer 0FDC:0008 cleanup.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
@@ -103,17 +108,25 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       executor movement (`1AE8:11DF-1286`) and post-shot (`12C7 -> 1631:1F09`)
       presentation with 17BB cursor centering (`C620<8?C620:4`), 1ECE save/
       restore and 18EF base updates (selftests v32/v33).
-      **T3 tools (2026-12-18):** `BattleDrawLedger`/`battle_fire_shot_replay` in
-      `battle.c/.h`; `tools/playtest/round_ledger.py` matches live4 round draw
-      totals/per-shot (1 known-open post-shot `0800:48B7` presentation raw draw,
-      3 negative controls); `tools/playtest/live_shots_diff.py` routes all 141
-      live-shot corpus records through C (120 routed/18 partial/3 unroutable/
-      0 hard mismatch/13 explicit known-open metadata notes, 6 negative controls).
+      **Combat audit (2026-12-19):** A8 `5847` = `1465:12C7` ANM raw draw at `1AD6`
+      implemented (`battle_present_anm_index` + `battle_present_shot`, site
+      `present_48b7`, v35); outer `0D39`/`0D6E` call-conditional (not drawn, don't
+      fire in live4); presentation `240B/06C3/324C/327C` no RNG/gated state; E48E
+      branch `1AE8:1D0C` = call 0E4B (0 RNG, room/dummy only); 0C63 trailing C614
+      loop decoded/unported.
+      **T3 tools (2026-12-18, closed 2026-12-19):** `BattleDrawLedger`/
+      `battle_fire_shot_replay` in `battle.c/.h`; `tools/playtest/round_ledger.py`
+      matches live4 round draw totals and every per-shot sequence exactly (round2
+      `[9,12,13]` with `present_48b7` modeled at `1AE8:1AD6`, `d1acfad`, 0
+      known-open, 4 negative controls); `tools/playtest/live_shots_diff.py` routes
+      all 141 live-shot corpus records through C (120 routed/18 partial/3
+      unroutable/0 hard mismatch/13 explicit known-open metadata notes, 6 negative
+      controls).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
-      micro-branch; post-round `09ED=0xc8`; residual no-target wrap extension
-      (`bp-2==0x00FF`); 16AB presentation; 0FAE:0C63 trailing empty-C614 loop
-      `0EA5-0F1F`; 0E4B paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch; manual redraw.
+      micro-branch; outer `0D39`/`0D6E` call-conditional 48B7 draws; stale-vs-fresh
+      42F6 cache; D55E staging (clip identity only); 16AB presentation; 0FAE:0C63
+      trailing empty-C614 loop `0EA5-0F1F`; 1AE8:1D0C E48E branch; manual redraw.
       (MaxStructure loaded;
       `0FAE:11AB` crit handler ported; heat generation + full `wLoc06`
       dissipation modeled; TN/tail scratch derive from target
