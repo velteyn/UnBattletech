@@ -558,7 +558,8 @@ FIXTURE OK).
   `1543:0C72` 0x26-byte copy. **Outer `0FDC:0008` cleanup:** unconditional 1E56:0281(4)/
   0388/0281(3)/0800:4CAC(1); slot 0x14 && D342!=0 also D118[i*0x10]=0 + 135D:0004 state
   subset (story[0..3][0]→[54FC]:3248[i], story[0..3][0]=FF, units[i][+0xC]=0, cursor
-  0xC06/0xC07E); needs slot passed + D342 + D118 field. **T3 111 hitloc:** capture profile
+  0xC06/0xC07E); landed `645efcf`/`7234fbc` (see above; 135D presentation rest + 4CAC body/
+  D118/3248 identities OPEN). **T3 111 hitloc:** capture profile
   added to t3-differential (target_slot, 396C, 45B6, dir, ax_hitloc_roll, weapon_idx;
   breakpoint 0x14FC6/1465:0971 file 0x16BF1). Docs bld-bytecode/viewport/story-system/
   t3-differential + code comments corrected; wiki/memory synced. Next BLD small-slice
@@ -673,6 +674,35 @@ FIXTURE OK).
   `183B:1251` 0DAB:094B+D335=0; party-wipe reset decode OPEN); C1 spawner `0DAB:0D3D` decoded
   structure but template table contents/selector identities/exact draw sequence OPEN. Docs
   combat-system §20.3b/§20.3c/WIP/wiki synced; no code changed.
+- **BLD outer `0FDC:0008` cleanup landed (`645efcf` cherry-pick `7234fbc`):** bld.c/.h,
+  loop.c/.h, main.c (+489/-2). Verified bytes: epilogue `0FDC:015D..01BB` (file `0xB31D`):
+  `1E56:0281(4)` call 0161, `1E56:0388` 0169, `1E56:0281(3)` 0172, `0800:4CAC(1)` 017E,
+  slot `[bp+6]` cmp `0x14` 0186, D342 (`state[0x36]`) cmp 0 0190, D118 loop 019D
+  (`bx=i<<4`, clears byte 0 of each of 8 records), `lcall 135D:0004` 01B7 (file 0xE9D4):
+  story i<4 stride 0x7D saves `story[i][0]` to `story_saved_3248`/`[54FC]:3248` then
+  `story[i][0]=FF`; units i<8 stride 0x11 `+0xC=0`; cursor 0xC06/0xC07E. Post-FF
+  `1CD3:0004(0x0E)` at `0FDC:00C9` confirmed. APIs: `bld_set_entry_index`,
+  `bld_outer_cleanup`; BldState fields `d118[8][0x10]`, `story_saved_3248[4]`,
+  `entry_index`, `outer_ui_id/arg`, `outer_135d_calls` (BldSnap extended); loop
+  `LoopBldOuterKind`/`LoopBldOuterStep`, `loop_bld_outer_ledger`, `loop_bld_outer_runs`,
+  `loop_bld_set_entry_index`, `loop_bld_entry_index`. HARNESS timing: epilogue runs on the
+  first `phase_bld` call AFTER terminal FF (same deferred boundary as world restore;
+  synchronous epilogue broke exactly one existing pin `text: barracks final id6 window`;
+  deferral keeps all prior pins). Window steps applied directly to bridge
+  TextWindowTable/window (no synthetic BLD_EV counters); `0800:4CAC(1)` recorded as
+  `BLD_UI_0800_4CAC` arg 1 in `outer_ui_id/arg` (body OPEN). Slot index set automatically by
+  `loop_enter_bld_slot/name` from resolved name index; `loop_stage_bld` leaves unset (no
+  conditional branch). New `selftest_bld_outer` group **31** (data+no-data green with loud
+  skips; 30 prior groups and 26 BLD pins unchanged): ledger order/args, window3
+  selected+cleared, D118 byte0 cleared/rest preserved, 3248 saved, story FF, unit `+0xC=0`,
+  cursor, UI request, bridge counters untouched, once-per-session; negatives entry 0x13,
+  D342=0, unset entry, staging bounds, ENTRANCE->0x14 (loud skip without data), d118
+  snapshot false-HALT guard. Remaining OPEN: `135D:0004` graphics/presentation rest
+  (207F:00D1 etc, 0800:2DA8(4,0x0E), 4FBC, 135D:0AB6, `+0xC=8` tail, recursive
+  `0FDC:0008(0x17)`), `0800:4CAC(1)` body, D118 record identity, `[54FC]:3248` table
+  identity. Gates clean 0 warnings/31 OK data+no-data/ASan+UBSan clean/209/ai/full-loop
+  strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
+  bld-bytecode/story-system/WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
@@ -952,7 +982,7 @@ FIXTURE OK).
   3r+c) (8 RNG/call state subset landed `cb0b264`; graphics/live tables OPEN), UI 207F:1DA8,
   UI 1543:0C72(0), stored/79/7A=FF, C620=8; both paths E48E=0. Modelled draws 48B7 1 raw +
   137F 1 raw + 1441 0/5/10/5 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2),
-  104E body/tail, outer cleanup, 2DA8 graphics/state outside subset. New selftest group
+  104E body/tail, 2DA8 graphics/state outside subset (outer cleanup landed `7234fbc`). New selftest group
   `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
   bodies + live arena fixture, E4 sound deferred, FB demo-recorder/0x48↔F10, wait phase word.
 - **Heavy2 cases 0x0C/0x1E/0x2D implemented (`42d671a` cherry-pick `d9b48da`):** `0x0C`

@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`): clean `make`, `--selftest` 30 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`, `7234fbc`): clean `make`, `--selftest` 31 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -137,10 +137,13 @@ live runs where stateful, corpus records always):
   credits sync, combat before economy; `selftest_loop_combat_ai` → **30 OK groups**;
   derived 6/6/472F07/694 seed9 5/5/D7E421/641; audit probe 1/7/f88978 unreproduced OPEN;
   L-AI-2 audit found formation mapping mismatch + host-staged 1DE9 requirement + missing
-  1DF8 col/row_off fields, fix pending). Unlocks scripted everything (menus, shops, story).
+  1DF8 col/row_off fields, fix pending). BLD outer 0FDC:0008 cleanup landed (`7234fbc`:
+  deferred post-FF windows/UI + slot 14 D342/135D:0004 state subset, entry index staging,
+  outer ledger/runs, `selftest_bld_outer` → **31 OK groups**; 135D graphics rest/4CAC
+  body/D118/3248 identities OPEN). Unlocks scripted everything (menus, shops, story).
   Next: L-AI-2 map/props staging, L-AI-3
   story/credits/party-wipe writeback, C1 spawner 0DAB:0D3D, 11B8:104E prefix/tail after
-  roster decision, outer 0FDC:0008 cleanup, exact world step/scroll/wrap/formation/
+  roster decision, BLD outer 135D graphics/4CAC body/D118/3248 identities, exact world step/scroll/wrap/formation/
   passability/deep-water, save loading into loop, world tile rendering/interior art,
   strict dispatch pause.
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE

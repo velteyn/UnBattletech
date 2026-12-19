@@ -33,10 +33,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/outer cleanup documented OPEN).
+      is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (30 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan added). **Render event bridge**
+      with BARRACKS yield integration selftest (31 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -106,7 +106,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       25 OK groups then, 26 after F3b, WEAPON legacy pin unchanged). Open: remaining delegated
       UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` prefix/tail, live arena fixture),
       2DA8 graphics/host tables, record +2 top sync, E4 sound (deferred), FB [458C]
-      demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, outer 0FDC:0008 cleanup, strict
+      demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, BLD outer 135D graphics/4CAC
+      body/D118/3248 identities, strict
       dispatch pause API, full world movement/formation/passability/save loading/interior
       wiring, MTP header byte semantics. **World entry F3b (`c0e1faa`):**
       `world.c/.h` MTP parser (verified offsets 0x00/0x03/0x04/0x05/0x85/0x185/0x1A5/0x1C5/
@@ -136,6 +137,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       unreproduced OPEN). L-AI-2 audit: C L-AI-1 formation index mapping is wrong vs
       `183B:000A` (fix pending); map staging needs host-staged 1DE9 segment and `1DF8`
       `[09EF]/[09F1]` fields.
+      **BLD outer cleanup (`7234fbc`):** deferred post-FF epilogue windows 4/clear/3 +
+      `0800:4CAC(1)` request; conditional slot 0x14 && D342 -> `D118[i][0]=0` and `135D:0004`
+      state subset (`story_saved_3248`, story byte0 FF, unit `+0xC=0`, cursor 0xC06/0xC07E);
+      `bld_set_entry_index`/`bld_outer_cleanup`, loop outer ledger/runs APIs, BldSnap
+      extended; `selftest_bld_outer` → **31 OK groups** (135D graphics rest/4CAC body/D118/
+      3248 identities OPEN).
       **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
       ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`

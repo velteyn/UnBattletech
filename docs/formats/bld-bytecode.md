@@ -184,7 +184,7 @@ Works as:
 | `fc` | -4 | `~0x03` | RENDER_INLINE_TEXT | NUL-terminated string | `ptr=base+ip` (byte after opcode); call `1E56:03F5(ptr)` directly; then `207F:3B9E(ptr)` (bounded strlen) and `ip += strlen+1` (`0FDC:021D`). Inline string bytes are literal ASCII/03F5 controls; original has no stream text accumulator (C harness currently models `<0xE4` bytes as accumulated text and FC as flush). |
 | `fd` | -3 | `~0x02` | CLEAR_WINDOW | 0 bytes | Call `1E56:0388`: fill current window rect with bg and reset text cursor (0,0) (`0FDC:0215`). Not font2/no-op. |
 | `fe` | -1 | `~0x01` | SELECT_WINDOW | 1 byte | Read signed window id (`cbw`), call `1E56:0281(id)`: load 16-byte descriptor from `[56DE]` table (static EXE file `0x2B9B0`), saving live fg/bg/cursorX/Y back to previous descriptor if `[4FA2]!=0` (`0FDC:01FF`). Not font select. |
-| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop; outer `0FDC:0008` then calls `1CD3:0004(0x0E)` (`bD31A` = occupied units 1..7; `0FDC:01F7`/`00B4-00C7`). C loop bridge runs post-FF 0x0E once via dispatcher (or `bld_dispatch_state`); rest of outer 0008 cleanup open. |
+| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop; outer `0FDC:0008` then calls `1CD3:0004(0x0E)` (`bD31A` = occupied units 1..7; `0FDC:01F7`/`00B4-00C7`). C loop bridge runs post-FF 0x0E once via dispatcher (or `bld_dispatch_state`); outer 0008 cleanup state subset landed `7234fbc` (deferred epilogue windows/UI + slot 0x14/D342 `135D:0004`; 135D presentation/graphics rest + `0800:4CAC(1)` body OPEN). |
 
 > **Original vs C harness render stream (verified 2026-12-18).** Original `0FDC:01C0` has no
 > text accumulator and no text flush at F2/FB/F5/FF; only `FC` renders inline NUL-terminated
@@ -279,8 +279,9 @@ Works as:
 > 25 OK groups (same count) and all legacy pins incl WEAPON `0x18ff79ad`/`0xf860e723` unchanged.
 > OPEN at F2 (since narrowed): delegated UI bodies and variable RNG (0629(8) 12/13+183B:000A,
 > 1441 0/5/10/5, 2DA8 per sprite); all 47 cases now have implemented bodies. `cb0b264` later
-> landed 1441 ledger, 2DA8 state subset and menu reverse sync; 0629(8)/D49 + 104E tail +
-> outer cleanup remain OPEN (`docs/WIP.md` 2026-12-19 notes).
+> landed 1441 ledger, 2DA8 state subset and menu reverse sync; 0629(8)/D49 + 104E tail
+> remain OPEN (`docs/WIP.md` 2026-12-19 notes). Outer cleanup landed later `7234fbc`
+> (135D presentation rest/4CAC body/D118/3248 identities OPEN).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -620,6 +621,20 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   no-sync negative, 1441 ledger totals 2+{0,5,10,5}, 2DA8 8 draws/gate/mode/clear/negative-v,
   0CDE vectors 42/5/1234567/0/7/5 + fg/adapter0/dry/no-source/scripted; arena value 3 draw pin
   2→7 (prefix 2 + 5); 26 BLD replay pins unchanged; ASan/UBSan clean; gates green.
+- **BLD outer `0FDC:0008` cleanup landed (`645efcf` cherry-pick `7234fbc`):** verified
+  epilogue `0FDC:015D..01BB` (file `0xB31D`): unconditional `1E56:0281(4)`/`0388`/`0281(3)` +
+  `0800:4CAC(1)` request; conditional slot==0x14 && D342 (`state[0x36]`) !=0 → `D118[i][0]=0`
+  i<8 + `135D:0004` state subset (story i<4 save to `story_saved_3248`/`[54FC]:3248` then
+  `story[i][0]=FF`; units i<8 `+0xC=0`; cursor 0xC06/0xC07E). APIs `bld_set_entry_index`,
+  `bld_outer_cleanup`, BldState fields `d118[8][0x10]`, `story_saved_3248[4]`, `entry_index`,
+  `outer_ui_id/arg`, `outer_135d_calls` (BldSnap extended); loop `LoopBldOuterKind/Step`,
+  `loop_bld_outer_ledger/runs`, `loop_bld_set_entry_index/entry_index`. HARNESS: epilogue
+  deferred to first `phase_bld` after terminal FF (preserves `text: barracks final id6
+  window` pin); window steps direct to bridge table/window without synthetic BLD_EV counters;
+  `0800:4CAC(1)` recorded in `outer_ui_id/arg` (body OPEN); slot from
+  `loop_enter_bld_slot/name` resolved name index, `loop_stage_bld` leaves unset. New
+  `selftest_bld_outer` → **31 OK groups** (30 prior + 26 BLD pins unchanged; data/no-data
+  green). OPEN: `135D:0004` graphics rest, `0800:4CAC(1)` body, D118/3248 table identities.
 - **Delegated UI/body audit (read-only, 2026-12-19; items 1-4 implemented `cb0b264`):**
   - **`menu_sel→TextWindowTable` reverse sync:** original writes menu record `+8` directly
     (`1CD3:0B46-0B5C`: top=`374E`, rows=`D31A+1`, selection=0 before `1E56:0B5E(0x17)`);
@@ -636,11 +651,12 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   - **`1543:0CDE` numeric editor:** fully decoded (see `engine/viewport.md` + `story-system.md`);
     implemented `cb0b264` as internal `bld_number_edit` fallback with `BldLink`/staged keys
     (`BldNumberCb` remains override); buffer print/erase geometry OPEN.
-  - **`0FDC:0008` outer cleanup:** unconditionally `1E56:0281(4)`, `0388`, `0281(3)`,
-    `0800:4CAC(1)` after interpreter return; when slot `0x14` and `D342 != 0` also
-    `D118[i*0x10]=0` for i<8 + `135D:0004` (state subset: story[0..3][0]→`[54FC]:3248[i]`,
-    story[0..3][0]=FF, units[i][+0xC]=0, cursor 0xC06/0xC07E; rest graphics). Needs BLD slot
-    + `state[0x36]` + `D118` field; logic ready.
+  - **`0FDC:0008` outer cleanup (landed `7234fbc`):** unconditionally `1E56:0281(4)`, `0388`,
+    `0281(3)`, `0800:4CAC(1)` after interpreter return; when slot `0x14` and `D342 != 0`
+    also `D118[i][0]=0` for i<8 + `135D:0004` state subset: story i<4 saves `story[i][0]` to
+    `[54FC]:3248[i]` then sets story[i][0]=FF; units i<8 stride 0x11 `+0xC=0`; cursor
+    0xC06/0xC07E. Implemented via `bld_outer_cleanup` + deferred loop epilogue; rest of
+    `135D:0004` graphics/presentation, `0800:4CAC(1)` body, D118/3248 identities OPEN.
   - **Arena ids:** `0FDC:0629(8)`→`0FDC:07F7`: `0D49(0x81,0)` (8 RNG sites, several
     conditional) + `183B:000A(2)` (variable) + force render; **live-only** for exact RNG.
     `11B8:137F` one draw &3 + constant render-block writes; `207F:104E`/`207F:1DA8`/`1543:0C72`
@@ -656,11 +672,13 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     decode; row=`[2D11][link−dir]`, hitloc table DS:2E40 file 0x3CFF0; do not derive link/dir
     from hitloc (not unique).
   - **Order status:** menu reverse sync, `11B8:1441` ledger, `2DA8` state subset, `0CDE`
-    editor landed `cb0b264`; remaining: `11B8:104E` prefix/tail (after roster-storage
-    decision) → outer `0FDC:0008` cleanup → `0FDC:0629`/`0D49` only with live capture.
+    editor landed `cb0b264`; outer `0FDC:0008` cleanup landed `7234fbc`; remaining:
+    `11B8:104E` prefix/tail (after roster-storage decision) → `0FDC:0629`/`0D49` only with
+    live capture.
 - Remaining OPEN (after F4 + C6a + UI small): strict dispatch pause API, full world movement
   step/scroll/wrap/formation/passability/deep-water/save loading (container exists, loop load
   not wired)/tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602
   copy mechanism, remaining delegated UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E`
-  prefix/tail, outer cleanup; `2DA8`/`1441` state done, graphics OPEN), save full body map,
+  prefix/tail; `2DA8`/`1441` state done, graphics OPEN; outer cleanup landed `7234fbc`, its
+  135D graphics rest/4CAC body/D118/3248 identities OPEN), save full body map,
   D55E/combat opens (see combat-system).
