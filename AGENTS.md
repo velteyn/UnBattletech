@@ -159,7 +159,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 
 | Case | Name | Description |
 |------|------|-------------|
-| 0x01 | ENTER_BUILDING | Emits `BuildingEntered` event, sets up viewport |
+| 0x01 | ENTER_BUILDING | 1CD3:0027: D55E[0]=0/0x92 by D30E; static templates 2965:02F0/036D/04E4 (file 0x2B570 LOCUST/0x2B5ED WASP/0x2B764 CHAMELEON; D30E 0→LOCUST,1→WASP,2→CHAMELEON,>=3→WASP) → story[0] 0x7D; C620[0]=0,C79D[0]=0; if [3938]==0 UI 0800:48B7(0,0) (1 RNG); cursor A44D=0xC04F,A44B=0xC3C, stream 01F6=0x280/01F8=2965; 24 render passes (4x6 240B/1314/18EF/051B/06C3 + 0006(3) if 3FF4>8); 1732/409A; 0FDC:0629(D30C[0]) scene request. C E2 (render/UI delegated) |
 | 0x02 | SHOW_GREETING | 1CD3:0187: story byte0 `'L'`→"Locust, the results are hardly surprising. "; `'W'`→"Wasp"+", the results are all the more impressive. "; else→"Chameleon"+tail via `03F5`; C slice B PRINT events |
 | 0x03 | EXIT_BUILDING | 1CD3:01C2: story0 byte0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if D310==0 clear marker arrays where (D457&0x7E)==0x7C (C slice C) |
 | 0x04 | SHOW_SHOP_ITEMS | 1CD3:0231: loop i=0..2 reads contiguous `C614+4+i` (`C618+i`) signed byte; `b*0x7D+0x4B` decimal via `207F:3BB6` then direct `1F3D:00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0; reads only (C slice B DRAW_TEXT) |
@@ -170,7 +170,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 | 0x09 | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] (0178) or menu_sel[0x0D] (0168) if D316!=0; NO decrement (doc corrected); D317=0; price=u32 4F26[idx*4] (entry0 far pointer OPEN); credits check→deduct,D317=1,UI 1FDF,UI 0FDC:13DE(idx,(s8)4DDB[idx]); else silent (C slice D1; 13DE body OPEN) |
 | 0x0A | SHOW_CREDITS | 1CD3:096F: signed 32-bit `tD370:tD372` via `207F:3BD2`; window fg word `2A0F:37FE`=2 or 1 if adapter 0; print digits + `DS:4C18` `06 0F 2E` via `03F5` (C slice B WINDOW_FG+PRINT) |
 | 0x0B | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); D318==6→menu_sel[0x11]+6 (01A8); ==9→menu_sel[0x12]+9 (01B8); idx=sel-1; price u32 4F44[idx*4] (2,10,100,10,20,35,40,80,250,1500; off-table OPEN); credits check→deduct,D317=1,UI 1FDF,UI 0FDC:15E6(idx+1); else silent (C slice D1) |
-| 0x0C | CLOSE_ACTION | Returns null (no mode change) — BLD script continues |
+| 0x0C | CLOSE_ACTION (UI flow) | 1CD3:0AEA→0FDC:17B9: real UI routine; group filter via runtime 4602[0..7]==D319, D398/D399 flags, menu 0x14, special D339/group7/sel0 D33A/D399[0] clear; if D310!=0 one RNG draw (19B2) + PRINT 4E5E[(RNG&7)*4] + keywait; else PRINT 172D+4E32[D319*4]+1761 then selected unit name 246C:(A561+k*16)/DS:178F/keywait; OPEN: runtime 4602 contents. C not yet |
 | 0x0D | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E; menu17_top=text_y (374E), rows=D31A+1, sel[0x17]=0; occupied slots 0..7 print pilot name+newline 4FA0 into list; menu_cb(0x17); D31A=list[sel] (C slice D1) |
 | 0x0E | COUNT_UNIT_SLOTS | Count active units → bD31A |
 | 0x0F | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500→-500, unit +9++/C61D, unit +0x10 OR 1/C624, D31A=1, UI 1631:1FDF; else D31A=0 (C slice C) |
@@ -188,22 +188,22 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 | 0x1B | GOTO_2E_SHARED | 1CD3:0E54: for i<4 d55e[i]=0/0x92 by story[i][0]!=0x4C; UI 1467:0002 arg 0 (C slice C) |
 | 0x1C | CLEAR_ALL_SLOTS | Clear 8 story slots (StatusByte = 0xFF) |
 | 0x1D | COUNT_UPPERCASE | Count story slots with StatusByte < 0x80 → bD31C |
-| 0x1E | DISPATCH_11B8_104E | Emits `RenderingRequested("11B8_104E")` for building interior |
+| 0x1E | DISPATCH_11B8_104E | 1CD3:0ED2→11B8:104E: creates party member from static 2965:0x467 COMMANDO template (D456→C625/++, first D452==FF slot, story=template, 79=1, D55E=0x92, unit staging slots 8..N, 183B:000A(0xFFFF)); RNG 3+9N (N=(RNG&3)+0xA) + variable 183B:000A; C delegated UI request (body OPEN) |
 | 0x1F | READ_SLOT_FLAG | Reads UnitSlots[bD31A].LinkedStorySlot → bD32B |
 | 0x20 | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A, type=C621(+0xD)-1, cur=C622(+0xE), max=4DDC[idx] (=4DDB[type]); max==cur→4C1C+keywait; diff/cost from 4F3E, nested 0x0A, yesno(1) default Yes; per-point loop credits>=c (u32), C622++, UI 1FDF; tails 4CEE+4D14/4D4F or 4D67 + keywait (C slice D2) |
 | 0x21 | DISPATCH_0FDC_1C9B (room push) | 1CD3:1052→0FDC:1C9B: story_backup(3780)=story[0], story[0]=static LOCUST template file 0x2B570; slots1..7 +0xC=3 all 8, unit_backup[3FE9+slot]=byte0, byte0=FF (slot0 untouched); room_active(E48E)=1; no RNG (C room push) |
 | 0x22 | DISPATCH_0FDC_1A26 (room pop) | 1CD3:105A→0FDC:1A26: saved_primary/secondary[4]=story[i][0x79]/[0x7A]; CLEAR+PRINT DS:17A5; 1467:0B98 party menu (D324 selects stored vs story filter; menu 0x17; cur_story=list[sel]); backup story0→3780, story0=story[cur], story0[0]=stored[cur]; same unit tail; C79D=0,C79E=FF; room_active=0; no RNG (C room pop; 0B98 prefix/formatter prints OPEN) |
-| 0x23 | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT — table base file `0x19892` verified vs cases `0x01`→`0027`, `0x09`→`09C7`) | Binary `1CD3:1062`: cursor/stream config, `11B8_137F`, `fn0FDC_0629(8)`, clear loop, `D334`, `D32F`-gated tail (escape-lance vs normal). New-game init is `fn0800_4DC7` (direct calls, no F5 case). |
+| 0x23 | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT — table base file `0x19892` verified vs cases `0x01`→`0027`, `0x09`→`09C7`) | 1CD3:1062: D55E[0]=0/0x92 by story0[0x7B]!=0; C620[0]=0,C79D[0]=0; UI 0800:48B7(0,0) 1 RNG; cursor A44B=0x0A2B/A44D=0x8057; stream 01F6=0x2A0/01F8=2965; 1732(0); UI 11B8:137F (1 RNG) + 0FDC:0629(8) (12/13+183B:000A RNG); marker clear (D457&0x7E)==0x7C && D497==0x8A; D334=1 if w014A==0; D32F==0→UI 11B8:1441 (0/5/10/7 RNG) + 0FDC:1B41 restore + cursor A39/805D; else escape path (D452/3780/3FE9 restore, story copies, 104E(0x89), 3x3 2965:0xA8 markers via 2DA8 8 RNG/call, 1DA8, 1543:0C72(0), clear D452/79/7A, C620=8); E48E=0. 0FDC:1B41 decoded separately. C: 1B41 helper E2; 0x23 full state+UI split E3 (live arena RNG OPEN). |
 | 0x24 | READ_UNIT_SLOT (pilot name) | 1CD3:13B2: signed `D331` (`state[0x25]`)×0x11 → C614 record byte0 pilot id → `DS:0x1CA` far-pointer table (ids 0..10 Jason/Rex/Edward/Russ/Rick/Zeke/Possum/Marco/Rusty/Hunter/Hawk) printed via `03F5`; 11..51/out-of-range OPEN |
 | 0x25 | CLEAR_UNIT_SLOT | Clear first unit slot |
 | 0x26 | READ_D456 (pilot name) | 1CD3:13C6: read `D456` (`BldState.unit_id_counter`, init 1 per 0800:9354), same `DS:0x1CA` table printed via `03F5`; 11..51/out-of-range OPEN |
 | 0x27 | TRIGGER_ACTION | 1CD3:13E6: UI request 1467:0002 arg 1 (C slice C) |
 | 0x28 | DISPATCH_11B8_152F | 1CD3:13EC: UI request 11B8:152F (RNG body OPEN); if w014A==0 set D334=1 (C slice C) |
-| 0x29 | COMBAT_HEAL | Heal 4 party members |
+| 0x29 | COMBAT_HEAL (equip/HP clamp) | 1CD3:140D: D31A!=0→loop i<=D31A call 0FDC:15E6(arg 0x0D or 0x0D-(RNG&1) for i>0), draws=D31A; else CLEAR+PRINT 4D8A+weapon name 2ED8+0x11*C61F+4DA4+yesno(1) (Yes→C61F=0x0D LaserRifle); then loop 8 occupied: RNG draw, cap=(s16)(s8)C615*((RNG&1)+6), hp=(s16)(s8)C623, if hp>cap C623=(u8)cap (downward clamp, truncating). C E2 |
 | 0x2A | SAVE_POSITIONS | 1CD3:1515: 8× save cursor_x/y to pos_save_x/y (4024/4056) + pos_rec[i] (D390/D392), b9=i, b8=0x77; single cursor_y++ after loop (C slice C; fires only in THEATER.BLD, see economy.md) |
 | 0x2B | RESTORE_POSITIONS | 1CD3:157E entry0: x/y/w4/w6 from [56CA]/[56CC] tables -> pos_save_x/y[0]+pos_rec[0], b8=0x70, b9=0xFF; no RNG; source identities OPEN (C slice C; TRAINING.BLD only) |
 | 0x2C | DISPATCH_11B8_1762 | 1CD3:0CE0: UI request 11B8:1762 (C slice C) |
-| 0x2D | COMBAT_ENCOUNTER | → Combat |
+| 0x2D | COMBAT_ENCOUNTER (renderer transition) | 1CD3:15DD: renderer/sound/wait only; 4FBC=0 then 4FBC=1, loads ENDMECH.CMP/STARLEAG.ICN, palette/blit/0086/086A/0259/1FBE/4CAC(1)/0388; 0 RNG; no story/unit writes. C delegated/event |
 | 0x2E | RESTORE_SLOTS | 1CD3:0E2C: story[i][0]=stored[i] for i<4 then 0x1B tail (d55e reset/0x92 + UI 1467:0002 arg 0; C slice C) |
 | 0x2F | DECREMENT_STATE | StateArray[0x23] -= 4 if > 5 |
 
@@ -533,6 +533,7 @@ and confirm the bytes with `pd`/`px`**, don't trust a symbol name.
 > (`0FDC:0000` bytes `02 3d 17 5e 8b e5 5d cb`, `0FDC:0008` → file `0xB1C8`;
 > file `0x4E13` is a different function with the same prologue — corrected 2026-12-19;
 > `0FDC:01C0` is NOT at `0xFDC0+0x1C0+0x3400`).
+> `11B8` base **`0xCF80`** (11B8:104E→0xDFCE, 137F→0xE2FF, 1441→0xE3C1).
 > Data tables: `DS:0x48B3` greeting → file `0x3EA63`, `DS:0x4C18` credits suffix →
 > file `0x3EDC8`, pilot table `DS:0x1CA` → file `0x3A37A` (all `DS+0x3A1B0`).
 >

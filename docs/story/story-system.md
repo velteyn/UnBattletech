@@ -94,7 +94,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 
 | Case | Name | Description |
 |------|------|-------------|
-| `0x01` | ENTER_BUILDING | Load building BLD data, init viewport, check `bD30E` for variants |
+| `0x01` | ENTER_BUILDING | 1CD3:0027: D55E[0]=0/92; static template 2965 02F0 LOCUST/036D WASP/04E4 CHAMELEON selected by D30E (0/1/2/>=3→WASP) into story[0]; C620/C79D=0; UI 48B7 if 3938==0 (1 RNG); cursor C04F/C3C, stream 280/2965; 24 render passes; 1732/409A; scene 0629(D30C[0]) (C E2) |
 | `0x02` | SHOW_GREETING | 1CD3:0187: story slot 0 byte 0 `'L'`→Locust string; `'W'`→Wasp+tail; else→Chameleon+tail, via `03F5` (C slice B PRINT events) |
 | `0x03` | EXIT_BUILDING | 1CD3:01C2: story0 byte0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if D310==0 clear D4D7/D497/D457 entries with (D457&0x7E)==0x7C (C slice C) |
 | `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
@@ -105,7 +105,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] or [0x0D] if D316; no dec; price u32 4F26[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 13DE(idx,4DDB[idx]); else silent (C slice D1) |
 | `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
 | `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
-| `0x0C` | CLOSE_ACTION | Close current shop/action via `fn0FDC_17B9` |
+| `0x0C` | CLOSE_ACTION (UI flow) | 1CD3:0AEA→0FDC:17B9: group/menu 0x14/D398/D399 flags + D339/D33A special; D310!=0 one RNG draw + 4E5E print; else 4E32 print + unit 246C:(A561+k*16); runtime 4602 OPEN (C not yet) |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E; menu17_top=text_y, rows=D31A+1, sel[0x17]=0; occupied slots 0..7 print pilot name+newline into list; menu_cb(0x17); D31A=list[sel] (C slice D1) |
 | `0x0E` | COUNT_UNIT_SLOTS | Count occupied units (8 slots `bC614[]`, stride 0x11). Result in `bD31A` |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500 → -500, signed slot=D31A*0x11, unit +9++ (C61D), unit +0x10 OR 1 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
@@ -123,7 +123,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x1B` | GOTO_2E_SHARED | Shared path with case 0x2E |
 | `0x1C` | CLEAR_ALL_SLOTS | Clear 4 story/mech slots: save `bC724[n]` to temp, set to 0xFF, reset `bC620[n]=8` |
 | `0x1D` | COUNT_UPPERCASE | Count story slots with IDs in 'A'-'Z' range (0x41-0x5A). Result in `bD31C` |
-| `0x1E` | DISPATCH_11B8_104E | Render via `fn11B8_104E` |
+| `0x1E` | DISPATCH_11B8_104E | 1CD3:0ED2→11B8:104E: new party member from static 2965:0x467 COMMANDO, D456→C625/++, first D452==FF slot, story template/79=1/D55E=92, 183B:000A(0xFFFF); RNG 3+9N (N=(RNG&3)+0xA) + variable; delegated UI (body OPEN) |
 | `0x1F` | READ_SLOT_FLAG | Copy `bC620[1][bD31A]` → `bD32B` |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A, type=C621-1, cur=C622, max=4DDC[idx]; max==cur→4C1C+keywait; diff/cost from 4F3E, nested 0x0A, yesno(1); per-point repair loop credits>=c; tails done/patched/good-new+keywait (C slice D2) |
 | `0x21` | DISPATCH_0FDC_1C9B (room push) | 0FDC:1C9B: backup story[0]→3780, story[0]=LOCUST template file 0x2B570; slots1..7 +0xC=3 all 8, unit_backup[3FE9] byte0, byte0=FF (slot0 untouched); E48E=1 (C room push, no RNG) |
@@ -134,11 +134,11 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x26` | READ_D456 (pilot name) | Read `D456` (`BldState.unit_id_counter`), same `DS:0x1CA` pilot-name table via `03F5`; 11..51/out-of-range OPEN |
 | `0x27` | TRIGGER_ACTION | 1CD3:13E6: UI request 1467:0002 arg 1; no state writes (C slice C) |
 | `0x28` | DISPATCH_11B8_152F | Call `fn11B8_152F`, optionally set `bD334=1` |
-| `0x29` | COMBAT_HEAL | Apply RNG damage/healing to party: `heal = (RNG&1 + 6) * unit_max`, capped at current damage |
+| `0x29` | COMBAT_HEAL (equip/HP clamp) | 1CD3:140D: D31A!=0→i<=D31A 0FDC:15E6(arg 0x0D/[0x0D-(RNG&1)]) draws=D31A; else CLEAR+4D8A+weapon 2ED8+0x11*C61F+4DA4+yesno(1) (Yes→C61F=0x0D); then occupied slots: RNG draw, cap=(s16)(s8)C615*((RNG&1)+6), if (s16)(s8)C623>cap C623=(u8)cap (downward clamp/truncating; C E2) |
 | `0x2A` | SAVE_POSITIONS | 1CD3:1515: 8× saves cursor_x/y to pos_save_x/y (4024/4056) and pos_rec[i].x/y (D390/D392), b9=i, b8=0x77; single cursor_y++ after loop. C slice C |
 | `0x2B` | RESTORE_POSITIONS | 1CD3:157E entry0: x/y/w4/w6 from [56CA]/[56CC] source words -> pos_save_x/y[0]+pos_rec[0], b8=0x70, b9=0xFF; source table identities OPEN. C slice C |
 | `0x2C` | DISPATCH_11B8_1762 | Position/state management via `fn11B8_1762` |
-| `0x2D` | COMBAT_ENCOUNTER | **Combat transition**: set `w4FBC = 1` (transition flag; read only in `1F3D:049D`'s CGA decode tail — not a global panel-width switch), setup layout, template load, border draw |
+| `0x2D` | COMBAT_ENCOUNTER (renderer transition) | 1CD3:15DD: renderer/sound/wait only; 4FBC=0→1, ENDMECH.CMP/STARLEAG.ICN, palette/blit/0086/086A/0259/1FBE/4CAC(1)/0388; 0 RNG; no story/unit writes (C delegated/event) |
 | `0x2E` | RESTORE_SLOTS | Restore 4 story slots from temporary backup, update `bD55E`, call `fn1467_0002` |
 | `0x2F` | DECREMENT_STATE | If `bC623 > 5`, decrement by 4 |
 

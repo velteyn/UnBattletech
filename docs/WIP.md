@@ -452,6 +452,30 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Heavy remaining cases audit (read-only, 2026-12-19):** module bases verified: 11B8 file
+  base `0xCF80` (104E→0xDFCE, 137F→0xE2FF, 1441→0xE3C1); 0FDC 0xB1C0; Reko prints segment
+  immediates as link+0x800 (`2FE8` display is really link 0x27E8→runtime 2965; templates in
+  `0x01`/`0x1E` are STATIC EXE records, not runtime-zero). `0x01`: D30E 0→LOCUST 0x2B570,
+  1→WASP 0x2B5ED, 2→CHAMELEON 0x2B764, >=3→WASP; story copy 0x7D, D55E/C620/C79D, UI 48B7
+  if 3938==0 (1 RNG), cursor A44D=0xC04F/A44B=0xC3C, stream 0x280/2965, 24 render passes,
+  1732/409A, scene 0629(D30C[0]). `0x23` (arena): P1 prefix/UI 48B7(1 RNG)+137F(1 RNG)+0629(8)
+  (12/13+variable 183B:000A RNG), marker clear, D334 gate, D32F normal (1441 RNG 0/5/10/7 +
+  1B41 restore + cursor A39/805D) / escape (D452/3780/3FE9 restore, 104E(0x89), 3x3 2965:0xA8
+  markers via 2DA8 8 RNG/call, 1DA8, 1543:0C72(0), D452/79/7A clear, C620=8), E48E=0.
+  `0FDC:1B41` fully decoded: E48E!=0→story0=3780; else slot=cur_story, story[slot]=story0,
+  if byte0==FF stored[slot]=FF, story[slot][0]=FF, if slot!=0 story0=3780, restore 430E/3FFA to
+  story +0x79/+0x7A, slots1..7 C620/C60F=8 all 8 +0xC=8, C614[slot]=3FE9[slot]; no RNG/UI.
+  `0x29`: D31A!=0→i<=D31A UI 15E6(arg 0x0D/[0x0D-(RNG&1)]) draws=D31A; else CLEAR+4D8A+
+  weapon 2ED8+0x11*C61F+4DA4+yesno(1) yes→C61F=0x0D; heal loop occupied slots: RNG draw,
+  cap=(s16)(s8)C615*((RNG&1)+6), hp=(s16)(s8)C623, if hp>cap C623=(u8)cap (downward clamp,
+  truncating; correction: not "recruitment/12-13 HP/heal"). `0x0C` 0FDC:17B9 real UI flow:
+  runtime 4602 group filter, D398/D399 flags, menu 0x14, D339/group7/sel0 special D33A/D399[0],
+  D310!=0 one RNG draw + 4E5E print + keywait, else 172D+4E32[D319*4]+1761 + selected
+  246C:(A561+k*16)+178F/keywait (runtime 4602 contents OPEN). `0x1E` 11B8:104E COMMANDO
+  template 2965:0x467, D456→C625/++, first D452==FF slot, RNG 3+9N (N=(RNG&3)+0xA)+variable
+  183B:000A(0xFFFF). `0x2D` renderer-only: 4FBC 0→1, ENDMECH.CMP/STARLEAG.ICN/palette/blit/
+  0086/086A/0259/1FBE/4CAC(1)/0388; 0 RNG/no story-unit writes. P1 now: 29/01/23 state+
+  1B41+0C; P2 delegates 1E/2D; P3 needs live arena fixture (0629(8)/183B:000A(2) RNG etc).
 - **Hospital case 0x18 + 1431:000A implemented (`54c3685` cherry-pick `b5ddf57`):** BLD_STATE_325/326/335
   = state offsets 0x19/0x1A/0x29; BLD_UI_0800_4CAC appended; BLD_PRINT_HOSP_* and PRESS_KEY
   appended. Verified corrections: fee read `mov ax,[bx+4F6E]; cwd` signed word (same 0..7);
