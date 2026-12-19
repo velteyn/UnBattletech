@@ -1337,10 +1337,12 @@ void battle_map_update_base(BattleState *b)
         return;
     /* 207F:1DF8: derive map tile base [09ED] from cursor [A44B]/[A44D]
      * (low bytes): xt=((x&0xFF)>>1 & 7)+2, yt=((y&0xFF)>>1 & 7)+2,
-     * base = xt + yt*24; also writes [09EF]=xt, [09F1]=yt*24. 1BFE calls
+     * [09EF]=xt, [09F1]=yt*0x18, [09ED]=xt+yt*0x18. 1BFE calls
      * 1314/1DF8 before the E48E/target==0xD check. */
     xt = (((int)((u16)b->cursor_x & 0xFF) >> 1) & 7) + 2;
     yt = (((int)((u16)b->cursor_y & 0xFF) >> 1) & 7) + 2;
+    b->map.col = (u16)xt;
+    b->map.row_off = (u16)(yt * 24);
     b->map.base = (u16)(xt + yt * 24);
 }
 

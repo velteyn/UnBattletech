@@ -473,6 +473,26 @@ typedef struct {
 void loop_stage_combat_positions(const LoopCombatPos party[4],
                                  const LoopCombatPos enemy[4]);
 
+/* HARNESS staging (not ported behavior): host-provided [1DE9] map segment
+ * image for phase_combat. The original 183B:000A(0) runs on the already
+ * live world-renderer map segment (it loads none); C cannot rebuild that
+ * segment from the decoded world state, so tests/replays stage the raw
+ * image here. segment_len bytes of segment are copied into b.map.raw
+ * (raw_len), the property window at segment+0x7AD into b.map.props with
+ * length window_len (0 keeps the 0x800 open-map length), and gate into
+ * b.map.gate. b.map.base stays 0: arg-0 183B:000A calls neither 207F:1314
+ * nor 207F:1DF8; the spawner 0DAB:0D3D, 183B:28DB and 1631:1BFE do. NULL
+ * clears back to the open-map default (raw_len 0, len 0x800, gate 1,
+ * props 0). Lengths above BATTLE_MAP_RAW_MAX/BATTLE_MAP_MAX are clamped. */
+typedef struct {
+    u8 segment[BATTLE_MAP_RAW_MAX]; /* [1DE9] segment image */
+    u16 segment_len;               /* valid bytes (<= 0x3000) */
+    u16 window_len;                /* b.map.len; 0 -> 0x800 */
+    u8 gate;                       /* b.map.gate (0150 threshold) */
+} LoopCombatMap;
+
+void loop_stage_combat_map(const LoopCombatMap *map);
+
 /* HARNESS staging (not ported behavior): 16 Path A unit/pilot records in
  * the C614 layout (stride BATTLE_INFANTRY_STRIDE) copied into the battle
  * state after setup; the wrap-up Tech holder and Path A damage read them.

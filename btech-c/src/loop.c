@@ -1608,6 +1608,8 @@ static BattleOrder s_combat_orders[BATTLE_UNITS];
 static int s_combat_has_orders;
 static u8 s_combat_records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
 static int s_combat_has_records;
+static LoopCombatMap s_combat_map;
+static int s_combat_has_map;
 static LoopCombatPos s_combat_party_pos[4];
 static LoopCombatPos s_combat_enemy_pos[4];
 static int s_combat_has_positions;
@@ -1654,6 +1656,20 @@ void loop_stage_combat_records(
     }
     memcpy(s_combat_records, records, sizeof s_combat_records);
     s_combat_has_records = 1;
+}
+
+void loop_stage_combat_map(const LoopCombatMap *map)
+{
+    if (!map) {
+        s_combat_has_map = 0;
+        return;
+    }
+    s_combat_map = *map;
+    if (s_combat_map.segment_len > BATTLE_MAP_RAW_MAX)
+        s_combat_map.segment_len = BATTLE_MAP_RAW_MAX;
+    if (s_combat_map.window_len > BATTLE_MAP_MAX)
+        s_combat_map.window_len = BATTLE_MAP_MAX;
+    s_combat_has_map = 1;
 }
 
 void loop_stage_combat_positions(const LoopCombatPos party[4],
@@ -1710,23 +1726,28 @@ static int combat_side_up(const BattleState *b, BattleSide side)
     return n;
 }
 
-/* 183B:000A formation deltas, read as signed bytes at DS:0x3A16/0x3A1E
- * (party, 8 entries) and DS:0x3A26/0x3A2A (enemy, 4 entries); file
- * 0x3DBC6 in the frozen UNBTECH.exe (unique byte signature). Each delta is
- * applied to the saved cursor through 0800:191B packed stepping
- * (battle_coord_step), exactly like the init loop, and the cursor is
- * restored for the next unit. The 8-party / 4-enemy loop shape matches
- * 183B:000A; the identity of the original per-slot position arrays behind
- * the selectors (0x55D2/0x55D6/0x55E0) is OPEN, so the index->slot
- * mapping below is a documented HARNESS assumption. */
-static const s8 FORMATION_PARTY_DX[8] = { 0, 0, 0, 1, -1, 1, -1, 1 };
-static const s8 FORMATION_PARTY_DY[8] = { 0, -1, 1, 0, 0, -1, 1, 1 };
-static const s8 FORMATION_ENEMY_DX[4] = { 0, 0, 3, -3 };
-static const s8 FORMATION_ENEMY_DY[4] = { -2, 4, 1, 1 };
+/* 183B:000A formation deltas, read as signed bytes at DS:0x3A26/0x3A2A
+ * (4 entries) and DS:0x3A16/0x3A1E (8 entries); file 0x3DBC6 in the frozen
+ * UNBTECH.exe (unique byte signature). Verified mapping (UNBTECH_183B.asm:
+ * 185-274):
+ *   - story slots 0..3 (non-empty, stride 0x7D at C724) -> combat slots
+ *     0..3 (4004/4036/406A) use the 4-entry 3A26/3A2A table;
+ *   - C614 records 0..7 with record byte +0xC >= 8 -> combat slots 4..11
+ *     (400C/403E/4072) use the 8-entry 3A16/3A1E table;
+ *   - enemy slots 12..15 (4014/4046/407A) come from the spawner 0DAB:0D3D,
+ *     not from these tables.
+ * Each delta is applied to the saved cursor through 0800:191B packed
+ * stepping (battle_coord_step), exactly like the init loop, and the cursor
+ * is restored via 0800:186F for the next unit. */
+static const s8 FORMATION_STORY_DX[4] = { 0, 0, 3, -3 };
+static const s8 FORMATION_STORY_DY[4] = { -2, 4, 1, 1 };
+static const s8 FORMATION_RECORD_DX[8] = { 0, 0, 0, 1, -1, 1, -1, 1 };
+static const s8 FORMATION_RECORD_DY[8] = { 0, -1, 1, 0, 0, -1, 1, 1 };
 
 /* AI plan positions (HARNESS staging; the AI path never starts units all at
  * 0). Explicit staged positions win; otherwise the verified formation
- * deltas are applied around the saved game cursor (A44B/A44D). */
+ * deltas are applied around the saved game cursor (A44B/A44D copied from
+ * g.cursor_x/y into b.cursor_x/y by phase_combat). */
 static void combat_stage_positions(BattleState *b)
 {
     int i, k;
@@ -1744,27 +1765,44 @@ static void combat_stage_positions(BattleState *b)
         }
         return;
     }
-    cx = g.cursor_x;
-    cy = g.cursor_y;
+    cx = b->cursor_x;
+    cy = b->cursor_y;
+    /* 4-entry table: story slots 0..3 -> units 0..3 (C maps story i<4 to
+     * unit i). k advances only for non-empty slots, as in the original. */
     k = 0;
-    for (i = 0; i < 8 && k < 8; i++) {
+    for (i = 0; i < 4; i++) {
         u16 x = cx, y = cy;
         if (!b->units[i].alive)
             continue;
-        battle_coord_step(&x, &y, FORMATION_PARTY_DX[k], FORMATION_PARTY_DY[k]);
+        battle_coord_step(&x, &y, FORMATION_STORY_DX[k], FORMATION_STORY_DY[k]);
         b->units[i].x = (int)x;
         b->units[i].y = (int)y;
         k++;
     }
+    /* 8-entry table: C614 records 0..7 -> unit slots 4..11. C models the
+     * records (infantry_records) but those slots are never alive from
+     * battle_setup_story, so the position writes mirror the original
+     * 400C/403E arrays without changing AI targeting (OPEN until C1
+     * spawner/infantry units are modeled). */
     k = 0;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 8; i++) {
         u16 x = cx, y = cy;
-        if (!b->units[12 + i].alive)
+        if (b->infantry_records[i][0] == 0xFF)
             continue;
-        battle_coord_step(&x, &y, FORMATION_ENEMY_DX[k], FORMATION_ENEMY_DY[k]);
-        b->units[12 + i].x = (int)x;
-        b->units[12 + i].y = (int)y;
+        if (b->infantry_records[i][0x0C] < 8)
+            continue;
+        battle_coord_step(&x, &y, FORMATION_RECORD_DX[k], FORMATION_RECORD_DY[k]);
+        b->units[4 + i].x = (int)x;
+        b->units[4 + i].y = (int)y;
         k++;
+    }
+    /* Enemy slots 12..15: spawner 0DAB:0D3D is C1 (OPEN). HARNESS default
+     * is the saved cursor, overridden by explicit position staging. */
+    for (i = 12; i < 16; i++) {
+        if (!b->units[i].alive)
+            continue;
+        b->units[i].x = (int)cx;
+        b->units[i].y = (int)cy;
     }
 }
 
@@ -1786,6 +1824,31 @@ void phase_combat(void)
     if (s_combat_has_records)
         memcpy(b.infantry_records, s_combat_records,
                sizeof b.infantry_records);
+    /* 183B:000A saves the live cursor A44B/A44D; 1631:1BFE, 183B:28DB and
+     * the 0DAB:0D3D spawner read it (via 207F:1314/1DF8 and 0800:17BB). */
+    b.cursor_x = g.cursor_x;
+    b.cursor_y = g.cursor_y;
+    /* Host-staged [1DE9] map segment (HARNESS; the original encounter runs
+     * on the live world map segment). base stays 0: arg-0 183B:000A does
+     * not call 207F:1314/1DF8; 1BFE/spawner/28DB do. No staged map keeps
+     * battle_init's open-map default (raw_len 0, len 0x800, gate 1). */
+    if (s_combat_has_map) {
+        u16 seg = s_combat_map.segment_len;
+        u16 win = s_combat_map.window_len
+                      ? s_combat_map.window_len : BATTLE_MAP_MAX;
+        memcpy(b.map.raw, s_combat_map.segment, seg);
+        b.map.raw_len = seg;
+        memset(b.map.props, 0, sizeof b.map.props);
+        if (seg > 0x7AD) {
+            u16 n = (u16)(seg - 0x7AD);
+            if (n > win)
+                n = win;
+            memcpy(b.map.props, s_combat_map.segment + 0x7AD, n);
+        }
+        b.map.len = win;
+        b.map.gate = s_combat_map.gate;
+        b.map.base = 0;
+    }
     /* D370:D372 is one 32-bit word shared by the fight and the game state;
      * battle_wrap_up's A7 scrap adds to b->credits. */
     b.credits = g.credits;

@@ -286,6 +286,11 @@ typedef struct {
     u16 len;
     u16 base; /* 09ED word */
     u8 gate;  /* 0150 threshold */
+    /* 207F:1DF8 companions of [09ED] (verified UNBTECH_207F.c:2631-2643):
+     * [09EF] = xt (block column) and [09F1] = yt*0x18 (block row offset);
+     * base = col + row_off. */
+    u16 col;     /* 09EF xt */
+    u16 row_off; /* 09F1 yt*0x18 */
     /* Optional full 1DE9 map segment (0x0000..0x2FFF) for 207F:1314/13D9
      * dynamic 24x24 property-window rebuild. raw_len == 0 disables it
      * (open-map default used by unit selftests). */
@@ -479,7 +484,9 @@ void battle_coord_step(u16 *x, u16 *y, int dx, int dy);
 /* Staged tile map lookup: props[base+idx] bounds-guarded; out-of-range 0xFF. */
 u8 battle_map_prop(const BattleState *b, int idx);
 /* 1631:1BFE LoS ray march: returns 1 clear / 0 blocked. Origin = cursor_x/y;
- * target slot/coords args. Side-effect 1314/1DF8 calls omitted. */
+ * target slot/coords args. It first runs 207F:1314 (24x24 property-window
+ * rebuild; no-op unless a full raw map segment is staged) and 207F:1DF8
+ * (base/col/row_off from the cursor) before the E48E dummy-target check. */
 void battle_map_update_base(BattleState *b);
 void battle_map_rebuild_1314(BattleState *b);
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty);

@@ -75,6 +75,7 @@ static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_loop_combat_ai(void); /* HARNESS: defined below selftest */
+static int selftest_loop_combat_map(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
@@ -272,6 +273,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: combat phase latch green)\n");
     if (selftest_loop_combat_ai() != 0) return 1;
     printf("selftest: OK (ring5: L-AI-1 phase_combat AI plan/positions/credits/rout-call green)\n");
+    if (selftest_loop_combat_map() != 0) return 1;
+    printf("selftest: OK (ring5: L-AI-2 map/props staging + 1DF8 col/row_off + formation mapping green)\n");
     if (selftest_font() != 0) return 1;
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
     if (selftest_bld() != 0) return 1;
@@ -582,9 +585,10 @@ static int selftest_loop_combat_ai(void)
               "v41: seed9 derived RNG")) return 1;
     if (check(g.credits == 641, "v41: seed9 derived credits")) return 1;
 
-    /* (E) Formation defaults: no explicit positions -> DS:3A16/3A1E and
-     * DS:3A26/3A2A deltas around g.cursor (A44B/A44D): party slot0 at the
-     * cursor, enemy slot12 at cursor+(0,-2) = Y-2 here. */
+    /* (E) Formation defaults: no explicit positions -> verified 183B:000A
+     * mapping: story slots 0..3 use DS:3A26/3A2A around g.cursor
+     * (party slot0 = cursor+(0,-2)); enemy slots 12..15 are spawner-driven
+     * (C1 OPEN) and default to the cursor (HARNESS). */
     loop_stage_combat_positions(NULL, NULL);
     g.cursor_x = 0x0215;
     g.cursor_y = 0xC035;
@@ -593,11 +597,11 @@ static int selftest_loop_combat_ai(void)
     g.encounter_pending = true;
     phase_combat();
     if (check(loop_combat_start()->units[0].x == 0x0215 &&
-              loop_combat_start()->units[0].y == 0xC035,
-              "v41: formation party slot0 cursor")) return 1;
+              loop_combat_start()->units[0].y == 0xC033,
+              "v41: formation story0 cursor+(0,-2)")) return 1;
     if (check(loop_combat_start()->units[12].x == 0x0215 &&
-              loop_combat_start()->units[12].y == 0xC033,
-              "v41: formation enemy slot12 y-2")) return 1;
+              loop_combat_start()->units[12].y == 0xC035,
+              "v41: formation enemy harness cursor")) return 1;
 
     /* (F) AI round cap with a durable enemy (both sides survive). */
     memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 200, BATTLE_LOCS);
@@ -616,6 +620,261 @@ static int selftest_loop_combat_ai(void)
     loop_stage_combat_positions(NULL, NULL);
     loop_stage_combat_records(NULL);
     loop_stage_combat_story(NULL, 0);
+    g.cursor_x = 0;
+    g.cursor_y = 0;
+    g.credits = 0;
+    return 0;
+}
+
+/* --- L-AI-2 map/props staging + 1DF8 col/row_off + formation mapping ---
+ * HARNESS (not ported behavior): the original 183B:000A(0) runs on the live
+ * [1DE9] world-renderer map segment; C stages a host-provided segment image
+ * through loop_stage_combat_map. Verified facts (docs/combat-system.md
+ * §20.3b/§20.3c): 207F:1DF8 writes [09EF]=xt, [09F1]=yt*0x18,
+ * [09ED]=xt+yt*0x18; the 4-entry DS:3A26/3A2A formation table applies to
+ * story slots 0..3 (combat slots 0..3), the 8-entry DS:3A16/3A1E table to
+ * C614 records 0..7 (slots 4..11), and enemy slots 12..15 come from the
+ * 0DAB:0D3D spawner (C1 OPEN). */
+static int selftest_loop_combat_map(void)
+{
+    static u8 story[8 * BATTLE_STORY_STRIDE];
+    static u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+    static LoopCombatMap map;
+    static u8 raw[0x1000];
+    LoopCombatPos party[4], enemy[4];
+    BattleState b;
+    const BattleState *start, *last;
+    u8 rng_a[3];
+    int i, rounds_a, shots_a;
+    u32 credits_a;
+    size_t len;
+
+    /* (A) 207F:1DF8 writes all three words: [09EF]=xt, [09F1]=yt*0x18,
+     * [09ED]=xt+yt*0x18 (verified UNBTECH_207F.c:2631-2643). GAME5 cursor
+     * 0x0215/0xC035 -> xt=4 yt=4; 0x1A/0x0C -> xt=7 yt=8. */
+    battle_init(&b);
+    if (check(b.map.raw_len == 0 && b.map.len == BATTLE_MAP_MAX &&
+              b.map.gate == 1 && b.map.base == 0 && b.map.col == 0 &&
+              b.map.row_off == 0,
+              "v42: battle_init open map default")) return 1;
+    b.cursor_x = 0x0215;
+    b.cursor_y = 0xC035;
+    battle_map_update_base(&b);
+    if (check(b.map.base == 0x64 && b.map.col == 4 && b.map.row_off == 0x60,
+              "v42: 1DF8 GAME5 cursor base/col/row_off")) return 1;
+    b.cursor_x = 0x001A;
+    b.cursor_y = 0x000C;
+    battle_map_update_base(&b);
+    if (check(b.map.base == 0xC7 && b.map.col == 7 && b.map.row_off == 0xC0,
+              "v42: 1DF8 0x1A/0x0C base/col/row_off")) return 1;
+
+    /* Common L-AI-1-shaped staging: strong party mech story slot 0, weak
+     * enemy slot 4, Tech-5 record holder, explicit positions. */
+    memset(story, 0, sizeof story);
+    story[0] = 'W';
+    story[4 * BATTLE_STORY_STRIDE] = 'L';
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
+    story[0x31] = 4;
+    story[0x24] = 0x07; story[0x25] = 0x07;
+    story[0x26] = 0x07; story[0x27] = 0x07;
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 1, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 1, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 1, BATTLE_STRUCT);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x61, 1, BATTLE_STRUCT);
+    story[4 * BATTLE_STORY_STRIDE + 0x10] = 20;
+    story[4 * BATTLE_STORY_STRIDE + 0x31] = 4;
+    story[4 * BATTLE_STORY_STRIDE + 0x24] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x25] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x26] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x27] = 0x07;
+    story[0x33] = 0x18; /* one crit weapon (-> stats idx 0x17) */
+    story[0x27] = 0xFF; /* never depletes */
+    story[4 * BATTLE_STORY_STRIDE + 0x33] = 0x18;
+    story[4 * BATTLE_STORY_STRIDE + 0x27] = 0xFF;
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    memset(records, 0, sizeof records);
+    records[1][0] = 0; /* occupied */
+    records[1][9] = 5; /* Tech -> wrap-up holder 1 */
+    loop_stage_combat_records(records);
+    for (i = 0; i < 4; i++) {
+        party[i].x = party[i].y = 0;
+        enemy[i].x = enemy[i].y = 0;
+    }
+    party[0].x = 0x0215; party[0].y = 0xC035;
+    enemy[0].x = 0x0215; enemy[0].y = 0xC03B;
+    loop_stage_combat_positions(party, enemy);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_AI);
+
+    /* (B) Unstaged control: open map default and the cursor copied from the
+     * game state; the L-AI-1 explicit-position pins must not move. */
+    loop_stage_combat_map(NULL);
+    g.cursor_x = 0x0215;
+    g.cursor_y = 0xC035;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    start = loop_combat_start();
+    if (check(start->cursor_x == 0x0215 && start->cursor_y == 0xC035,
+              "v42: cursor copied from game state")) return 1;
+    if (check(start->map.raw_len == 0 && start->map.len == BATTLE_MAP_MAX &&
+              start->map.gate == 1 && start->map.base == 0,
+              "v42: unstaged open-map default")) return 1;
+    {
+        int allzero = 1;
+        for (i = 0; i < BATTLE_MAP_MAX; i++)
+            if (start->map.props[i]) { allzero = 0; break; }
+        if (check(allzero, "v42: unstaged props zero")) return 1;
+    }
+    if (check(loop_combat_rounds() == 6 && loop_combat_shots() == 6 &&
+              g.rng_s0 == 0x47 && g.rng_s1 == 0x2F && g.rng_s2 == 0x07 &&
+              g.credits == 694,
+              "v42: unstaged pins match L-AI-1")) return 1;
+
+    /* (C) Staged synthetic [1DE9] segment (0x3000): the 1314-safe grid makes
+     * the whole 24x24 window blocked (0x424 codes 0, 0x664 -> direct copy
+     * 0x80, tile template 0x7F) with gate 0x55. */
+    memset(&map, 0, sizeof map);
+    map.segment_len = BATTLE_MAP_RAW_MAX;
+    map.window_len = 0; /* -> 0x800 (live window length) */
+    map.gate = 0x55;     /* live replay value; provenance OPEN */
+    memset(map.segment + 0x424, 0x00, 0x100);
+    memset(map.segment + 0x664, 0x80, 0x100);
+    memset(map.segment + 0x0C1D, 0x7F, 0x40);
+    loop_stage_combat_map(&map);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    start = loop_combat_start();
+    if (check(start->map.raw_len == BATTLE_MAP_RAW_MAX &&
+              memcmp(start->map.raw, map.segment, BATTLE_MAP_RAW_MAX) == 0,
+              "v42: staged segment copied")) return 1;
+    if (check(start->map.len == BATTLE_MAP_MAX && start->map.gate == 0x55,
+              "v42: staged len/gate")) return 1;
+    if (check(memcmp(start->map.props, map.segment + 0x7AD,
+                     BATTLE_MAP_MAX) == 0,
+              "v42: staged props window")) return 1;
+    if (check(start->map.base == 0, "v42: base left for 1DF8")) return 1;
+    last = loop_combat_last();
+    if (check(last->map.props[0] == 0x7F && last->map.props[0x23F] == 0x7F &&
+              memcmp(last->map.props, last->map.raw + 0x7AD,
+                     BATTLE_MAP_MAX) == 0,
+              "v42: 1314 rebuilt staged window")) return 1;
+    if (check(last->map.base == (u16)(last->map.col + last->map.row_off) &&
+              last->map.col >= 2 && last->map.col <= 9 &&
+              last->map.row_off >= 0x30 && last->map.row_off <= 0xD8 &&
+              (last->map.row_off % 0x18) == 0,
+              "v42: 1DF8 fields consistent after staged run")) return 1;
+    rounds_a = loop_combat_rounds();
+    shots_a = loop_combat_shots();
+    credits_a = g.credits;
+    rng_a[0] = g.rng_s0; rng_a[1] = g.rng_s1; rng_a[2] = g.rng_s2;
+    /* Map consulted: blocked terrain must differ from the open-map pins. */
+    if (check(rounds_a != 6 || shots_a != 6,
+              "v42: blocked map changes AI result")) return 1;
+    /* Derived deterministic pins for the blocked staging: the AI runs to
+     * the harness round cap with no shots, no RNG draws and no scrap. */
+    if (check(rounds_a == 64 && shots_a == 0 &&
+              rng_a[0] == 0x08 && rng_a[1] == 0xC6 && rng_a[2] == 0x1C &&
+              credits_a == 500,
+              "v42: blocked derived pins")) return 1;
+
+    /* Twin: identical staging -> identical result. */
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_rounds() == rounds_a &&
+              loop_combat_shots() == shots_a &&
+              g.rng_s0 == rng_a[0] && g.rng_s1 == rng_a[1] &&
+              g.rng_s2 == rng_a[2] && g.credits == credits_a,
+              "v42: staged map twin deterministic")) return 1;
+
+    /* (D) Formation mapping correction (183B:000A): story slots 0..3 use the
+     * 4-entry 3A26/3A2A table; C614 records 0..7 with +0xC >= 8 use the
+     * 8-entry 3A16/3A1E table -> slots 4..11; enemy 12..15 are spawner
+     * (C1 OPEN) and default to the cursor (HARNESS). */
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_map(NULL);
+    story[1 * BATTLE_STORY_STRIDE] = 'W';
+    story[2 * BATTLE_STORY_STRIDE] = 'W';
+    story[3 * BATTLE_STORY_STRIDE] = 'W';
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    memset(records, 0xFF, sizeof records);
+    records[2][0] = 0;    /* C614 record 2 occupied */
+    records[2][0x0C] = 8; /* [C620] >= 8 */
+    records[5][0] = 0;    /* C614 record 5 occupied */
+    records[5][0x0C] = 9;
+    loop_stage_combat_records(records);
+    g.cursor_x = 0x0215;
+    g.cursor_y = 0xC035;
+    g.encounter_pending = true;
+    phase_combat();
+    start = loop_combat_start();
+    if (check(start->units[0].x == 0x0215 && start->units[0].y == 0xC033,
+              "v42: formation story0 3A26[0]")) return 1;
+    if (check(start->units[1].x == 0x0215 && start->units[1].y == 0xC039,
+              "v42: formation story1 3A26[1]")) return 1;
+    if (check(start->units[2].x == 0x0218 && start->units[2].y == 0xC036,
+              "v42: formation story2 3A26[2]")) return 1;
+    if (check(start->units[3].x == 0x0212 && start->units[3].y == 0xC036,
+              "v42: formation story3 3A26[3]")) return 1;
+    if (check(start->units[6].x == 0x0215 && start->units[6].y == 0xC035,
+              "v42: formation record2 3A16[0] -> slot6")) return 1;
+    if (check(start->units[9].x == 0x0215 && start->units[9].y == 0xC034,
+              "v42: formation record5 3A16[1] -> slot9")) return 1;
+    if (check(start->units[12].x == 0x0215 && start->units[12].y == 0xC035,
+              "v42: formation enemy harness cursor")) return 1;
+
+    /* (E) Save-backed GAME5 staging through savegame_parse: cursor
+     * 0x0215/0xC035, credits 57, story0 'C' (0x43), unit0[0] 0.
+     * original/ is gitignored local data: skip loudly when absent. */
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_records(NULL);
+    if (!world_read_file("original/saves/GAME5", raw, sizeof raw, &len)) {
+        selftest_skip("L-AI-2 GAME5 staging", "original/saves/GAME5");
+    } else {
+        SaveGame sg;
+        const u8 *p;
+        u32 w;
+        if (check(len == SAVEGAME_TOTAL && savegame_parse(raw, len, &sg),
+                  "v42: GAME5 parses")) return 1;
+        if (check(sg.cursor_x == 0x0215 && sg.cursor_y == 0xC035,
+                  "v42: GAME5 cursor 0x0215/0xC035")) return 1;
+        if (check(savegame_credits(&sg, &w) && w == 57u,
+                  "v42: GAME5 credits 57")) return 1;
+        p = savegame_story_slot(&sg, 0);
+        if (check(p && p[0] == 0x43, "v42: GAME5 story0 0x43")) return 1;
+        p = savegame_unit_record(&sg, 0);
+        if (check(p && p[0] == 0, "v42: GAME5 unit0[0] 0")) return 1;
+        loop_stage_combat_story(savegame_story_slot(&sg, 0),
+                                SAVEGAME_STORY_STRIDE);
+        loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+        loop_stage_combat_orders(NULL);
+        g.cursor_x = sg.cursor_x;
+        g.cursor_y = sg.cursor_y;
+        g.credits = 57;
+        g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+        g.encounter_pending = true;
+        phase_combat();
+        start = loop_combat_start();
+        if (check(start->cursor_x == 0x0215 && start->cursor_y == 0xC035,
+                  "v42: GAME5 cursor staged")) return 1;
+        if (check(start->units[0].story_byte0 == 0x43,
+                  "v42: GAME5 story0 mapped to unit0")) return 1;
+    }
+
+    /* Cleanup: unstaged staging, default plan, zeroed globals. */
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+    loop_stage_combat_map(NULL);
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_records(NULL);
+    loop_stage_combat_story(NULL, 0);
+    loop_stage_combat_orders(NULL);
     g.cursor_x = 0;
     g.cursor_y = 0;
     g.credits = 0;
