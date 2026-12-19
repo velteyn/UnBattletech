@@ -286,3 +286,66 @@ void render_planar_to_chunky(u8 fb[SCREEN_N],
         }
     }
 }
+
+/* --- World render W1a: ICN load chain + 0260 nibble -> 4-plane expander --- */
+
+/* 207F:0260.  Per loop: 4 source bytes; masks 0x80/0x40 (byte 0 high/low),
+ * 0x20/0x10 (byte 1), 0x08/0x04 (byte 2), 0x02/0x01 (byte 3); plane data =
+ * the low nibble of the written value (write mode 2 takes data bits 0..3). */
+void render_expand_0260(const u8 nibble[ASSET_FULL],
+                        u8 planes[4][RENDER_PLANE_BYTES])
+{
+    unsigned di;
+    if (nibble == NULL || planes == NULL)
+        return;
+    for (di = 0; di < 0x1F40u; di++) {
+        const u8 *s = nibble + (size_t)di * 4u;
+        u8 px[8];
+        int k, p, q;
+        for (k = 0; k < 4; k++) {
+            px[2 * k] = (u8)(s[k] >> 4);
+            px[2 * k + 1] = (u8)(s[k] & 0x0Fu);
+        }
+        for (p = 0; p < 4; p++) {
+            u8 v = 0;
+            for (q = 0; q < 8; q++)
+                if (((px[q] >> p) & 1u) != 0)
+                    v |= (u8)(0x80u >> q);
+            planes[p][di] = v;
+        }
+    }
+}
+
+int render_icn_load(const u8 *raw, size_t raw_len, u8 nibble_out[ASSET_FULL])
+{
+    size_t prefix;
+    if (raw == NULL || nibble_out == NULL)
+        return 0;
+    memset(nibble_out, 0, ASSET_FULL);
+    if (raw_len < 3)
+        return 0;   /* length prefix + format byte */
+    prefix = (size_t)raw[0] | ((size_t)raw[1] << 8);
+    if (prefix < 1 || prefix > raw_len - 2)
+        return 0;   /* 063B reads exactly `prefix` bytes at raw[2:] */
+    if (raw[2] == 1) {
+        (void)decode_row_major_22f8(raw + 3, prefix - 1, nibble_out);
+        return 1;
+    }
+    if (raw[2] == 2) {
+        (void)decode_col_major_2368(raw + 3, prefix - 1, nibble_out);
+        return 1;
+    }
+    return 0;
+}
+
+int render_a400_from_icn(const u8 *raw, size_t raw_len,
+                         u8 planes[4][RENDER_PLANE_BYTES])
+{
+    u8 nibble[ASSET_FULL];
+    if (planes == NULL)
+        return 0;
+    if (!render_icn_load(raw, raw_len, nibble))
+        return 0;
+    render_expand_0260(nibble, planes);
+    return 1;
+}

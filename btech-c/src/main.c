@@ -102,6 +102,7 @@ static int selftest_bld_world_loop(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static int selftest_savegame(void); /* HARNESS: defined below selftest */
 static int selftest_world_compose(void); /* HARNESS: defined below selftest */
+static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -334,6 +335,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD 11B8:104E party generation prefix+RNG green, tail delegated)\n");
     if (selftest_world_compose() != 0) return 1;
     printf("selftest: OK (phaseB: world W0 64K map window + W1 18EF composer/commit/chunky green)\n");
+    if (selftest_world_icn() != 0) return 1;
+    printf("selftest: OK (phaseB: world W1a ICN load 063B/049D + 0260 nibble->4-plane expander green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13006,6 +13009,258 @@ static int selftest_world_compose(void)
             if (chunky[i] != 0x0F)
                 bad = 1;
         if (check(!bad, "w1: chunky all-planes 0xF")) return 1;
+    }
+    return 0;
+}
+
+/* --- World render W1a: ICN load chain + 0260 expander (HARNESS) ---------
+ * Original: 1F3D:063B (file 0x1AE0B) reads the u16 length prefix and then
+ * exactly that many bytes (raw[2:]) into the nibble staging buffer;
+ * 1F3D:049D (file 0x1AC6D) reads the format byte (raw[2]) and decodes the
+ * stream at raw+3 for prefix-1 bytes: format 1 -> 207F:22F8 row-major
+ * (file 0x1DEE8), anything else -> 207F:2368 column-major (file 0x1DF58).
+ * 207F:0260 (file 0x1BE50) then expands 0x1F40 nibble bytes (4bpp, 2 px/byte,
+ * high nibble = even pixel) into 4 EGA planes at offsets 0..0x1F3F with
+ * GC[5]=2 (write mode 2) and per-pixel bit mask 0x80..0x01: source is
+ * consumed linearly, 4 bytes per destination byte, and the destination is
+ * tile-linear 32-byte planar chunks (= 128-byte nibble chunks, 250 tiles;
+ * tiles 0xFA..0xFF stay stale).
+ * Independently verified 2026-12-19: shipped BTTLTECH.ICN + this chain vs
+ * the coherent live A400 page (viewport-live/map_plane{0..3}.bin at 0x4000)
+ * differs 0/9/4/2 bytes in planes 0/1/2/3, all in animated tiles
+ * 105/111/113 (DS:0x4B0 list members). */
+#define WORLD_LIVE_A400_DIR "/mnt/data/opencode/viewport-live"
+
+/* Literal transliteration of 207F:0260; shares no code with render.c.
+ * Pixel q (left to right) is stored in bit 7-q; its colour is the high
+ * (even q) / low (odd q) nibble of source byte di*4 + q/2. */
+static void world_icn_ref_expand(const u8 nib[ASSET_FULL],
+                                 u8 planes[4][RENDER_PLANE_BYTES])
+{
+    unsigned di, q, p;
+    memset(planes, 0, 4u * RENDER_PLANE_BYTES);
+    for (di = 0; di < 0x1F40u; di++) {
+        for (q = 0; q < 8u; q++) {
+            u8 src = nib[di * 4u + q / 2u];
+            u8 pix = (q & 1u) ? (u8)(src & 0x0Fu) : (u8)(src >> 4);
+            for (p = 0; p < 4u; p++)
+                if (((pix >> p) & 1u) != 0)
+                    planes[p][di] |= (u8)(0x80u >> q);
+        }
+    }
+}
+
+static int selftest_world_icn(void)
+{
+    static u8 nib[ASSET_FULL];
+    static u8 planes[4][RENDER_PLANE_BYTES];
+    static u8 planes_ref[4][RENDER_PLANE_BYTES];
+    static u8 filebuf[65536];
+    static u8 livebuf[65536];
+    static const char *const LIVE[4] = {
+        WORLD_LIVE_A400_DIR "/map_plane0.bin",
+        WORLD_LIVE_A400_DIR "/map_plane1.bin",
+        WORLD_LIVE_A400_DIR "/map_plane2.bin",
+        WORLD_LIVE_A400_DIR "/map_plane3.bin"
+    };
+    FILE *f;
+    size_t n, i;
+    int p, tail_ok;
+
+    /* --- (A) 0260: hand vectors + independent reference walk --- */
+    /* Bit order: source bytes 10 20 40 80 -> pixels 1,0,2,0,4,0,8,0, so
+     * pixel q sits in bit 7-q and plane p gets bit p of the colour:
+     * plane0 0x80 (q0=1), plane1 0x20 (q2=2), plane2 0x08 (q4=4),
+     * plane3 0x02 (q6=8) at destination byte 0. */
+    memset(nib, 0, sizeof nib);
+    nib[0] = 0x10; nib[1] = 0x20; nib[2] = 0x40; nib[3] = 0x80;
+    memset(planes, 0xA5, sizeof planes);
+    render_expand_0260(nib, planes);
+    if (check(planes[0][0] == 0x80 && planes[1][0] == 0x20 &&
+              planes[2][0] == 0x08 && planes[3][0] == 0x02,
+              "w1a: 0260 bit order")) return 1;
+    if (check(planes[0][1] == 0 && planes[1][1] == 0 &&
+              planes[2][1] == 0 && planes[3][1] == 0,
+              "w1a: 0260 only byte 0 from source 0..3")) return 1;
+    tail_ok = 1;
+    for (p = 0; p < 4; p++)
+        for (i = 0x1F40; i < RENDER_PLANE_BYTES; i++)
+            if (planes[p][i] != 0xA5) tail_ok = 0;
+    if (check(tail_ok, "w1a: 0260 leaves 0x1F40..0x1FFF untouched")) return 1;
+    /* Tile-linear stride: tile 1 row 0 byte 0 is source 128 -> plane byte
+     * 0x20 (tile 1 = 32 planar bytes), NOT screen offset 2. */
+    memset(nib, 0, sizeof nib);
+    nib[128] = 0xF0;   /* pixels x=0,1 = 0xF,0x0 */
+    memset(planes, 0, sizeof planes);
+    render_expand_0260(nib, planes);
+    if (check(planes[0][0x20] == 0x80 && planes[1][0x20] == 0x80 &&
+              planes[2][0x20] == 0x80 && planes[3][0x20] == 0x80,
+              "w1a: 0260 tile-linear 128-byte chunks")) return 1;
+    if (check(planes[0][2] == 0 && planes[0][0x21] == 0,
+              "w1a: 0260 not a 20-tile screen row")) return 1;
+    /* Full reference walk on a pseudo-random buffer; tail sentinel. */
+    for (i = 0; i < ASSET_FULL; i++)
+        nib[i] = (u8)(i * 31u + 7u);
+    memset(planes, 0x5A, sizeof planes);
+    render_expand_0260(nib, planes);
+    world_icn_ref_expand(nib, planes_ref);
+    for (p = 0; p < 4; p++)
+        if (check(memcmp(planes[p], planes_ref[p], 0x1F40) == 0,
+                  "w1a: 0260 matches literal reference")) return 1;
+    tail_ok = 1;
+    for (p = 0; p < 4; p++)
+        for (i = 0x1F40; i < RENDER_PLANE_BYTES; i++)
+            if (planes[p][i] != 0x5A) tail_ok = 0;
+    if (check(tail_ok, "w1a: 0260 reference tail untouched")) return 1;
+    /* The last four source bytes feed the last written byte (0x1F3F). */
+    nib[0x7CFC] = nib[0x7CFD] = nib[0x7CFE] = nib[0x7CFF] = 0xFF;
+    render_expand_0260(nib, planes);
+    if (check(planes[0][0x1F3F] == 0xFF && planes[3][0x1F3F] == 0xFF,
+              "w1a: 0260 last source bytes -> 0x1F3F")) return 1;
+
+    /* --- (B) ICN header validation (1F3D:063B + 049D) --- */
+    memset(filebuf, 0, 16);
+    if (check(render_icn_load(NULL, 10, nib) == 0 &&
+              render_icn_load(filebuf, 10, NULL) == 0,
+              "w1a: icn NULL guards")) return 1;
+    if (check(render_icn_load(filebuf, 2, nib) == 0,
+              "w1a: icn short header")) return 1;
+    filebuf[2] = 1;   /* prefix 0: no format byte */
+    if (check(render_icn_load(filebuf, 5, nib) == 0,
+              "w1a: icn zero prefix")) return 1;
+    filebuf[0] = 10; filebuf[1] = 0;
+    if (check(render_icn_load(filebuf, 8, nib) == 0,
+              "w1a: icn truncated payload")) return 1;
+    filebuf[0] = 4; filebuf[1] = 0; filebuf[2] = 0;   /* unknown format */
+    if (check(render_icn_load(filebuf, 6, nib) == 0 &&
+              nib[0] == 0 && nib[ASSET_FULL - 1] == 0,
+              "w1a: icn unknown format zeroes output")) return 1;
+    /* The prefix bounds the stream: a literal count overrunning the payload
+     * stops at prefix-1 bytes, not at raw_len. */
+    memset(filebuf, 0, 16);
+    filebuf[0] = 3;   /* payload: fmt + 2 stream bytes */
+    filebuf[2] = 1;
+    filebuf[3] = 0x05;   /* literal run 5 */
+    filebuf[4] = 0xA1;
+    filebuf[5] = 0xB2;   /* past the prefix: must not be read */
+    if (check(render_icn_load(filebuf, 7, nib) == 1 &&
+              nib[0] == 0xA1 && nib[1] == 0,
+              "w1a: icn prefix bounds the stream")) return 1;
+    /* Format 2 routes to the 2368 column walk. */
+    memset(filebuf, 0, 16);
+    filebuf[0] = 4; filebuf[1] = 0; filebuf[2] = 2;
+    filebuf[3] = 0x02; filebuf[4] = 0x11; filebuf[5] = 0x22;
+    if (check(render_icn_load(filebuf, 6, nib) == 1 &&
+              nib[0] == 0x11 && nib[160] == 0x22,
+              "w1a: icn fmt2 column walk")) return 1;
+    /* 2368 column walk, 200-write wrap and negative-count repeat. */
+    {
+        static const u8 WRAP[] = { 0x80, 0xAA, 0xB8, 0xBB, 0x01, 0xCC };
+        memset(nib, 0, sizeof nib);
+        n = decode_col_major_2368(WRAP, sizeof WRAP, nib);
+        if (check(n == 201 && nib[0] == 0xAA && nib[160 * 127] == 0xAA &&
+                  nib[160 * 128] == 0xBB && nib[31840] == 0xBB &&
+                  nib[1] == 0xCC && nib[2] == 0,
+                  "w1a: 2368 walk/wrap/negative repeat")) return 1;
+    }
+    /* A zero run count is a 16-bit `loop` counter: 0x10000 writes, bounded
+     * by the 0x7D00 output budget. */
+    {
+        static const u8 ZRUN[] = { 0x00, 0x00, 0x00, 0x77 };
+        memset(nib, 0, sizeof nib);
+        n = decode_col_major_2368(ZRUN, sizeof ZRUN, nib);
+        if (check(n == ASSET_FULL && nib[0] == 0x77 && nib[1] == 0x77 &&
+                  nib[ASSET_FULL - 1] == 0x77,
+                  "w1a: 2368 zero count loops 0x10000")) return 1;
+    }
+
+    /* --- (C) Shipped ICNs: header + exact 22F8 decode + 0260 --- */
+    f = open_repo_file("original/icn/BTTLTECH.ICN");
+    if (!f) {
+        selftest_skip("w1a BTTLTECH.ICN decode/expand",
+                      "original/icn/BTTLTECH.ICN");
+    } else {
+        n = fread(filebuf, 1, sizeof filebuf, f);
+        fclose(f);
+        if (check(n == 28861 && filebuf[0] == 0xBB && filebuf[1] == 0x70 &&
+                  filebuf[2] == 1,
+                  "w1a: BTTLTECH header 28861/28859/fmt1")) return 1;
+        if (check(render_icn_load(filebuf, n, nib) == 1,
+                  "w1a: BTTLTECH load")) return 1;
+        if (check(s_fnv(nib, ASSET_FULL) == 0xc3537ad1u,
+                  "w1a: BTTLTECH 22F8 decode fnv")) return 1;
+        memset(planes, 0x5A, sizeof planes);
+        render_expand_0260(nib, planes);
+        tail_ok = 1;
+        for (p = 0; p < 4; p++)
+            for (i = 0x1F40; i < RENDER_PLANE_BYTES; i++)
+                if (planes[p][i] != 0x5A) tail_ok = 0;
+        if (check(tail_ok, "w1a: BTTLTECH page tail untouched")) return 1;
+        /* Gate vs the coherent live A400 page (map_plane*.bin is a 64K
+         * per-plane dump of A000..; A400 lives at 0x4000). Expected diff
+         * 0/9/4/2 in planes 0/1/2/3, only animated tiles 105/111/113. */
+        {
+            int have_live = 1;
+            static const int WANT_DIFF[4] = { 0, 9, 4, 2 };
+            for (p = 0; p < 4; p++) {
+                f = fopen(LIVE[p], "rb");
+                if (!f) { have_live = 0; break; }
+                fclose(f);
+            }
+            if (!have_live) {
+                selftest_skip("w1a live A400 diff",
+                              WORLD_LIVE_A400_DIR "/map_plane*.bin");
+            } else {
+                for (p = 0; p < 4; p++) {
+                    int diff = 0, bad_tile = 0;
+                    unsigned tile;
+                    f = fopen(LIVE[p], "rb");
+                    n = fread(livebuf, 1, sizeof livebuf, f);
+                    fclose(f);
+                    if (check(n == sizeof livebuf,
+                              "w1a: live plane size 64K")) return 1;
+                    for (i = 0; i < 0x1F40; i++) {
+                        if (livebuf[0x4000 + i] != planes[p][i]) {
+                            diff++;
+                            tile = (unsigned)i / 32u;
+                            if (tile != 105u && tile != 111u && tile != 113u)
+                                bad_tile = 1;
+                        }
+                    }
+                    if (check(diff == WANT_DIFF[p],
+                              "w1a: live A400 diff 0/9/4/2")) return 1;
+                    if (check(!bad_tile,
+                              "w1a: live A400 diffs only animated tiles"))
+                        return 1;
+                }
+            }
+        }
+    }
+    f = open_repo_file("original/icn/MAP.ICN");
+    if (!f) {
+        selftest_skip("w1a MAP.ICN decode", "original/icn/MAP.ICN");
+    } else {
+        n = fread(filebuf, 1, sizeof filebuf, f);
+        fclose(f);
+        if (check(n == 12135 && filebuf[0] == 0x65 && filebuf[1] == 0x2F &&
+                  filebuf[2] == 1,
+                  "w1a: MAP header 12135/12133/fmt1")) return 1;
+        if (check(render_icn_load(filebuf, n, nib) == 1 &&
+                  s_fnv(nib, ASSET_FULL) == 0x8c561185u,
+                  "w1a: MAP 22F8 decode fnv")) return 1;
+    }
+    f = open_repo_file("original/icn/STARLEAG.ICN");
+    if (!f) {
+        selftest_skip("w1a STARLEAG.ICN decode", "original/icn/STARLEAG.ICN");
+    } else {
+        n = fread(filebuf, 1, sizeof filebuf, f);
+        fclose(f);
+        if (check(n == 27227 && filebuf[0] == 0x59 && filebuf[1] == 0x6A &&
+                  filebuf[2] == 1,
+                  "w1a: STARLEAG header 27227/27225/fmt1")) return 1;
+        if (check(render_icn_load(filebuf, n, nib) == 1 &&
+                  s_fnv(nib, ASSET_FULL) == 0xb83e5cdcu,
+                  "w1a: STARLEAG 22F8 decode fnv")) return 1;
     }
     return 0;
 }

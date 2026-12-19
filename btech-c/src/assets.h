@@ -59,6 +59,22 @@ size_t decode_col_major(const u8 *in, size_t in_len, u8 *out);
  * ASSET_FULL; 32000 for BTBORDER.CMP). */
 size_t decode_row_major_22f8(const u8 *in, size_t in_len, u8 *out);
 
+/* True original fn207F_2368 column-major RLE (the format-byte != 0x01 path
+ * of 1F3D:049D), verified against reko/segments/UNBTECH_207F.asm
+ * 5837..5940 and the function bytes at EXE file 0x1DF58:
+ * same run semantics as decode_row_major_22f8 (nonzero 0x01..0x7F: literal
+ * run of N distinct following bytes; nonzero 0x80..0xFF: signed-negative
+ * count, repeat the next byte N times; zero: u16LE count follows, repeat the
+ * next byte count times), but every emitted byte advances the write cursor
+ * by +0xA0 with a wrap of -0x7CFF after each 200 writes (column walk over
+ * the 320x200 nibble buffer). The run count is a 16-bit `loop` counter, so a
+ * count of 0 runs 0x10000 times exactly as the ASM does (bounded by the
+ * 0x7D00 output budget). LEGACY NOTE: decode_col_major above is the
+ * Python-derived walk that treats negative counts as literals; it is NOT
+ * exact and is kept only for the old parity pins. Returns bytes emitted
+ * (up to ASSET_FULL). */
+size_t decode_col_major_2368(const u8 *in, size_t in_len, u8 *out);
+
 /* BTBORDER 8-cell page geometry: 8 cells x 8 rows x 4 plane bytes. */
 #define BORDER_CELL_COUNT 8u
 #define BORDER_CELL_BYTES 32u

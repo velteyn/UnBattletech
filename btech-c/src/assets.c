@@ -138,6 +138,72 @@ size_t decode_row_major_22f8(const u8 *in, size_t in_len, u8 *out)
     return di;
 }
 
+/* Original fn207F_2368 column-major decode (fmt != 0x01 path).  Same run
+ * grammar as 22F8; each emitted byte steps the cursor +0xA0 and wraps by
+ * -0x7CFF every 200 writes.  The `loop` counter is 16-bit: count 0 runs
+ * 0x10000 times (the 0x7D00 output budget bounds it), matching the ASM. */
+size_t decode_col_major_2368(const u8 *in, size_t in_len, u8 *out)
+{
+    size_t si = 0, di = 0;
+    unsigned left = 0x7D00u;   /* dx output budget */
+    unsigned rows = 0xC8u;     /* bl column countdown */
+    if (!out)
+        return 0;
+    memset(out, 0, ASSET_FULL);
+    if (!in)
+        return 0;
+    while (left > 0 && si < in_len) {
+        u8 cur = in[si];
+        unsigned cx;
+        int repeat;
+        if (cur == 0) {
+            /* 239F: inc si; mov ax,[si]; inc si. */
+            if (si + 2 >= in_len)
+                break;
+            cx = (unsigned)in[si + 1] | ((unsigned)in[si + 2] << 8);
+            si += 2;
+            repeat = 1;
+        } else if ((cur & 0x80u) != 0) {
+            /* 23B5..23B9: jns; neg al; dec bh -> odd repeat. */
+            cx = 256u - cur;
+            repeat = 1;
+        } else {
+            cx = cur;
+            repeat = 0;
+        }
+        si += 1;
+        if (repeat) {
+            u8 v;
+            if (si >= in_len)
+                break;
+            v = in[si];
+            do {
+                out[di] = v;
+                di += 0xA0u;
+                if (--rows == 0) { rows = 0xC8u; di -= 0x7CFFu; }
+                left--;
+                if (left == 0)
+                    break;
+                cx = (cx - 1u) & 0xFFFFu;
+            } while (cx != 0);
+            si += 1;
+        } else {
+            do {
+                if (si >= in_len)
+                    return 0x7D00u - left;
+                out[di] = in[si++];
+                di += 0xA0u;
+                if (--rows == 0) { rows = 0xC8u; di -= 0x7CFFu; }
+                left--;
+                if (left == 0)
+                    break;
+                cx = (cx - 1u) & 0xFFFFu;
+            } while (cx != 0);
+        }
+    }
+    return 0x7D00u - left;
+}
+
 void border_cells_from_decoded(const u8 *decoded_4bpp,
                                u8 cells[BORDER_CELL_PAGE_BYTES])
 {

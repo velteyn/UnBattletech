@@ -10,7 +10,10 @@
 #ifndef BTECH_RENDER_H
 #define BTECH_RENDER_H
 
+#include <stddef.h>
+
 #include "types.h"
+#include "assets.h"
 
 extern u8 g_fb[SCREEN_N];
 
@@ -76,5 +79,37 @@ void render_world_commit(u8 a000[4][RENDER_PLANE_BYTES],
  * fb[y*320+x] = sum(((plane[p][y*40+x/8] >> (7-(x&7))) & 1) << p). */
 void render_planar_to_chunky(u8 fb[SCREEN_N],
                              const u8 a000[4][RENDER_PLANE_BYTES]);
+
+/* --- World render W1a: ICN load chain + 0260 nibble -> 4-plane expander --- */
+
+/* 207F:0260 (adapter 2), exact ASM expansion (EXE file 0x1BE50): 0x1F40
+ * source bytes, 4 per destination byte, into four EGA planes under GC[5]=2
+ * (write mode 2) with per-pixel bit mask 0x80,0x40,...,0x01.  For output
+ * byte `di`: source s = nibble[di*4 + k] (k=0..3) supplies pixel 2k (high
+ * nibble) and pixel 2k+1 (low nibble); pixel q is stored in bit 7-q of each
+ * plane, plane p = bit p of the colour.  The destination is linear 32-byte
+ * planar tile chunks: tile t = source 128-byte chunk [t*128,(t+1)*128) ->
+ * planes[*][t*32 .. t*32+32).  Only [0..0x1F3F] (250 tiles) is written;
+ * [0x1F40..0x1FFF] (tiles 0xFA..0xFF) is left untouched (stale in the
+ * original page). */
+void render_expand_0260(const u8 nibble[ASSET_FULL],
+                        u8 planes[4][RENDER_PLANE_BYTES]);
+
+/* 1F3D:063B + 1F3D:049D asset load chain: validate the u16LE length prefix
+ * (the original reads exactly prefix bytes from raw[2:]), read the format
+ * byte at raw[2] and decode raw[3 .. 3+prefix-1) into the 32000-byte nibble
+ * staging buffer.  Format 1 -> 207F:22F8 row-major (decode_row_major_22f8);
+ * format 2 -> 207F:2368 column-major (decode_col_major_2368).  Returns 1 on
+ * success, 0 on NULL/short/truncated/unknown-format input (output zeroed).
+ * NOTE: 049D routes *any* format != 1 to 2368; this API is stricter and
+ * accepts only formats 1 and 2. */
+int render_icn_load(const u8 *raw, size_t raw_len, u8 nibble_out[ASSET_FULL]);
+
+/* Convenience: render_icn_load + render_expand_0260 into a caller-owned A400
+ * page.  Returns 1 on success.  The page tail 0x1F40..0x1FFF is left as the
+ * caller supplied it (the original keeps stale tiles 0xFA..0xFF there);
+ * zero the page first for a deterministic image. */
+int render_a400_from_icn(const u8 *raw, size_t raw_len,
+                         u8 planes[4][RENDER_PLANE_BYTES]);
 
 #endif /* BTECH_RENDER_H */
