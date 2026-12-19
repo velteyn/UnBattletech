@@ -1338,8 +1338,10 @@ Small items that were condensed during the move; kept here so nothing is lost:
   `8A D8 80 EB 80 C3`), so the observed `0x10..0x1F` shadow is not a separate ramp.
   `0800:2DA8` writes the `0x90++` per-block ramp into `DS:0x170[arg6]` (world paths pass
   `arg6=4`); `135D:055A`/`079C` fill `0x664` 0x90..0xCF; `207F:104E`/`0BFB` segment the
-  static 24×24 tile-type map `1DE9:0xB0B` (768 B, 703 nonzero, file `0x205CB`, fixture
-  anchor `TABLE_1DE9_B0B_TILE_TYPES`, byte-identical to both runtime fixtures). **No MTP
+  static tile-type/region map `1DE9:0xB0B` (768 B, 703 nonzero, file `0x205CB`, fixture
+  anchor `TABLE_1DE9_B0B_TILE_TYPES`, byte-identical to both runtime fixtures; **geometry
+  OPEN — the old 24×24 label is inconsistent with 768 B**; block-corner reads use row stride
+  0x10). **No MTP
   raw-tile → grid-code mapping exists** (exhaustive reader grep). `0x424/0x664` are zero in
   the EXE image (runtime-filled; do not anchor). The exact historical grid population
   sequence remains OPEN; a capture-first route is recommended.
@@ -1357,3 +1359,43 @@ Small items that were condensed during the move; kept here so nothing is lost:
   chunky DONE (`aa362d1`) → W3a capture-first fresh MAP1 frame → W1a `render_icn_load` +
   `expand_0260` gated on BTTLTECH vs live A400 (diff must be only animated tiles) → W2
   CLI/world hook → later `104E/0BFB` block-grid population from static `0xB0B`.
+
+
+### Block-grid derivation audit — dither dependency + minimal W3a capture (2026-12-19)
+
+**Verdict: a byte-exact fresh MAP1 world frame is NOT derivable from shipped data alone.**
+- **`1DE9:B0B`:** 768 B static tile-type/region map (file `0x205CB`, fixture anchor
+  `TABLE_1DE9_B0B_TILE_TYPES`; 703 nonzero, 62 distinct values 0..0x50; live segment
+  byte-identical). Old "24×24" label is inconsistent (576 ≠ 768); only verified indexing =
+  block-corner row stride 0x10.
+- **`207F:104E` / `0BFB`:** `wArg04` (world path `(A44B|A44D)>>8`) reads a 4×4 corner window
+  at `0xAFA+wArg04` = `B0B + (wArg04−0x11)` with `corner(r,c)=[0xAFA+wArg04+r*0x10+c]`.
+  The nine 0x40-byte cells at `0x564+0x40*k` come from overlapping 2×2 corner groups
+  (row-major `k=r*3+c`). `0BFB` clears 0x28 words to 0xFF, restores corners, midpoint-
+  subdivides edges (`0D07` top/bottom, `0D79` left/right, `0DF8` interior ring) using
+  dither offsets from `[0x9FB + [0x9F9]]` seeded/incremented per edge, and stores only high
+  nibbles (`&0xF0F0`). Live cursor `A44B=0x0215/A44D=0xC033` → `w=0xC2`; a Python replica
+  matches the captured NW corner of all nine cells and top row/left column **68/72 each**
+  (4 misses per edge are the 4×4 party-marker bytes in centre cell 4).
+- **Blocker = RNG-filled dither table:** `0800:50C8` fills exactly 0x100 bytes at
+  `1DE9:9FB..0xAFA` from `207F:0BC0` (one byte per draw) at main-loop entry. It depends on
+  play-history RNG state; live captures share one table but it is not a shipped-data
+  constant. Zeroing it changes emitted high-nibble codes 7/9 cells (top edge) and 8/9
+  (left edge). `A44B/A44D` position also feeds `wArg04`.
+- **Grid writers:** `0800:2DA8` writes the `0x90++` ramp into `DS:0x170[arg6]` (world
+  `arg6=4` → `0x664`; live centre 4×4 = 90..9f); `207F:1886` calls `11BB` nine times to
+  make the `0x424` shadow (values ≥0x80 → `value-0x80`; else edge-connection bits
+  N/E/S/W via `[si±1]`/`[si±8]`); `135D:055A/079C` fill 0x564..0x7A3 with 0xD1 and 0x664
+  top-left 3×4 with 0x90..0x9B in overhead/star-map path. `1314` reproduces the live
+  0x7AD property window 576/576 with cursor staged. OPEN: `0DF8` ring-walk exact replica,
+  party-marker bounds local, `0x9F9` indexing past 0xFF, B0B 2-D geometry, `0x101D`
+  overlap state.
+- **Minimal W3a capture (capture-first required):** 256-byte dither table `1DE9:9FB..AFA`,
+  `A44B/A44D` cursor, party position/units, adapter `tB764`, map id, `A400` 4 planes and
+  `AC00` (or map region) for render gate; full 64K `1DE9` if templates `0x301D..0x341D`
+  and MTP `0x101D..` are to be covered. With dither staged, `0x564..0x7A3`/0x424/0x7AD
+  are derivable and checkable. Implementation needs `map_window` `104E/0BFB/0D07/0D79/0DF8/
+  1886/11BB` + 2DA8 marker helper with dither as explicit 256-byte parameter, and `world.c`
+  retaining raw MTP tile bytes for the 0x101D overlap; fixture manifest/tests as above.
+  Owner decisions: "fresh MAP1" cursor (`0x0C3C/0xC04F` vs post-training), staged dither
+  vs replaying boot RNG, capture 0x3000 vs full 64K.

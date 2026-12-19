@@ -92,4 +92,4 @@ fn0800_0000(wArg04):
 - Color planes beyond the committed strip; stacked cursor labels (original or missing-clear bug?).
 - Closed: `2A93` runs per spin into an empty 64-slot table on peaceful maps; commit = `24D7` row loop, per-frame via `06C3→245C`, 4-plane latch copy `AC00→A000` cols 13–39 (earlier 5400/5400 compared only the selected read plane; full-plane dump 2026-12-17 confirms 4 planes).
 
-See `viewport.md` "Minimal world-map render slice plan (audit 2026-12-19; corrected anchors)" and the appended deep audit (A400=BTTLTECH.ICN, block grids, capture plan) for C world-render gaps and W0-W3 slices.
+See `viewport.md` "Minimal world-map render slice plan (audit 2026-12-19; corrected anchors)" and the appended deep audit (A400=BTTLTECH.ICN, block grids, capture plan) for C world-render gaps and W0-W3 slices; the block-grid derivation audit (dither table 1DE9:9FB..AFA RNG-filled by 0800:50C8, capture-first W3a required) is appended there.

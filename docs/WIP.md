@@ -894,9 +894,10 @@ FIXTURE OK).
   by full-plane FNV test -> hash definition OPEN/re-derive. **Block grids:** 9×0x40 cells
   at 1DE9:564..7A3 via DS:0x170; 664 primary center, 424 shadow center; 424 is bit7-cleared
   copy of 664 via 1886 + 11BB (`value-0x80` at 0x1CEC3 bytes 8A D8 80 EB 80 C3); 0800:2DA8
-  ramp 0x90++ writes arg6=4; 104E/0BFB segments static 24×24 tile-type map 1DE9:B0B (768 B,
+  ramp 0x90++ writes arg6=4; 104E/0BFB uses static tile-type/region map 1DE9:B0B (768 B,
   703 nonzero, file 0x205CB, fixture anchor `TABLE_1DE9_B0B_TILE_TYPES`, matches runtime
-  segments). No MTP raw-tile→grid-code mapping exists; 0x424/0x664 zero in EXE; exact grid
+  segments; **24×24 label inconsistent, true geometry OPEN**, block-corner reads stride
+  0x10). No MTP raw-tile→grid-code mapping exists; 0x424/0x664 zero in EXE; exact grid
   population sequence OPEN. **W2/W3 plan:** capture full 1DE9 64K (or subset)+A400 4 planes
   +AC00/A000 planes+cursor A44B/A44D+w5800 phase+adapter on fresh MAP1 fixed cursor
   animation parked; 11:55 `map_plane{0..3}.bin` coherent (11:39 incoherent 15877/21600);
@@ -932,6 +933,26 @@ FIXTURE OK).
   ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
   viewport/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W1a ICN/0260, then
   W2 CLI/phase_render hook.
+- **Block-grid derivation audit (read-only, 2026-12-19):** verdict **byte-exact fresh MAP1
+  frame NOT derivable from shipped data alone**; appended viewport section. B0B 768 B static
+  (geometry OPEN; old 24×24 label inconsistent; block-corner stride 0x10). 104E reads 4×4
+  corner window at 0xAFA+wArg04 = B0B+(wArg04−0x11); world wArg04=(A44B|A44D)>>8; nine
+  0x40 cells from overlapping 2×2 corner groups; 0BFB midpoint subdivision 0D07/0D79/0DF8
+  with dither `[0x9FB+[0x9F9]]`, stores high nibbles only; live cursor 0x0215/0xC033 ->
+  w=0xC2; replica matches NW corners and top row/left col 68/72 each (4 misses = 4×4
+  party marker in centre cell 4). Blocker: 0800:50C8 fills 0x100-byte dither table
+  1DE9:9FB..AFA from RNG at main-loop entry (one 207F:0BC0 draw/byte; play-history
+  dependent, not shipped constant; zeroing changes 7/9 top edge, 8/9 left edge).
+  0x664 gets 2DA8 0x90++ ramp (world arg6=4), 0x424 shadow via 1886/11BB (value≥0x80 ->
+  value-0x80 else N/E/S/W bits); 135D:055A/079C fill overhead path 0xD1/0x90..9B; 1314
+  reproduces live 0x7AD 576/576. OPEN: 0DF8 ring-walk, party-marker bounds local, 0x9F9
+  indexing past 0xFF, B0B geometry, 0x101D overlap. Minimal W3a capture: 256B dither
+  9FB..AFA + A44B/A44D + party position/units + adapter/map + A400/AC00 (or full 64K 1DE9
+  for templates 0x301D..0x341D/MTP 0x101D); derive 0x564..0x7A3/0x424/0x7AD for check.
+  Needs map_window 104E/0BFB/0D07/0D79/0DF8/1886/11BB + 2DA8 marker helper with explicit
+  dither parameter; world.c keep raw MTP bytes. Owner decisions fresh MAP1 cursor
+  (0x0C3C/0xC04F vs post-training), staged dither vs boot replay, capture 0x3000 vs 64K.
+  No code changed; docs viewport/main-loop/WIP/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
