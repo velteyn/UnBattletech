@@ -122,6 +122,16 @@
   ],
   "data_fixtures": [
     {
+      "id": "DS_3A16_formation_deltas",
+      "ds_offset": "0x3a16",
+      "file_offset": "0x3dbc6",
+      "length": 24,
+      "bytes_hex": "00000001ff01ff0100ff010000ff0101000003fdfe040101",
+      "sha256": "11edf0468e5ef8f5f99d76174a2e16f3f267e99421a6552d7a73737d6424e386",
+      "description": "Combat formation deltas (signed bytes): party dx DS:3A16 (0,0,0,1,-1,1,-1,1), party dy DS:3A1E (0,-1,1,0,0,-1,1,1), enemy dx DS:3A26 (0,0,3,-3), enemy dy DS:3A2A (-2,4,1,1)",
+      "doc": "docs/combat-system.md §20.3b; btech-c/src/loop.c combat_stage_positions"
+    },
+    {
       "id": "DS_A38_xOff",
       "ds_offset": "0xa38",
       "file_offset": "0x3abe8",
