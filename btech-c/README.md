@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (34 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix added). **Render event bridge**
+      with BARRACKS yield integration selftest (35 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -148,7 +148,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       **11B8:104E prefix (`1b08411`):** `bld_disp_104e` cursor/record1/D456, COMMANDO template
       `2965:0x467` file `0x2B6E7`, first `D452==FF` else slot4 alias, 24-slot arrays, 3-base +
       per-unit RNG (`6&1 + 19DD 2D6 + %8`), tail delegated `BLD_UI_183B_000A` arg `0xFFFF`
-      with no tail draws; `selftest_bld_104e` → **34 OK groups** (heavy2 1E updated).
+      with no tail draws; `selftest_bld_104e` → **34 OK groups** at 104E (heavy2 1E updated).
+      **L-AI-3a (`6f74ce4`):** `OUTCOME_PARTY_WIPE`, `BattleLootResult`/`battle_pocket_loot`
+      (0DAB:094B N draws/floor2), `battle_heal_sum`/heal callback, `battle_traitor_cleanup`,
+      `LoopCombatTraitor`/setup cb/`LoopCombatResult`/`loop_combat_story_out`; victory tail
+      D335=0/loot/heal, party wipe skips wrap/tail, traitor gate before rout; g.w014A
+      untouched; `selftest_loop_combat_post` v43 → **35 OK groups** (L-AI-1 pins unchanged).
       **BLD outer cleanup (`7234fbc`):** deferred post-FF epilogue windows 4/clear/3 +
       `0800:4CAC(1)` request; conditional slot 0x14 && D342 -> `D118[i][0]=0` and `135D:0004`
       state subset (`story_saved_3248`, story byte0 FF, unit `+0xC=0`, cursor 0xC06/0xC07E);
@@ -224,8 +229,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       all 141 live-shot corpus records through C (120 routed/18 partial/3
       unroutable/0 hard mismatch; immutable overlay `shots-v1.normalize.json` (067ad12)
       leaves 4 explicit known-open notes (2 dr2b + 2 QLESS), 7 negative controls).
-      OPEN: L-AI-3 party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D,
-      traitor D330=0x7F/cleanup, map gate provenance, C units4..11 model, 0x55D2/55D6/55E0 identities;
+      OPEN: L-AI-3b death prompt/restart 0800:0496/4DC7 + 04F9/weapon swap, C1 enemy spawner
+      0DAB:0D3D, map gate provenance, C units4..11 model, 0x55D2/55D6/55E0 identities;
       17BB epilogue presentation; D55E staging/clip identity (needs live
       capture); marker 0x7C identity + D497/D517 semantics; tail scratch-gate attribution;
       C620 alias writer semantics; room `[569A]:0x65B`; dummy_flag writer; 16AB presentation;

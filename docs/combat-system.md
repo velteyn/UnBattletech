@@ -2812,9 +2812,10 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   `loop_stage_combat_records`; audit `loop_combat_start/last/rounds/shots`; `phase_combat`
   syncs `b.credits = g.credits` before and `g.credits = b.credits` after `battle_wrap_up`
   (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
-  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: party-wipe
-  game-over/story writeback (L-AI-3; audit §20.3d), enemy spawner `0DAB:0D3D` (C1),
-  loop rout reachability without enemy infantry.
+  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: death prompt/
+  restart `0800:0496`/`0800:4DC7` + `04F9`/weapon swap (L-AI-3a state subset landed;
+  audit §20.3d), enemy spawner `0DAB:0D3D` (C1), loop rout reachability without enemy
+  infantry.
 - **Selftest group `selftest_loop_combat_ai` (30 OK groups at L-AI-1; 32 after L-AI-2):** deterministic derived pins with
   explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
   LargeLaser crit, record 1 Tech 5, seed `08 C6 1C`: 6 rounds / 6 shots / RNG `472F07` /
@@ -2855,7 +2856,8 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   synthetic blocked segment → 64 rounds/0 shots/RNG `08C61C`/500 cr twin, 1314 rebuild proof,
   formation checks, save-backed GAME5 staging (cursor 0x0215/0xC035, credits 57, story0
   0x43, unit0[0] 0). OPEN: gate provenance, C units 4..11 never alive from records (position
-  mirror only), `0x55D2/55D6/55E0` identities, `3750` initial fidelity, C1 spawner.
+  mirror only), `0x55D2/55D6/55E0` identities, `3750` initial fidelity, L-AI-3a state tail
+  landed, C1 spawner.
 
 ### 20.3d Post-combat flow audit (L-AI-3, read-only 2026-12-19)
 
@@ -2893,16 +2895,29 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   only when `014A==0`; refs `0800:04BC/04C1/04C4/04E5`; Yes → `0800:4DC7` restart (zeroes
   `D30C..D36F` incl D330/D331/D332/D333/D335, ends `014A=1`); No → `[0152]=1` exit.
   `[014A]=0` writers: `1631:1A9F`, `1AE8:1BD7`, `1CD3:139A`; new-game `0800:5094` sets 1.
-- **Current C gaps / proposed L-AI-3:** `phase_combat` has no `OUTCOME_PARTY_WIPE`
-  (`combat_active==0`), no loot/`D335=0`/heal/`04F9`/traitor/death prompt/story-unit
-  writeback; `D330=rng_mask`, `D335=cooldown_a`, `014A=w014A+BattleState.combat_active`;
-  `BldState.state` (D30C) unsynced; GameState has no story/unit arrays. Proposed: add
-  PARTY_WIPE outcome (skip wrap-up/tail), loot `094B`/D335=0/heal `1431:000A` callback,
-  state fields `d330/d335/w374a/party_wipe`, traitor subset, out-of-band
-  `loop_combat_story_out`/`result` APIs. Owner decisions OPEN: traitor scope, canonical
-  story/state store, party-wipe UX vs latch, heal routing, 04F9/weapon swap defer, `014A`
-  dual role, C1 spawner for enemy fire/markers/`374A`. Corrected loot vector: `393C` marker
-  with no `3954` marker → 0 draws, credits +2 (floor), not 1 draw/+7.
+- **L-AI-3a implemented (`6f74ce4`):** `BattleOutcome.OUTCOME_PARTY_WIPE` (`combat_active==0`
+  skips wrap-up/tail, latches `party_wipe`); `BattleState` fields `d330/d332/d335/w374a/
+  party_wipe/heal_sum/heal_request/loot`; `battle_pocket_loot` (`0DAB:094B` gate over slots
+  4..11, N=3954 count, exactly N raw RNG draws with `(raw&0xF)+3`, floor 2 reachable at N=0,
+  credits += sum; `BATTLE_DRAW_POCKET_LOOT` ledger), `battle_heal_sum` (`10*C615-C623` over
+  records 0..7), `battle_traitor_cleanup` (gate `014A && D333 && 374A`, C614[D331]=FF,
+  4072[D331]=0, D333=0, D330=0x7F); loop `LoopCombatTraitor`/
+  `loop_stage_combat_traitor`, `LoopCombatSetupCb`/`loop_stage_combat_setup_cb`,
+  `BattleHealCb`/`loop_stage_combat_heal_cb`, `LoopCombatResult`/
+  `loop_combat_result`, `loop_combat_story_out` (out-of-band; staged snapshot unchanged).
+  `phase_combat` stages D330=rng_mask/D335=cooldown_a/traitor fields, runs traitor gate
+  after each round before rout, then ELUDE/PARTY_WIPE/VICTORY; VICTORY runs wrap-up +
+  loot + D335=0 + heal sum/callback; writes RNG/credits, D330 only if traitor cleanup
+  changed it, D335 always; g.w014A untouched; latch cleared. New `selftest_loop_combat_post`
+  group **35** (v43): A L-AI-1 pins unchanged 6/6/`472F07`/694 + D335 0x3F->0, B one marker
+  1 draw/raw 253->+16->710, C two markers draws 253/237->+32->726, D `393C` only 0 draws +2
+  ->696, E no markers 694, F elude no tail/D335 kept, G party wipe 1 round/D335 0x3F/no
+  tail, H rout 3 rounds/3 rout draws/`C130E1`/credits500/D335 cleared, I traitor cleanup
+  `D330 0xFB->0x7F`/`g.rng_mask` writeback + gate-off control, heal sum 15 -> callback
+  level0, J story_out/result/twin. HARNESS: setup callback markers/infantry/owned status,
+  heal callback (no BLD hospital cross-call), round-loop cap. OPEN: `04F9` wreck grant,
+  weapon swap `C6A7/C61F/395C`, `C6EB`, death prompt/restart `0800:0496`/`4DC7`, turn
+  texts, presentation branches, C1 spawner, `[014A]` dual role, canonical story store.
 
 ### 20.4 Encounter flow summary (combat branch)
 
@@ -3582,7 +3597,7 @@ Reko's flat-sum rendering is wrong):
 → free `1431:000A(0)`, else price → `1431:000A(D326)`); SPACE-menu field heal
 (`0800:2D72` → `1431:000A(0)`, free); encounter flow (`183B:1251` calls `0DAB:094B` and
 sets `D335=0` at `125A`, sums missing HP, heals via `1431:000A(0)` at `12B4` if >0 —
-post-combat phase L-AI-3 pending). End: `D335=0x3F`
+post-combat state subset landed `6f74ce4`; death prompt/BLD-hospital cross-call OPEN). End: `D335=0x3F`
 (healed), panel refresh. Attending physician named is the best-Medical party member
 (`50708` name table); strings `0x252D/0x2538/0x2543/0x2553/0x256F/0x2587`.
 
@@ -3768,8 +3783,8 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > `battle_dissipate_heat`; `battle_run_round` is a legacy wrapper placing each per-unit order at
 > stage 0 so single-shot scripted vectors are unchanged. **Later slices closed the runner gaps**
 > (`battle_run_round_ai`/`manual`/`exec` in §3.9/§3.11; L-AI-1 loop wiring in §20.3b).
-> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases, L-AI-3
-> story writeback/party-wipe game-over, C1 spawner, map gate provenance/unit4..11 model.
+> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases, L-AI-3b
+> death prompt/restart/`04F9`/weapon swap, C1 spawner, map gate provenance/unit4..11 model.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.

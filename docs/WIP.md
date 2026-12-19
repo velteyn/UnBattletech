@@ -642,8 +642,8 @@ FIXTURE OK).
   D7E421/credits 641, twin deterministic; formation defaults party0=0x0215/0xC035
   enemy12=0x0215/0xC033; AI 64-round cap. Audit probe expected seed8 1 round/7 shots/
   f88978, seed9 2/9/fafa06 with no recorded setup; did not reproduce under derived staging
-  and is NOT fitted (mismatch OPEN). Remaining OPEN (at L-AI-1; L-AI-2 landed below): L-AI-3
-  party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D, traitor D330=0x7F/cleanup
+  and is NOT fitted (mismatch OPEN). Remaining OPEN (at L-AI-1; L-AI-2/L-AI-3a landed):
+  L-AI-3b death prompt/restart/04F9/swap, C1 enemy spawner 0DAB:0D3D, traitor D330/cleanup implemented 6f74ce4,
   (audit above), loop rout reachability needs enemy infantry. ASan/UBSan clean; gates clean 0 warnings/30 OK
   data+no-data/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
   bld_tools green. Docs combat-system §20.3b/WIP/README/PLAN/AGENTS/fixture manifest/wiki/
@@ -828,8 +828,8 @@ FIXTURE OK).
   d330/d335/w374a/party_wipe; traitor subset; out-of-band loop_combat_story_out/result
   APIs; owner decisions traitor scope/canonical story store/party-wipe UX/heal routing/
   04F9+swap defer/014A dual role; C1 spawner supplies enemy fire/markers/374A. Corrected
-  test vectors: 393C marker only -> 0 draws, credits +2. No code changed; docs
-  combat-system §20.3d/§25.6.8/§25.6.13 + economy/world-map/story-system/WIP/wiki synced.
+  test vectors: 393C marker only -> 0 draws, credits +2. Implemented `6f74ce4` (see above);
+  docs combat-system §20.3d/§25.6.8/§25.6.13 + economy/world-map/story-system/WIP/wiki synced.
 - **World-map render slice audit (read-only, 2026-12-19):** verified minimal EGA world render
   pipeline and added canonical `engine/viewport.md` section. Address correction: `1314`/
   `13D9`/`18EF` are `207F` routines (no `fn0800_1314`; `1CD3:1314` only BLD `2DA8` UI).
@@ -851,6 +851,35 @@ FIXTURE OK).
   live hashes (not gates; cursor unrecorded): AC strip `0x97f0ee3e`, full chunky `0xfa1baa06`,
   map region `0x3622a872`, left panel `0xa50bcf3d`, A400 `0x65552d71`; 11:39 plane set
   incoherent (must not pair). No code changed; docs viewport/WIP/wiki/memory synced.
+- **L-AI-3a post-combat state subset landed (`bfc1d62` cherry-pick `6f74ce4`):** battle.h/c,
+  loop.h/c, main.c (+847/-21). `BattleOutcome.OUTCOME_PARTY_WIPE`; BattleState fields
+  `d330/d332/d335/w374a/party_wipe/heal_sum/heal_request/loot`; `BattleLootResult`;
+  `BATTLE_DRAW_POCKET_LOOT`; battle APIs `battle_pocket_loot`, `battle_heal_sum`,
+  `battle_traitor_cleanup`. Loop APIs `LoopCombatTraitor`/`loop_stage_combat_traitor`,
+  `LoopCombatSetupCb`/`loop_stage_combat_setup_cb`, `BattleHealCb`/
+  `loop_stage_combat_heal_cb`, `LoopCombatResult`/`loop_combat_result`,
+  `loop_combat_story_out` (out-of-band copy; staged snapshot never mutated). `phase_combat`:
+  stage D330=g.rng_mask, D335=g.cooldown_a, traitor fields, setup cb; per round
+  `combat_active && d333 && w374a` -> traitor cleanup before rout; outcome fled->ELUDE,
+  !combat_active->PARTY_WIPE (no wrap-up/tail, party_wipe latch), else VICTORY ->
+  `battle_wrap_up` + `battle_pocket_loot` (0DAB:094B corrected: N=3954 count, exactly N raw
+  draws, floor 2 reachable at N=0 -> +2) + `d335=0` + `battle_heal_sum` (10*C615-C623 over
+  records0..7) and heal cb(0) if nonzero; RNG/credits writeback; D330 only if traitor cleanup
+  changed it; D335 always; g.w014A untouched; latch cleared. Verified state only; HARNESS:
+  staging APIs/setup cb markers+infantry+owned status, heal callback (no BLD hospital
+  cross-call), round cap. OPEN: `04F9` wreck grant, weapon swap `C6A7/C61F/395C`, `C6EB`,
+  death prompt/restart `0800:0496`/`4DC7`, turn texts `08FF/09AD/0B40/0BD4`, presentation
+  branches, C1 spawner, `[014A]` dual role, canonical story store. New
+  `selftest_loop_combat_post` group **35** (v43; 35 OK data+no-data; 34 prior groups/26 BLD
+  pins unchanged): A L-AI-1 pins unchanged 6/6/`472F07`/694 + D335 0x3F->0; B one 3954
+  marker 1 draw raw253 -> +16 -> 710 (`A35E0F`); C two markers draws 253/237 -> +32 -> 726
+  (`51BC1F`); D 393C-only 0 draws +2 floor -> 696 (old audit 1 draw/+7 not used); E no
+  markers 694; F elude no tail/D335 kept; G party wipe 1 round/D335 0x3F/no tail; H rout 3
+  rounds/3 rout draws/RNG `C130E1`/500 cr/D335 cleared; I traitor D330 0xFB->0x7F,
+  g.rng_mask writeback + gate-off control; heal sum 15 -> callback level0; J story_out
+  byte0 FF/armor/structure + result fields + twin. Gates clean 0 warnings/35 OK data+no-data/
+  ASan+UBSan clean/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
+  bld_tools green. Docs combat-system §20.3d/WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
@@ -869,8 +898,9 @@ FIXTURE OK).
   path; move `phase_combat` before `phase_economy` (match 0800:0287 order); selftest v41 weak
   enemy gives 1 round/7 shots/RNG f88978, twin identical, seed 9 gives 2 rounds/9 shots/fafa06
   (probe; setup unrecorded; audit values did not reproduce, derived deterministic pins
-  documented above). Follow-ups L-AI-3 story/credits/party-wipe writeback, C1 spawner
-  0DAB:0D3D (L-AI-2 map staging landed `558a5ad` above).
+  documented above). Follow-ups L-AI-3 state subset landed `6f74ce4` above; remaining
+  L-AI-3b prompt/restart/04F9/swap, C1 spawner 0DAB:0D3D (L-AI-2 map staging landed
+  `558a5ad` above).
   **C6 save container fully decoded:** 0xF49 = 1 byte 0x0C + 0xF44 body `[0x3092]:C614..D557`
   + 2-byte `A44B` cursor X + 2-byte `A44D` cursor Y (LE); no checksum/compression/overlay
   (`0800:32B3` load requires version 0x0C, `0800:35D3` save); body anchors verified (C724 story
