@@ -452,6 +452,29 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Case 0x0C detailed audit (read-only, 2026-12-19):** 0FDC:17B9 file 0xC979 (true 0FDC base
+  0xB1C0), no args, stack 0x12, only caller 1CD3:0AEA (file 0x18C1A). Control flow confirmed:
+  i=first 0..7 with 2A0F:4602[i]==D319 (MTP offset 0x205 table; i=8 if none; duplicates first);
+  CLEAR 0388; flags[8],count over D399[j]!=0 and g=(D398[j]>>4)&7==i; count==0→PRINT DS:16DE
+  "Nobody here seems interested in talking to you." + keywait; PRINT DS:170E "You look around
+  and see:"; flagged j PRINT 1C6C:(A461+j*0x10) NPC names (MTP 0x05..0x85, 8×16 NUL) + newline
+  4FA0; PRINT DS:1728 "Done"; descriptor [54A0]:01D6 = menu0x14 record +6 rows = count+1 (static
+  record file 0x2BB80 +2=1,+4=0x19,+6=3,+8=0,+A=0F,+C=0E); menu_cb(0x14)/0B5E (selection +8
+  persisted; sel not reset); sel==count→return (no clear/D33A write); special D339(state[0x2D])
+  !=0 && [bp-0E]==7 && sel==0 && flags[0]→D33A=1,D399[0]=0,return (no clear); note [bp-0E]
+  is group of LAST active slot, not matched i; D33A=0 on non-special; CLEAR; D310!=0→one raw RNG
+  draw (19B2, &7, no rejection) + PRINT [54A4]:4E5E[(RNG&7)*4] + keywait (8 bump strings
+  Go away.../Wait your turn.../Back offa me.../Excuse me.../I don't have time.../What's the big
+  idea.../Whatcha lookin' for.../Know what you need?...; table file 0x3F00E); else PRINT DS:172D
+  "Hi, Jason, how are you?  I just stopped in here to " + [54A2]:4E32[(s16)(s8)D319*4] (16
+  activity lines file 0x3EFE2; D319 0..15; OOB OPEN) + DS:1761 "  After I'm done here, I'm going
+  over to the " + selected j (--sel<0) k=D398[j]&7 PRINT 1C6C:(A561+k*0x10) building names
+  (MTP 0x85..0x185, 16×16) + DS:178F "." + keywait. State offsets D310=state[4], D319=state[0x0D],
+  D339=state[0x2D], D33A=state[0x2E]; D398/D399 = BldPosRec.b8/.b9. Proposed C fields: map4602[16]
+  staging, npc_name[8][16]/bldg_name[16][16] staging, menu14_rows or general menu rows, append-only
+  BldPrintSource strings/dynamic names/activity/bump, menu_cb(0x14). OPEN: runtime 4602 contents
+  (MTP per-map), A461/A561 runtime MTP buffers, +0x17D relocation mechanism, D319>15 OOB,
+  selected window host staging.
 - **Heavy remaining cases audit (read-only, 2026-12-19):** module bases verified: 11B8 file
   base `0xCF80` (104E→0xDFCE, 137F→0xE2FF, 1441→0xE3C1); 0FDC 0xB1C0; Reko prints segment
   immediates as link+0x800 (`2FE8` display is really link 0x27E8→runtime 2965; templates in
