@@ -551,8 +551,8 @@ FIXTURE OK).
   rec1 attrs+DS:1E7A 01 03 02 04 04 01 00; first D452==FF else slot4 story4; story[slot]
   template+[0]=FF/[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; clear story4..7/unit8..15/
   24 slots; RNG x/y/bound + 3+9*count per unit + rejection + variable `183B:000A(0xFFFF)`
-  live-only; roster audit below: capacities 16/8/>=21 vs active bounds 8/4/4; W1 capacity/active
-  split first; no fitting 183B draws/slot4).
+  live-only; roster audit below: capacities 16/8/>=21 vs active bounds 8/4/4; W1 landed
+  `2722d41`; no fitting 183B draws/slot4).
   **Arena ids:** `0629(8)`→`07F7` = `0D49(0x81,0)` 8 RNG sites variable + `183B:000A(2)`
   variable + force render (live-only); `11B8:137F` 1 draw&3 + constant sprite writes;
   `207F:104E`/`1DA8`/`1543:0C72` no RNG graphics/window copies; `0800:2DA8` state subset;
@@ -727,6 +727,26 @@ FIXTURE OK).
   clean 0 warnings/32 OK data+no-data/ASan+UBSan clean/209/ai/full-loop strict/ledger/
   live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs combat-system §20.3b/§20.3c/
   WIP/README/PLAN/AGENTS/wiki/memory synced.
+- **BLD roster W1 capacity/active split landed (`fa77a02` cherry-pick `2722d41`):** bld.h/.c
+  + main.c (+550/-212). Constants: capacities `BLD_UNIT_CAP 16`, `BLD_STORY_CAP 8`,
+  `BLD_D55E_CAP 24`; active `BLD_ACTIVE_UNITS 8`, `BLD_ACTIVE_STORY 4`, `BLD_ACTIVE_D55E 4`.
+  Capacity sites (`units/d55e`, `BldRoomState.story`, BldSnap copies, `bld_units_clear`,
+  `bld_unit_set/load/record/byte/mut`, `bld_room_reset`/story accessors, snap storage) use
+  CAP; active interpreter loops (ED `bld_unit_match` 8; outer 135D story4/units8; room
+  push/pop/1B41 8; party menu/story loops 4; room pop saved 4; arena 8/4; cases
+  0x11/0x1C/0x1D/0x2E story4; 0x1B/0x2E d55e4; hospital/equip/talk/picker/count/heal 8)
+  use ACTIVE. Kept active-only: `stored[4]` (D452[4]=D456, D452[5..7]=D457[0..2] aliases
+  not widened), `saved_primary/secondary[4]`, `unit_backup[8]`, `story_saved_3248[4]`,
+  `BLD_POS_RECS 8`. Tests: BldSnap/H2Snap room compare converted field-wise; existing
+  boundary tests updated to capacity (ED 15/16, room story 8, stored 4, armour slot OOB
+  8->16); new `selftest_bld_roster_w1` group **33** (33 OK data+no-data; 32 prior groups/26
+  replay pins unchanged): defaults/clears over 16/8/24, accessor bounds unit15/16 story7/8
+  d55e23/24, active-loop proofs (ED skips storage slot8 but sees slot7; 0x1C writes only 8
+  `+0xC`; 0x1B writes only 4 D55E; party menu 4 of 8; count/picker 8), loop snapshot covers
+  unit15/story7/d55e23. Gates clean 0 warnings/33 OK data+no-data/ASan+UBSan+LSan clean/209/
+  ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
+  bld-bytecode/memory-map/story-system/WIP/README/PLAN/AGENTS/wiki/memory synced. Next:
+  11B8:104E prefix+generation (tail delegated UI request, live-only 183B draws not fitted).
 - **11B8:104E roster-widening audit (read-only, 2026-12-19):** verified storage capacities
   vs active BLD bounds: unit records **16** (`11B8.asm:1748-1758` clears slots 8..15;
   savegame 16), story **8** (`:1736-1746` clears story[4..7]; savegame 8), D55E **>=21/24**
@@ -737,7 +757,8 @@ FIXTURE OK).
   simply widen `stored`); `saved_primary/secondary` 4, `unit_backup` 8,
   `story_saved_3248` 4, `BLD_POS_RECS` 8 unaffected; `BldSnap` test embeds `BldRoomState` and
   memcmp's whole struct — convert to field-wise compare when widening (padding). Safe first
-  slice **W1 = capacity/active split, no behavior change**: capacities units 16/story 8/D55E
+  slice **W1 = capacity/active split, no behavior change** (landed `2722d41`, see above):
+  capacities units 16/story 8/D55E
   24 (or >=21) + named active bounds 8/4/4 used by existing loops; 26 BLD pins unchanged;
   owner decisions: alias D452[4]/D456 vs widen stored, public story API 8 vs 4 active, D55E
   capacity 24, 24-slot staging arrays for 393C/406A/4036/4004 needed before 104E prefix.
@@ -753,8 +774,7 @@ FIXTURE OK).
   units[i].byte0=0,+0xC=8,D55E[8+i]=0xFE,40A2[i]=0x1C,[i*4+0x216]=0x2E0/+0x218=0x2FE8,
   3928/3974[i]=6,407A[i]=1,4014/4046=DS:1E7A/1E82[i]+base; tail push 0xFFFF/call 183B:000A
   file 0xE2ED (4 direct RNG sites 0490/0660/0818/0EC2 + callees) remains live-only OPEN.
-  Recommended slices: W1 capacity split first, then prefix+generation (tail delegated UI
-  request, no fitting 183B draws). Docs bld-bytecode/memory-map/story-system/WIP/wiki synced;
+  W1 landed `2722d41`; next prefix+generation (tail delegated UI request, no fitting 183B draws). Docs bld-bytecode/memory-map/story-system/WIP/wiki synced;
   no code changed.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`

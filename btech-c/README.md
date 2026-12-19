@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (32 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging added). **Render event bridge**
+      with BARRACKS yield integration selftest (33 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -104,7 +104,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `text_menu_set_rows` menu17 row sync + confirmed-row writeback to `menu_sel`, `loop_bld_feed_event`
       test hook, real THEATER(F6 N)/ENDMECH(0x2D w4FBC)/ARMOR/COMSTAR/FROB replay pins (all
       25 OK groups then, 26 after F3b, WEAPON legacy pin unchanged). Open: remaining delegated
-      UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` roster W1 capacity/active split + prefix/tail, live arena fixture),
+      UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` prefix/tail after W1 landed, live arena fixture),
       2DA8 graphics/host tables, record +2 top sync, E4 sound (deferred), FB [458C]
       demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, BLD outer 135D graphics/4CAC
       body/D118/3248 identities, strict
@@ -138,9 +138,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `battle_map_update_base` all 1DF8 words; `LoopCombatMap`/`loop_stage_combat_map`
       host-staged 1DE9 segment/window/gate; cursor copy; formation mapping fixed (3A26/2A→
       units0..3, 3A16/1E→C614 records0..7 units4..11; enemy cursor HARNESS until C1);
-      `selftest_loop_combat_map` v42 → **32 OK groups** (1DF8 vectors, synthetic blocked map
-      64 rounds/0 shots/RNG 08C61C/500cr twin, 1314 rebuild, formation, GAME5 save staging;
-      L-AI-1 explicit pins unchanged).
+      `selftest_loop_combat_map` v42 → **32 OK groups** at L-AI-2 (1DF8 vectors, synthetic
+      blocked map 64 rounds/0 shots/RNG 08C61C/500cr twin, 1314 rebuild, formation, GAME5 save
+      staging; L-AI-1 explicit pins unchanged). **BLD roster W1 (`2722d41`):** capacity/active
+      split `BLD_UNIT_CAP16/BLD_STORY_CAP8/BLD_D55E_CAP24` vs `BLD_ACTIVE_UNITS8/
+      STORY4/D55E4`; stored/saved/unit_backup/3248 active-only; BldSnap field-wise; new
+      `selftest_bld_roster_w1` → **33 OK groups** (26 BLD pins unchanged).
       **BLD outer cleanup (`7234fbc`):** deferred post-FF epilogue windows 4/clear/3 +
       `0800:4CAC(1)` request; conditional slot 0x14 && D342 -> `D118[i][0]=0` and `135D:0004`
       state subset (`story_saved_3248`, story byte0 FF, unit `+0xC=0`, cursor 0xC06/0xC07E);
