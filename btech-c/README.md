@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (31 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup added). **Render event bridge**
+      with BARRACKS yield integration selftest (32 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -132,11 +132,15 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       formation deltas DS:3A16/1E/26/2A (file 0x3DBC6, fixture `DS_3A16_formation_deltas`)
       plus explicit positions, records staging, `battle_run_round_ai`+`battle_post_round_rout`
       under `combat_active`/sides/64-cap, credits D370 sync through wrap-up, combat before
-      economy; `selftest_loop_combat_ai` → **30 OK groups** (derived pins 6 rounds/6 shots/
-      RNG 472F07/694 cr, seed9 5/5/D7E421/641; twin deterministic; audit probe 1/7/f88978
-      unreproduced OPEN). L-AI-2 audit: C L-AI-1 formation index mapping is wrong vs
-      `183B:000A` (fix pending); map staging needs host-staged 1DE9 segment and `1DF8`
-      `[09EF]/[09F1]` fields.
+      economy; `selftest_loop_combat_ai` → **30 OK groups** at L-AI-1 (derived pins 6 rounds/
+      6 shots/RNG 472F07/694 cr, seed9 5/5/D7E421/641; twin deterministic; audit probe
+      1/7/f88978 unreproduced OPEN). **L-AI-2 (`558a5ad`):** `BattleTileMap.col/row_off` +
+      `battle_map_update_base` all 1DF8 words; `LoopCombatMap`/`loop_stage_combat_map`
+      host-staged 1DE9 segment/window/gate; cursor copy; formation mapping fixed (3A26/2A→
+      units0..3, 3A16/1E→C614 records0..7 units4..11; enemy cursor HARNESS until C1);
+      `selftest_loop_combat_map` v42 → **32 OK groups** (1DF8 vectors, synthetic blocked map
+      64 rounds/0 shots/RNG 08C61C/500cr twin, 1314 rebuild, formation, GAME5 save staging;
+      L-AI-1 explicit pins unchanged).
       **BLD outer cleanup (`7234fbc`):** deferred post-FF epilogue windows 4/clear/3 +
       `0800:4CAC(1)` request; conditional slot 0x14 && D342 -> `D118[i][0]=0` and `135D:0004`
       state subset (`story_saved_3248`, story byte0 FF, unit `+0xC=0`, cursor 0xC06/0xC07E);
@@ -212,8 +216,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       all 141 live-shot corpus records through C (120 routed/18 partial/3
       unroutable/0 hard mismatch; immutable overlay `shots-v1.normalize.json` (067ad12)
       leaves 4 explicit known-open notes (2 dr2b + 2 QLESS), 7 negative controls).
-      OPEN: L-AI-2 map/props staging, L-AI-3 party-wipe game-over/story writeback, C1 enemy
-      spawner 0DAB:0D3D, D330=0x7F; 17BB epilogue presentation; D55E staging/clip identity (needs live
+      OPEN: L-AI-3 party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D,
+      D330=0x7F, map gate provenance, C units4..11 model, 0x55D2/55D6/55E0 identities;
+      17BB epilogue presentation; D55E staging/clip identity (needs live
       capture); marker 0x7C identity + D497/D517 semantics; tail scratch-gate attribution;
       C620 alias writer semantics; room `[569A]:0x65B`; dummy_flag writer; 16AB presentation;
       manual redraw; populated guards for original unbounded no-target/193B. Closed

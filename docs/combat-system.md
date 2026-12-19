@@ -2796,10 +2796,12 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   story slots 0..3 → slots 0..3 (`4004/4036/406A`); each delta is applied to the saved cursor
   through `0800:191B` stepping and the cursor is restored via `0800:186F` per unit. Enemy
   slots 12..15 are written by spawner `0DAB:0D3D` (`4014/4046/407A`), not by these tables.
-  **C L-AI-1 mismatch (OPEN, fix L-AI-2):** current `combat_stage_positions` applies
-  `3A16/1E` to units 0..7 and `3A26/2A` to units 12..15 instead; the explicit-position pins
-  are unaffected but the formation-default selftest pin (party0 at cursor) is wrong and must
-  be re-derived in L-AI-2. Position-array identities `0x55D2/55D6/55E0` remain OPEN.
+  **C L-AI-1 mismatch fixed in L-AI-2 (`558a5ad`):** `combat_stage_positions` now maps
+  `3A26/2A` → story slots 0..3/units 0..3 and `3A16/1E` → C614 records 0..7 (`+0xC>=8`)
+  → slots 4..11; enemy 12..15 default to the saved cursor (HARNESS) until C1 spawner.
+  Formation-default v41 pin re-derived to story0 cursor+(0,-2)=0xC033, enemy12 cursor
+  0xC035; explicit-position L-AI-1 pins unchanged. Position-array identities
+  `0x55D2/55D6/55E0` remain OPEN.
 - **C loop wiring (`42681e1`):** `LoopCombatPlan` default `LOOP_COMBAT_PLAN_SCRIPTED` (legacy
   staged orders/`battle_run_round` unchanged) vs `LOOP_COMBAT_PLAN_AI` (`battle_run_round_ai`
   + `battle_post_round_rout` under rounds<64 / `combat_active` / side-alive); staging APIs
@@ -2808,9 +2810,9 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   syncs `b.credits = g.credits` before and `g.credits = b.credits` after `battle_wrap_up`
   (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
   `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: party-wipe
-  game-over/story writeback (L-AI-3), map/props staging (L-AI-2), enemy spawner `0DAB:0D3D`
-  (C1), `D330=0x7F` write, loop rout reachability without enemy infantry.
-- **Selftest group `selftest_loop_combat_ai` (30 OK groups):** deterministic derived pins with
+  game-over/story writeback (L-AI-3), enemy spawner `0DAB:0D3D` (C1), `D330=0x7F` write,
+  loop rout reachability without enemy infantry.
+- **Selftest group `selftest_loop_combat_ai` (30 OK groups at L-AI-1; 32 after L-AI-2):** deterministic derived pins with
   explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
   LargeLaser crit, record 1 Tech 5, seed `08 C6 1C`: 6 rounds / 6 shots / RNG `472F07` /
   credits 694; seed `09 C6 1C`: 5 rounds / 5 shots / RNG `D7E421` / credits 641; twin
@@ -2818,7 +2820,7 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   seed 9: 2 rounds/9 shots/`fafa06`) did not reproduce with this staging and remain OPEN
   (not fitted).
 
-### 20.3c Map/props staging audit (L-AI-2, read-only 2026-12-19)
+### 20.3c Map/props staging (L-AI-2 audit + implementation 2026-12-19)
 
 - **Original `183B:000A` normal (arg 0) encounter does not load a map segment:** the `1DE9`
   segment is already live from the world renderer/tile loader. `000A` copies the 3×3 block-code
@@ -2837,12 +2839,20 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   is clear and every `193B` cost is 1. `BattleTileMap` holds `props/len/base/gate/raw/raw_len`
   and `battle_map_update_base` sets `base` only — **missing `[09EF]=xt` (col) and
   `[09F1]=yt*24` (row_off) fields** verified in `UNBTECH_207F.c:2631-2643`.
-- **Proposed L-AI-2 staging (pending implementation):** host-staged `LoopCombatMap` with
-  `segment[0x3000]`, `segment_len`, `window_len` (live 0x800), `gate` (live replay tools use
-  `0x55`; provenance OPEN) copied into `b.map.raw/raw_len/props/len/gate` after story setup;
-  cursor from `g.cursor_x/y`; `base` stays 0 until `1DF8` callers run; fix the formation mapping
-  above; keep enemy slots explicit until C1 spawner. `32AE/3750` remain `0E4B` outputs;
-  `3750` initial fidelity is OPEN.
+- **L-AI-2 implemented (`558a5ad`):** `BattleTileMap.col`/`row_off` added and
+  `battle_map_update_base` now writes all three `207F:1DF8` words; `LoopCombatMap` +
+  `loop_stage_combat_map` host-stage `segment[0x3000]`, `segment_len`, `window_len` (live
+  0x800), `gate` (live replay `0x55`; provenance OPEN) copied into
+  `b.map.raw/raw_len/props/len/gate` after story setup (base left 0); `phase_combat` copies
+  cursor `g.cursor_x/y` → `b.cursor_x/y`; formation mapping fixed per §20.3b; enemy slots
+  12..15 default cursor (HARNESS) until C1 spawner; no map keeps open-map default (raw_len 0,
+  len 0x800, gate 1, props 0). New `selftest_loop_combat_map` (v42, group **32**): 1DF8
+  vectors (`0x0215/0xC035` → base 0x64/col4/row_off0x60; `0x1A/0x0C` → 0xC7/7/0xC0),
+  unstaged control preserving L-AI-1 pins (6/6/`472F07`/694, seed9 5/5/`D7E421`/641),
+  synthetic blocked segment → 64 rounds/0 shots/RNG `08C61C`/500 cr twin, 1314 rebuild proof,
+  formation checks, save-backed GAME5 staging (cursor 0x0215/0xC035, credits 57, story0
+  0x43, unit0[0] 0). OPEN: gate provenance, C units 4..11 never alive from records (position
+  mirror only), `0x55D2/55D6/55E0` identities, `3750` initial fidelity, C1 spawner.
 
 ### 20.4 Encounter flow summary (combat branch)
 
@@ -3707,8 +3717,8 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > `battle_dissipate_heat`; `battle_run_round` is a legacy wrapper placing each per-unit order at
 > stage 0 so single-shot scripted vectors are unchanged. **Later slices closed the runner gaps**
 > (`battle_run_round_ai`/`manual`/`exec` in §3.9/§3.11; L-AI-1 loop wiring in §20.3b).
-> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases, L-AI-2/3
-> map/story staging and party-wipe game-over.
+> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases, L-AI-3
+> story writeback/party-wipe game-over, C1 spawner, map gate provenance/unit4..11 model.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.

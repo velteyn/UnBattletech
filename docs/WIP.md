@@ -631,11 +631,10 @@ FIXTURE OK).
   [0,0,0,1,-1,1,-1,1], party dy [0,-1,1,0,0,-1,1,1], enemy dx [0,0,3,-3], enemy dy
   [-2,4,1,1], applied around saved cursor via packed 191B stepping. HARNESS: plan/staging
   APIs, 64-round cap, side-alive termination, explicit positions, original position arrays
-  0x55D2/55D6/55E0 OPEN. **Audit correction (read-only L-AI-2 audit, below):** C L-AI-1
-  formation mapping is wrong vs verified 183B:000A (C uses 3A16/1E for units 0..7 and
-  3A26/2A for 12..15; original uses 3A26/2A for story slots 0..3 -> units 0..3 and
-  3A16/1E for C614 records 0..7 -> units 4..11; enemy 12..15 from spawner); formation-default
-  pin party0=0xC035 is therefore wrong and must be re-derived in L-AI-2. New
+  0x55D2/55D6/55E0 OPEN. **L-AI-2 audit correction (fixed `558a5ad`):** original formation
+  mapping verified 3A26/2A -> story slots 0..3 -> units 0..3 and 3A16/1E -> C614 records
+  0..7 -> units 4..11; enemy 12..15 from spawner. Formation-default pin re-derived in L-AI-2
+  to story0 cursor+(0,-2)=0xC033 / enemy cursor HARNESS. New
   `selftest_loop_combat_ai` group **30** (data + no-data green with loud skips; all 26 BLD
   pins and 29 prior groups unchanged): default SCRIPTED cap64/no RNG/no credit change/
   positions ignored; AI explicit positions weak enemy/LargeLaser/record1 Tech5 seed 08 C6
@@ -643,7 +642,7 @@ FIXTURE OK).
   D7E421/credits 641, twin deterministic; formation defaults party0=0x0215/0xC035
   enemy12=0x0215/0xC033; AI 64-round cap. Audit probe expected seed8 1 round/7 shots/
   f88978, seed9 2/9/fafa06 with no recorded setup; did not reproduce under derived staging
-  and is NOT fitted (mismatch OPEN). Remaining OPEN: L-AI-2 map/props staging, L-AI-3
+  and is NOT fitted (mismatch OPEN). Remaining OPEN (at L-AI-1; L-AI-2 landed below): L-AI-3
   party-wipe game-over/story writeback, C1 enemy spawner 0DAB:0D3D, D330=0x7F write, loop
   rout reachability needs enemy infantry. ASan/UBSan clean; gates clean 0 warnings/30 OK
   data+no-data/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
@@ -674,7 +673,7 @@ FIXTURE OK).
   game-over + story/unit writeback (`183B:0CA1` C614[sel]=FF/4072=0/D333=0/D330=0x7F,
   `183B:1251` 0DAB:094B+D335=0; party-wipe reset decode OPEN); C1 spawner `0DAB:0D3D` decoded
   structure but template table contents/selector identities/exact draw sequence OPEN. Docs
-  combat-system §20.3b/§20.3c/WIP/wiki synced; no code changed.
+  combat-system §20.3b/§20.3c/WIP/wiki synced; implemented `f8204a3`/`558a5ad` (see above).
 - **BLD outer `0FDC:0008` cleanup landed (`645efcf` cherry-pick `7234fbc`):** bld.c/.h,
   loop.c/.h, main.c (+489/-2). Verified bytes: epilogue `0FDC:015D..01BB` (file `0xB31D`):
   `1E56:0281(4)` call 0161, `1E56:0388` 0169, `1E56:0281(3)` 0172, `0800:4CAC(1)` 017E,
@@ -704,6 +703,30 @@ FIXTURE OK).
   identity. Gates clean 0 warnings/31 OK data+no-data/ASan+UBSan clean/209/ai/full-loop
   strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
   bld-bytecode/story-system/WIP/README/PLAN/AGENTS/wiki/memory synced.
+- **L-AI-2 map/props staging landed (`f8204a3` cherry-pick `558a5ad`):** loop.c/.h,
+  battle.c/.h, main.c (+383/-32). `BattleTileMap.col`/`row_off` + `battle_map_update_base`
+  writes all `207F:1DF8` words (col=xt, row_off=yt*0x18, base=col+row_off; verified
+  UNBTECH_207F.c:2631-2643); `LoopCombatMap {segment[0x3000],segment_len,window_len,gate}` +
+  `loop_stage_combat_map` (NULL clears; lengths clamped) HARNESS copies into
+  `b.map.raw/raw_len/props/len/gate`, base left 0 (arg-0 183B:000A does not call
+  1314/1DF8; spawner/28DB/1BFE do); `phase_combat` copies `g.cursor_x/y` -> `b.cursor_x/y`;
+  no map keeps open-map default (raw_len 0/len0x800/gate1/props0). Formation mapping fixed:
+  `3A26/2A` 4-entry -> story0..3/units0..3; `3A16/1E` 8-entry -> C614 records0..7 (+0xC>=8)
+  -> slots4..11 (positions mirrored; C units4..11 never alive from records, targeting
+  unaffected); enemy 12..15 default cursor HARNESS until C1 spawner. Formation-default v41 pin
+  re-derived story0=0x0215/0xC033 (cursor+(0,-2)), enemy12=0xC035; explicit positions unchanged.
+  New `selftest_loop_combat_map` group **32** (v42; data+no-data green; 31 prior groups/26 BLD
+  pins unchanged): 1DF8 vectors 0x0215/0xC035 -> base0x64/col4/row_off0x60 and 0x1A/0x0C ->
+  0xC7/7/0xC0; unstaged open-map control + cursor copy + L-AI-1 pins 6/6/472F07/694 and seed9
+  5/5/D7E421/641; staged synthetic 0x3000 segment copy/props/len/gate + 1314 rebuild proof;
+  synthetic blocked map derived pins 64 rounds/0 shots/RNG 08C61C/500cr + twin; formation
+  story/record mapping; save-backed GAME5 staging via savegame_parse (cursor 0x0215/0xC035,
+  credits 57, story0 0x43, unit0[0] 0; loud skip without data). HARNESS: map staging, base 0,
+  enemy cursor default, 64 cap. OPEN: gate 0x55 provenance, C units4..11 not alive/targeting
+  unaffected, 0x55D2/55D6/55E0 identities, 3750 initial fidelity, C1 spawner, L-AI-3. Gates
+  clean 0 warnings/32 OK data+no-data/ASan+UBSan clean/209/ai/full-loop strict/ledger/
+  live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs combat-system §20.3b/§20.3c/
+  WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **11B8:104E roster-widening audit (read-only, 2026-12-19):** verified storage capacities
   vs active BLD bounds: unit records **16** (`11B8.asm:1748-1758` clears slots 8..15;
   savegame 16), story **8** (`:1736-1746` clears story[4..7]; savegame 8), D55E **>=21/24**
@@ -750,8 +773,8 @@ FIXTURE OK).
   path; move `phase_combat` before `phase_economy` (match 0800:0287 order); selftest v41 weak
   enemy gives 1 round/7 shots/RNG f88978, twin identical, seed 9 gives 2 rounds/9 shots/fafa06
   (probe; setup unrecorded; audit values did not reproduce, derived deterministic pins
-  documented above). Follow-ups L-AI-2 map staging, L-AI-3 story/credits/party-wipe
-  writeback, C1 spawner 0DAB:0D3D.
+  documented above). Follow-ups L-AI-3 story/credits/party-wipe writeback, C1 spawner
+  0DAB:0D3D (L-AI-2 map staging landed `558a5ad` above).
   **C6 save container fully decoded:** 0xF49 = 1 byte 0x0C + 0xF44 body `[0x3092]:C614..D557`
   + 2-byte `A44B` cursor X + 2-byte `A44D` cursor Y (LE); no checksum/compression/overlay
   (`0800:32B3` load requires version 0x0C, `0800:35D3` save); body anchors verified (C724 story
