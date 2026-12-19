@@ -2713,14 +2713,13 @@ When `fn183B_000A` is called, it invokes `fn0DAB_0D3D` to populate the enemy enc
    - `bC61F[1][slot]` set to 0x08 (some type/weapon class)
    - `C618[slot][0..6]` each filled with `RNG & 0x03` (random item types 0-3)
    - HP/weapon state initialized via `fn0800_19DD` calls, combining 2D6 results
-4. **Enemy mech slots 4-7** (50% chance per slot):
-   - Guard check at `0xC530[slot * 0x7D] != ~0x00` — only populates if a valid template exists
-   - Template selection: `RNG() % 3` indexes a table of **3 fixed word entries** (near offsets) at segment `[DS:0x5436]:0x2DF8`
-   - Full 125-byte mech data copy from template to story slot
-   - Post-copy: `D566[slot]` = 0x00 if template 0 selected, 0x92 if template 1 or 2 (∼67% chance of 0x92)
-5. **Secondary weapon/position setup** (slots 8-15, if populated): terrain validation loop places each infantry unit on valid tiles, skipping if terrain property at `+0x7AD[tile] >= t0150` (blocked)
+4. **Enemy mech story slots 4-7** (50% chance per slot; see corrected audit §20.3e):
+   - Guard check at `C530[slot * 0x7D]` = party story slot `slot-4` byte0; skip if `0xFF`
+   - Template selection: one raw `RNG % 3` indexes **3 static far pointers** at `[DS:0x5436]:0x2DF8` (`27E8:02F0/036D/03EA` = LOCUST/WASP/STINGER at runtime `2965` file `0x2B570/0x2B5ED/0x2B66A`)
+   - Full 125-byte mech data copy from template to story slot; `D55E[8+slot]` = 0x00 if selector 0 else 0x92
+5. **Placement** (records 8-15 then story 4-7): shared row-major terrain scan validates `prop = 1DE9:7AD[idx]` with `0x0F < prop < t0150` (`t0150=0x55`), writes slots 16..23 (infantry, 1 cell) then 12..15 (mechs, 2 cells); see §20.3e.
 
-**IMPORTANT: No dynamic balancing** — There is NO code that reads the player's lance composition to calibrate enemy spawns. The 3 mech templates at `[DS:0x5436]:0x2DF8` are **read-only** (never written to after init). The template pointers are allocated at runtime (segment beyond EXE load image) and populated during game init from the static mech definitions in segment 1A00.
+**IMPORTANT: No dynamic balancing** — There is NO code that reads the player's lance composition to calibrate enemy spawns. The 3 mech templates at `[DS:0x5436]:0x2DF8` are **static EXE data** (DS file `0x3CFA8`, 12 B far pointers; records file `0x2B570`, stride `0x7D`; not runtime-allocated from 1A00 — corrected 2026-12-19).
 
 **Known mech definitions** (125-byte structs, stride 0x7D, mech ID at offset 0x7B):
 
@@ -2918,6 +2917,151 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   heal callback (no BLD hospital cross-call), round-loop cap. OPEN: `04F9` wreck grant,
   weapon swap `C6A7/C61F/395C`, `C6EB`, death prompt/restart `0800:0496`/`4DC7`, turn
   texts, presentation branches, C1 spawner, `[014A]` dual role, canonical story store.
+
+
+### 20.3e C1 enemy spawner audit (`0DAB:0D3D`, read-only 2026-12-19)
+
+**Entry/caller:** file `0x9BED` (len `0x725`, first 16 B `55 8b ec b8 36 00 9a dc 2f 7f 18 56 8e 06 2a 54`,
+fixture anchor `SPAWNER_0DAB_0D3D`); only caller `183B:02E4`, normal encounter `[bp+6]==0`
+only (arena args 1/2 skip it). No stack args; locals `0x36`; returns nothing.
+**Static tables (corrected):** `[DS:0x5436]` is a relocated DGROUP pointer (`0x36DB` link →
+`0x3858` runtime) never written after load; `[DS:0x2DF8]` file `0x3CFA8` 12 B = 3 far
+pointers `27E8:02F0`, `27E8:036D`, `27E8:03EA` → runtime `2965` records at file
+`0x2B570`/`0x2B5ED`/`0x2B66A` (LOCUST/WASP/STINGER, each 125 B, selector 0/1/2, mech ID
+`+0x7B`=0/1/2, tonnage 20, FNV-1a32 `74BF06D6`/`1059981C`/`CAC424B6`). They are entries
+0..2 of the contiguous 4-record mech-definition array (`0x2B570`…`0x2B6E7` COMMANDO;
+fixture `MECH_TEMPLATES_27E8`); not runtime-allocated from 1A00. Equipment-index table
+`DS:0x2CF4` file `0x3CEA4` 22 B (`0a 0c 09 07 00 08 01 03 05 07 07 08 06 04 03 02 00 00 08 09 0d 0b`;
+fixture `DS_2CF4_equip_index`); gate `t0150=0x55` DS:0x0150 file `0x3A300` (fixture
+`DS_0150_terrain_gate`); RNG image seed `04 03 02` DS:0x4FC0 file `0x3F170` (fixture
+`RNG_SEED_4FC0`).
+
+**Exact stage order / RNG draws:**
+1. `207F:1314(A44B,A44D)` + `207F:1DF8` (0 draws).
+2. Position: `dx=(RNG&7)+0xA`, `if (RNG&1) dx=-dx`; `dy=(RNG&7)+0xA`, `if (RNG&1) dy=-dy`
+   (4 raw draws); origin `(26+dx, 12+dy)` stored in `bp-28/bp-2E/bp-30/bp-32`.
+3. Clear combat slots 12..23 only: `406A=0`, `4036=0xFFFF`, `4004=0xFFFF`.
+4. Unit records 8..15 (`C614+0x11*i`): clear byte0=`0xFF`; one gate draw (`RNG&1`); if set:
+   byte0=1, `+0xC (C620)=8`; `wsum=Σ 7×(RNG&3)`; `+0xB (C61F)=DS:2CF4[wsum]`;
+   `+1 C615=2D6(0800:19DD)`; `+0xF C623=(u8)(10*C615)`; `+2 C616=2D6`; `+4..+0xA C618[0..6]=RNG&3`
+   (7 draws); `+0xD C621=RNG&3`; `+0xE C622=(u8)(2D6+2D6)`. `0800:19DD` is 2× `19F3`
+   rejection `do ax=RNG while ((ax&7)>5); (ax&7)+1`.
+5. Story slots 4..7 (`C724+0x7D*i`): clear byte0=`0xFF`; one gate draw; if set and
+   `C530[0x7D*i]` (= party story slot `i-4` byte0) != `0xFF`: one selector draw `%3`, copy
+   `0x7D` bytes from far `[DS:0x2DF8+4*sel]` into `C724+0x7D*i`, store
+   `D566[i]=D55E[8+i]= (sel==0)?0:0x92`.
+6. Infantry placement for records 8..15 (shared scan): index
+   `idx=(sar(y,1))*0x18+sar(x-0xD,1)+[09ED]` (+1 if x even and A44B odd; +0x18 if y odd and
+   A44D odd); window coords `col=sar(x-0xD,1)+[09EF]` (+parity), `row=sar(y,1)*0x18+[09F1]`
+   (+0x18 parity); valid iff `0<=col<24 && 0<=row<0x240 && idx>=0 && 0x0F<prop<0x55` with
+   `prop=1DE9:7AD[idx]`. X/Y packed transforms: `xw=(A44B+x)-0x1A`; if bit7 set:
+   `x<0x1A ? xw&0x0F7F : xw+0x80`; `yw=(A44D+y)-0x0C`; if bit7 set: `y<0x0C ? yw&0xF07F : yw+0xF80`.
+   Success writes `4014[slot]=X`, `4046[slot]=Y`, `40A2[rec]=0x10`, `406A[slot+8]=1`;
+   failure X/Y=0xFFFF, `C614[rec] byte0=FF`, `406A[slot+8]=0`. Scan advances 1 cell; column
+   counter resets at >0x10 (17 columns/row).
+7. Mech placement for story 4..7: continues with an extra initial `x++/counter++` (11F5),
+   scans with 17-column row wrap on failures and checks a second cell `idx±1` ((x^A44B)&1:
+   odd → idx-1, even → idx+1), both passing. Success writes `4014[slot]=X`, `4046[slot]=Y`,
+   `40A2[rec]=0`, `406A[slot]=1`; failure story byte0=FF, X/Y=FFFF, active=0. On success
+   advance `x+=3, counter+=3`, reset counter=0/x=origin and y++ when counter>8 (9-col grid).
+   Exact replicate must follow ASM `0DAB:0D3D` (especially the shared cursor and failure
+   paths); original scan is unbounded — C needs a HARNESS candidate cap.
+
+**Writes summary:** only `C614[8..15]`, `C724[4..7]`, `D55E[8..15]`, `406A/4004/4036[12..23]`,
+`4014/4046[12..23]`, `40A2[8..15]` (the last consumer is UNKNOWN/OPEN). It does **not** touch
+`393C/3954`, `409A`, `32AE`, `3750`, `D330` or `374A`. `28DB` expects cursor, live 1DE9 map,
+party story 0..3, record0 `+0xC` and active flags; it scans slots 12..23 and is behavior-
+equivalent to the active-slot gate (path trace presentation OPEN).
+
+**Derived deterministic pin (🟡 from exact decode, confirm on first test; NOT fitted):**
+seed `04 03 02`, cursor `0x0215/0xC035`, party story 0..3 occupied, synthetic property map
+all `0x20` → dx=-14, dy=+10, origin `(12,22)`, `[09ED]=0x64`, `[09EF]=4`, `[09F1]=0x60`;
+infantry gates `176,40,245,126,40,187,182,203` → records 10,13,15 populated (C615 9/4/4,
+C623 90/40/40, C616 2/4/10, C621 0/1/2, C622 16/12/18); story gates `232,96,24,93` →
+only story 7 populated, selector 13 → WASP, `D55E[15]=0x92`; **92 raw draws**, end RNG
+`[0xDB,0xD6,0x35]`; all-passable placement active `{15,18,21,23}` with slot15
+`(0x020B,0xC03F)`, slot18 `(0x0207,0xC03F)`, slot21 `(0x0208,0xC03F)`, slot23
+`(0x0209,0xC03F)`; variation party story 0 empty → 91 draws (gate kept, selector skipped);
+all-blocked map → HARNESS cap, no active units, records marked 0xFF. Fixture anchors added:
+`SPAWNER_0DAB_0D3D`, `MECH_TEMPLATES_27E8`, `DS_2DF8_enemy_template_ptrs`,
+`DS_2CF4_equip_index`, `DS_0150_terrain_gate`, `RNG_SEED_4FC0` (`verify_fixture.py` OK).
+**OPEN:** `40A2` consumer, `C620` band semantics, D55E semantics, pathological search
+termination, sprite/ANM link, slots 4..11 alive/targeting model. Recommended next slice C1a:
+`battle_spawn_enemies` + static template/equipment data + exact placement with staged map,
+draw ledger sites, HARNESS cap; C1b full spawner integration/`28DB` later.
+
+### 20.3f L-AI-3b post-combat audit (death/restart, `04F9` salvage, weapon swap, read-only 2026-12-19)
+
+**Death prompt inline in `fn0800_0000` (`0800:0467..051B`, file `0x3896..`):**
+- `0467`: if `[014A]!=0` render `1314/18EF/051B/06C3`.
+- `0496`: if `[014A]==0 || [01A8]!=0`: call `1CD3:17C6`; if `[014A]==0`:
+  if `C614[0]==0xFF` print `DS:0xF1` "Jason" else `DS:0xF7` "Rex"; print `DS:0xFB`
+  " has died.  You cannot finish the game without him."; `1CD3:17EA`; `1F3D:0259`;
+  `1E56:0388`. Then print `DS:0x12F` "Do you want to play again?"; call `0800:1A13(1)`;
+  Yes → `0800:4DC7`; No → `[0152]=1`.
+- `050D`: if `[0152]==0` continue main loop; else return from loop. `[0152]` only written
+  0 at loop entry, 1 at 0507 (and one other BLD-force path). Strings verified at file
+  `0x3A2A1/0x3A2A7/0x3A2AB/0x3A2DF`.
+
+**`0800:4DC7` restart state (file `0x81C7`…; exact writes):**
+`D452..D455=FF`; story slots 0..7 byte0 (`C724+0x7D*i`)=FF; unit records 1..7 byte0=FF;
+`C618[0..5]=0`; `D30C[0..0x63]=0` (D30C..D36F incl D310/D330/D331/D332/D333/D335/D346);
+`[53EA]:0x45DE[0..0x20]=0` (33 bytes); `C614[0]=0`; `C620[0]=8`; credits `D370=0x14`
+(20), `D372=0`; holdings `D374/D378/D37C=0`; `D456=1`; `D138+i*0x10 |= 0x1F` for i=0..5;
+`C615=8`; `C623=0x50`; `C616=9`; `C617=7`; `C61F=0`; `C624=0`; `C622=0`; `[0x4621]=0`;
+`D562=0x96`; `D55E[0x10..0x17]=0xFE`; for i=0..3, k∈{0,0xC}: **one raw RNG draw**
+(`207F:0BC0`); if draw&1 → `D55E[i+k]=0x92` (**exactly 8 draws**); `D33F=0x32`; `D340=0`;
+`D450=D451=D557=0`; `D497/D4D7/D517[0..0x3F]=0`; slots 0..3 `40A6/409A=0`,
+`3978/396C=0xFF`; slots 4..11 `40A6/409A=0x10`, `3978/396C=0xFF`; cursor
+`A44B=0xC45`, `A44D=0xC019`; `[53D0]:0x64=0`, `[53D0]:0xFC=1`; `[53B0]:0x398E=0`;
+`[53EC]:0x374A=0`; `[01A8]=0`; `[014A]=1`. `[0152]` is **not** touched. UI calls
+`2FDC(6)`, `1FBE`, `4CAC(1)`, `0388`, `104E(0xCC)`, `2DA8(4,1)`, `1DA8`, `1314`, `18EF`,
+`051B` are presentation/HARNESS; state+RNG subset is implementable.
+
+**`183B:117C..124C` `04F9` gate (file `0x1492C..`):** all four must hold:
+(1) ∃i∈0..3 with `393C[i]!=0 || 3954[i]!=0` (word marker array `393C[0..15]`, `3954` is
+marker word 12..15, `3954=393C+0x18`); (2) ∃i∈0..7 with `C614[0x11i]!=0xFF && C61C(+8)!=0
+&& C620(+0xC)>=8`; (3) ∃i∈0..3 with `story[i][0]==0xFF`; (4) all 9 bytes of
+`[55D0]:0x7A4..0x7AC` have bit7 clear (`<0x80`). `[55D0]` static image `0x1C6C` → runtime
+`1DE9` via `+L`; writer of relocated value OPEN; bit7 meaning inferred (ordinary block codes
+0x90-0x9F have bit7 set, so salvage is blocked on tracked GAME5 window). Preceding
+`1081..1173`: prints defeat string if any `393C[12..23]` set; calls `0DAB:0002` on first
+record with `C614!=FF && +9>0` when any story 0..3 FF and any `393C[12..15]` set.
+
+**`0DAB:04F9` body (runtime `0728:04F9`, ASM `0DAB:04F9..0945`):** actor = record with
+max `(s8)C61D[+9]` over records 0..7 with byte0!=FF, strict `>` starting from 0; for each
+record i with `C614[i]!=FF && +8!=0 && +0xC>=8`: Yes/No `DS:0xFAE`; No → next record; Yes →
+print actor name + `DS:0xFFF`, delay; attempt loop: **2 raw RNG draws** → marker
+`k=(d1&3)+12*(d2&1)`; scan 16 word markers wrapping, first nonzero `393C[k]`, clear it,
+count remaining; `src = k>=12 ? k-8 : k`; refusal if `(C799[src]==3 || C79A[src]==2 ||
+C743[src]==0) && maxTech<4` (marker consumed, retry if markers remain; prints `DS:0x102F`);
+grant: first story slot dst∈0..3 with byte0==FF; copy `story[dst][1..0x7C]` from
+`story[src][1..0x7C]`; `story[dst][0]=323E[src]`; `C79D[dst]=i`; `C620[i]=dst`;
+`D55E[dst]=(story[dst][0]==0x4C)?0:0x92`; `C79A[dst]=C799[dst]=1`; set `C743/C744[dst]=1`
+if zero. Exactly 2 draws per marker attempt; no credits; UI/text is HARNESS. Note full
+original story array extends beyond C's nominal 8 slots: `C530 = C724 - 4*0x7D`; `0DAB:055A`
+src mapping may reference slots 0..11; C staging/owner decisions required.
+
+**Weapon swap / `C6EB` (0x11-stride records, base C614):** `C61F = record0+0xB` (selected
+weapon = `C614+0xB`); `C6A7 = record8+0xB` (`C614+0x93`), `C6A7[slot]` = enemy records
+8..15 weapon id; `C6EB = record12+0xB` (`C614+0xD7`); `395C = 393C+0x20` = marker words
+16..23 paired with records 8..15. `0DAB:094B` sets weapons-confiscated flag when any slot
+4..11 with `3954` marker nonzero has `C6EB + 0x11*slot != 0` (`09A7` bytes `26 80 BF EB C6 00`
+at file `0x9852`); `C6EB+0x11*slot` for slot 4..11 = records 16..23 +0xB = story slots
+0..7 +0xB (GAME5 bytes `20 00 FF 22 22 02 FF 4E`), an **address-arithmetic quirk**
+semantics OPEN — model literally or expose host byte. Swap path: if `C625 != 0xFF` call
+`0FDC:15E6(C6A7[slot])` for each `395C[slot]` marker; if `C625 == 0xFF` interactive loop
+comparing `C61F` vs `C6A7[slot]`, Yes → `C61F=C6A7[slot]`. `0FDC:15E6` lists occupied
+records 0..7; ≤1 occupied → `C61F=arg`; else menu chooses a unit and swaps
+`record[unit][0xB]` with `arg`, updating `C61F`, duplicate message/keywait when old==new.
+`C6EB` text flag selects "weapons confiscated" string. `C743/C744/C799/C79A/C79C` field
+meanings remain OPEN.
+**Turn texts/open:** traitor block `183B:08A0..0CDB` state writes (interrogation `08FF`,
+links `09AD/0B40/0BD4`, cleanup `0CA1` implemented) and victory/elude presentation strings
+verified but OPEN as a slice. Recommended slices: **L-AI-3b1** death prompt + `4DC7` restart
+state/RNG subset with prompt callback; **L-AI-3b2** `04F9` salvage grant + `094B` weapons
+flag/swap (needs full story staging, HARNESS menus/text, owner decisions on `C6EB` literal
+model and story capacity).
 
 ### 20.4 Encounter flow summary (combat branch)
 
@@ -3944,10 +4088,10 @@ index 6 of 8 in the `1A00` mech-definition table (file `0x2B85E`, 20t, mech ID `
 = Locust alias, between JENNER and URBANMECH) with the standard 125-byte layout.
 Save evidence that it spawns as a live random enemy: `GAME1` story slot 5 holds a
 dead one (`\xFFpectator`, 20t, MG + MedLaser — kill-cleared `C614` byte with the
-name retained). OPEN micro-item (needs live trace): the copy path — the `RNG%3`
-table at `[0x5436]:0x2DF8` and the `C530` validity bytes are runtime-allocated
-(no static writer found), so which pointer yields index 6 is unconfirmed from
-statics; recipe: break on `0DAB:0F42`, dump the 3 far pointers + `C530`.
+name retained). **Corrected 2026-12-19:** the `RNG%3` table at `[0x5436]:0x2DF8` is
+static EXE data (3 far pointers to LOCUST/WASP/STINGER at `2965` file
+`0x2B570/0x2B5ED/0x2B66A`), not runtime-allocated; `C530` is `C724-4*0x7D` and its
+validity byte is the party story slot byte0. Spectator copy-path index 6 still OPEN.
 
 ### 25.6 Post-combat salvage phase (P1 — mechanics decoded 2026-10-13)
 
@@ -4102,7 +4246,8 @@ the cleared `0x393C`); the `1ABA` victory path calls it once, then `7AFB`.
 
 - Gate (`0DAB:096A..09C0`, ASM verified 2026-12-19): scan slots 4-11; `[BP-0xA]=1` if any
   slot has `393C[slot]!=0` **or** `393C[slot+12]` (`3954`) `!=0`; return if zero (no
-  draws/credits). (`0x3954` semantics/`C6EB` weapons flag open.)
+  draws/credits). (`0x3954` = marker words 12..15 (`393C+0x18`); `C6EB` weapons flag
+  arithmetic verified as `C6EB+0x11*slot`, semantics OPEN; see §20.3f.)
 - Count `[BP-4]` = slots 4-11 with `3954 [393C+0x18] !=0`; also sets `[BP-0xC]` if any such
   slot has `C6EB[0x11*slot]!=0` (weapons-confiscated text).
 - Cash: `total=0; loop exactly N=[BP-4] times (0 when N==0): total += (RNG() & 0xF) + 3`
@@ -4110,7 +4255,8 @@ the cleared `0x393C`); the `1ABA` victory path calls it once, then `7AFB`.
   draw); format + print `0x1085`/`0x10B5`, dword `D370/D372 += total`, print `0x10C6`,
   keywait. Corrects old gencode note/do-while assumption.
 - Swap (`0000:7C26`): loop slots, print `DS:0x10E5` ("drop yours…?"), Y/N `0000:3113`,
-  execute via `0000:AAA6` (exact slot writes open).
+  execute via `0000:AAA6` (C-side `0DAB:0A7E..0B59` uses `C6A7`/`395C`/`C61F` and
+  `0FDC:15E6`; see §20.3f; exact old-0000 labels superseded).
 - **Live 2026-10-14** (victory, 1 mech destroyed + 6 humans fled, no grant Y/N):
   credits **57→57** — no pockets cash landed. Either the `7B1A` gate skipped
   (all-8-markers?) or the count came out empty; no `0x1085` cash line was shown on screen

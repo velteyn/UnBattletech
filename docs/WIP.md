@@ -975,6 +975,51 @@ FIXTURE OK).
   panel OPEN. Gates clean 0 warnings/37 OK data+no-data/ASan+UBSan clean/209/ai/full-loop
   strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs viewport/
   file-formats/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W2 CLI/hook.
+- **L-AI-3b post-combat audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3f.
+  Death prompt `0800:0467..051B` inline: gate `[014A]==0 || [01A8]!=0`; `[014A]==0` prints
+  `C614[0]==FF ? DS:F1 "Jason" : DS:F7 "Rex"` + DS:FB death text; always prints DS:12F
+  prompt; `0800:1A13(1)` Yes -> `4DC7`, No -> `[0152]=1`; loop exits iff `[0152]!=0`.
+  `0800:4DC7` restart writes verified vector: `D452..455=FF`; story slots 0..7 byte0=FF;
+  unit records 1..7 byte0=FF; C618[0..5]=0; D30C..D36F=0; 33 bytes 45DE=0; `C614[0]=0`,
+  `C620[0]=8`, credits 0x14, holdings 0, D456=1, D138 blocks OR 0x1F, C615=8, C623=0x50,
+  C616=9, C617=7, C61F/C624/C622/4621=0, D562=0x96, D55E[10..17]=FE, **8 raw RNG draws**
+  (i=0..3,k in {0,0xC}; if draw&1 D55E[i+k]=0x92), D33F=0x32/D340=0, D450/451/557=0,
+  64x3 marker arrays zero, 40A6/409A/3978/396C split 0..3 vs 4..11, cursor 0xC45/0xC019,
+  [53D0]:64=0/:FC=1, 398E/374A=0, 01A8=0, 014A=1; 0152 untouched; UI calls HARNESS.
+  `183B:117C..124C` 04F9 gate 4 conditions; `0DAB:04F9` actor max s8 C61D(+9) records0..7,
+  per qualified record Yes/No, attempt loop 2 raw draws marker `(d1&3)+12*(d2&1)`, scan 16
+  word markers wrap, clear, src=k>=12?k-8:k, refusal gate `(C799==3||C79A==2||C743==0)&&
+  maxTech<4`, grant copies story[src][1..7C], byte0=323E[src], C79D/C620/D55E/C79A/C799/
+  C743/C744 writes; 2 draws/attempt, no credits. Swap: C61F=rec0+0xB, C6A7=rec8+0xB,
+  C6EB=rec12+0xB, 395C=393C+0x20; 094B weapons flag checks `C6EB+0x11*slot` (slot4..11 ->
+  records16..23 = story0..7 +0xB; GAME5 20 00 FF 22 22 02 FF 4E) address quirk semantics
+  OPEN; C625!=FF -> 15E6(C6A7[slot]); C625==FF interactive C61F=C6A7[slot] with Yes.
+  Traitor turn text writes/open. Recommended: L-AI-3b1 death prompt+restart subset,
+  L-AI-3b2 04F9+swap (full story staging/owner decisions). No code changed; docs/WIP/wiki/
+  memory synced.
+- **C1 enemy spawner audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3e +
+  §20.1 corrected. `0DAB:0D3D` file 0x9BED len0x725, only caller 183B:02E4 normal encounter
+  arg0; stage order: 1314/1DF8, 4 position draws `(RNG&7)+0xA` + sign draw each, clear
+  combat slots 12..23 only, records8..15 (8 gate draws; populated: wsum=7x(RNG&3) ->
+  DS:2CF4[wsum] weapon, C615=2D6, C623=10*C615, C616=2D6, C618[0..6]=RNG&3, C621=RNG&3,
+  C622=2D6+2D6; 2D6 rejection (RNG&7)>5 via 0800:19DD), story4..7 (4 gate draws + selector
+  %3 -> far [DS:2DF8+4sel] copy 0x7D, D55E[8+i]=sel?92:0, guard party story i-4 byte0!=FF),
+  shared-scan placement (prop 1DE9:7AD[idx] >0xF && <t0150=0x55; idx parity rules; packed
+  X/Y transforms +/-0x80/0xF80; inf slots16..23 one cell, mech slots12..15 2-cell check;
+  counter 17-col inf vs 9-col mech advance quirks; original scan unbounded -> C HARNESS cap).
+  Static correction: `[DS:0x5436]:0x2DF8` is static EXE 3 far ptrs 27E8:02F0/036D/03EA ->
+  runtime 2965 LOCUST/WASP/STINGER file 0x2B570/0x2B5ED/0x2B66A (not runtime-allocated);
+  COMMANDO 0x2B6E7; equip table DS:2CF4 file 0x3CEA4 22B; t0150 file 0x3A300; RNG seed
+  DS:4FC0 file 0x3F170 04 03 02. Fixture anchors added: SPAWNER_0DAB_0D3D,
+  MECH_TEMPLATES_27E8, DS_2DF8_enemy_template_ptrs, DS_2CF4_equip_index,
+  DS_0150_terrain_gate, RNG_SEED_4FC0 (verify_fixture OK). Derived pin seed 04 03 02 /
+  cursor 0x0215/0xC035 / party occupied / synthetic map 0x20: origin (12,22), 92 draws,
+  end RNG DB D6 35, populated records 10,13,15 + story7 WASP, active {15,18,21,23} with
+  positions ... (confirm first test, not fitted). Writes only C614[8..15], C724[4..7],
+  D55E[8..15], 406A/4004/4036[12..23], 4014/4046[12..23], 40A2[8..15] (consumer OPEN).
+  OPEN 40A2, C620 band, D55E, pathological termination, sprite link, slots4..11 alive.
+  Recommended C1a `battle_spawn_enemies` + static data + exact placement/staged map; C1b
+  integration/28DB. No code changed; docs/WIP/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body

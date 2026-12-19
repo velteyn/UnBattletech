@@ -30,8 +30,10 @@
       "length": 768,
       "bytes_hex": "0002000302010204000301080504050301021120150a081112090a15081c30000310321540100f28253733200a13200000040800103038423620093700062403000731033d504836104006274133150200062301204624111311002146020306001618161a24081519000f18305020000017181123151000022026324838300000201a0107000400210630484a3e0600000f3e300224310100120f40462604010002000104193c3f343a261f0f0f03040012080e18283d120616181620060802000f3720062010220418100f213f20030512350f09163528200f1a082030280000130420030f100a0f2101300f05040002000000000000000000000000000000000000000000000000000000000000000000404104424340414243120f0c404106184041070f1e0e0d4243020f1f0f1f1f084041070f1f0b09424340031f0d404341414240071943414043020a0940424143031f0f1f1f0f1f0943131f0f0f0f0d424041071f1f0b194341061f0f1d42414340070f0b0d40434142030940030842434041424341434041414340424340434242020e0c404341064143070941160e0f42060d43060f0f0f42131f0e0f1f0f0f4043031b0f0b0f1f410043420540071f4342020a0940030f4141424043424313030f0f0f0f1f1f0f40070f1f0f1f0f0f021f0f0f0f1f0f0f43130f1f1f0f0f1f4142070f0f0f0f0f4340030b0f0b0f1f414342400141130f42414341424043034043414240404341424143434143424043424143424140434241424042434142404342414142434043104142434041424043161e0c420443060e1f0f0f0e0f1c030f0f1f1f0f1b0940171f0f0f094243160f0f0b1d434142131f1d400540434140071f1e0d424042061f0f0f1f1c4341170f1f0f1f0d4240070f0f1f0f1f0e0c43414240434241064240434142404307434240414342161f4043414240060f0f414242120a0f0f1f4341004341031f0f400443160c40070f060f1e1f0f0e1f0f031f1f0f1f0f1f0f42070f0f1f0f0f0f020b1f0f0f0f1f0f4143030f0f1f0f0f420441031f0f0f1f43014240070f",
       "sha256": "119e256ad9d1a48b94fd13fb7f32ebe5c310a1bacf5647442eee0b83f5b152a0",
-      "description": "1DE9:B0B static 24x24 tile-type/region map (768 B, 703 nonzero; byte-identical to tracked runtime map segments); source for 207F:104E/0BFB block-grid segmentation",
-      "aliases": {"runtime_seg_off": "1DE9:0B0B"},
+      "description": "1DE9:B0B static tile-type/region map (768 B, 703 nonzero; byte-identical to tracked runtime map segments; geometry OPEN \u2014 old 24x24 label inconsistent); source for 207F:104E/0BFB block-grid segmentation",
+      "aliases": {
+        "runtime_seg_off": "1DE9:0B0B"
+      },
       "doc": "docs/engine/viewport.md world-map render deep audit; docs/formats/memory-map.md"
     },
     {
@@ -41,7 +43,9 @@
       "bytes_hex": "40434140424140424142424340434143424043424140434143414041434240404043414042414342414240434043414342414342414042414342414343424140",
       "sha256": "e3a878f25dc4ae8ee2f7efa7da9e85cbce9f2dfd910e5e563e919748165df934",
       "description": "1DE9:209D 8x8 block template source (64 B; byte-identical to tracked runtime map segments)",
-      "aliases": {"runtime_seg_off": "1DE9:1B5D"},
+      "aliases": {
+        "runtime_seg_off": "1DE9:1B5D"
+      },
       "doc": "docs/engine/viewport.md world-map render slice plan"
     },
     {
@@ -51,7 +55,9 @@
       "bytes_hex": "0001080904050c0d02030a0b06070e0f1011181914151c1d12131a1b16171e1f",
       "sha256": "513e0371b0a58371b792f51ed10529d120aae199f197cbc006f4afcb232c213b",
       "description": "1DE9:211D block lookup table (32 B; byte-identical to tracked runtime map segments)",
-      "aliases": {"runtime_seg_off": "1DE9:1BDD"},
+      "aliases": {
+        "runtime_seg_off": "1DE9:1BDD"
+      },
       "doc": "docs/engine/viewport.md world-map render slice plan"
     },
     {
@@ -61,7 +67,9 @@
       "bytes_hex": "0004020601050307080c0a0e090d0b0f1014121611151317181c1a1e191d1b1f",
       "sha256": "d81bed15e8cec54a6a00a13bb6eb78f69a2e0271ad6f12a627d54d49e623e2d7",
       "description": "1DE9:213D block lookup table (32 B; byte-identical to tracked runtime map segments)",
-      "aliases": {"runtime_seg_off": "1DE9:1BFD"},
+      "aliases": {
+        "runtime_seg_off": "1DE9:1BFD"
+      },
       "doc": "docs/engine/viewport.md world-map render slice plan"
     },
     {
@@ -158,6 +166,31 @@
         "runtime": "0x29D8:0x0000 linear 0x29D80"
       },
       "doc": "docs/engine/viewport.md Window/menu UI engine; docs/formats/bld-bytecode.md"
+    },
+    {
+      "id": "SPAWNER_0DAB_0D3D",
+      "file_offset": "0x9bed",
+      "length": 16,
+      "bytes_hex": "558becb836009adc2f7f18568e062a54",
+      "sha256": "81af9675cab69145c82d26468f5b8fa4802becffe8449b9878ee17f3c5af7c04",
+      "description": "0DAB:0D3D enemy spawner entry prologue (file 0x9BED; length 0x725; first 16 bytes)",
+      "aliases": {
+        "reko_label": "0DAB:0D3D",
+        "runtime_seg_off": "0728:0D3D"
+      },
+      "doc": "docs/combat-system.md \u00a720.1 population audit"
+    },
+    {
+      "id": "MECH_TEMPLATES_27E8",
+      "file_offset": "0x2b570",
+      "length": 500,
+      "bytes_hex": "4c4f435553542020202020202020200014040808080a0408080202020305040306030504cfcf066464ff0000000000000008001800000000000022000000000000180000000000002200000000000022002200110000040808080a0408080202020305040306030504cfcf6464ff000000000000000000000100ff0000574153502020202020202020202020001404060504060406050204020305040306030504ffff04ff3200000000000000000606000000000000002222220000000011000000000000222222000000001e00000000000004060504060406050204020305040306030504ffffff3200000000000000000000000100ff01005354494e4745522020202020202020001404060504060406050204020305040306030504ffff0464ff64000000000000000606180000000000002222220000000011180000000000222222000000000000000000000004060504060406050204020305040306030504ffff64ff64000000000000000000000100ff0200434f4d4d414e444f20202020202020001906060806080606080304030406060308040606ffff06ff190f00000000000000060011000000000000222200000000001f000000000000222200000000000000000020000006060806080606080304030406060308040606ffffff190f000000000000000000000100ff0300",
+      "sha256": "4ea752b5b448fa7bca510dda0559de16e5c1f1300b71dee5b59250d35fa70cf1",
+      "description": "2965/27E8 mech-definition array entries 0..3 (LOCUST 0x2B570, WASP 0x2B5ED, STINGER 0x2B66A, COMMANDO 0x2B6E7; stride 0x7D)",
+      "aliases": {
+        "runtime_seg_off": "2965:02F0"
+      },
+      "doc": "docs/combat-system.md \u00a720.1; docs/story/story-system.md"
     }
   ],
   "data_fixtures": [
@@ -169,7 +202,7 @@
       "bytes_hex": "00000001ff01ff0100ff010000ff0101000003fdfe040101",
       "sha256": "11edf0468e5ef8f5f99d76174a2e16f3f267e99421a6552d7a73737d6424e386",
       "description": "Combat formation deltas (signed bytes): party dx DS:3A16 (0,0,0,1,-1,1,-1,1), party dy DS:3A1E (0,-1,1,0,0,-1,1,1), enemy dx DS:3A26 (0,0,3,-3), enemy dy DS:3A2A (-2,4,1,1)",
-      "doc": "docs/combat-system.md §20.3b; btech-c/src/loop.c combat_stage_positions"
+      "doc": "docs/combat-system.md \u00a720.3b; btech-c/src/loop.c combat_stage_positions"
     },
     {
       "id": "DS_A38_xOff",
@@ -440,6 +473,58 @@
       "sha256": "7671f41812f6a16837652ef87fc41dc5d0e664e2e616a088c88a01e60f16c085",
       "description": "1BFE LoS Y-parity tile-row index delta (8 words: -24,-24,0,24,24,24,0,-24)",
       "doc": "docs/combat-system.md \u00a73.8"
+    },
+    {
+      "id": "DS_2DF8_enemy_template_ptrs",
+      "ds_offset": "0x2df8",
+      "file_offset": "0x3cfa8",
+      "length": 12,
+      "bytes_hex": "f002e8276d03e827ea03e827",
+      "sha256": "42208a4664e376f17a5f9bea63b28ea0e24843760b3c091745ea3f996c4070d4",
+      "description": "Enemy template selector table: 3 far pointers 27E8:02F0/036D/03EA (LOCUST/WASP/STINGER)",
+      "aliases": {
+        "reko_label": "DS:0x2DF8"
+      },
+      "doc": "docs/combat-system.md \u00a720.1"
+    },
+    {
+      "id": "DS_2CF4_equip_index",
+      "ds_offset": "0x2cf4",
+      "file_offset": "0x3cea4",
+      "length": 22,
+      "bytes_hex": "0a0c0907000801030507070806040302000008090d0b",
+      "sha256": "e715fbca48ead8b7179071a524d76ff5a89e4570de5f01754cbe1c1621d06889",
+      "description": "Equipment-index table (22 B) indexed by sum of 7x(RNG&3) for enemy infantry weapon C61F",
+      "aliases": {
+        "reko_label": "DS:0x2CF4"
+      },
+      "doc": "docs/combat-system.md \u00a720.1"
+    },
+    {
+      "id": "DS_0150_terrain_gate",
+      "ds_offset": "0x150",
+      "file_offset": "0x3a300",
+      "length": 2,
+      "bytes_hex": "5500",
+      "sha256": "b7e75e0d252b497b1b394c5bc94268da14c734ef4cd6c6af4764588deba1b5b7",
+      "description": "Scripted world-property gate t0150 = 0x55 (spawner rejects prop >= 0x55)",
+      "aliases": {
+        "reko_label": "DS:0x0150"
+      },
+      "doc": "docs/combat-system.md \u00a720.1"
+    },
+    {
+      "id": "RNG_SEED_4FC0",
+      "ds_offset": "0x4fc0",
+      "file_offset": "0x3f170",
+      "length": 3,
+      "bytes_hex": "040302",
+      "sha256": "cb2f28275c1023f4071942bd4751e255e9dd11914be8120c1989890049863c64",
+      "description": "Initial RNG state bytes 04 03 02 (image seed; normal play never reseeds)",
+      "aliases": {
+        "reko_label": "DS:0x4FC0"
+      },
+      "doc": "docs/t3-differential.md"
     }
   ],
   "golden_runtime_fixtures": [
