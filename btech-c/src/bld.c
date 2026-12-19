@@ -396,6 +396,54 @@ const u8 *bld_unit_record(const BldState *st, unsigned slot)
     return st->units + (size_t)slot * BLD_UNIT_STRIDE;
 }
 
+void bld_room_reset(BldRoomState *room)
+{
+    unsigned i;
+    if (!room)
+        return;
+    memset(room, 0, sizeof *room);
+    for (i = 0; i < BLD_STORY_SLOTS; i++)
+        room->story[i][0] = 0xFFu;
+}
+
+u8 *bld_room_story(BldRoomState *room, unsigned slot)
+{
+    if (!room || slot >= BLD_STORY_SLOTS)
+        return NULL;
+    return room->story[slot];
+}
+
+const u8 *bld_room_story_get(const BldRoomState *room, unsigned slot)
+{
+    if (!room || slot >= BLD_STORY_SLOTS)
+        return NULL;
+    return room->story[slot];
+}
+
+int bld_room_story_set(BldRoomState *room, unsigned slot, const u8 *bytes,
+                       size_t n)
+{
+    if (!room || slot >= BLD_STORY_SLOTS || !bytes || n > BLD_STORY_STRIDE)
+        return 0;
+    memcpy(room->story[slot], bytes, n);
+    return 1;
+}
+
+u8 bld_room_stored(const BldRoomState *room, unsigned i)
+{
+    if (!room || i >= BLD_STORY_SLOTS)
+        return 0;
+    return room->stored[i];
+}
+
+int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v)
+{
+    if (!room || i >= BLD_STORY_SLOTS)
+        return 0;
+    room->stored[i] = v;
+    return 1;
+}
+
 void bld_state_reset(BldState *st)
 {
     memset(st, 0, sizeof *st);
@@ -404,6 +452,7 @@ void bld_state_reset(BldState *st)
     st->rng[1] = COMBAT_RNG_DEFAULT_S1;
     st->rng[2] = COMBAT_RNG_DEFAULT_S2;
     bld_units_clear(st);
+    bld_room_reset(&st->room);
 }
 
 u32 bld_fnv(const u8 *d, size_t n)
@@ -449,6 +498,15 @@ static int tr_op(BldState *st, unsigned ip, u8 op)
         tr_c(st, ' ') && tr_s(st, S_OPS[op - 0xE4u]);
 }
 
+/* F5 OP + HOOK trace lines (the legacy TEXT line comes from flush_seg and
+ * is only emitted on the default no-dispatcher path). */
+static int tr_f5(BldState *st, unsigned ip, u8 c)
+{
+    return tr_op(st, ip, 0xF5u) && tr_s(st, " case=") && tr_u8h(st, c) &&
+        tr_c(st, '\n') && tr_s(st, "HOOK F5 case=") && tr_u8h(st, c) &&
+        tr_c(st, '\n');
+}
+
 static int bld_unit_match(const BldState *st, u8 idx, u8 thresh)
 {
     unsigned slot;
@@ -465,6 +523,102 @@ static int bld_unit_match(const BldState *st, u8 idx, u8 thresh)
             continue;
         if ((int)(s8)st->units[off] >= (int)(s8)thresh)
             return 1;
+    }
+    return 0;
+}
+
+/* Unit record byte at slot*0x11 + off. The original indexes aC614 with no
+ * bounds check (bD31A is normally 0..7 from case 0x0E); a staged slot >= 8
+ * would read adjacent memory, which this model does not represent (OPEN),
+ * so it reads as 0. */
+static u8 bld_unit_byte(const BldState *st, u8 slot, unsigned off)
+{
+    if (!st || slot >= BLD_UNIT_SLOTS || off >= BLD_UNIT_STRIDE)
+        return 0;
+    return st->units[(size_t)slot * BLD_UNIT_STRIDE + off];
+}
+
+int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
+{
+    unsigned i;
+    (void)ctx;
+    if (!st)
+        return 0;
+    switch (case_id) {
+    case 0x0Eu: { /* 1CD3:0AF2 (table 1CD3:177C): count occupied unit
+                   * slots 1..7 into bD31A (slot 0 not counted). */
+        u8 n = 0;
+        for (i = 1; i < BLD_UNIT_SLOTS; i++) {
+            if (st->units[(size_t)i * BLD_UNIT_STRIDE] != BLD_UNIT_EMPTY)
+                n++;
+        }
+        st->state[BLD_STATE_31A] = n;
+        break;
+    }
+    case 0x10u: /* 1CD3:0BE1: bD31B = C624[bD31A*0x11] & 1 (unit +0x10). */
+        st->state[BLD_STATE_31B] =
+            (u8)(bld_unit_byte(st, st->state[BLD_STATE_31A], 0x10u) & 0x01u);
+        break;
+    case 0x11u: { /* 1CD3:0CA4: count story slots 0..3 whose byte 0 is
+                   * not the 0xFF empty sentinel into bD31C. */
+        u8 n = 0;
+        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+            if (st->room.story[i][0] != 0xFFu)
+                n++;
+        }
+        st->state[BLD_STATE_31C] = n;
+        break;
+    }
+    case 0x16u: /* 1CD3:0C46: bD31B = C624[bD31A*0x11] & 2. */
+        st->state[BLD_STATE_31B] =
+            (u8)(bld_unit_byte(st, st->state[BLD_STATE_31A], 0x10u) & 0x02u);
+        break;
+    case 0x19u: /* 1CD3:0DC2: bD450 = 1. */
+        st->training_complete = 1u;
+        break;
+    case 0x1Au: /* 1CD3:0DCF: bD451 = 1. */
+        st->milestone = 1u;
+        break;
+    case 0x1Cu: /* 1CD3:0DDC: move story byte 0 into D452, clear the story
+                 * slot, and set +0xC = 8 on all 8 unit slots. C664 is
+                 * C614+0x50 = slot 4 +0xC, so the two stores together cover
+                 * slots 0..3 (C620) and 4..7 (C664). */
+        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+            st->room.stored[i] = st->room.story[i][0];
+            st->room.story[i][0] = 0xFFu;
+            st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u;
+            st->units[(size_t)(i + 4u) * BLD_UNIT_STRIDE + 0x0Cu] = 8u;
+        }
+        break;
+    case 0x1Du: { /* 1CD3:0E9B: count D452 bytes in SIGNED 'A'..'Z' into
+                   * bD31C (byte reads + jl/jg, so >= 0x80 never counts). */
+        u8 n = 0;
+        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+            s8 v = (s8)st->room.stored[i];
+            if (v >= 0x41 && v <= 0x5A)
+                n++;
+        }
+        st->state[BLD_STATE_31C] = n;
+        break;
+    }
+    case 0x1Fu: /* 1CD3:0EDA: bD32B = C621[bD31A*0x11] (unit +0x0D). */
+        st->state[BLD_STATE_32B] =
+            bld_unit_byte(st, st->state[BLD_STATE_31A], 0x0Du);
+        break;
+    case 0x25u: /* 1CD3:139A: [56BA]:014A (w014A) = 0; C614[0] = 0xFF. */
+        st->w014a = 0;
+        st->units[0] = BLD_UNIT_EMPTY;
+        break;
+    case 0x2Fu: { /* 1CD3:174E: if (s8)C623[0] > 5: C623[0] -= 4. */
+        s8 v = (s8)st->units[0x0Fu];
+        if (v > 5)
+            st->units[0x0Fu] = (u8)(v - 4);
+        break;
+    }
+    default:
+        /* Case 0 and > 0x2F return in the original; the remaining 1CD3
+         * bodies are later slices (documented no-op, never pretended). */
+        break;
     }
     return 0;
 }
@@ -901,29 +1055,46 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             break;
         }
         case 0xF5u: { /* DISPATCH: synchronous 1CD3:0004(case) call in the
-                       * original (no flush/yield). Legacy harness only
-                       * records case and flushes/yields its text buffer. */
+                       * original (0FDC:02D3: read case, ip past operand,
+                       * cbw, call far, no text flush). With dispatch_cb
+                       * installed the callback runs after the operand and a
+                       * nonzero ("wait") return yields BLD_YIELD_DISPATCH in
+                       * resumable walks (ip is already past F5). The
+                       * default NULL path keeps the legacy HARNESS
+                       * flush/yield so the 26 replay pins are unchanged. */
             u8 c;
-            size_t old_text;
             if (!have(len, ip, 2u)) {
                 tr_err(st, "f5-trunc");
                 return BLD_ERR_TRUNC;
             }
             c = rd8(img, ip + 1u);
             emit_event(st, BLD_EV_DISPATCH, b, ip, (u16)c, 0, NULL, 0);
-            old_text = st->text_len;
-            if (!flush_seg(st) || !tr_op(st, ip, b) ||
-                !tr_s(st, " case=") || !tr_u8h(st, c) ||
-                !tr_c(st, '\n') || !tr_s(st, "HOOK F5 case=") ||
-                !tr_u8h(st, c) || !tr_c(st, '\n'))
-                return BLD_ERR_OVERFLOW;
-            ip += 2u;
-            if (resumable) {
-                st->ip = ip;
-                st->yield_op = b;
-                st->yield_text_off = old_text;
-                st->yield_text_len = st->text_len - old_text;
-                return BLD_YIELD_TEXT;
+            if (st->dispatch_cb) {
+                int wait = st->dispatch_cb(st->dispatch_ctx, c, st) != 0;
+                if (!tr_f5(st, ip, c))
+                    return BLD_ERR_OVERFLOW;
+                ip += 2u;
+                if (wait && resumable) {
+                    st->ip = ip;
+                    st->yield_op = b;
+                    st->yield_text_off = st->text_len;
+                    st->yield_text_len = 0;
+                    return BLD_YIELD_DISPATCH;
+                }
+                break;
+            }
+            {
+                size_t old_text = st->text_len;
+                if (!flush_seg(st) || !tr_f5(st, ip, c))
+                    return BLD_ERR_OVERFLOW;
+                ip += 2u;
+                if (resumable) {
+                    st->ip = ip;
+                    st->yield_op = b;
+                    st->yield_text_off = old_text;
+                    st->yield_text_len = st->text_len - old_text;
+                    return BLD_YIELD_TEXT;
+                }
             }
             break;
         }
@@ -1206,7 +1377,8 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
 
 static BldStatus res_finish(BldState *st, BldStatus s)
 {
-    if (s != BLD_YIELD_TEXT && s != BLD_YIELD_INPUT)
+    if (s != BLD_YIELD_TEXT && s != BLD_YIELD_INPUT &&
+        s != BLD_YIELD_DISPATCH)
         st->resumable_active = 0;
     return s;
 }

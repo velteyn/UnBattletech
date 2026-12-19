@@ -232,6 +232,8 @@ static BldStatus s_bld_status = BLD_ERR_NULL;
 static int s_bld_active;
 static int s_bld_started;
 static int s_bld_done;
+static unsigned s_bld_post_ff_count; /* outer 0FDC:0008 1CD3:0004(0x0E) */
+static int s_bld_post_ff_done;
 
 /* Render-bridge state (HARNESS wiring of verified interpreter events). */
 static TextWindowTable s_bld_table;
@@ -355,6 +357,8 @@ static void bld_bridge_reset(void)
     s_bld_textbuf[0] = '\0';
     for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
         s_bld_ev_counts[i] = 0;
+    s_bld_post_ff_count = 0;
+    s_bld_post_ff_done = 0;
     bld_bridge_input_reset();
 }
 
@@ -407,13 +411,16 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
             bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY);
         break;
     case BLD_EV_DISPATCH:
-        /* F5 synchronous 1CD3:0004(case): dispatcher body not ported. */
+        /* F5 synchronous 1CD3:0004(case): executed by the interpreter via
+         * BldState.dispatch_cb (loop_bld_set_dispatcher); the bridge only
+         * counts the event. */
         break;
     case BLD_EV_SOUND:
         /* E4 0800:19BF sound driver not ported. */
         break;
     case BLD_EV_HALT:
-        /* FF exit flag: outer 0FDC:0008 1CD3:0004(0x0E) not ported. */
+        /* FF exit flag: the outer 0FDC:0008 1CD3:0004(0x0E) call runs once
+         * from bld_bridge_after_status when the terminal status is seen. */
         break;
     default:
         break;
@@ -483,6 +490,20 @@ unsigned loop_bld_event_count(BldEventKind kind)
     if ((unsigned)kind >= (unsigned)BLD_EV_KIND_COUNT)
         return 0;
     return s_bld_ev_counts[(unsigned)kind];
+}
+
+int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx)
+{
+    if (!s_bld_active)
+        return 0;
+    s_bld_state.dispatch_cb = cb;
+    s_bld_state.dispatch_ctx = ctx;
+    return 1;
+}
+
+unsigned loop_bld_post_ff_dispatches(void)
+{
+    return s_bld_post_ff_count;
 }
 
 static int bld_bridge_enter_pause(void);
@@ -767,30 +788,54 @@ static void bld_bridge_after_status(void)
         }
         return;
     }
+    if (s_bld_status == BLD_YIELD_DISPATCH)
+        return;   /* F5 dispatcher asked to wait: the next phase_bld call
+                   * resumes after the F5 (headless simplification: no host
+                   * completion is required for the slice-A immediate cases) */
     s_bld_done = 1;
+    /* Outer 0FDC:0008: after fn0FDC_01C0 returns on the FF exit flag it
+     * calls 1CD3:0004(0x0E) once (file 0xb274: mov ax,0Eh; push ax;
+     * call far 1CD3:0004; add sp,2). The rest of that outer function
+     * (window/room post-processing) is out of scope. */
+    if (s_bld_status == BLD_HALT_FF && !s_bld_post_ff_done) {
+        s_bld_post_ff_done = 1;
+        if (s_bld_state.dispatch_cb)
+            (void)s_bld_state.dispatch_cb(s_bld_state.dispatch_ctx, 0x0Eu,
+                                          &s_bld_state);
+        else
+            (void)bld_dispatch_state(NULL, 0x0Eu, &s_bld_state);
+        s_bld_post_ff_count++;
+    }
 }
 
 void phase_bld(void)
 {
+    u16 w014a;
     if (!s_bld_active || s_bld_done)
         return;
+    /* Staged mirror of the world-render gate [2A0F:014A]: case 0x25 clears
+     * it inside the dispatcher; copy changes back after the walk. */
+    w014a = g.w014A;
+    s_bld_state.w014a = w014a;
     if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
         if (!bld_bridge_process_pause())
             return;   /* still waiting for keys; callback/ip untouched */
         s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
                                   s_bld_step_cap);
         bld_bridge_after_status();
-        return;
-    }
-    if (!s_bld_started) {
-        s_bld_status = bld_run_yield(s_bld_img, s_bld_len, &s_bld_state,
-                                     s_bld_step_cap);
-        s_bld_started = 1;
     } else {
-        s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
-                                  s_bld_step_cap);
+        if (!s_bld_started) {
+            s_bld_status = bld_run_yield(s_bld_img, s_bld_len, &s_bld_state,
+                                         s_bld_step_cap);
+            s_bld_started = 1;
+        } else {
+            s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
+                                      s_bld_step_cap);
+        }
+        bld_bridge_after_status();
     }
-    bld_bridge_after_status();
+    if (s_bld_state.w014a != w014a)
+        g.w014A = s_bld_state.w014a;
 }
 
 /* HARNESS staging for phase_combat (not ported behavior). Persists until

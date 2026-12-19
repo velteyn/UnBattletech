@@ -6,8 +6,10 @@
  * matches fn1F3D_063B + fn0FDC_1D30. The verified render path is exposed as
  * synchronous BldEventSink events (FE/FD/FA/F0/FC/F2/FB/F5/FF/E4), while the
  * legacy C text accumulator/trace/yield stream is preserved HARNESS state
- * for the 26 pinned replays. Real menu input/F5 dispatcher bodies remain
- * open. HARNESS-only helpers are marked HARNESS.
+ * for the 26 pinned replays. The F5 dispatcher has a callback hook plus the
+ * pure-state slice A of 1CD3:0004 (bld_dispatch_state: cases 0x0E/0x10/0x11/
+ * 0x16/0x19/0x1A/0x1C/0x1D/0x1F/0x25/0x2F); text/shop/room case bodies are
+ * later slices. HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (decrypt staged payload in-place at segment offset 0xA0),
  *   fn0FDC_01C0 (dispatch loop over the decrypted stream, jump table at
@@ -59,6 +61,28 @@
 #define BLD_UNIT_STRIDE 0x11u
 #define BLD_UNIT_EMPTY 0xFFu
 
+/* Story/room arrays (aC724 / aD452, same 2A0F segment as D30C). Story slots
+ * are 0x7D bytes each; byte 0 == 0xFF marks an empty slot. The original has
+ * eight story slots; the F5 dispatch slice A cases only touch slots 0..3
+ * (0x11 counts, 0x1C stores/clears, 0x1D counts the stored array), so the
+ * staged room models four. */
+#define BLD_STORY_SLOTS 4u
+#define BLD_STORY_STRIDE 0x7D
+
+/* D30C state-block offsets read/written by the F5 dispatcher cases
+ * (bD31A..bD32B; D31A - D30C = 0x0E etc.). D450/D451 are OUTSIDE the 256-byte
+ * D30C window and live in BldState.training_complete/milestone; D452 is
+ * BldRoomState.stored. */
+#define BLD_STATE_31A 0x0Eu
+#define BLD_STATE_31B 0x0Fu
+#define BLD_STATE_31C 0x10u
+#define BLD_STATE_32B 0x1Fu
+
+typedef struct {
+    u8 story[BLD_STORY_SLOTS][BLD_STORY_STRIDE]; /* aC724 slots 0..3 */
+    u8 stored[BLD_STORY_SLOTS]; /* aD452 stored party array (0x1C/0x1D) */
+} BldRoomState;
+
 /* HARNESS output capacities (largest BLD is 8501 bytes; traces stay small
  * because text bytes accumulate silently — only flushes/opcodes trace). */
 #define BLD_TEXT_CAP 32768u
@@ -72,6 +96,17 @@ typedef int (*BldYesNoCb)(void *ctx);
 /* Menu selection callback (F9): return the chosen table index. NULL
  * callback = default index 0. Original: fn1E56_0B5E(menuId). */
 typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
+
+struct BldState; /* tagged definition below (BldState) */
+
+/* F5 dispatcher callback: the synchronous 1CD3:0004(case) call. `case_id`
+ * is the operand byte (the original ignores 0 and > 0x2F). Return 0 to
+ * continue immediately; nonzero asks a RESUMABLE walk to yield
+ * BLD_YIELD_DISPATCH (the operand is already consumed, so bld_resume simply
+ * continues after the F5). One-shot bld_run has no host to wait on and
+ * treats a nonzero return as 0. NULL callback = legacy HARNESS flush/yield
+ * at F5, keeping the 26 pinned replays byte-identical. */
+typedef int (*BldDispatchCb)(void *ctx, u8 case_id, struct BldState *st);
 
 /* Synchronous verified-render event kinds. One event is emitted at opcode
  * execution in both one-shot and resumable walks (before a resumable yield):
@@ -116,7 +151,7 @@ typedef void (*BldEventSink)(void *ctx, const BldEvent *event);
 
 /* Caller-provided replay state. Fresh boots zero it (bld_state_reset);
  * non-callback fields may be pre-staged (credits, state bytes, flags). */
-typedef struct {
+struct BldState {
     u8 state[BLD_STATE_N];  /* D30C block (F1/F4/F7/F3 index here) */
     u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE]; /* aC614 8x0x11 unit
                              * records (ED; byte 0 = type, 0xFF = empty) */
@@ -129,11 +164,19 @@ typedef struct {
                              * (use BLD_EV_CURSOR for verified values) */
     u8 margin_r;            /* legacy harness F0 operand store (raw byte);
                              * original F0 writes text cursor 2A0F:374E */
-    u8 training_complete;   /* bD450 story flag (EC gate) */
-    u8 milestone;           /* bD451 story flag (EB gate) */
+    u8 training_complete;   /* bD450 story flag (EC gate; dispatcher 0x19) */
+    u8 milestone;           /* bD451 story flag (EB gate; dispatcher 0x1A) */
+    BldRoomState room;      /* aC724 story slots + aD452 stored party */
+    u16 w014a;              /* staged mirror of the world-render gate word
+                             * [2A0F:014A] (original reaches it via [56BA]);
+                             * dispatcher case 0x25 clears it and the loop
+                             * bridge copies changes back to GameState.w014A */
     BldMenuCb menu_cb;      /* F9 index source (NULL = index 0) */
     BldYesNoCb yesno_cb;    /* F6 answer source (NULL = Yes) */
+    BldDispatchCb dispatch_cb; /* F5 1CD3:0004(case) source (NULL = legacy
+                                * HARNESS flush/yield, pinned replays) */
     void *cb_ctx;           /* opaque callback context */
+    void *dispatch_ctx;     /* opaque F5 dispatcher context */
     /* Outputs (legacy HARNESS model, pinned by 26 replays): text stream =
      * flushed accumulated segments joined by '\n'; trace = one event per
      * line (TEXT/MODE/OP/HOOK/HALT/ERR, see bld.c). This is NOT the verified
@@ -167,7 +210,8 @@ typedef struct {
      * like the callbacks so callers can attach it before replay. */
     BldEventSink event_sink;
     void *event_ctx;
-} BldState;
+};
+typedef struct BldState BldState;
 
 /* Narrative modes (game-domain markers; recorded as MODE switches).
  * Original: higher-level caller handling (no-ops in fn0FDC_01C0). */
@@ -205,9 +249,14 @@ typedef enum {
                              * bld_resume returns BLD_HALT_FF). F5 already
                              * recorded its OP/HOOK trace lines. Verified
                              * render events were emitted before this yield. */
-    BLD_YIELD_INPUT = 9     /* resumable replay reached F6/F9 at ip before
+    BLD_YIELD_INPUT = 9,    /* resumable replay reached F6/F9 at ip before
                              * consuming the callback; trace is unchanged and
                              * the callback runs on the next bld_resume. */
+    BLD_YIELD_DISPATCH = 10 /* resumable F5 dispatcher callback returned
+                             * nonzero ("wait"): the case operand is already
+                             * consumed (ip is past F5), yield_text_len is 0,
+                             * and bld_resume continues after the F5 without
+                             * calling the callback again. */
 } BldStatus;
 
 /* Decrypt a staged image's payload in place from BLD_BASE (bound
@@ -254,11 +303,28 @@ int bld_unit_set(BldState *st, unsigned slot,
 int bld_units_load(BldState *st, const u8 *records, unsigned slots);
 const u8 *bld_unit_record(const BldState *st, unsigned slot);
 
+/* Story/room staging (aC724 story slots + aD452 stored party array; see
+ * BldRoomState). bld_room_reset zeroes everything and marks every story slot
+ * empty (byte 0 = 0xFF) and every stored byte 0. bld_room_story returns the
+ * mutable 0x7D-byte slot pointer (NULL out of range), bld_room_story_set
+ * copies n bytes into one slot (1; 0 on NULL/out-of-range/n > stride), and
+ * bld_room_stored/bld_room_stored_set access the 4-byte stored array (get
+ * returns 0 out of range; set returns 1/0). bld_state_reset leaves a fresh
+ * empty room; bld_run/bld_run_yield preserve staged values. */
+void bld_room_reset(BldRoomState *room);
+u8 *bld_room_story(BldRoomState *room, unsigned slot);
+const u8 *bld_room_story_get(const BldRoomState *room, unsigned slot);
+int bld_room_story_set(BldRoomState *room, unsigned slot, const u8 *bytes,
+                       size_t n);
+u8 bld_room_stored(const BldRoomState *room, unsigned i);
+int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v);
+
 /* Headless replay from _ip=0 over a DECRYPTED image. Legacy HARNESS text
  * model: text bytes accumulate; F2/FC/FB/F5/FF flush. Verified events are
  * emitted synchronously through st->event_sink (if set) at FE/FD/FA/F0/FC/
- * F2/FB/F5/FF/E4. Branches follow staged/default inputs; F5/EA/E9/FA bodies
- * only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
+ * F2/FB/F5/FF/E4. Branches follow staged/default inputs; F5 runs
+ * dispatch_cb when installed (else the legacy flush/yield), while EA/E9/FA
+ * bodies only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
  * byte (combat_rng_next) and tests (draw & mask). ED scans the staged 8-slot
  * unit array (empty slots skipped; signed byte >= threshold matches).
  * F9 indexes the WORD table directly with explicit image bounds only (the
@@ -285,6 +351,28 @@ BldStatus bld_run(const u8 *img, size_t len, BldState *st, int step_cap);
 BldStatus bld_run_yield(const u8 *img, size_t len, BldState *st,
                         int step_cap);
 BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
+
+/* Slice A of the F5 dispatcher body (1CD3:0004), usable directly as a
+ * BldDispatchCb (ctx ignored) or called by a wrapping callback. Implements
+ * the pure-state cases verified from reko/segments/UNBTECH_1CD3.asm:
+ *   0x0E 1CD3:0AF2  bD31A = count of occupied unit slots 1..7
+ *   0x10 1CD3:0BE1  bD31B = C624[bD31A*0x11] & 1   (unit +0x10)
+ *   0x11 1CD3:0CA4  bD31C = count of story slots 0..3 with byte0 != 0xFF
+ *   0x16 1CD3:0C46  bD31B = C624[bD31A*0x11] & 2
+ *   0x19 1CD3:0DC2  bD450 = 1 (training_complete)
+ *   0x1A 1CD3:0DCF  bD451 = 1 (milestone)
+ *   0x1C 1CD3:0DDC  for i<4: D452[i]=story[i][0]; story[i][0]=0xFF;
+ *                   C620[i*0x11]=8 and C664[i*0x11]=8 (alias: unit
+ *                   slots 4..7 +0xC, so all 8 slots' +0xC become 8)
+ *   0x1D 1CD3:0E9B  bD31C = count of stored[i] with signed 'A'..'Z'
+ *   0x1F 1CD3:0EDA  bD32B = C621[bD31A*0x11]     (unit +0x0D)
+ *   0x25 1CD3:139A  w014A = 0; C614[0] = 0xFF
+ *   0x2F 1CD3:174E  if (s8)C623[0] > 5: C623[0] -= 4  (unit slot 0 +0x0F)
+ * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
+ * case is a documented no-op here (text/shop/room bodies are later slices).
+ * Unit field reads with bD31A >= 8 are guarded to 0 (the original reads
+ * adjacent memory unchecked: OPEN). Returns 0 (immediate) always. */
+int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
 
 /* HARNESS: FNV-1a/32 fingerprint (same construction as r2_fnv/s_fnv). */
 u32 bld_fnv(const u8 *d, size_t n);

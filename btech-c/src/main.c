@@ -63,6 +63,7 @@ static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
+static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
@@ -244,6 +245,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
     if (selftest_bld() != 0) return 1;
     printf("selftest: OK (ring4a: BLD interpreter core green)\n");
+    if (selftest_bld_dispatch() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 dispatch slice A + post-FF 0x0E bridge green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -1588,6 +1591,7 @@ static const char *bld_stname(BldStatus s)
     case BLD_HALT_LOOP: return "HALT_LOOP";
     case BLD_YIELD_TEXT: return "YIELD_TEXT";
     case BLD_YIELD_INPUT: return "YIELD_INPUT";
+    case BLD_YIELD_DISPATCH: return "YIELD_DISPATCH";
     }
     return "?";
 }
@@ -2621,6 +2625,343 @@ static int selftest_bld(void)
                   !bld_trace_has(&bld_st, "f8-oob"),
                   "bld oob: explicit padding only")) return 1;
     }
+    return 0;
+}
+
+/* --- BLD F5 dispatcher slice A (1CD3:0004 pure-state cases) + FF outer
+ * dispatch (0FDC:0008 post-exit 1CD3:0004(0x0E)). HARNESS-only tests (not
+ * ported behavior beyond the verified cases): synthetic bytecode and staged
+ * BldState; the default no-dispatcher F5 path must keep the legacy
+ * flush/yield bytes so the 26 replay pins above stay valid. --- */
+static int s_disp_calls;
+static u8 s_disp_last_case;
+static int s_disp_wait_once;
+
+static int bld_dispatch_count(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    s_disp_calls++;
+    s_disp_last_case = case_id;
+    return bld_dispatch_state(NULL, case_id, st);
+}
+
+static int bld_dispatch_wait(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    s_disp_calls++;
+    s_disp_last_case = case_id;
+    (void)bld_dispatch_state(NULL, case_id, st);
+    if (s_disp_wait_once) {
+        s_disp_wait_once = 0;
+        return 1;   /* ask a resumable walk to yield BLD_YIELD_DISPATCH */
+    }
+    return 0;
+}
+
+static int selftest_bld_dispatch(void)
+{
+    static u8 img[BLD_BASE + 8];
+    BldState st;
+    u8 rec[BLD_UNIT_STRIDE];
+    unsigned i;
+    BldStatus s;
+
+    /* Room defaults: every story slot empty (byte0 0xFF), stored array 0. */
+    bld_state_reset(&st);
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        if (check(st.room.story[i][0] == 0xFF &&
+                  bld_room_stored(&st.room, i) == 0,
+                  "bld disp: room defaults")) return 1;
+    }
+    if (check(bld_room_story(&st.room, BLD_STORY_SLOTS) == NULL &&
+              bld_room_story_get(&st.room, BLD_STORY_SLOTS) == NULL &&
+              !bld_room_stored_set(&st.room, BLD_STORY_SLOTS, 1) &&
+              bld_room_stored(&st.room, BLD_STORY_SLOTS) == 0,
+              "bld disp: room oob")) return 1;
+
+    /* Case 0x0E (1CD3:0AF2): bD31A counts OCCUPIED unit slots 1..7; slot 0
+     * is not counted. */
+    bld_state_reset(&st);
+    memset(rec, 0, sizeof rec);
+    rec[0] = 0x01;
+    if (check(bld_unit_set(&st, 0u, rec) && bld_unit_set(&st, 1u, rec) &&
+              bld_unit_set(&st, 3u, rec) && bld_unit_set(&st, 7u, rec),
+              "bld disp: 0E stage")) return 1;
+    st.state[BLD_STATE_31A] = 0x99;
+    (void)bld_dispatch_state(NULL, 0x0Eu, &st);
+    if (check(st.state[BLD_STATE_31A] == 3, "bld disp: 0E count")) return 1;
+
+    /* Cases 0x10/0x16 (1CD3:0BE1/0C46): bD31B = C624[bD31A*0x11] & 1 / & 2
+     * (unit record byte +0x10). */
+    st.units[3u * BLD_UNIT_STRIDE + 0x10u] = 0x03;
+    (void)bld_dispatch_state(NULL, 0x10u, &st);
+    if (check(st.state[BLD_STATE_31B] == 0x01, "bld disp: 10 mask1"))
+        return 1;
+    (void)bld_dispatch_state(NULL, 0x16u, &st);
+    if (check(st.state[BLD_STATE_31B] == 0x02, "bld disp: 16 mask2"))
+        return 1;
+
+    /* Case 0x1F (1CD3:0EDA): bD32B = C621[bD31A*0x11] (unit +0x0D). */
+    st.units[3u * BLD_UNIT_STRIDE + 0x0Du] = 0x5A;
+    (void)bld_dispatch_state(NULL, 0x1Fu, &st);
+    if (check(st.state[BLD_STATE_32B] == 0x5A, "bld disp: 1F read"))
+        return 1;
+
+    /* Case 0x11 (1CD3:0CA4): bD31C counts story slots 0..3 with byte0
+     * != 0xFF. */
+    bld_state_reset(&st);
+    st.room.story[0][0] = 0x4C;
+    st.room.story[2][0] = 0x57;
+    (void)bld_dispatch_state(NULL, 0x11u, &st);
+    if (check(st.state[BLD_STATE_31C] == 2, "bld disp: 11 count")) return 1;
+
+    /* Case 0x1D (1CD3:0E9B): signed 'A'..'Z' count of D452 (0xC1 is -63 and
+     * must not count). */
+    st.room.stored[0] = 0x41;
+    st.room.stored[1] = 0x5A;
+    st.room.stored[2] = 0x40;
+    st.room.stored[3] = 0xC1;
+    (void)bld_dispatch_state(NULL, 0x1Du, &st);
+    if (check(st.state[BLD_STATE_31C] == 2, "bld disp: 1D signed count"))
+        return 1;
+
+    /* Cases 0x19/0x1A (1CD3:0DC2/0DCF): bD450/bD451 = 1. */
+    bld_state_reset(&st);
+    (void)bld_dispatch_state(NULL, 0x19u, &st);
+    (void)bld_dispatch_state(NULL, 0x1Au, &st);
+    if (check(st.training_complete == 1 && st.milestone == 1,
+              "bld disp: 19/1A flags")) return 1;
+
+    /* Case 0x1C (1CD3:0DDC): story byte0 -> D452, story slot cleared, and
+     * +0xC = 8 on all 8 unit slots (C620 slots 0-3 + C664 alias slots 4-7). */
+    bld_state_reset(&st);
+    st.room.story[0][0] = 0x4C;
+    st.room.story[0][1] = 0x11;
+    st.room.story[1][0] = 0xFF;
+    st.room.story[2][0] = 0x57;
+    st.room.story[3][0] = 0x00;
+    for (i = 0; i < BLD_UNIT_SLOTS; i++)
+        st.units[i * BLD_UNIT_STRIDE + 0x0Cu] = 0xAA;
+    (void)bld_dispatch_state(NULL, 0x1Cu, &st);
+    if (check(bld_room_stored(&st.room, 0) == 0x4C &&
+              bld_room_stored(&st.room, 1) == 0xFF &&
+              bld_room_stored(&st.room, 2) == 0x57 &&
+              bld_room_stored(&st.room, 3) == 0x00,
+              "bld disp: 1C stored copy")) return 1;
+    for (i = 0; i < BLD_STORY_SLOTS; i++) {
+        if (check(st.room.story[i][0] == 0xFF, "bld disp: 1C story clear"))
+            return 1;
+    }
+    if (check(st.room.story[0][1] == 0x11, "bld disp: 1C rest untouched"))
+        return 1;
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        if (check(st.units[i * BLD_UNIT_STRIDE + 0x0Cu] == 8,
+                  "bld disp: 1C unit +0C")) return 1;
+    }
+
+    /* Case 0x25 (1CD3:139A): w014A = 0 and C614[0] = 0xFF (slot 0 only). */
+    bld_state_reset(&st);
+    st.w014a = 1;
+    st.units[0] = 0x07;
+    st.units[1] = 0x09;
+    (void)bld_dispatch_state(NULL, 0x25u, &st);
+    if (check(st.w014a == 0 && st.units[0] == 0xFF && st.units[1] == 0x09,
+              "bld disp: 25 w014A/C614")) return 1;
+
+    /* Case 0x2F (1CD3:174E): signed C623[0] > 5 -> -= 4 (0x86 = -122
+     * stays). */
+    bld_state_reset(&st);
+    st.units[0x0F] = 6;
+    (void)bld_dispatch_state(NULL, 0x2Fu, &st);
+    if (check(st.units[0x0F] == 2, "bld disp: 2F subtract")) return 1;
+    st.units[0x0F] = 5;
+    (void)bld_dispatch_state(NULL, 0x2Fu, &st);
+    if (check(st.units[0x0F] == 5, "bld disp: 2F boundary")) return 1;
+    st.units[0x0F] = 0x86;
+    (void)bld_dispatch_state(NULL, 0x2Fu, &st);
+    if (check(st.units[0x0F] == 0x86, "bld disp: 2F signed")) return 1;
+
+    /* Case 0 and > 0x2F return; unimplemented slice cases are no-ops. */
+    bld_state_reset(&st);
+    st.state[BLD_STATE_31A] = 0x42;
+    st.units[0] = 0x33;
+    (void)bld_dispatch_state(NULL, 0x00u, &st);
+    (void)bld_dispatch_state(NULL, 0x30u, &st);
+    (void)bld_dispatch_state(NULL, 0x0Du, &st);
+    if (check(st.state[BLD_STATE_31A] == 0x42 && st.units[0] == 0x33,
+              "bld disp: out-of-range no-op")) return 1;
+
+    /* F5 'A' 0E FF: default NULL keeps the legacy flush at F5 (+ FF flush);
+     * an installed dispatcher runs the case after the operand with no
+     * legacy flush, while OP/HOOK trace lines stay. */
+    memset(img, 0, sizeof img);
+    img[BLD_BASE + 0] = 'A';
+    img[BLD_BASE + 1] = 0xF5;
+    img[BLD_BASE + 2] = 0x0E;
+    img[BLD_BASE + 3] = 0xFF;
+    bld_state_reset(&st);
+    if (check(bld_run(img, BLD_BASE + 4u, &st, 1000) == BLD_HALT_FF,
+              "bld disp: legacy F5 halt")) return 1;
+    if (check(st.text_len == 3 && memcmp(st.text, "A\n\n", 3) == 0,
+              "bld disp: legacy F5 flush")) return 1;
+    if (check(bld_trace_has(&st, "TEXT mode=THIRD len=1 \"A\"") &&
+              bld_trace_has(&st, "TEXT mode=THIRD len=0") &&
+              bld_trace_has(&st, "HOOK F5 case=0E"),
+              "bld disp: legacy F5 trace")) return 1;
+    s_disp_calls = 0;
+    s_disp_last_case = 0;
+    bld_state_reset(&st);
+    st.dispatch_cb = bld_dispatch_count;
+    if (check(bld_run(img, BLD_BASE + 4u, &st, 1000) == BLD_HALT_FF,
+              "bld disp: F5 cb halt")) return 1;
+    if (check(s_disp_calls == 1 && s_disp_last_case == 0x0E,
+              "bld disp: F5 cb called")) return 1;
+    if (check(st.text_len == 2 && memcmp(st.text, "A\n", 2) == 0,
+              "bld disp: F5 cb no flush")) return 1;
+    if (check(bld_trace_has(&st, "TEXT mode=THIRD len=1 \"A\"") &&
+              !bld_trace_has(&st, "TEXT mode=THIRD len=0") &&
+              bld_trace_has(&st, "OP 0001 F5 case=0E") &&
+              bld_trace_has(&st, "HOOK F5 case=0E"),
+              "bld disp: F5 cb trace")) return 1;
+
+    /* Resumable immediate dispatch: F5 does not yield; the FF text yield is
+     * next and the callback runs once. */
+    s_disp_calls = 0;
+    bld_state_reset(&st);
+    st.dispatch_cb = bld_dispatch_count;
+    s = bld_run_yield(img, BLD_BASE + 4u, &st, 1000);
+    if (check(s == BLD_YIELD_TEXT && st.yield_op == 0xFFu &&
+              s_disp_calls == 1, "bld disp: resumable immediate")) return 1;
+    s = bld_resume(img, BLD_BASE + 4u, &st, 1000);
+    if (check(s == BLD_HALT_FF && s_disp_calls == 1,
+              "bld disp: resumable immediate resume")) return 1;
+
+    /* Resumable wait: the callback's nonzero return yields
+     * BLD_YIELD_DISPATCH with the operand consumed (ip past F5); resume
+     * runs the next F5, which no longer waits. */
+    memset(img, 0, sizeof img);
+    img[BLD_BASE + 0] = 0xF5;
+    img[BLD_BASE + 1] = 0x0E;
+    img[BLD_BASE + 2] = 0xF5;
+    img[BLD_BASE + 3] = 0x0E;
+    img[BLD_BASE + 4] = 0xFF;
+    s_disp_calls = 0;
+    s_disp_wait_once = 1;
+    bld_state_reset(&st);
+    st.dispatch_cb = bld_dispatch_wait;
+    s = bld_run_yield(img, BLD_BASE + 5u, &st, 1000);
+    if (check(s == BLD_YIELD_DISPATCH && st.yield_op == 0xF5u &&
+              st.ip == 2u && st.yield_text_len == 0 && s_disp_calls == 1,
+              "bld disp: wait yield")) return 1;
+    s = bld_resume(img, BLD_BASE + 5u, &st, 1000);
+    if (check(s == BLD_YIELD_TEXT && st.yield_op == 0xFFu &&
+              s_disp_calls == 2, "bld disp: wait resume")) return 1;
+    s = bld_resume(img, BLD_BASE + 5u, &st, 1000);
+    if (check(s == BLD_HALT_FF, "bld disp: wait halt")) return 1;
+
+    /* Loop bridge: the outer 0FDC:0008 dispatch 0x0E runs exactly once after
+     * the FF exit flag, through the custom dispatcher when installed. */
+    loop_bld_set_interactive(0);
+    loop_unstage_bld();
+    memset(img, 0, sizeof img);
+    img[BLD_BASE + 0] = 0xFF;
+    if (check(loop_stage_bld(img, BLD_BASE + 1u, 1000) == 1,
+              "bld disp: loop stage")) return 1;
+    {
+        int guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(!loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF,
+                  "bld disp: loop terminal")) return 1;
+        if (check(loop_bld_post_ff_dispatches() == 1,
+                  "bld disp: loop post-FF once")) return 1;
+        if (check(loop_bld_state() != NULL &&
+                  loop_bld_state()->state[BLD_STATE_31A] == 0,
+                  "bld disp: loop post-FF 0E")) return 1;
+    }
+    loop_unstage_bld();
+
+    s_disp_calls = 0;
+    s_disp_last_case = 0;
+    loop_unstage_bld();
+    if (check(loop_stage_bld(img, BLD_BASE + 1u, 1000) == 1,
+              "bld disp: loop cb stage")) return 1;
+    if (check(loop_bld_set_dispatcher(bld_dispatch_count, NULL) == 1,
+              "bld disp: loop cb install")) return 1;
+    {
+        int guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(s_disp_calls == 1 && s_disp_last_case == 0x0E,
+                  "bld disp: loop cb post-FF")) return 1;
+    }
+    loop_unstage_bld();
+
+    /* F5 during the walk + post-FF outer call through the same callback. */
+    memset(img, 0, sizeof img);
+    img[BLD_BASE + 0] = 0xF5;
+    img[BLD_BASE + 1] = 0x0E;
+    img[BLD_BASE + 2] = 0xFF;
+    s_disp_calls = 0;
+    loop_unstage_bld();
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "bld disp: loop F5 stage")) return 1;
+    if (check(loop_bld_set_dispatcher(bld_dispatch_count, NULL) == 1,
+              "bld disp: loop F5 install")) return 1;
+    {
+        int guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(s_disp_calls == 2,
+                  "bld disp: loop F5 + post-FF calls")) return 1;
+    }
+    loop_unstage_bld();
+
+    /* A waiting F5 dispatch keeps the loop session resumable: the next
+     * phase_bld call resumes past the F5, and the outer post-FF call still
+     * runs once. */
+    s_disp_calls = 0;
+    s_disp_wait_once = 1;
+    loop_unstage_bld();
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "bld disp: loop wait stage")) return 1;
+    if (check(loop_bld_set_dispatcher(bld_dispatch_wait, NULL) == 1,
+              "bld disp: loop wait install")) return 1;
+    {
+        int guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(loop_bld_status() == BLD_HALT_FF &&
+                  s_disp_calls == 2 &&
+                  loop_bld_post_ff_dispatches() == 1,
+                  "bld disp: loop wait resume")) return 1;
+    }
+    loop_unstage_bld();
+
+    /* Case 0x25 through the loop clears the GameState render gate. */
+    memset(img, 0, sizeof img);
+    img[BLD_BASE + 0] = 0xF5;
+    img[BLD_BASE + 1] = 0x25;
+    img[BLD_BASE + 2] = 0xFF;
+    g.w014A = 1;
+    loop_unstage_bld();
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "bld disp: loop 25 stage")) return 1;
+    if (check(loop_bld_set_dispatcher(bld_dispatch_count, NULL) == 1,
+              "bld disp: loop 25 install")) return 1;
+    {
+        int guard = 0;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(g.w014A == 0, "bld disp: loop 25 w014A")) return 1;
+        if (check(loop_bld_state() != NULL &&
+                  loop_bld_state()->units[0] == 0xFF,
+                  "bld disp: loop 25 C614")) return 1;
+    }
+    g.w014A = 1;   /* restore the render gate for later groups */
+    loop_unstage_bld();
+
     return 0;
 }
 

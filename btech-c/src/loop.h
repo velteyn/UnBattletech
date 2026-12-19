@@ -43,9 +43,16 @@ void phase_render(void);
  * 1E56:0281 save-back), FD clears it, F0 sets its live cursor, FC renders the
  * exact inline string via text_03f5, FA records the frame id and draws the
  * 1E56:0004 9-patch frame via text_frame_draw (static shape table + embedded
- * BTBORDER cell page; ids > 4 ignored), and F2/FB/F5/FF/E4 are counted as
- * audit no-ops (wait key/delay, dispatcher body, sound driver and outer exit
- * not yet ported). Legacy BLD_YIELD_TEXT slices are NOT fed to the window.
+ * BTBORDER cell page; ids > 4 ignored), and F2/FB/E4 are counted as audit
+ * no-ops (wait key/delay, sound driver not yet ported). F5 dispatches
+ * through BldState.dispatch_cb when loop_bld_set_dispatcher installed one
+ * (else the legacy flush/yield path runs unchanged), and once the session
+ * reaches the FF exit flag the outer 0FDC:0008 call 1CD3:0004(0x0E) runs
+ * exactly once (custom dispatcher when installed, else the slice-A
+ * bld_dispatch_state), counted by loop_bld_post_ff_dispatches. The staged
+ * BldState.w014a mirrors GameState.w014A around each phase so dispatcher
+ * case 0x25 can clear the render gate. Legacy BLD_YIELD_TEXT slices are NOT
+ * fed to the window.
  * Menu input (F9/F6) still uses BldState default callbacks and the caller
  * audits text/trace via loop_bld_state(). With nothing staged this is a
  * no-op, so normal startup behavior is unchanged. */
@@ -73,6 +80,16 @@ const BldState *loop_bld_state(void);
 const TextWindow *loop_bld_window(void);
 int loop_bld_last_frame_id(void);
 unsigned loop_bld_event_count(BldEventKind kind);
+
+/* Install the F5 1CD3:0004(case) dispatcher on the staged session (staging
+ * API, not ported behavior). cb NULL removes it (back to the legacy
+ * flush/yield path). Returns 1 when staged, 0 when no session is active.
+ * The same callback serves F5 during the walk and the single outer 0x0E
+ * call after the FF exit flag. loop_bld_post_ff_dispatches reports how many
+ * post-FF outer dispatches ran for the staged session (0 when unstaged or
+ * before the terminal). */
+int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx);
+unsigned loop_bld_post_ff_dispatches(void);
 
 /* --- BLD interactive input bridge (HARNESS staging of verified 1E56/0800
  * menu, Yes/No and wait-key behavior) ---
