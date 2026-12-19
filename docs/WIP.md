@@ -452,6 +452,23 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Room push/pop implemented (`ce56c9c` cherry-pick `a6cb2f2`):** cases `0x21`/`0x22`
+  (1CD3:1052/105A→0FDC:1C9B file 0xCE5B / 0FDC:1A26 file 0xCBE6; true 0FDC base 0xB1C0).
+  `BldRoomState` adds story_backup[0x7D] (3780), saved_primary[4] (430E), saved_secondary[4]
+  (3FFA), unit_backup[8] (3FE9), cur_story u16 (0068), room_active u16 (E48E); reset zeros
+  all. 0x21: story_backup=story[0], story[0]=static LOCUST template file 0x2B570 (125 B
+  FNV 0x74bf06d6, name "LOCUST         ", +0x79=0/+0x7A=FF/+0x7B=0), slot1..7 unit[slot]+0xC=3
+  and unit[slot-1]+0xC=3 (all 8 slots), unit_backup[slot]=byte0, byte0=0xFF (slot0 byte0
+  untouched), room_active=1; no events/RNG. 0x22: saved +0x79/+0x7A slots0..3; CLEAR; PRINT
+  DS:17A5 "Which 'Mech will you take into combat?" (39 B); 1467:0B98 party menu model
+  (candidates stored[i]!=FF if state[0x18] D324!=0 else story[i][0]!=FF; cur_story=list[0];
+  per candidate PRINT story bytes to NUL + NEWLINE; menu17_rows=count, menu_sel[0x17]=0,
+  menu_cb(0x17), cur_story=list[sel], menu17_top=1); backup story[0]→3780, copy
+  story[cur_story]→story[0], story[0][0]=stored[cur_story]; same unit tail; C79D=0, C79E=FF;
+  room_active=0. Verified correction: 1467:0B98 also prints pilot name/"'s "/D324!=0 stored
+  formatter (OPEN; only story-string+newline modeled); out-of-range sel/cur_story guarded
+  (original 8 slots unchecked); 0x23/0FDC:1B41 restore OPEN. BldPrintSource appended
+  ROOM_PROMPT/ROOM_MECH; new `selftest_bld_room_pushpop` → **20 OK groups**; gates all green.
 - **Slice D2 implemented (`5d66fd3` cherry-pick `32fb18a`):** cases `07` buy stock (credits==0 guard;
   clear/print/menu 7 with 0B5E wrap rows=3 + menu_sel[7]; quantity from new `BldNumberCb`
   (1543:0CDE callback, NULL=0); u32 clamp to credits; nothing/invested flows; holding

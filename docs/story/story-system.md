@@ -126,8 +126,8 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x1E` | DISPATCH_11B8_104E | Render via `fn11B8_104E` |
 | `0x1F` | READ_SLOT_FLAG | Copy `bC620[1][bD31A]` → `bD32B` |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A, type=C621-1, cur=C622, max=4DDC[idx]; max==cur→4C1C+keywait; diff/cost from 4F3E, nested 0x0A, yesno(1); per-point repair loop credits>=c; tails done/patched/good-new+keywait (C slice D2) |
-| `0x21` | DISPATCH_0FDC_1C9B | Call `fn0FDC_1C9B` |
-| `0x22` | DISPATCH_0FDC_1A26 | Call `fn0FDC_1A26` |
+| `0x21` | DISPATCH_0FDC_1C9B (room push) | 0FDC:1C9B: backup story[0]→3780, story[0]=LOCUST template file 0x2B570; slots1..7 +0xC=3 all 8, unit_backup[3FE9] byte0, byte0=FF (slot0 untouched); E48E=1 (C room push, no RNG) |
+| `0x22` | DISPATCH_0FDC_1A26 (room pop) | 0FDC:1A26: save +0x79/+0x7A slots0..3; CLEAR; PRINT 17A5; 1467:0B98 party menu (candidates D324-filtered, menu 0x17, cur_story list[sel]); backup story0, story0=story[cur], byte0=stored[cur]; unit tail; C79D=0,C79E=FF; E48E=0 (C room pop; 0B98 prefix/stored formatter OPEN) |
 | `0x23` | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT — verified via jump table file `0x19892`) | Binary `1CD3:1062`: cursor/stream config, `11B8_137F`, `fn0FDC_0629(8)` (arena bout), clear loop, `D334=1`, `D32F`-gated tail. New-game init is `fn0800_4DC7` (direct code path). |
 | `0x24` | READ_UNIT_SLOT (pilot name) | `D331` (`state[0x25]`)×0x11 signed → unit record byte0 pilot id → `DS:0x1CA` table (0..10 names) via `03F5`; 11..51/out-of-range OPEN |
 | `0x25` | CLEAR_UNIT_SLOT | Clear `w014A=0`, set `bC614[0]=0xFF` (empty first slot) |

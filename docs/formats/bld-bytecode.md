@@ -174,7 +174,7 @@ Works as:
 | `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy. Opt-in `BldLink` (a4b4f57) counts 50 retraces and drains keys (`bld_link_drain`, `0800:2A2B` / `1F3D:002F`+`0259`), default NULL keeps pins. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; PRINT/UI/DRAW_TEXT, menu_sel staging) plus slice D2 (`07,08` stock trading via number_cb/menu 7, `20` armour repair via yes/no + nested 0x0A; draw_col staging); NULL callback keeps legacy harness/pins. Remaining E-F cases in docs/WIP. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests) plus slice D1 shop/training (`05,06,09,0B,0D`; PRINT/UI/DRAW_TEXT, menu_sel staging) plus slice D2 (`07,08` stock trading via number_cb/menu 7, `20` armour repair via yes/no + nested 0x0A; draw_col staging) plus room push/pop `21/22` (story/unit backup+LOCUST template+1467:0B98 party menu); NULL callback keeps legacy harness/pins. Remaining `18`/arena/mission/combat cases in docs/WIP. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
@@ -227,9 +227,15 @@ Works as:
 > 0x07/0x08 stock trading (menu_cb(7), number_cb 1543:0CDE, u32 holdings state[0x68+4i],
 > credits +/- qty, draw_col/text_y draws, 35 appended verified PRINT sources) and 0x20 armour
 > repair (type=C621(+0xD)-1, max 4DDC/type-1, cost 4F3E/type-1 signed diff, nested case 0x0A,
-> yesno_cb 0800:1A13(1), per-point repair loop, key wait via BldLink); 19 OK selftest groups.
-> Case table `1CD3:1762` file `0x19892` (47 entries). Remaining slices E-F
-> (18 + room/mission/combat/0x23/0x29) are open (`docs/WIP.md` 2026-12-19 notes).
+> yesno_cb 0800:1A13(1), per-point repair loop, key wait via BldLink); room push/pop
+> (`a6cb2f2`) adds `21/22` (0FDC:1C9B/1A26: story[0] backup + static LOCUST template
+> file 0x2B570, all 8 unit +0xC=3, unit_backup[1..7] byte0=FF/slot0 untouched,
+> room_active; 0x22 saved_primary/secondary[4], clear+prompt DS:17A5, 1467:0B98 party
+> menu candidates/menu17/CUR_STORY, story load + stored[cur] byte0, C79D=0/C79E=FF,
+> room_active=0; BldRoomState fields story_backup/saved_*/unit_backup/cur_story/room_active;
+> BLD_PRINT_ROOM_PROMPT/ROOM_MECH appended); 20 OK selftest groups. Case table `1CD3:1762`
+> file `0x19892` (47 entries). Remaining cases `18` hospital heal + arena/mission/combat
+> (`01/0C/0D?/1E/23/29/2D`; 0x0C/1E/2D still documented no-ops/UI) are open (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -324,8 +330,8 @@ The argument `wArg04` selects the interaction type.
 | `0x1E` | DRAW_INTERIOR4 | Call `fn11B8_104E` (alternate render path). |
 | `0x1F` | GET_ITEM_PROP | Read `bC620[1][bD31A]`. Store in `bD32B`. |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A signed, type=C621(+0xD)-1 (idx=type-1), cur=C622(+0xE) signed, max=(s8)4DDC[idx] (=4DDB[type]); max==cur→PRINT 4C1C+keywait; print 4C60, diff=max-cur (cur==0→"all" 4C75 else signed diff+` points` 4C79), 4C81, cost=(s8)4F3E[idx]*diff signed, 4CAE, nested case 0x0A, 4CD3, yesno_cb(1) (No→return); while diff!=0 and credits>=cost/point (u32): diff--, credits-=c, C622++, UI 1FDF; tail 4CEE+(done?4D14:4D4F) or 4D67 + keywait. C slice D2. |
-| `0x21` | GAME_ACTION_1 | Call `fn0FDC_1C9B`. |
-| `0x22` | GAME_ACTION_2 | Call `fn0FDC_1A26`. |
+| `0x21` | GAME_ACTION_1 (room push) | 1CD3:1052→0FDC:1C9B: for i<0x7D story_backup[3780]=story[0], story[0]=static LOCUST template (2965:02F0 file 0x2B570); slot1..7 set units[slot]+0xC=3 and units[slot-1]+0xC=3 (all 8 slots), unit_backup[3FE9+slot]=unit[slot].byte0, byte0=0xFF (slot0 byte0 untouched); room_active(E48E)=1. No args/UI/RNG. C room push. |
+| `0x22` | GAME_ACTION_2 (room pop) | 1CD3:105A→0FDC:1A26: save story[i][0x79]/[0x7A]→saved_primary/secondary[4]; CLEAR; PRINT DS:17A5 prompt "Which 'Mech will you take into combat?\r"; 1467:0B98 party menu (candidates stored[i]!=FF if state[0x18] D324!=0 else story[i][0]!=FF; cur_story=list[0]; print story string+newline per candidate; menu17 top/rows/sel; menu_cb(0x17); cur_story=list[sel]; top=1); backup story[0]→3780, story[0]=story[cur_story], story[0][0]=stored[cur_story]; same unit tail; C79D=0, C79E=FF; room_active=0. C room pop; 1467:0B98 pilot/"'s "/formatter prints OPEN. |
 | 0x23 | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT) | Binary `1CD3:1062`: clears `C620`/`C79D`, sets cursor + stream ptrs, `1732(0)`, `11B8_137F`, **`fn0FDC_0629(8)` (arena bout on the mission engine)**, `0x40`-entry clear loop, `D334=1` if not in combat; tail gated on `D32F` (stands-destroyed → escape-lance grant at `116E`, else normal resolution `114B`). No F5 case performs new-game init (that lives in `fn0800_4DC7`, direct code calls) — the 1500cr attribution is unhomed (micro-item). |
 | `0x24` | READ_UNIT_SLOT (pilot name) | 1CD3:13B2: signed `D331` (`state[0x25]`) × 0x11 → unit slot; byte0 of C614 record = pilot id; `cbw` index into far-pointer table `DS:0x1CA` (52 entries; ids 0..10 = Jason, Rex, Edward, Russ, Rick, Zeke, Possum, Marco, Rusty, Hunter, Hawk) printed via `03F5`. Ids 11..51 are non-text command data and out-of-range slots/ids read unmodelled memory (OPEN; C emits NULL PRINT). |
 | `0x25` | CLEAR_INVENTORY | Set `w014A=0`, `bC614=-1`. |

@@ -33,10 +33,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — interactive menu/Yes-No and F5 dispatch slices A-C+D1+D2 implemented; slices E-F open.
+      is a no-op — interactive menu/Yes-No and F5 dispatch slices A-C+D1+D2 + room push/pop implemented; remaining cases open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (19 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 added). **Render event bridge**
+      with BARRACKS yield integration selftest (20 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -78,9 +78,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `BldNumberCb` 1543:0CDE, u32 holdings `state[0x68+4i]`, credits +/-, draw_col/text_y
       draws, 35 appended verified PRINT sources) and `20` armour repair (`4DDC`/`4F3E`
       by type-1, nested case 0x0A, `yesno_cb`, per-point repair loop, key waits via BldLink).
-      Open: F5 slices E-F (18 + room/mission/combat/0x23/0x29), E4 sound (deferred),
-      FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest of outer
-      0FDC:0008 cleanup.
+      **Room push/pop (`a6cb2f2`):** cases `21`/`22` (0FDC:1C9B/1A26) with
+      `BldRoomState.story_backup/saved_primary/secondary/unit_backup/cur_story/room_active`,
+      static LOCUST template file `0x2B570`, 1467:0B98 party-menu model, clear+prompt/PRINT
+      events. Open: `18` hospital heal + arena/mission/combat (`01/0C/18/1E/23/29/2D`),
+      E4 sound (deferred), FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase,
+      rest of outer 0FDC:0008 cleanup.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
