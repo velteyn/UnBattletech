@@ -250,8 +250,9 @@ Works as:
 > groups. Case table `1CD3:1762` file `0x19892` (47 entries). Arena `0x23` (`8da6daf`):
 > P1 prefix (D55E by story[0][0x7B], C620[0]/C79D[0], 48B7 1 raw RNG + UI, cursor
 > 0A2B/8057, stream 0x2A0/0x27E8, UI 1732, 11B8:137F 1 raw RNG stored &3 at
-> arena_render_10, UI 0629(8), marker clear), D334 gate, D32F==0 normal (UI 11B8:1441,
-> bld_room_restore, cursor A39/805D), D32F!=0 escape (cursor 970 + arena_y_4036/403E via
+> arena_render_10, UI 0629(8), marker clear), D334 gate, D32F==0 normal (UI 11B8:1441
+> draws 0/5/10/5 via `bld_rng_draw` landed `cb0b264`, bld_room_restore, cursor A39/805D),
+> D32F!=0 escape (cursor 970 + arena_y_4036/403E via
 > arena_sel_406a, unit_backup[1..7] restore, story matrix verified: first empty stored i
 > copies stored[1..3] to story[1..3][0], story[i]=backup, story[i][0]=stored[0], no-empty
 > branch story0=backup + story[i][0]=stored[i]; UI 207F:104E(0x89), 3x3 arena_grid→2DA8
@@ -269,16 +270,17 @@ Works as:
 > `str_len`, no 32KB textbuf; embedded NUL inside range still stops as original); menu 0x17 row
 > sync (`text_menu_set_rows` writes menu record +6; `menu17_rows` seeded from static record 7 on
 > stage and synced into shared TextWindowTable before every `0B5E` pause/nested; confirmed row
-> written back to `BldState.menu_sel[id]` for 0x09/0x0B/0x0D; reverse sync menu_sel→table OPEN);
+> written back to `BldState.menu_sel[id]` for 0x09/0x0B/0x0D; reverse sync menu_sel→table landed `cb0b264` via `text_menu_set_selection` (record +2 top sync OPEN));
 > `loop_bld_feed_event` event-level test hook; real replay pins: THEATER F6 reply N
 > (`fa67682e`/`1b5fc80b`, FE1 FD1 FC1 FA1 HALT1, yesno answer 0), ENDMECH 0x2D through loop
 > (`4ddd81bd`/`fec9cf7c`, FE2 FD3 FC5 FA2 WAIT10 F5 1 HALT1 UI1, `g.w4FBC` 0→1), ARMOR
 > (`c8e233e9`/`73e68ea3`, credits 100→50 D317=1), COMSTAR (`f9085a7d`/`79082925`, credits
 > 1000→995 holdings[0]=5), FROB (`80f72c3a`/`ae5e72c5`, credits 10000→3000 D30C[0x30]=1);
 > 25 OK groups (same count) and all legacy pins incl WEAPON `0x18ff79ad`/`0xf860e723` unchanged.
-> OPEN: delegated UI bodies and
-> variable RNG (0629(8) 12/13+183B:000A, 1441 0/5/10/5, 2DA8 per sprite) need live arena
-> fixture; all 47 cases now have implemented bodies (`docs/WIP.md` 2026-12-19 notes).
+> OPEN at F2 (since narrowed): delegated UI bodies and variable RNG (0629(8) 12/13+183B:000A,
+> 1441 0/5/10/5, 2DA8 per sprite); all 47 cases now have implemented bodies. `cb0b264` later
+> landed 1441 ledger, 2DA8 state subset and menu reverse sync; 0629(8)/D49 + 104E tail +
+> outer cleanup remain OPEN (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -587,24 +589,53 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   HARNESS, w014A=1). CLI `--world MAP1`. OPEN: exact step/scroll/wrap
   `207F:158C/163B/16E3/17C5`, formation beyond unit0, passability/deep-water, save
   loading, original latch-clear/exit restore, world tile rendering/interior art.
-  `selftest_bld_world_loop` → **27 OK groups** (Citadel text/trace FNV `6E147638`/
-  `D8E087D7`, Training `067A63DD`/`BC4B4FC0`; 26 replay pins unchanged).
-- **Delegated UI/body audit (read-only, 2026-12-19):**
+  `selftest_bld_world_loop` → 27 OK groups at F4 (29 after C6a save + UI small slice) (Citadel
+  text/trace FNV `6E147638`/`D8E087D7`, Training `067A63DD`/`BC4B4FC0`; 26 replay pins unchanged).
+- **G+ C6a save container landed (`8216daa`):** new `savegame.c/.h` parses/writes the verified
+  3913-byte container (`0x0C` version + `0xF44` body `[0x3092]:C614..D557` + LE cursor X/Y)
+  and exposes anchors/accessors; `selftest_savegame` round-trips synthetic + all six
+  `original/saves/GAME1..6` byte-identically and checks GAME5 anchors (credits 57, holdings
+  {0,13326,0}, cursor 0x0215/0xC035, story0 CHAMELEON) → **28 OK groups** at C6a (29 after
+  UI small). OPEN full body map D40C..D44F/D50x..D557, in-game load→save identity, `[0x3092]`
+  relocation, D390 row layout.
+- **BLD UI small slice landed (`5daac0e` cherry-pick `cb0b264`):** `text_menu_set_selection(t,
+  menu_id, sel)` writes menu record +8 (`tw_menu_store_sel` delegates); `bld_menu_cells_in`
+  syncs menu 0x17 rows+selection before `0B5E` (record +2 top sync OPEN). `11B8:1441`
+  `bld_disp_arena_1441` draws 0/5/10/5 raw RNG via `bld_rng_draw` for `arena_render_10`
+  0/1/2/3 (value 2 4+6; value 3 bx=4,12,20,28,36) before `BLD_UI_11B8_1441`; sprite ids OPEN.
+  `0800:2DA8` `bld_disp_0800_2da8(v,cell)` state subset: `w0150=0x55` (`0x21` when signed
+  first arg v==0x0E — **not cell**), `state[0x3A]` D346 0/1; when `w014c==0` 8 draws set
+  `pos_rec[i]` b9=1, b8=(d&7)<<4|cell_lookup[d&7], x/y/w4/w6 from host tables, pos_save_x/y,
+  `pos_397c=0xFF`, `pos_40aa=0x10`; signed v>0x0A clears b9/pos_save (D390/D392 kept);
+  v=0x80 signed negative keeps; graphics body/tables OPEN. New BldState fields `w014c[2]`,
+  `w0150`, `pos_397c[8]`, `pos_40aa[8]`, `pos_cell_lookup[8]`, `pos_x_table[256]`,
+  `pos_y_table[256]` (`BLD_POS_TABLE_N`, snapshot extended); `w014c` default 0 (only 1 inside
+  `0800:3D40` at `0800:7306`, cleared `0800:7559`). `1543:0CDE` internal `bld_number_edit`
+  fallback in cases 07/08 when `number_cb==NULL` (`BldNumberCb` remains override): "0" buffer,
+  Enter accept, digits len<7 leading-zero left shift, ESC reset, Backspace truncate, others
+  ignored, u32 multiply-add; keys via `BldLink` `key_read`/scripted `key_buffer_read` (same
+  `1F3D:0259` model), dry/no source returns 0 without blocking (256-key guard), emits
+  `BLD_EV_WINDOW_FG` 2 (adapter 0 -> 1) then 0x0F; buffer print/erase geometry OPEN. New
+  `selftest_bld_ui_small` → **29 OK groups** (29 data; no-data green 22 skips): menu sync +
+  no-sync negative, 1441 ledger totals 2+{0,5,10,5}, 2DA8 8 draws/gate/mode/clear/negative-v,
+  0CDE vectors 42/5/1234567/0/7/5 + fg/adapter0/dry/no-source/scripted; arena value 3 draw pin
+  2→7 (prefix 2 + 5); 26 BLD replay pins unchanged; ASan/UBSan clean; gates green.
+- **Delegated UI/body audit (read-only, 2026-12-19; items 1-4 implemented `cb0b264`):**
   - **`menu_sel→TextWindowTable` reverse sync:** original writes menu record `+8` directly
     (`1CD3:0B46-0B5C`: top=`374E`, rows=`D31A+1`, selection=0 before `1E56:0B5E(0x17)`);
-    C `bld_menu_cells_in` syncs rows only (`text_menu_set_rows`); add
-    `text_menu_set_selection` + call it. Implementable now.
+    C `bld_menu_cells_in` now syncs rows + selection (`text_menu_set_selection`, `cb0b264`);
+    record +2 top sync OPEN.
   - **`11B8:1441` draw ledger:** reads `[54EA]:0010`; draws **0/5/10/5** for values 0/1/2/3
     (corrected from 0/5/10/7; bytes loops 4,12,20,28,36 for value 3; `11B8:137F` value 3
-    has no RNG). Implementable now; no other state.
-  - **`0800:2DA8` state subset:** sets passability gate `[0150]=0x55` (`0x21` if cell 0x0E),
-    `D346`, formats v, sound `28CC(2)`, optional location graphics for cell 0x0B; if
-    `[014C]==0` loops i=0..7 **8 RNG draws** writing `pos_rec[i]` x/y/w4/w6/b8/b9,
-    `pos_save_x/y`, `397C[i]=0xFF`, `40AA[i]=0x10` (file 0x61A8). State subset ready; needs
-    `[014C]` gate field (+ optional 397C/40AA arrays).
+    has no RNG). Implemented `cb0b264` (`bld_disp_arena_1441`); sprite-id writes OPEN.
+  - **`0800:2DA8` state subset:** sets passability gate `[0150]=0x55` (`0x21` when signed first
+    arg **v==0x0E** — not cell), `D346`, formats v, sound `28CC(2)`, optional location graphics
+    for cell 0x0B; if `[014C]==0` loops i=0..7 **8 RNG draws** writing `pos_rec[i]` x/y/w4/w6/b8/b9,
+    `pos_save_x/y`, `397C[i]=0xFF`, `40AA[i]=0x10` (file 0x61A8). Implemented `cb0b264`
+    (`w014c`, `w0150`, pos arrays, host tables); graphics/presentation + host table identities OPEN.
   - **`1543:0CDE` numeric editor:** fully decoded (see `engine/viewport.md` + `story-system.md`);
-    portable now with `BldLink`/staged keys; `BldNumberCb` remains override; pixel erase
-    geometry OPEN.
+    implemented `cb0b264` as internal `bld_number_edit` fallback with `BldLink`/staged keys
+    (`BldNumberCb` remains override); buffer print/erase geometry OPEN.
   - **`0FDC:0008` outer cleanup:** unconditionally `1E56:0281(4)`, `0388`, `0281(3)`,
     `0800:4CAC(1)` after interpreter return; when slot `0x14` and `D342 != 0` also
     `D118[i*0x10]=0` for i<8 + `135D:0004` (state subset: story[0..3][0]→`[54FC]:3248[i]`,
@@ -624,10 +655,12 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     0x16BF1), hitloc, weapon_idx `[BP-0x72]`; capture via Spice86/DOSBox breakpoint or frame
     decode; row=`[2D11][link−dir]`, hitloc table DS:2E40 file 0x3CFF0; do not derive link/dir
     from hitloc (not unique).
-  - **Suggested implement order:** menu reverse sync → `11B8:1441` ledger + `2DA8` state →
-    `1543:0CDE` editor → `11B8:104E` prefix (after roster-storage decision) → outer cleanup →
-    `0FDC:0629`/`0D49` only with live capture.
-- Remaining OPEN (after F4): strict dispatch pause API, `menu_sel→table` reverse sync,
-  full world movement step/scroll/wrap/formation/passability/deep-water/save loading/
-  tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602 copy
-  mechanism, delegated UI bodies/variable RNG, D55E/combat opens (see combat-system).
+  - **Order status:** menu reverse sync, `11B8:1441` ledger, `2DA8` state subset, `0CDE`
+    editor landed `cb0b264`; remaining: `11B8:104E` prefix/tail (after roster-storage
+    decision) → outer `0FDC:0008` cleanup → `0FDC:0629`/`0D49` only with live capture.
+- Remaining OPEN (after F4 + C6a + UI small): strict dispatch pause API, full world movement
+  step/scroll/wrap/formation/passability/deep-water/save loading (container exists, loop load
+  not wired)/tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602
+  copy mechanism, remaining delegated UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E`
+  prefix/tail, outer cleanup; `2DA8`/`1441` state done, graphics OPEN), save full body map,
+  D55E/combat opens (see combat-system).

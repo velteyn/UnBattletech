@@ -100,7 +100,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
 | `0x05` | BUY_ITEM_SINGLE (training) | 1CD3:02A5: level=C618[D314] signed, prints 491A/4EA2[level]/4EB6[D314]; level==4→4948,D315=0; price=(s16)(level*0x7D+0x4B) unsigned check; success D315=1,C618[D314]++,credits-=price,UI 1FDF; fail 4999+4F7E,D315=0 (C slice D1) |
 | `0x06` | SHOW_PLAYER_ITEMS (stock) | 1CD3:037A: credits draw row1 fg 1/2; E482=0; holdings D374+4i nonzero → window fg 0F, print stock name 4E7E[i], draw holding at text_y; E482++; none→49D3 (C slice D1) |
-| `0x07` | BUY_ITEM_BULK (stock) | 1CD3:0725: zero-credit guard; menu(7); number_cb(1543:0CDE) qty clamped to credits; `state[0x68+4sel] += qty`, credits-=qty; draws/prints/UI 1FDF (C slice D2) |
+| `0x07` | BUY_ITEM_BULK (stock) | 1CD3:0725: zero-credit guard; menu(7); number_cb or internal 1543:0CDE editor fallback (`cb0b264`) qty clamped to credits; `state[0x68+4sel] += qty`, credits-=qty; draws/prints/UI 1FDF (C slice D2) |
 | `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482==0 guard; menu(7); holding 0 guard; qty clamp to holding; `state[0x68+4sel] -= qty`, credits+=qty; prints/UI 1FDF (C slice D2) |
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] or [0x0D] if D316; no dec; price u32 4F26[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 13DE(idx,4DDB[idx]); else silent (C slice D1) |
 | `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
@@ -128,7 +128,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A, type=C621-1, cur=C622, max=4DDC[idx]; max==cur→4C1C+keywait; diff/cost from 4F3E, nested 0x0A, yesno(1); per-point repair loop credits>=c; tails done/patched/good-new+keywait (C slice D2) |
 | `0x21` | DISPATCH_0FDC_1C9B (room push) | 0FDC:1C9B: backup story[0]→3780, story[0]=LOCUST template file 0x2B570; slots1..7 +0xC=3 all 8, unit_backup[3FE9] byte0, byte0=FF (slot0 untouched); E48E=1 (C room push, no RNG) |
 | `0x22` | DISPATCH_0FDC_1A26 (room pop) | 0FDC:1A26: save +0x79/+0x7A slots0..3; CLEAR; PRINT 17A5; 1467:0B98 party menu (candidates D324-filtered, menu 0x17, cur_story list[sel]); backup story0, story0=story[cur], byte0=stored[cur]; unit tail; C79D=0,C79E=FF; E48E=0 (C room pop; 0B98 prefix/stored formatter OPEN) |
-| `0x23` | ARENA/ROOM combat setup | 1CD3:1062: P1 prefix (D55E/C620/C79D, 48B7 1 RNG, cursor 0A2B/8057, stream 0x2A0/0x27E8, 1732, 137F 1 RNG&3, 0629(8), marker clear); D334 gate; D32F==0 normal→1441 UI+bld_room_restore+cursor A39/805D; D32F!=0 escape→unit backup/story matrix/104E(0x89)/3x3 grid→2DA8 UI/1DA8/0C72/stored-79-7A=FF/C620=8; E48E=0 (C arena 0x23; variable helper RNG/live fixture OPEN) |
+| `0x23` | ARENA/ROOM combat setup | 1CD3:1062: P1 prefix (D55E/C620/C79D, 48B7 1 RNG, cursor 0A2B/8057, stream 0x2A0/0x27E8, 1732, 137F 1 RNG&3, 0629(8), marker clear); D334 gate; D32F==0 normal→1441 draws 0/5/10/5 + bld_room_restore + cursor A39/805D; D32F!=0 escape→unit backup/story matrix/104E(0x89)/3x3 grid→2DA8 state subset (v==0x0E→0x21/D346=1, [014C]==0 8 draws pos_rec/pos_save/397C/40AA)/1DA8/0C72/stored-79-7A=FF/C620=8; E48E=0 (C arena 0x23 `cb0b264`; remaining 0629(8)/0D49 + 104E tail + outer cleanup + live arena fixture OPEN) |
 | `0x24` | READ_UNIT_SLOT (pilot name) | `D331` (`state[0x25]`)×0x11 signed → unit record byte0 pilot id → `DS:0x1CA` table (0..10 names) via `03F5`; 11..51/out-of-range OPEN |
 | `0x25` | CLEAR_UNIT_SLOT | Clear `w014A=0`, set `bC614[0]=0xFF` (empty first slot) |
 | `0x26` | READ_D456 (pilot name) | Read `D456` (`BldState.unit_id_counter`), same `DS:0x1CA` pilot-name table via `03F5`; 11..51/out-of-range OPEN |
@@ -667,6 +667,13 @@ restored 0x0F):
   empty buffer → 0; max 7 digits = 9,999,999. Erase band uses `1F3D:01FB` with runtime
   geometry pointers (pixel-exact geometry OPEN; see `engine/viewport.md`).
 
+**C implementation (`cb0b264`):** `bld_number_edit` in `btech-c/src/bld.c` backs cases
+0x07/0x08 when `BldState.number_cb == NULL` (`BldNumberCb` stays host override). Keys use
+`BldLink` same as `1F3D:0259` (`key_read`, or `key_buffer_read` in scripted mode); dry/no
+source returns 0 without blocking (256-key guard). Emits `BLD_EV_WINDOW_FG` 2 (1 when
+`adapter==0`) on entry and 0x0F on accept; buffer print/erase rectangle (`1F3D:01FB`)
+remains OPEN.
+
 #### Price Sources by Case
 
 | Case | Price Source | Unit Price |
@@ -924,8 +931,9 @@ Terrain Mappers"*):
   untouched (E2: UI render mode 0–3, separate system). Ownership also shows as
   a **Mapper Yes/No status line** in the `fn0800_378D` roster
   (`2867(0x888…)` vs `2867(0x88C…)` at `(0x14,0x15)`, after the `D450`
-  training line). OPEN: `D346` identity (set in `fn0800_2DA8` refresh,
-  `=1` iff refresh arg `==0x0E`; why the reveal is gated off during it).
+  training line). `D346` is written in `fn0800_2DA8` refresh (`=1` iff signed first
+  refresh arg v `==0x0E`; C state subset landed `cb0b264`); why the reveal is gated off
+  during that refresh remains OPEN.
 - **Player gating for viewer use**: `fn0FDC_0008` post-dispatch
   (`0FDC:00DB`): building index `==8` **and** `D33C≠0` **and** `D31A≠0` →
   plays `DS:0x1384` *"When you get outside, you decide to use your new

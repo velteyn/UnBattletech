@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`): clean `make`, `--selftest` 28 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`): clean `make`, `--selftest` 29 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -128,10 +128,13 @@ live runs where stateful, corpus records always):
   → 26 OK groups). World/loop F4 landed (`46d0488`: world session, key dispatch, building
   prompt/entry, restore, `--world MAP1`, Citadel/Training pins; selftest_bld_world_loop →
   27 OK groups then). C6a save container landed (`8216daa`: `savegame.c/.h` 3913-byte
-  parse/write/anchors, GAME1..6 byte-exact round-trip, `selftest_savegame` → **28 OK
-  groups**). Unlocks scripted everything (menus, shops, story). Next: exact world
-  step/scroll/wrap/formation/passability/deep-water, save loading (C6a), world tile
-  rendering/interior art, strict dispatch pause.
+  parse/write/anchors, GAME1..6 byte-exact round-trip, `selftest_savegame` → 28 OK groups
+  then). BLD UI small slice landed (`cb0b264`: menu17 selection sync, `11B8:1441` 0/5/10/5
+  ledger, `0800:2DA8` state subset, `1543:0CDE` internal editor; `selftest_bld_ui_small` →
+  **29 OK groups**). Unlocks scripted everything (menus, shops, story). Next: L-AI-1
+  `phase_combat` autonomous AI executor wiring, 11B8:104E prefix/tail after roster decision,
+  outer 0FDC:0008 cleanup, exact world step/scroll/wrap/formation/passability/deep-water,
+  save loading into loop, world tile rendering/interior art, strict dispatch pause.
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.

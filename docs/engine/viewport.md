@@ -913,9 +913,10 @@ id6 `(14,1,25×23)`; id2 is not the default.
   by left-shift before append, else ignored; ESC resets buffer to `"0"`; Backspace truncates
   (len≠0); all other keys ignored (negative extended codes not handled). Returns 32-bit value
   in DX:AX via truncated multiply-add `v = v*10 + digit` (`207F:3E2E`), max 7 digits
-  9,999,999. `207F:2FDC` is stack probe, not UI. C can port using `BldLink`/staged keys;
-  `BldNumberCb` stays host override; CPP `bld_number_edit` + rect-fill event or skip erase
-  (presentation-only) proposed.
+  9,999,999. `207F:2FDC` is stack probe, not UI. C implementation landed `cb0b264`:
+  `bld_number_edit` internal fallback uses `BldLink`/staged keys, emits `BLD_EV_WINDOW_FG`
+  2 (adapter0 1) -> 0x0F, dry/no source returns 0 without blocking; `BldNumberCb` stays
+  host override; buffer print/erase rectangle geometry remains OPEN.
 
 **SPACE-menu row resolution:** fresh/no-party = 7 rows (Return, Change, Inspect, Heal, Load,
 Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 row count
@@ -1042,7 +1043,9 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 - **Exit path:** restores saved cursor; if `D346==0` refreshes a **3×3 unit-cell
   block**: cell index `bp-2 = (cursorX|cursorY)>>8`, `207F:104E(bp-2)`, `bp-2−=0x11`,
   for `row/col=0..2` if `[53D0:si+0x30]≠0` call **`2DA8(cellByte, 3*row+col)`**;
-  clears `[53CEh+9F3h]` ×3 to FF, calls `1DA8`. Then `1314(cursor)`, `18EF`, `051B`,
+  clears `[53CEh+9F3h]` ×3 to FF, calls `1DA8`. C state subset landed `cb0b264`
+  (`bld_disp_0800_2da8`: `w0150` 0x55/0x21 when signed v==0x0E, `D346` 0/1, `[014C]==0`
+  8 draws pos_rec/pos_save/397C/40AA; graphics body OPEN). Then `1314(cursor)`, `18EF`, `051B`,
   `1F3D:06C3`, `4CAC(1)`, `1E56:0388`, `[014C]=0`, optional `135D:0327`.
 
 `fn0800_3FAE` (`0800:7576`) — **no BTSTATS.CMP load/reference anywhere**:

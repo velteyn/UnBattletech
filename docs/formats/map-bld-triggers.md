@@ -174,11 +174,11 @@ storage quirk — the meaningful name is the trailing full form):
   `207F:158C/163B/16E3/17C5` step/scroll/wrap, formation beyond unit0, tile
   passability/deep-water, save loading, original latch-clear/exit restore sites, world
   tile rendering/interior art/ANM wiring. New `selftest_bld_world_loop` → **27 OK groups**
-  (data and no-data; 22 skips no-data): Citadel prompt N→Y→CITADEL run pin `HALT_FF` text
+  at F4 (29 OK now after C6a + BLD UI small; data and no-data; 22 skips no-data): Citadel prompt N→Y→CITADEL run pin `HALT_FF` text
   FNV `6E147638` (217 B) trace FNV `D8E087D7` (405 B) events `1 1 1 1 0 0 0 1 0 0 0 0 0`,
   Training Center slot0 pin text FNV `067A63DD` (1031 B) trace FNV `BC4B4FC0` (2289 B)
   events `8 4 6 2 0 4 2 1 0 0 0 0 7`, Y-exact reject/X-exact/MAP5 REPAIR prompt/direct
-  slots 0x12/22/unload/key-routing. All 26 BLD replay pins unchanged; gates clean/27 OK/
+  slots 0x12/22/unload/key-routing. All 26 BLD replay pins unchanged; gates clean/29 OK now/
   209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green.
 
 ## Consequences / corrections
