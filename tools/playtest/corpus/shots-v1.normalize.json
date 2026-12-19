@@ -1,0 +1,91 @@
+{
+  "schema": "shots-normalize-v1",
+  "description": "Immutable metadata overlay for tools/playtest/corpus/shots-v1.json. The corpus is a frozen witness and is never rewritten; this file records only audit-resolved qualifications keyed by record id. tools/playtest/live_shots_diff.py requires it, verifies the pinned source sha, and applies entries at replay time. Recorded corpus fields stay visible and unmodified.",
+  "source_corpus": {
+    "path": "tools/playtest/corpus/shots-v1.json",
+    "sha256": "e76efffb37cb5a8c6c3c761253a78f91944308e022fb5442fe6241d147c63f5d",
+    "bytes": 108110,
+    "records": 209
+  },
+  "field_legend": {
+    "canonical_weapon_idx": "stats-table weapon record handed to the C resolver instead of the recorded weapon_idx (0..32); the recorded value stays in the corpus",
+    "stale_dmg_flag": "recorded dmg/flag are stale metadata; recorded and canonical values are both kept here for provenance",
+    "total_check": "interval_only = recorded total is a witness from the wider round RNG interval and is not attributable to the single-shot C interval start; the RNG interval and hit/damage fields are still verified",
+    "hitloc_row_invalid": "recorded hitloc_row is outside the 0..3 row table",
+    "derived_hitloc_row": "valid row(s) that reproduce the recorded hitloc for the recorded ax_hitloc_roll (verified against the C row table at replay time)",
+    "hitloc_row_ambiguous": "several valid rows reproduce the recorded hitloc; the recorded row cannot be resolved further without the defender link/dir",
+    "rng_before_kind": "previous_trip = recorded rng_before is a snapshot from an earlier game trip, not this shot's start"
+  },
+  "records": {
+    "live_srm2_miss_r1": {
+      "canonical_weapon_idx": 29,
+      "reason": "SRM2 text record: corpus weapon_idx=28 is displayed-text index 0x1C; canonical stats record is 0x1D=29 (SRMissile2, dmg 2, cluster 2 per docs/combat-system.md weapon table and the dr7 SRM2 cluster-gate witness [BP-0x48]=0x1D)."
+    },
+    "live_srm2_hit_r1": {
+      "canonical_weapon_idx": 29,
+      "stale_dmg_flag": {
+        "recorded": {
+          "dmg": 1,
+          "flag": 8
+        },
+        "canonical": {
+          "dmg": 2,
+          "flag": 2
+        }
+      },
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D). Recorded dmg=1/flag=8 describe the old text index and must not be compared; no recorded total exists for this multi-shot round interval."
+    },
+    "live_srm2_hit_torso_2": {
+      "canonical_weapon_idx": 29,
+      "total_check": "interval_only",
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D). rng_after is a round-level snapshot 6 draws after the C shot interval start; C resolves 1 hit (dmg 2) at the start while recorded total 4 (2 hits x 2) spans the wider interval. Keep total 4 as witness; verify RNG interval and hit/damage fields only."
+    },
+    "live_srm2_hit_leg_1": {
+      "canonical_weapon_idx": 29,
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D); C resolves the recorded total 4 exactly."
+    },
+    "live_srm2_hit_torso_r1": {
+      "canonical_weapon_idx": 29,
+      "total_check": "interval_only",
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D). Same round snapshot as live_srm2_hit_torso_2 (identical rng_before/rng_after): rng_after is 6 draws past the C shot interval start, C resolves 1 hit (dmg 2) while recorded total 4 spans the wider interval. Keep total 4 as witness; verify RNG interval and hit/damage fields only."
+    },
+    "live_srm2_hit_leg_r1": {
+      "canonical_weapon_idx": 29,
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D); C resolves the recorded total 4 exactly."
+    },
+    "live_srm2_hit_leg_r2": {
+      "canonical_weapon_idx": 29,
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D); C resolves the recorded single-hit total 2 exactly."
+    },
+    "live_nat_srm2_hit_r1": {
+      "canonical_weapon_idx": 29,
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D); natural-battle record, C resolves the recorded single-hit total 2 exactly."
+    },
+    "live_nat2_srm2_torso_r1": {
+      "canonical_weapon_idx": 29,
+      "reason": "SRM2 text record: canonical stats record is 29 (0x1D); C resolves the recorded single-hit total 2 exactly."
+    },
+    "dr2b_s1_smalllaser_miss": {
+      "hitloc_row_invalid": true,
+      "derived_hitloc_row": [
+        3
+      ],
+      "reason": "Recorded hitloc_row=4 is outside the 0..3 row table; for ax_hitloc_roll=5 row 3 is the unique valid row reproducing recorded hitloc 0x16 (rows 0/1/2 give 0x11/0x18/0x18)."
+    },
+    "dr2b_s3_mgmech_miss": {
+      "hitloc_row_ambiguous": [
+        1,
+        2
+      ],
+      "reason": "ax_hitloc_roll=9 reproduces recorded hitloc 0x13 from both row 1 and row 2 (row 0 gives 0x17, row 3 gives 0x12); legacy hitloc_row=3 cannot be resolved further without the defender link/dir."
+    },
+    "dr6_s29_ml_miss": {
+      "rng_before_kind": "previous_trip",
+      "reason": "QLESS record (no 0971 trip): recorded rng_before is a previous-trip snapshot (docs/combat-system.md dr6/dr7), so C cannot derive this shot's 2D6 from it; tn_roll/tn/hit self-consistency is still checked."
+    },
+    "dr7_s18_ml_qless": {
+      "rng_before_kind": "previous_trip",
+      "reason": "QLESS record (no 0971 trip): recorded rng_before is a previous-trip snapshot (docs/combat-system.md dr6/dr7), so C cannot derive this shot's 2D6 from it; tn_roll/tn/hit self-consistency is still checked."
+    }
+  }
+}

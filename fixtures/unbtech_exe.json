@@ -403,6 +403,15 @@
       "description": "209-record combat replay corpus (68 rule-level + 141 live shots); combat_diff 209/209"
     },
     {
+      "id": "shots_v1_normalize_overlay",
+      "local_path": "tools/playtest/corpus/shots-v1.normalize.json",
+      "required": true,
+      "sha256": "7a6e711d261b8fd4068e786108681cdc8123cf09f0ebc4493c34c30a35a8da6f",
+      "size": 5553,
+      "pins_runtime_fixture": "combat_corpus_shots_v1",
+      "description": "T3 immutable metadata overlay for shots-v1.json (13 record annotations: 9 SRM2 canonical weapon_idx 29, 1 stale dmg/flag, 2 interval-only totals, 2 dr2b hitloc-row provenance, 2 QLESS previous-trip rng_before); source corpus sha pinned; live_shots_diff 0 hard mismatches / 4 known-open notes"
+    },
+    {
       "id": "live_descriptors_bin",
       "local_path": "/mnt/data/opencode/ui-window/live_descriptors.bin",
       "required": false,

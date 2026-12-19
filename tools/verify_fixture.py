@@ -139,6 +139,27 @@ def main():
                           (r["id"], len(rb), r["size"]))
         if sha256(rb) != r.get("sha256"):
             errors.append("%s: sha256 differs from fixture" % r["id"])
+        pin_id = r.get("pins_runtime_fixture")
+        if pin_id:
+            targets = {x.get("id"): x
+                       for x in man.get("golden_runtime_fixtures", [])}
+            tgt = targets.get(pin_id)
+            if tgt is None:
+                errors.append("%s: pins unknown runtime fixture %s" %
+                              (r["id"], pin_id))
+            else:
+                try:
+                    pin = json.loads(rb).get("source_corpus", {}).get("sha256")
+                except Exception as e:
+                    pin = None
+                    errors.append("%s: cannot read source pin: %s" %
+                                  (r["id"], e))
+                if pin is not None and pin != tgt.get("sha256"):
+                    errors.append("%s: source pin %s != %s sha256 %s" %
+                                  (r["id"], pin, pin_id, tgt.get("sha256")))
+                elif pin is not None:
+                    print("OK pin     %-23s -> %s sha=%s" %
+                          (r["id"], pin_id, pin[:16]))
         exp_n = r.get("expected_records")
         if exp_n is not None:
             try:
