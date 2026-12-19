@@ -67,6 +67,7 @@ static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_c(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_d(void); /* HARNESS: defined below selftest */
+static int selftest_bld_dispatch_d2(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -257,6 +258,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 dispatch slice C 03/0F/12/13/14/15/17/1B/27/28/2A/2B/2C/2E + UI requests green)\n");
     if (selftest_bld_dispatch_d() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 dispatch slice D1 05/06/09/0B/0D shop+training+slot picker green)\n");
+    if (selftest_bld_dispatch_d2() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 dispatch slice D2 07/08 stock trading + 20 armour repair green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -4958,6 +4961,495 @@ static int selftest_bld_dispatch_d(void)
     (void)bld_dispatch_state(NULL, 0x0Du, &st);
     if (check(st.credits == 925u && st.units[4] == 1u &&
               st.state[0x09] == 1u, "bld dispD: no sink")) return 1;
+
+    return 0;
+}
+
+/* --- Phase B BLD F5 dispatch slice D2 (1CD3:0004 stock cases 0x07/0x08 and
+ * personal armour repair 0x20). Synthetic BldState/event sink; menu 7,
+ * 1543:0CDE and 0800:1A13 are staged callbacks and the key wait has no link,
+ * so no key is consumed and no RNG is drawn. --- */
+typedef struct {
+    u32 value;
+    int calls;
+} BldNumSrc;
+
+static u32 bld_num_src(void *ctx)
+{
+    BldNumSrc *s = (BldNumSrc *)ctx;
+    s->calls++;
+    return s->value;
+}
+
+typedef struct {
+    int answer;
+    int calls;
+} BldYesNoSrc;
+
+static int bld_yesno_src(void *ctx)
+{
+    BldYesNoSrc *s = (BldYesNoSrc *)ctx;
+    s->calls++;
+    return s->answer;
+}
+
+static void bld_dispd2_begin(BldState *st, TwEvLog *log)
+{
+    bld_state_reset(st);
+    tw_ev_reset(log);
+    st->event_sink = tw_ev_sink;
+    st->event_ctx = log;
+}
+
+/* One staged scripted-buffer key for the key-wait link check. */
+static int d2_key_read(void *ctx)
+{
+    int *key = (int *)ctx;
+    int k;
+    if (*key < 0)
+        return -1;
+    k = *key;
+    *key = -1;
+    return k;
+}
+
+static int selftest_bld_dispatch_d2(void)
+{
+    BldState st;
+    static TwEvLog log;
+    BldMenuSel msel;
+    BldNumSrc nsrc;
+    BldYesNoSrc ysrc;
+    u8 rng0[3];
+    unsigned i;
+
+    /* New fields default to zero/NULL. */
+    bld_state_reset(&st);
+    if (check(st.number_cb == NULL && st.number_ctx == NULL &&
+              st.draw_col == 0u, "bld dispD2: new field defaults")) return 1;
+
+    /* --- Case 0x07 (1CD3:0725): buy stock, zero-credits guard. --- */
+    bld_dispd2_begin(&st, &log);
+    memset(&msel, 0, sizeof msel);
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    st.credits = 0u;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(log.count == 1 && log.ev[0].kind == BLD_EV_PRINT &&
+              log.ev[0].arg0 == BLD_PRINT_STOCK_NEED_CASH &&
+              strcmp(log.text[0],
+                     "\r\rYou need some cash in your C-bill account before "
+                     "you can buy stock.") == 0 &&
+              st.text_y == 2u && msel.calls == 0,
+              "bld dispD2: 07 no cash")) return 1;
+
+    /* Full buy: credits 100, holding 10, qty 50 -> credits 50, holding 60. */
+    bld_dispd2_begin(&st, &log);
+    st.adapter = 2u;
+    st.credits = 100u;
+    st.draw_col = 3u;
+    st.state[0x68] = 10u;
+    msel.idx = 0;
+    msel.calls = 0;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    nsrc.value = 50u;
+    nsrc.calls = 0;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 50u && st.state[0x68] == 60u &&
+              st.state[0x69] == 0u && st.menu_sel[7] == 0u &&
+              msel.calls == 1 && nsrc.calls == 1 &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld dispD2: 07 buy state")) return 1;
+    if (check(log.count == 18 && log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_STOCK_BUY_WHICH &&
+              log.ev[2].arg0 == BLD_PRINT_STOCK_NAME && log.ev[2].arg1 == 0u &&
+              strcmp(log.text[2], "DefHes\r") == 0 &&
+              log.ev[3].arg1 == 1u && strcmp(log.text[3], "NasDiv\r") == 0 &&
+              log.ev[4].arg1 == 2u && strcmp(log.text[4], "BakPhar\r") == 0 &&
+              log.ev[5].arg0 == BLD_PRINT_STOCK_INVEST_HOW &&
+              log.ev[6].kind == BLD_EV_DRAW_TEXT && log.ev[6].arg0 == 3u &&
+              log.ev[6].arg1 == 0x17u && log.ev[6].arg2 == 0x0Fu &&
+              log.ev[6].arg3 == 0u &&
+              strcmp(log.text[6], "C-bill account:") == 0 &&
+              log.ev[7].kind == BLD_EV_DRAW_TEXT && log.ev[7].arg0 == 0x24u &&
+              log.ev[7].arg1 == 0x17u && log.ev[7].arg2 == 2u &&
+              strcmp(log.text[7], "100") == 0 &&
+              log.ev[8].arg0 == BLD_PRINT_STOCK_INVESTED &&
+              log.ev[9].kind == BLD_EV_WINDOW_FG && log.ev[9].arg0 == 2u &&
+              log.ev[10].arg0 == BLD_PRINT_NUM32 &&
+              strcmp(log.text[10], "50") == 0 &&
+              log.ev[11].arg0 == BLD_PRINT_STOCK_IN &&
+              log.ev[12].arg0 == BLD_PRINT_STOCK_NAME &&
+              log.ev[12].arg1 == 0u &&
+              log.ev[13].arg0 == BLD_PRINT_STOCK_BALANCE &&
+              log.ev[14].kind == BLD_EV_WINDOW_FG && log.ev[14].arg0 == 2u &&
+              log.ev[15].arg0 == BLD_PRINT_NUM32 &&
+              strcmp(log.text[15], "60") == 0 &&
+              log.ev[16].arg0 == BLD_PRINT_STOCK_FG_DOT &&
+              log.ev[17].kind == BLD_EV_UI &&
+              log.ev[17].arg0 == BLD_UI_1631_1FDF,
+              "bld dispD2: 07 buy events")) return 1;
+
+    /* High-word clamp: qty 0x10001 > credits 0x10000 (a 16-bit low-word
+     * compare would see 1 < 0 and skip the clamp); CGA fg 1. */
+    bld_dispd2_begin(&st, &log);
+    st.adapter = 0u;
+    st.credits = 0x10000u;
+    nsrc.value = 0x10001u;
+    nsrc.calls = 0;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 0u && st.state[0x68] == 0u &&
+              st.state[0x69] == 0u && st.state[0x6A] == 0x01u &&
+              st.state[0x6B] == 0x00u,
+              "bld dispD2: 07 clamp high")) return 1;
+    if (check(log.count == 19 &&
+              log.ev[7].arg2 == 1u && log.ev[10].arg0 == 1u &&
+              log.ev[8].arg0 == BLD_PRINT_STOCK_INVEST_ALL &&
+              strcmp(log.text[8],
+                     "\r\rYou don't have that much, but you invest all that "
+                     "you do have.") == 0,
+              "bld dispD2: 07 clamp events")) return 1;
+
+    /* u32 add wrap: holding 0xFFFFFFFE + 3 -> 1, credits 10 -> 7. */
+    bld_dispd2_begin(&st, &log);
+    st.credits = 10u;
+    st.state[0x68] = 0xFEu;
+    st.state[0x69] = 0xFFu;
+    st.state[0x6A] = 0xFFu;
+    st.state[0x6B] = 0xFFu;
+    nsrc.value = 3u;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 7u && st.state[0x68] == 1u &&
+              st.state[0x69] == 0u && st.state[0x6A] == 0u &&
+              st.state[0x6B] == 0u, "bld dispD2: 07 holding wrap")) return 1;
+
+    /* Zero quantity: two prints after the prompt, no state change, no UI. */
+    bld_dispd2_begin(&st, &log);
+    st.credits = 100u;
+    st.state[0x68] = 10u;
+    nsrc.value = 0u;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 100u && st.state[0x68] == 10u &&
+              log.count == 10 &&
+              log.ev[8].arg0 == BLD_PRINT_STOCK_INVEST_NOTHING &&
+              strcmp(log.text[8], "\r\rYou invest") == 0 &&
+              log.ev[9].arg0 == BLD_PRINT_NOTHING_THIS_TIME &&
+              strcmp(log.text[9], " nothing this time.") == 0,
+              "bld dispD2: 07 zero qty")) return 1;
+
+    /* 0B5E wrap: >= rows -> 0, negative -> rows-1; third name drawn. */
+    bld_dispd2_begin(&st, &log);
+    st.credits = 1u;
+    msel.idx = 5;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.menu_sel[7] == 0u, "bld dispD2: 07 menu wrap hi")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.credits = 1u;
+    msel.idx = -1;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.menu_sel[7] == 2u && log.count == 10 &&
+              log.ev[4].arg1 == 2u,
+              "bld dispD2: 07 menu wrap lo")) return 1;
+
+    /* Third stock entry (sel 2) with an exact-credit quantity: no clamp
+     * message and the holding at D374+8 = state[0x70] is updated. */
+    bld_dispd2_begin(&st, &log);
+    st.credits = 7u;
+    msel.idx = 2;
+    msel.calls = 0;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    nsrc.value = 7u;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.menu_sel[7] == 2u && st.credits == 0u &&
+              st.state[0x70] == 7u && st.state[0x71] == 0u &&
+              log.count == 18 && strcmp(log.text[15], "7") == 0,
+              "bld dispD2: 07 sel2 exact")) return 1;
+
+    /* --- Case 0x08 (1CD3:04AD): sell stock. --- */
+    bld_dispd2_begin(&st, &log);
+    st.stock_count = 0u;
+    (void)bld_dispatch_state(NULL, 0x08u, &st);
+    if (check(log.count == 1 && log.ev[0].arg0 == BLD_PRINT_STOCK_NO_SELL &&
+              strcmp(log.text[0], "\r\rYou have no stock to sell.") == 0,
+              "bld dispD2: 08 no stock")) return 1;
+
+    /* Menu picks a stock with a zero holding: guard after the name list. */
+    bld_dispd2_begin(&st, &log);
+    st.stock_count = 1u;
+    msel.idx = 1;
+    msel.calls = 0;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    (void)bld_dispatch_state(NULL, 0x08u, &st);
+    if (check(msel.calls == 1 && st.menu_sel[7] == 1u &&
+              log.count == 6 && log.ev[0].kind == BLD_EV_CLEAR &&
+              log.ev[1].arg0 == BLD_PRINT_STOCK_SELL_WHICH &&
+              strcmp(log.text[1], "Sell which stock?\r") == 0 &&
+              log.ev[5].arg0 == BLD_PRINT_STOCK_CANT_SELL &&
+              strcmp(log.text[5],
+                     "\r\rYou can't sell any stock you don't own!") == 0,
+              "bld dispD2: 08 zero holding")) return 1;
+
+    /* Full sell: holding 100, credits 5, qty 40 -> holding 60, credits 45. */
+    bld_dispd2_begin(&st, &log);
+    st.adapter = 2u;
+    st.stock_count = 1u;
+    st.state[0x6C] = 100u;
+    st.credits = 5u;
+    msel.idx = 1;
+    st.menu_cb = bld_menu_sel;
+    st.cb_ctx = &msel;
+    nsrc.value = 40u;
+    nsrc.calls = 0;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x08u, &st);
+    if (check(st.credits == 45u && st.state[0x6C] == 60u &&
+              st.state[0x6D] == 0u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld dispD2: 08 sell state")) return 1;
+    if (check(log.count == 18 && log.ev[6].kind == BLD_EV_DRAW_TEXT &&
+              strcmp(log.text[6], "Stock account:") == 0 &&
+              strcmp(log.text[7], "100") == 0 &&
+              log.ev[8].arg0 == BLD_PRINT_STOCK_SOLD &&
+              strcmp(log.text[10], "40") == 0 &&
+              log.ev[11].arg0 == BLD_PRINT_STOCK_OF &&
+              log.ev[12].arg1 == 1u &&
+              log.ev[13].arg0 == BLD_PRINT_STOCK_SELL_BALANCE &&
+              strcmp(log.text[15], "60") == 0 &&
+              log.ev[16].arg0 == BLD_PRINT_STOCK_FG_DOT &&
+              log.ev[17].arg0 == BLD_UI_1631_1FDF,
+              "bld dispD2: 08 sell events")) return 1;
+
+    /* High-word clamp: qty 0x10000 > holding 5 (sel 0). */
+    bld_dispd2_begin(&st, &log);
+    st.stock_count = 1u;
+    st.state[0x68] = 5u;
+    st.credits = 0xFFFFFFFFu;
+    nsrc.value = 0x10000u;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x08u, &st);
+    if (check(st.state[0x68] == 0u && st.credits == 4u &&
+              log.ev[8].arg0 == BLD_PRINT_STOCK_SELL_ALL,
+              "bld dispD2: 08 clamp high")) return 1;
+
+    /* Zero quantity: sell nothing, no state change. */
+    bld_dispd2_begin(&st, &log);
+    st.stock_count = 1u;
+    st.state[0x68] = 100u;
+    st.credits = 5u;
+    nsrc.value = 0u;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x08u, &st);
+    if (check(st.state[0x68] == 100u && st.credits == 5u &&
+              log.count == 10 &&
+              log.ev[8].arg0 == BLD_PRINT_STOCK_SELL_NOTHING &&
+              strcmp(log.text[8], "\r\rYou sell") == 0 &&
+              log.ev[9].arg0 == BLD_PRINT_NOTHING_THIS_TIME,
+              "bld dispD2: 08 zero qty")) return 1;
+
+    /* --- Case 0x20 (1CD3:0EF3): personal armour repair. --- */
+    /* max == cur: one message, key wait with no link is a no-op. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 1u;      /* Flak Vest, max 25 */
+    st.units[0x0E] = 25u;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(log.count == 1 && log.ev[0].arg0 == BLD_PRINT_ARMOR_NEW &&
+              strcmp(log.text[0],
+                     "Why, this armor looks brand new to me!  It doesn't "
+                     "need any repair.") == 0,
+              "bld dispD2: 20 brand new")) return 1;
+
+    /* Full repair: max 25, cur 23, diff 2, cost 1/point, credits 10. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 1u;
+    st.units[0x0E] = 23u;
+    st.credits = 10u;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(st.credits == 8u && st.units[0x0E] == 25u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld dispD2: 20 repair state")) return 1;
+    if (check(log.count == 13 &&
+              log.ev[0].arg0 == BLD_PRINT_ARMOR_LOST &&
+              log.ev[1].arg0 == BLD_PRINT_NUM16_SIGNED &&
+              strcmp(log.text[1], "2") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_ARMOR_POINTS &&
+              log.ev[3].arg0 == BLD_PRINT_ARMOR_COST_INTRO &&
+              strcmp(log.text[4], "2") == 0 &&
+              log.ev[5].arg0 == BLD_PRINT_ARMOR_CBILLS_HAVE &&
+              log.ev[6].kind == BLD_EV_WINDOW_FG &&
+              log.ev[7].arg0 == BLD_PRINT_CREDITS_DIGITS &&
+              strcmp(log.text[7], "10") == 0 &&
+              log.ev[8].arg0 == BLD_PRINT_CREDITS_SUFFIX &&
+              log.ev[9].arg0 == BLD_PRINT_ARMOR_REPAIR_Q &&
+              log.ev[10].kind == BLD_EV_UI && log.ev[11].kind == BLD_EV_UI &&
+              log.ev[12].arg0 == BLD_PRINT_ARMOR_GOOD_NEW,
+              "bld dispD2: 20 repair events")) return 1;
+
+    /* Partial repair: max 40, cur 38, cost 2, credits 3 -> one point
+     * repaired (credits 1), then the "finish the job" message. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 2u;
+    st.units[0x0E] = 38u;
+    st.credits = 3u;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(st.credits == 1u && st.units[0x0E] == 39u &&
+              log.count == 13 &&
+              log.ev[10].kind == BLD_EV_UI &&
+              log.ev[11].arg0 == BLD_PRINT_ARMOR_NOT_ENOUGH &&
+              log.ev[12].arg0 == BLD_PRINT_ARMOR_FINISHED,
+              "bld dispD2: 20 partial done")) return 1;
+
+    /* Nothing affordable: no UI, "get your armor patched." */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 2u;
+    st.units[0x0E] = 38u;
+    st.credits = 1u;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(st.credits == 1u && st.units[0x0E] == 38u &&
+              log.count == 12 &&
+              log.ev[10].arg0 == BLD_PRINT_ARMOR_NOT_ENOUGH &&
+              log.ev[11].arg0 == BLD_PRINT_ARMOR_PATCHED,
+              "bld dispD2: 20 nothing affordable")) return 1;
+
+    /* Answer No: messages only, no credits or armour change. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 1u;
+    st.units[0x0E] = 20u;
+    st.credits = 10u;
+    ysrc.answer = 0;
+    ysrc.calls = 0;
+    st.yesno_cb = bld_yesno_src;
+    st.cb_ctx = &ysrc;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(ysrc.calls == 1 && st.credits == 10u && st.units[0x0E] == 20u &&
+              log.count == 10 &&
+              log.ev[9].arg0 == BLD_PRINT_ARMOR_REPAIR_Q,
+              "bld dispD2: 20 answer no")) return 1;
+
+    /* cur == 0 prints "all" instead of the points number. */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 3u;      /* max 30, cost 5 */
+    st.units[0x0E] = 0u;
+    st.credits = 1000u;
+    st.yesno_cb = bld_yesno_src;
+    ysrc.answer = 0;
+    st.cb_ctx = &ysrc;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(log.count == 9 && log.ev[1].arg0 == BLD_PRINT_ARMOR_ALL &&
+              strcmp(log.text[1], "all") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_NUM16_SIGNED &&
+              strcmp(log.text[3], "150") == 0 &&
+              log.ev[4].arg0 == BLD_PRINT_ARMOR_CBILLS_HAVE,
+              "bld dispD2: 20 all")) return 1;
+
+    /* Signed edge: type 0 -> idx -1 -> max 0; cur 1 -> diff -1 and cost 0
+     * (DS:0x4DDC[-1] = DS:0x4DDB[0] = 0, DS:0x4F3E[-1] = DS:0x4F3D = 0). */
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0E] = 1u;
+    st.credits = 1000u;
+    st.yesno_cb = bld_yesno_src;
+    ysrc.answer = 0;
+    st.cb_ctx = &ysrc;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(log.count == 10 &&
+              log.ev[1].arg0 == BLD_PRINT_NUM16_SIGNED &&
+              strcmp(log.text[1], "-1") == 0 &&
+              strcmp(log.text[4], "0") == 0,
+              "bld dispD2: 20 signed diff")) return 1;
+
+    /* Type -> max/cost mapping for the five real armour types. */
+    {
+        static const u8 maxv[5] = { 25u, 40u, 30u, 50u, 50u };
+        static const char *const costtext[5] =
+            { "1", "2", "5", "20", "20" };
+        for (i = 0; i < 5u; i++) {
+            bld_dispd2_begin(&st, &log);
+            st.units[0x0D] = (u8)(i + 1u);
+            st.units[0x0E] = (u8)(maxv[i] - 1u);
+            st.credits = 100000u;
+            st.yesno_cb = bld_yesno_src;
+            ysrc.answer = 0;
+            st.cb_ctx = &ysrc;
+            (void)bld_dispatch_state(NULL, 0x20u, &st);
+            if (check(log.count == 10 && strcmp(log.text[1], "1") == 0 &&
+                      strcmp(log.text[4], costtext[i]) == 0,
+                      "bld dispD2: 20 type map")) return 1;
+        }
+    }
+
+    /* Out-of-range slot (bD31A 8) and type (7 -> idx 6): OPEN, no events,
+     * no writes. */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x0E] = 8u;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(log.count == 0, "bld dispD2: 20 slot oob")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.units[0x0D] = 7u;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(log.count == 0, "bld dispD2: 20 type oob")) return 1;
+
+    /* Key wait consumes the BldLink scripted key (one frame). */
+    {
+        BldLink lk;
+        int key = 0x0D;
+        memset(&lk, 0, sizeof lk);
+        lk.scripted = 1;
+        lk.key_buffer_read = d2_key_read;
+        lk.key_ctx = &key;
+        bld_dispd2_begin(&st, &log);
+        st.link = &lk;
+        st.units[0x0D] = 1u;
+        st.units[0x0E] = 25u;
+        (void)bld_dispatch_state(NULL, 0x20u, &st);
+        if (check(lk.buffer_keys_read == 1u && lk.last_key == 0x0D &&
+                  lk.frames_waited == 1u,
+                  "bld dispD2: 20 key wait")) return 1;
+    }
+
+    /* NULL state and a missing sink are tolerated; state writes still run. */
+    if (check(bld_dispatch_state(NULL, 0x07u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x08u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x20u, NULL) == 0,
+              "bld dispD2: null state")) return 1;
+    bld_state_reset(&st);
+    st.event_sink = NULL;
+    st.credits = 100u;
+    nsrc.value = 10u;
+    nsrc.calls = 0;
+    st.number_cb = bld_num_src;
+    st.number_ctx = &nsrc;
+    (void)bld_dispatch_state(NULL, 0x07u, &st);
+    if (check(st.credits == 90u && st.state[0x68] == 10u &&
+              nsrc.calls == 1, "bld dispD2: no sink buy")) return 1;
+    bld_state_reset(&st);
+    st.units[0x0D] = 1u;
+    st.units[0x0E] = 24u;
+    st.credits = 1u;
+    (void)bld_dispatch_state(NULL, 0x20u, &st);
+    if (check(st.credits == 0u && st.units[0x0E] == 25u,
+              "bld dispD2: no sink repair")) return 1;
 
     return 0;
 }

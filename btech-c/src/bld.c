@@ -727,6 +727,88 @@ static const u32 s_weapon_price[BLD_WEAPON_PRICE_N] = {
     2u, 10u, 100u, 10u, 20u, 35u, 40u, 80u, 250u, 1500u
 };
 
+/* --- F5 dispatch slice D2 text tables (verified EXE data 2026-12-19) ---
+ * DS-relative data: file = DS + 0x3A1B0. Lengths are the bytes before NUL. */
+static const u8 s_stock_no_sell[] =
+    "\r\rYou have no stock to sell.";                  /* DS:0x49D9 file 0x3EB89 (28 B) */
+static const u8 s_stock_sell_which[] =
+    "Sell which stock?\r";                             /* DS:0x49F6 file 0x3EBA6 (18 B) */
+static const u8 s_stock_sell_how[] =
+    "\r\rSell how much?  ";                            /* DS:0x4A09 file 0x3EBB9 (18 B) */
+static const u8 s_stock_acct[] =
+    "Stock account:";                                  /* DS:0x4A1C file 0x3EBCC (14 B) */
+static const u8 s_stock_sell_all[] =
+    "\r\rYou don't have that much, but you sell all that you do have.";
+                                                       /* DS:0x4A2B file 0x3EBDB (62 B) */
+static const u8 s_stock_sold[] =
+    "\r\rYou have sold a total of ";                   /* DS:0x4A6A file 0x3EC1A (27 B) */
+static const u8 s_stock_fg_of[] =
+    "\x06\x0F" " of ";                                 /* DS:0x4A86 file 0x3EC36 (6 B) */
+static const u8 s_stock_sell_balance[] =
+    "stock, bringing your balance in that stock to ";
+                                                       /* DS:0x4A8D file 0x3EC3D (46 B) */
+static const u8 s_stock_fg_dot[] =
+    "\x06\x0F.";                                       /* DS:0x4ABC (sell) and
+                                                          DS:0x4C07 (buy), both 3 B */
+static const u8 s_stock_sell_nothing[] =
+    "\r\rYou sell";                                    /* DS:0x4AC0 file 0x3EC70 (10 B) */
+static const u8 s_stock_cant_sell[] =
+    "\r\rYou can't sell any stock you don't own!";     /* DS:0x4ACB file 0x3EC7B (41 B) */
+static const u8 s_stock_need_cash[] =
+    "\r\rYou need some cash in your C-bill account before you can buy "
+    "stock.";                                          /* DS:0x4AF5 file 0x3ECA5 (69 B) */
+static const u8 s_stock_buy_which[] =
+    "Invest in which stock?";                          /* DS:0x4B3B file 0x3ECEB (22 B) */
+static const u8 s_stock_invest_how[] =
+    "\r\rInvest how much?  ";                          /* DS:0x4B52 file 0x3ED02 (20 B) */
+static const u8 s_stock_cbill_acct[] =
+    "C-bill account:";                                 /* DS:0x4B67 file 0x3ED17 (15 B) */
+static const u8 s_stock_invest_all[] =
+    "\r\rYou don't have that much, but you invest all that you do have.";
+                                                       /* DS:0x4B77 file 0x3ED27 (64 B) */
+static const u8 s_stock_invested[] =
+    "\r\rYou have invested a total of ";               /* DS:0x4BB8 file 0x3ED68 (31 B) */
+static const u8 s_stock_fg_in[] =
+    "\x06\x0F" " in ";                                 /* DS:0x4BD8 file 0x3ED88 (6 B) */
+static const u8 s_stock_balance[] =
+    "bringing your balance in that stock to ";         /* DS:0x4BDF file 0x3ED8F (39 B) */
+static const u8 s_stock_invest_nothing[] =
+    "\r\rYou invest";                                  /* DS:0x4C0B file 0x3EDBB (12 B) */
+static const u8 s_nothing_this_time[] =
+    " nothing this time.";                             /* DS:0x1791 file 0x3B941
+                                                        * (19 B) via 0FDC:19E1 */
+static const u8 s_armor_new[] =
+    "Why, this armor looks brand new to me!  It doesn't need any repair.";
+                                                       /* DS:0x4C1C file 0x3EDCC (67 B) */
+static const u8 s_armor_lost[] =
+    "This armor has lost ";                            /* DS:0x4C60 file 0x3EE10 (20 B) */
+static const u8 s_armor_all[] =
+    "all";                                             /* DS:0x4C75 file 0x3EE25 (3 B) */
+static const u8 s_armor_points[] =
+    " points";                                         /* DS:0x4C79 file 0x3EE29 (7 B) */
+static const u8 s_armor_cost_intro[] =
+    " of its protective capacity.  It would cost ";
+                                                       /* DS:0x4C81 file 0x3EE31 (44 B) */
+static const u8 s_armor_cbills_have[] =
+    " C-bills to repair it, and you have ";            /* DS:0x4CAE file 0x3EE5E (36 B) */
+static const u8 s_armor_repair_q[] =
+    "  Do you want it repaired?";                      /* DS:0x4CD3 file 0x3EE83 (26 B) */
+static const u8 s_armor_not_enough[] =
+    "\r\rYou did not have enough C-bills to ";         /* DS:0x4CEE file 0x3EE9E (37 B) */
+static const u8 s_armor_finished[] =
+    "finish the job, but we repaired all that you could afford.";
+                                                       /* DS:0x4D14 file 0x3EEC4 (58 B) */
+static const u8 s_armor_patched[] =
+    "get your armor patched.";                         /* DS:0x4D4F file 0x3EEFF (23 B) */
+static const u8 s_armor_good_new[] =
+    "\r\rThere you are, sir, good as new!";            /* DS:0x4D67 file 0x3EF17 (34 B) */
+/* DS:0x4DDC (file 0x3EF8C) armour repair ceiling indexed by type-1 (this is
+ * DS:0x4DDB[type]; entry 5 covers type 6). Read as (s8). */
+static const u8 s_armor_pts_max[6] = { 25u, 40u, 30u, 50u, 50u, 0u };
+/* DS:0x4F3E (file 0x3F0EE) repair cost per armour point, same index, (s8).
+ * Entry 5 (type 6) is 0; type 0 reads DS:0x4F3D = 0. */
+static const u8 s_armor_cost[6] = { 1u, 2u, 5u, 20u, 20u, 0u };
+
 static void bld_disp_print(BldState *st, BldPrintSource src, u16 index,
                            const u8 *str, size_t len)
 {
@@ -793,6 +875,286 @@ static void bld_disp_pilot(BldState *st, int id)
         len = strlen(s_pilot_names[id]);
     }
     bld_disp_print(st, BLD_PRINT_PILOT_NAME, (u16)(s16)id, name, len);
+}
+
+/* --- F5 dispatch slice D2 helpers (stock trading 0x07/0x08, armour repair
+ * 0x20; see bld.h for the verified case notes). --- */
+
+static int bld_link_key(BldState *st); /* BldLink key source, defined below */
+
+/* 1F3D:0259 wait-for-any-key from a dispatcher case; the key is discarded
+ * exactly like the original. Consumes the same key source as FB
+ * (interactive key_read or scripted buffer, both no-hang headless). With no
+ * BldLink attached the wait is a headless no-op. */
+static void bld_disp_keywait(BldState *st)
+{
+    if (st->link)
+        (void)bld_link_key(st);
+}
+
+/* Stock holding D374+4*sel = state[0x68+4*sel] (u32, little-endian). sel is
+ * the wrapped menu-7 row 0..2, so the index stays inside the D30C block. */
+static u32 bld_stock_get(const BldState *st, unsigned sel)
+{
+    unsigned o = 0x68u + sel * 4u;
+    return (u32)st->state[o] | ((u32)st->state[o + 1u] << 8) |
+           ((u32)st->state[o + 2u] << 16) | ((u32)st->state[o + 3u] << 24);
+}
+
+static void bld_stock_put(BldState *st, unsigned sel, u32 v)
+{
+    unsigned o = 0x68u + sel * 4u;
+    st->state[o] = (u8)v;
+    st->state[o + 1u] = (u8)(v >> 8);
+    st->state[o + 2u] = (u8)(v >> 16);
+    st->state[o + 3u] = (u8)(v >> 24);
+}
+
+/* 1E56:0B5E(7) against the static menu-7 record (descriptor file 0x2BAB0:
+ * +6 rows = 3, +8 selection). The routine wraps the initial selection
+ * (>= rows -> 0, negative -> rows-1) and stores the confirmed row at +8;
+ * menu_sel[7] is that word (record 0x90+7*16+8 = 0x108). */
+#define BLD_MENU7_ROWS 3u
+static unsigned bld_disp_menu7(BldState *st)
+{
+    int sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 7u) : 0;
+    if (sel < 0)
+        sel = (int)BLD_MENU7_ROWS - 1;
+    else if ((unsigned)sel >= BLD_MENU7_ROWS)
+        sel = 0;
+    st->menu_sel[7] = (u16)sel;
+    return (unsigned)sel;
+}
+
+/* 1543:0CDE numeric input editor (dx:ax result). Its prompt rendering and
+ * key loop are a UI body (OPEN); the host callback supplies the value.
+ * NULL = 0 so a headless walk consumes no keys. */
+static u32 bld_disp_number(BldState *st)
+{
+    return st->number_cb ? st->number_cb(st->number_ctx) : 0u;
+}
+
+/* 1E56:03F5 of a 207F:3BD2-formatted u32 (the original writes the text into
+ * 3092:0x12 and prints that buffer). */
+static void bld_disp_print_num32(BldState *st, u32 v)
+{
+    size_t n = bld_format_num32(st->fmt, sizeof st->fmt, v, 10u);
+    bld_disp_print(st, BLD_PRINT_NUM32, 0u, (const u8 *)st->fmt, n);
+}
+
+/* 1F3D:0053: 207F:3BB6 signed 16-bit decimal into 3092:0x12, then 1E56:03F5. */
+static void bld_disp_print_s16(BldState *st, s16 v)
+{
+    size_t n = bld_format_num16(st->fmt, sizeof st->fmt, (u16)v, 10u);
+    bld_disp_print(st, BLD_PRINT_NUM16_SIGNED, 0u, (const u8 *)st->fmt, n);
+}
+
+/* 1F3D:00D5(str, col, row, fg, bg=0) direct text draw. */
+static void bld_disp_draw(BldState *st, const u8 *str, size_t len, u16 col,
+                          u16 row, u16 fg)
+{
+    emit_event_full(st, BLD_EV_DRAW_TEXT, 0xF5u, st->ip, col, row, fg, 0u,
+                    str, len);
+}
+
+/* 1CD3:04AD (sell) / 1CD3:0725 (buy): stock trading. Both bodies prompt,
+ * pick a stock with menu 7, read a u32 quantity from 1543:0CDE, clamp it to
+ * the available credits (buy) or holding (sell), then move it between the
+ * credit counter D370 and the holding D374+4*sel. No RNG. */
+static void bld_disp_stock(BldState *st, int buy)
+{
+    u32 have, qty, hold;
+    unsigned sel, i;
+    u16 fg;
+    size_t n;
+
+    if (buy) {
+        if (st->credits == 0u) {          /* D370 | D372 */
+            bld_disp_print(st, BLD_PRINT_STOCK_NEED_CASH, 0u,
+                           s_stock_need_cash, sizeof s_stock_need_cash - 1u);
+            return;
+        }
+    } else if (st->stock_count == 0u) {   /* [56AE]:E482 */
+        bld_disp_print(st, BLD_PRINT_STOCK_NO_SELL, 0u, s_stock_no_sell,
+                       sizeof s_stock_no_sell - 1u);
+        return;
+    }
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    if (buy)
+        bld_disp_print(st, BLD_PRINT_STOCK_BUY_WHICH, 0u, s_stock_buy_which,
+                       sizeof s_stock_buy_which - 1u);
+    else
+        bld_disp_print(st, BLD_PRINT_STOCK_SELL_WHICH, 0u, s_stock_sell_which,
+                       sizeof s_stock_sell_which - 1u);
+    for (i = 0; i < 3u; i++)               /* DS:0x4E7E far pointers */
+        bld_disp_print(st, BLD_PRINT_STOCK_NAME, (u16)i,
+                       (const u8 *)s_stock_names[i],
+                       strlen(s_stock_names[i]));
+    sel = bld_disp_menu7(st);              /* 1E56:0B5E(7) */
+    if (!buy && bld_stock_get(st, sel) == 0u) {
+        bld_disp_print(st, BLD_PRINT_STOCK_CANT_SELL, 0u, s_stock_cant_sell,
+                       sizeof s_stock_cant_sell - 1u);
+        return;
+    }
+    if (buy)
+        bld_disp_print(st, BLD_PRINT_STOCK_INVEST_HOW, 0u, s_stock_invest_how,
+                       sizeof s_stock_invest_how - 1u);
+    else
+        bld_disp_print(st, BLD_PRINT_STOCK_SELL_HOW, 0u, s_stock_sell_how,
+                       sizeof s_stock_sell_how - 1u);
+    /* 00D5(account label, [56B4]:39A0, 0x17, 0x0F, 0); the column selector
+     * identity is OPEN and staged as draw_col. */
+    if (buy)
+        bld_disp_draw(st, s_stock_cbill_acct, sizeof s_stock_cbill_acct - 1u,
+                      st->draw_col, 0x17u, 0x0Fu);
+    else
+        bld_disp_draw(st, s_stock_acct, sizeof s_stock_acct - 1u,
+                      st->draw_col, 0x17u, 0x0Fu);
+    fg = (st->adapter == 0u) ? 1u : 2u;    /* [56AC]:4FBA */
+    have = buy ? st->credits : bld_stock_get(st, sel);
+    n = bld_format_num32(st->fmt, sizeof st->fmt, have, 10u);
+    bld_disp_draw(st, (const u8 *)st->fmt, n, (u16)(0x27u - (u16)n), 0x17u,
+                  fg);
+    qty = bld_disp_number(st);             /* 1543:0CDE */
+    have = buy ? st->credits : bld_stock_get(st, sel); /* re-read at clamp */
+    if (qty > have) {                     /* unsigned dx:ax compare */
+        qty = have;
+        if (buy)
+            bld_disp_print(st, BLD_PRINT_STOCK_INVEST_ALL, 0u,
+                           s_stock_invest_all, sizeof s_stock_invest_all - 1u);
+        else
+            bld_disp_print(st, BLD_PRINT_STOCK_SELL_ALL, 0u, s_stock_sell_all,
+                           sizeof s_stock_sell_all - 1u);
+    }
+    if (qty == 0u) {
+        if (buy)
+            bld_disp_print(st, BLD_PRINT_STOCK_INVEST_NOTHING, 0u,
+                           s_stock_invest_nothing,
+                           sizeof s_stock_invest_nothing - 1u);
+        else
+            bld_disp_print(st, BLD_PRINT_STOCK_SELL_NOTHING, 0u,
+                           s_stock_sell_nothing,
+                           sizeof s_stock_sell_nothing - 1u);
+        /* 0FDC:19E1 prints DS:0x1791. */
+        bld_disp_print(st, BLD_PRINT_NOTHING_THIS_TIME, 0u,
+                       s_nothing_this_time, sizeof s_nothing_this_time - 1u);
+        return;
+    }
+    if (buy)
+        bld_disp_print(st, BLD_PRINT_STOCK_INVESTED, 0u, s_stock_invested,
+                       sizeof s_stock_invested - 1u);
+    else
+        bld_disp_print(st, BLD_PRINT_STOCK_SOLD, 0u, s_stock_sold,
+                       sizeof s_stock_sold - 1u);
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, fg, 0u, NULL, 0u);
+    bld_disp_print_num32(st, qty);
+    if (buy)
+        bld_disp_print(st, BLD_PRINT_STOCK_IN, 0u, s_stock_fg_in,
+                       sizeof s_stock_fg_in - 1u);
+    else
+        bld_disp_print(st, BLD_PRINT_STOCK_OF, 0u, s_stock_fg_of,
+                       sizeof s_stock_fg_of - 1u);
+    bld_disp_print(st, BLD_PRINT_STOCK_NAME, (u16)sel,
+                   (const u8 *)s_stock_names[sel], strlen(s_stock_names[sel]));
+    if (buy)
+        bld_disp_print(st, BLD_PRINT_STOCK_BALANCE, 0u, s_stock_balance,
+                       sizeof s_stock_balance - 1u);
+    else
+        bld_disp_print(st, BLD_PRINT_STOCK_SELL_BALANCE, 0u,
+                       s_stock_sell_balance,
+                       sizeof s_stock_sell_balance - 1u);
+    hold = bld_stock_get(st, sel);
+    if (buy) {
+        hold += qty;                      /* add es:[bx+D374] / adc D376 */
+        st->credits -= qty;               /* sub D370 / sbb D372 */
+    } else {
+        hold -= qty;                      /* sub es:[bx+D374] / sbb D376 */
+        st->credits += qty;               /* add D370 / adc D372 */
+    }
+    bld_stock_put(st, sel, hold);
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, fg, 0u, NULL, 0u);
+    bld_disp_print_num32(st, hold);
+    bld_disp_print(st, BLD_PRINT_STOCK_FG_DOT, 0u, s_stock_fg_dot,
+                   sizeof s_stock_fg_dot - 1u);
+    bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+}
+
+/* 1CD3:0EF3 (file 0x19023): personal armour repair for unit slot bD31A.
+ * Tables: DS:0x4DDC (max) and DS:0x4F3E (cost/point), both indexed type-1.
+ * The original indexes aC614 and the DS tables unchecked; out-of-range slot
+ * or type is guarded here (OPEN, no writes). No RNG. */
+static void bld_disp_armor(BldState *st, void *ctx)
+{
+    int sel = (int)(s8)st->state[BLD_STATE_31A];  /* bD31A */
+    s16 si = (s16)(sel * (s16)BLD_UNIT_STRIDE);   /* imul word */
+    int type, idx;
+    s16 cur, max, diff, cost;
+    int done = 0;
+
+    if (si < 0 || (unsigned)si + BLD_UNIT_STRIDE > sizeof st->units)
+        return;                                  /* OPEN: adjacent memory */
+    type = (int)(s8)st->units[(unsigned)si + 0x0Du]; /* C621 -> type */
+    idx = type - 1;
+    cur = (s16)(s8)st->units[(unsigned)si + 0x0Eu];  /* C622 -> current */
+    if (idx < -1 || idx > 5)
+        return;                  /* OPEN: DS:4DDC/4F3E beyond verified bytes */
+    max = (idx < 0) ? 0 : (s16)(s8)s_armor_pts_max[idx];
+    if (max == cur) {
+        bld_disp_print(st, BLD_PRINT_ARMOR_NEW, 0u, s_armor_new,
+                       sizeof s_armor_new - 1u);
+        bld_disp_keywait(st);    /* 1F3D:0259 */
+        return;
+    }
+    bld_disp_print(st, BLD_PRINT_ARMOR_LOST, 0u, s_armor_lost,
+                   sizeof s_armor_lost - 1u);
+    diff = (s16)(max - cur);
+    if (cur == 0) {
+        bld_disp_print(st, BLD_PRINT_ARMOR_ALL, 0u, s_armor_all,
+                       sizeof s_armor_all - 1u);
+    } else {
+        bld_disp_print_s16(st, diff);   /* 1F3D:0053 */
+        bld_disp_print(st, BLD_PRINT_ARMOR_POINTS, 0u, s_armor_points,
+                       sizeof s_armor_points - 1u);
+    }
+    bld_disp_print(st, BLD_PRINT_ARMOR_COST_INTRO, 0u, s_armor_cost_intro,
+                   sizeof s_armor_cost_intro - 1u);
+    cost = (s16)((s16)(s8)((idx < 0) ? 0u : s_armor_cost[idx]) * diff);
+    bld_disp_print_s16(st, cost);
+    bld_disp_print(st, BLD_PRINT_ARMOR_CBILLS_HAVE, 0u, s_armor_cbills_have,
+                   sizeof s_armor_cbills_have - 1u);
+    (void)bld_dispatch_state(ctx, 0x0Au, st);   /* nested 1CD3:0004(0x0A) */
+    bld_disp_print(st, BLD_PRINT_ARMOR_REPAIR_Q, 0u, s_armor_repair_q,
+                   sizeof s_armor_repair_q - 1u);
+    if (st->yesno_cb && st->yesno_cb(st->cb_ctx) == 0)
+        return;                  /* 0800:1A13(1): No */
+    while (diff != 0) {
+        s16 c = (idx < 0) ? (s16)0 : (s16)(s8)s_armor_cost[idx];
+        u32 cu = (u32)(s32)c;     /* cwd: unsigned 32-bit compare */
+        u8 *p;
+        if (cu > st->credits)
+            break;
+        done = 1;
+        diff = (s16)((u16)diff - 1u);
+        st->credits -= cu;       /* sub D370 / sbb D372 */
+        p = bld_unit_mut(st, (u8)sel, 0x0Eu);
+        if (p)
+            (*p)++;              /* inc byte [bx+C622] */
+        bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+    }
+    if (diff != 0) {
+        bld_disp_print(st, BLD_PRINT_ARMOR_NOT_ENOUGH, 0u, s_armor_not_enough,
+                       sizeof s_armor_not_enough - 1u);
+        if (done)
+            bld_disp_print(st, BLD_PRINT_ARMOR_FINISHED, 0u, s_armor_finished,
+                           sizeof s_armor_finished - 1u);
+        else
+            bld_disp_print(st, BLD_PRINT_ARMOR_PATCHED, 0u, s_armor_patched,
+                           sizeof s_armor_patched - 1u);
+    } else {
+        bld_disp_print(st, BLD_PRINT_ARMOR_GOOD_NEW, 0u, s_armor_good_new,
+                       sizeof s_armor_good_new - 1u);
+    }
+    bld_disp_keywait(st);
 }
 
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
@@ -946,6 +1308,13 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                            sizeof s_stock_none - 1u); /* DS:0x49D3 */
         break;
     }
+    case 0x07u: /* 1CD3:0725 (file 0x18855): buy stock (see bld_disp_stock). */
+        bld_disp_stock(st, 1);
+        break;
+    case 0x08u: /* 1CD3:04AD (file 0x185DD): sell stock; 04BF is the shared
+                 * body both directions run after their guards. */
+        bld_disp_stock(st, 0);
+        break;
     case 0x0Au: { /* 1CD3:096F: credits decimal, window fg, suffix. */
         size_t n = bld_format_num32(st->fmt, sizeof st->fmt, st->credits,
                                     10u);
@@ -1196,6 +1565,9 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x1Fu: /* 1CD3:0EDA: bD32B = C621[bD31A*0x11] (unit +0x0D). */
         st->state[BLD_STATE_32B] =
             bld_unit_byte(st, st->state[BLD_STATE_31A], 0x0Du);
+        break;
+    case 0x20u: /* 1CD3:0EF3 (file 0x19023): personal armour repair. */
+        bld_disp_armor(st, ctx);
         break;
     case 0x25u: /* 1CD3:139A: [56BA]:014A (w014A) = 0; C614[0] = 0xFF. */
         st->w014a = 0;

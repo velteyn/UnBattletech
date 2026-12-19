@@ -15,7 +15,8 @@
  * (0x03/0x0F/0x15/0x17/0x1B/0x2A/0x2B/0x2E state writes plus 0x12/0x13/0x14/
  * 0x27/0x28/0x2C UI requests emitted as BLD_EV_UI), plus the shop/training
  * slice D1 (0x05 training buy, 0x06 stock display, 0x09 armour buy,
- * 0x0B weapon buy, 0x0D unit-slot picker); remaining shop/room case bodies
+ * 0x0B weapon buy, 0x0D unit-slot picker) and slice D2 (0x07/0x08 stock
+ * trading, 0x20 personal armour repair); remaining shop/room case bodies
  * are later slices. The opt-in BldLink supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
@@ -146,6 +147,12 @@ typedef int (*BldYesNoCb)(void *ctx);
 /* Menu selection callback (F9): return the chosen table index. NULL
  * callback = default index 0. Original: fn1E56_0B5E(menuId). */
 typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
+
+/* Numeric editor callback (F5 dispatch cases 0x07/0x08): return the value
+ * entered in the original 1543:0CDE numeric input editor (it returns
+ * dx:ax). NULL callback = 0 (headless: no keys are consumed and the
+ * editor's prompt rendering stays OPEN). */
+typedef u32 (*BldNumberCb)(void *ctx);
 
 struct BldState; /* tagged definition below (BldState) */
 
@@ -308,7 +315,20 @@ typedef enum {
  *                   "BakPhar\r" (the CR is part of the printed bytes).
  *   STOCK_NONE      DS:0x49D3 file 0x3EB83 "\rNone"
  *   NEWLINE         1CD3:181E prints DS:0x4FA0 file 0x3F150 "\r" (case 0x0D
- *                   after each unit line). */
+ *                   after each unit line).
+ * F5 dispatch slice D2 adds the stock-trading and armour-repair sources
+ * (all verified EXE bytes, DS-relative file offset = DS + 0x3A1B0; the
+ * addresses are listed with each string in bld.c):
+ *   STOCK_*         the 0x07/0x08 prompts and result lines (DS:0x49D9..
+ *                   0x4C0B), the stock names (DS:0x4E7E, arg1 0..2), the
+ *                   "\x06\x0F" colour-run fragments and 0FDC:19E1's
+ *                   DS:0x1791 " nothing this time."
+ *   NUM32           dynamic: 207F:3BD2 decimal of a u32 quantity/holding
+ *                   (the original formats into 3092:0x12 then prints).
+ *   NUM16_SIGNED    dynamic: 1F3D:0053 = 207F:3BB6 signed 16-bit decimal of
+ *                   the armour points/cost values.
+ *   ARMOR_*         the 0x20 armour-repair messages (DS:0x4C1C..0x4D67).
+ * The enum is append-only so earlier values never move. */
 typedef enum {
     BLD_PRINT_LOCUST = 0,
     BLD_PRINT_WASP,
@@ -325,7 +345,42 @@ typedef enum {
     BLD_PRINT_TRAIN_COMEBACK,
     BLD_PRINT_STOCK_NAME,
     BLD_PRINT_STOCK_NONE,
-    BLD_PRINT_NEWLINE
+    BLD_PRINT_NEWLINE,
+    /* slice D2 (append-only) */
+    BLD_PRINT_STOCK_NEED_CASH,     /* DS:0x4AF5 */
+    BLD_PRINT_STOCK_BUY_WHICH,     /* DS:0x4B3B */
+    BLD_PRINT_STOCK_INVEST_HOW,    /* DS:0x4B52 */
+    BLD_PRINT_STOCK_CBILL_ACCT,    /* DS:0x4B67 */
+    BLD_PRINT_STOCK_INVEST_ALL,    /* DS:0x4B77 */
+    BLD_PRINT_STOCK_INVESTED,      /* DS:0x4BB8 */
+    BLD_PRINT_STOCK_IN,            /* DS:0x4BD8 */
+    BLD_PRINT_STOCK_BALANCE,       /* DS:0x4BDF */
+    BLD_PRINT_STOCK_FG_DOT,        /* DS:0x4C07 / DS:0x4ABC (same bytes) */
+    BLD_PRINT_STOCK_INVEST_NOTHING,/* DS:0x4C0B */
+    BLD_PRINT_STOCK_NO_SELL,       /* DS:0x49D9 */
+    BLD_PRINT_STOCK_SELL_WHICH,    /* DS:0x49F6 */
+    BLD_PRINT_STOCK_SELL_HOW,      /* DS:0x4A09 */
+    BLD_PRINT_STOCK_ACCT,          /* DS:0x4A1C */
+    BLD_PRINT_STOCK_CANT_SELL,     /* DS:0x4ACB */
+    BLD_PRINT_STOCK_SELL_ALL,      /* DS:0x4A2B */
+    BLD_PRINT_STOCK_SOLD,          /* DS:0x4A6A */
+    BLD_PRINT_STOCK_OF,            /* DS:0x4A86 */
+    BLD_PRINT_STOCK_SELL_BALANCE,  /* DS:0x4A8D */
+    BLD_PRINT_STOCK_SELL_NOTHING,  /* DS:0x4AC0 */
+    BLD_PRINT_NOTHING_THIS_TIME,   /* DS:0x1791 via 0FDC:19E1 */
+    BLD_PRINT_NUM32,              /* dynamic 207F:3BD2 */
+    BLD_PRINT_NUM16_SIGNED,        /* dynamic 1F3D:0053 */
+    BLD_PRINT_ARMOR_NEW,           /* DS:0x4C1C */
+    BLD_PRINT_ARMOR_LOST,          /* DS:0x4C60 */
+    BLD_PRINT_ARMOR_ALL,           /* DS:0x4C75 */
+    BLD_PRINT_ARMOR_POINTS,        /* DS:0x4C79 */
+    BLD_PRINT_ARMOR_COST_INTRO,    /* DS:0x4C81 */
+    BLD_PRINT_ARMOR_CBILLS_HAVE,   /* DS:0x4CAE */
+    BLD_PRINT_ARMOR_REPAIR_Q,      /* DS:0x4CD3 */
+    BLD_PRINT_ARMOR_NOT_ENOUGH,    /* DS:0x4CEE */
+    BLD_PRINT_ARMOR_FINISHED,      /* DS:0x4D14 */
+    BLD_PRINT_ARMOR_PATCHED,       /* DS:0x4D4F */
+    BLD_PRINT_ARMOR_GOOD_NEW     /* DS:0x4D67 */
 } BldPrintSource;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
@@ -434,12 +489,23 @@ struct BldState {
     u16 text_x;             /* [2A0F:3748] text cursor X mirror */
     u16 text_y;             /* [2A0F:374E] text cursor Y mirror; case 0x06
                              * draws at this row and case 0x0D copies it */
-    u16 stock_count;        /* [56AE]:E482 nonzero-holding counter (0x06) */
+    u16 draw_col;           /* column operand [56B4]:39A0 pushed by the
+                             * stock-trading prompt draws (cases 0x07/0x08).
+                             * The t56B4 selector identity is OPEN (a runtime
+                             * data pointer; 39A0 is screen data in the same
+                             * UI block as 3748/37FE), so the value is
+                             * host-staged instead of resolved; default 0. */
+    u16 stock_count;        /* [56AE]:E482 nonzero-holding counter (0x06,
+                             * read by 0x08) */
     char fmt[16];           /* scratch for the verified 207F:3BB6/3BD2
                              * formatter; event strings point here and are
                              * borrowed for the synchronous callback only. */
     BldMenuCb menu_cb;      /* F9 index source (NULL = index 0) */
     BldYesNoCb yesno_cb;    /* F6 answer source (NULL = Yes) */
+    BldNumberCb number_cb; /* 1543:0CDE numeric editor source for the stock
+                            * cases 0x07/0x08 (NULL = 0: headless, no keys
+                            * consumed; the editor body stays OPEN) */
+    void *number_ctx;      /* opaque context for number_cb */
     BldDispatchCb dispatch_cb; /* F5 1CD3:0004(case) source (NULL = legacy
                                 * HARNESS flush/yield, pinned replays) */
     void *cb_ctx;           /* opaque callback context */
@@ -724,6 +790,50 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   state[0x0E]=list[sel] for sel 0..7 (list is
  *                   zero-filled so an unused row selects 0; sel outside
  *                   0..7 is OPEN and leaves state[0x0E] unchanged).
+ * and the stock-trading / armour-repair slice D2:
+ *   0x07 1CD3:0725 (file 0x18855) buy stock. If credits == 0 (D370|D372)
+ *                   PRINT DS:0x4AF5 and return. Clear window (1E56:0388 ->
+ *                   BLD_EV_CLEAR); PRINT DS:0x4B3B; PRINT the 3 stock names;
+ *                   sel = menu_cb(7) (NULL=0, then the 0B5E record-7 wrap:
+ *                   >= 3 -> 0, < 0 -> 2; menu_sel[7] = sel); PRINT
+ *                   DS:0x4B52; DRAW DS:0x4B67 at (draw_col [56B4]:39A0, row
+ *                   0x17, fg 0x0F, bg 0) and the credits decimal at
+ *                   (0x27-len, row 0x17, fg = adapter==0?1:2, bg 0); qty =
+ *                   number_cb (NULL=0, original 1543:0CDE). If qty > credits
+ *                   (u32): qty = credits and PRINT DS:0x4B77. If qty == 0:
+ *                   PRINT DS:0x4C0B then DS:0x1791 (0FDC:19E1) and return.
+ *                   Else PRINT DS:0x4BB8, WINDOW_FG fg, PRINT qty decimal,
+ *                   DS:0x4BD8, stock name, DS:0x4BDF; holding
+ *                   state[0x68+4sel] += qty, credits -= qty; WINDOW_FG fg,
+ *                   PRINT the new holding decimal, DS:0x4C07; UI 1631:1FDF.
+ *   0x08 1CD3:04AD (file 0x185DD; shared body 04BF) sell stock, same shape:
+ *                   if stock_count ([56AE]:E482) == 0 PRINT DS:0x49D9 and
+ *                   return; PRINT DS:0x49F6; menu; if holding == 0 PRINT
+ *                   DS:0x4ACB and return; PRINT DS:0x4A09; DRAW DS:0x4A1C +
+ *                   holding; clamp qty to holding (PRINT DS:0x4A2B); qty == 0
+ *                   -> PRINT DS:0x4AC0 + DS:0x1791; else PRINT DS:0x4A6A,
+ *                   qty, DS:0x4A86, name, DS:0x4A8D; holding -= qty,
+ *                   credits += qty; PRINT new holding, DS:0x4ABC; UI
+ *                   1631:1FDF. Both directions preserve credits +
+ *                   sum(holdings) modulo 2^32 and draw no RNG.
+ *   0x20 1CD3:0EF3 (file 0x19023) personal armour repair.
+ *                   sel = (s8)state[0x0E]; si = (s16)(sel*0x11) (out-of-range
+ *                   slot OPEN, guarded); type = (s8)units[si+0x0D]; idx =
+ *                   type-1; cur = (s8)units[si+0x0E]; max = (s8)DS:0x4DDC[idx]
+ *                   (= DS:0x4DDB[type]); idx outside -1..5 is OPEN, guarded.
+ *                   If max == cur: PRINT DS:0x4C1C, key wait, return.
+ *                   PRINT DS:0x4C60; diff = max-cur; cur == 0 -> PRINT
+ *                   DS:0x4C75 "all", else PRINT signed diff (1F3D:0053 =
+ *                   207F:3BB6) + DS:0x4C79; PRINT DS:0x4C81; cost =
+ *                   (s16)((s8)DS:0x4F3E[idx] * diff), PRINT signed cost;
+ *                   PRINT DS:0x4CAE; nested dispatch 0x0A (credits);
+ *                   PRINT DS:0x4CD3; yesno_cb (NULL = Yes) - No returns with
+ *                   no state change. While diff != 0: per-point c =
+ *                   (s8)DS:0x4F3E[idx] sign-extended; if (u32)c > credits
+ *                   break; diff--, credits -= c, units[si+0x0E]++, UI
+ *                   1631:1FDF. Then PRINT DS:0x4CEE + (repaired any ?
+ *                   DS:0x4D14 : DS:0x4D4F) when diff != 0, else PRINT
+ *                   DS:0x4D67; key wait. No RNG.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
  * case is a documented no-op here (shop/room bodies are later slices).
  * Unit field reads/writes with a signed bD31A*0x11 index outside the 8
