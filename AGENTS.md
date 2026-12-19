@@ -161,7 +161,7 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 |------|------|-------------|
 | 0x01 | ENTER_BUILDING | Emits `BuildingEntered` event, sets up viewport |
 | 0x02 | SHOW_GREETING | 1CD3:0187: story byte0 `'L'`→"Locust, the results are hardly surprising. "; `'W'`→"Wasp"+", the results are all the more impressive. "; else→"Chameleon"+tail via `03F5`; C slice B PRINT events |
-| 0x03 | EXIT_BUILDING | → WorldMap |
+| 0x03 | EXIT_BUILDING | 1CD3:01C2: story0 byte0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if D310==0 clear marker arrays where (D457&0x7E)==0x7C (C slice C) |
 | 0x04 | SHOW_SHOP_ITEMS | 1CD3:0231: loop i=0..2 reads contiguous `C614+4+i` (`C618+i`) signed byte; `b*0x7D+0x4B` decimal via `207F:3BB6` then direct `1F3D:00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0; reads only (C slice B DRAW_TEXT) |
 | 0x05 | BUY_ITEM_SINGLE | C618[sel]++ (price = old_type * 125 + 75), rotate to next type |
 | 0x06 | SHOW_PLAYER_ITEMS | Find owned items, populate C618[0..2] for sale UI |
@@ -173,19 +173,19 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 | 0x0C | CLOSE_ACTION | Returns null (no mode change) — BLD script continues |
 | 0x0D | EQUIPMENT_MENU | Reset bD31A to 0 |
 | 0x0E | COUNT_UNIT_SLOTS | Count active units → bD31A |
-| 0x0F | EQUIP_SLOT5 | 500cr → equip slot 5 |
+| 0x0F | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500→-500, unit +9++/C61D, unit +0x10 OR 1/C624, D31A=1, UI 1631:1FDF; else D31A=0 (C slice C) |
 | 0x10 | CHECK_EQUIP_SLOT5 | Reads UnitSlots[bD31A].DerivedAttr & 0x01 → bD31B |
 | 0x11 | COUNT_STORY_SLOTS | Count occupied story slots → bD31C |
-| 0x12 | DISPATCH_11B8_0002 | Emits `RenderingRequested("11B8_0002")` for viewport |
-| 0x13 | DISPATCH_11B8_080A | Emits `RenderingRequested("11B8_080A")` for name overlay |
-| 0x14 | DISPATCH_11B8_0925 | Emits `RenderingRequested("11B8_0925")` for text overlay |
-| 0x15 | EQUIP_SLOT6 | 500cr → equip slot 6 |
+| 0x12 | DISPATCH_11B8_0002 | 1CD3:0CD8: UI request `11B8:0002` (C BLD_EV_UI BLD_UI_11B8_0002; no state/RNG) |
+| 0x13 | DISPATCH_11B8_080A | 1CD3:0CE8: UI request `11B8:080A` (C slice C) |
+| 0x14 | DISPATCH_11B8_0925 | 1CD3:0CF0: UI request `11B8:0925` (C slice C) |
+| 0x15 | EQUIP_SLOT6 | 1CD3:0C5C: same guard/deduct, unit +0xA++/C61E, unit +0x10 OR 2/C624, D31A=1, UI 1631:1FDF; else D31A=0 (C slice C) |
 | 0x16 | CHECK_EQUIP_SLOT6 | Reads UnitSlots[bD31A].DerivedAttr & 0x02 → bD31B |
-| 0x17 | HOSPITAL_SCAN | ⚠️ label was EQUIP_CONSISTENCY — binary `1CD3:0CF8` scans 8 slots, `bD325=1` if any occupied slot has `C623≠10×C615` (wounded test). Entry half of hospital heal (see `0x18`). Rebuild mapping needs review (Track 2) |
+| 0x17 | HOSPITAL_SCAN | 1CD3:0CF8: D325=0; 8 slots occupied (C614!=FF): if (s16)C623 != (s16)(10*(s8)C615) D325=1 (C slice C). Entry half of hospital heal (0x18) |
 | 0x18 | HOSPITAL_HEAL | ⚠️ label was GARAGE_SERVICE — binary `1CD3:0D44`: `D326==0` → free `fn1431:000A(0)`; else price `DS:0x4F6E[D326]` (50–750), deduct, `fn1431:000A(D326)`. Exit half of hospital heal (scan is `0x17`). Real garage service is elsewhere — rebuild mapping needs review (Track 2). See `docs/combat-system.md` §23.8 |
 | 0x19 | FLAG_D450 | TrainingComplete = true, StateArray[0x50] = 1 |
 | 0x1A | FLAG_D451 | Milestone = true, StateArray[0x51] = 1 |
-| 0x1B | GOTO_2E_SHARED | Shared path with 0x2E (RestoreSlots): bD55E = 0 |
+| 0x1B | GOTO_2E_SHARED | 1CD3:0E54: for i<4 d55e[i]=0/0x92 by story[i][0]!=0x4C; UI 1467:0002 arg 0 (C slice C) |
 | 0x1C | CLEAR_ALL_SLOTS | Clear 8 story slots (StatusByte = 0xFF) |
 | 0x1D | COUNT_UPPERCASE | Count story slots with StatusByte < 0x80 → bD31C |
 | 0x1E | DISPATCH_11B8_104E | Emits `RenderingRequested("11B8_104E")` for building interior |
@@ -197,14 +197,14 @@ Combat lives in `BattleTechCHI/Scripts/Combat/` — 5 files, fully reworked from
 | 0x24 | READ_UNIT_SLOT (pilot name) | 1CD3:13B2: signed `D331` (`state[0x25]`)×0x11 → C614 record byte0 pilot id → `DS:0x1CA` far-pointer table (ids 0..10 Jason/Rex/Edward/Russ/Rick/Zeke/Possum/Marco/Rusty/Hunter/Hawk) printed via `03F5`; 11..51/out-of-range OPEN |
 | 0x25 | CLEAR_UNIT_SLOT | Clear first unit slot |
 | 0x26 | READ_D456 (pilot name) | 1CD3:13C6: read `D456` (`BldState.unit_id_counter`, init 1 per 0800:9354), same `DS:0x1CA` table printed via `03F5`; 11..51/out-of-range OPEN |
-| 0x27 | TRIGGER_ACTION | Emits `ActionTriggered` event (mode trigger 0x01) |
-| 0x28 | DISPATCH_11B8_152F | Emits `RenderingRequested("11B8_152F")`, sets bD334=1 |
+| 0x27 | TRIGGER_ACTION | 1CD3:13E6: UI request 1467:0002 arg 1 (C slice C) |
+| 0x28 | DISPATCH_11B8_152F | 1CD3:13EC: UI request 11B8:152F (RNG body OPEN); if w014A==0 set D334=1 (C slice C) |
 | 0x29 | COMBAT_HEAL | Heal 4 party members |
-| 0x2A | SAVE_POSITIONS | 8× position save (`0x4024/0x4056`) + scratch seed (cursor→Price/PC, `bD398=0x77`, `bD399=i`, single cursorY++ after loop). ⚠️ Fires ONLY in THEATER.BLD — not ComStar; rebuild misattributes it (and drifts cursorY +7 by incrementing per-iteration). See `docs/economy.md` |
-| 0x2B | RESTORE_POSITIONS | Entry0-only refresh from source tables (`[4572]/[45A4]/[4564]/[4596]`, `bD398=0x70`, `bD399=0xFF`). ⚠️ Fires ONLY in TRAINING.BLD — not ComStar; rebuild invents a PRNG fluctuation instead. See `docs/economy.md` |
-| 0x2C | DISPATCH_11B8_1762 | Emits `RenderingRequested("11B8_1762")` for position/state |
+| 0x2A | SAVE_POSITIONS | 1CD3:1515: 8× save cursor_x/y to pos_save_x/y (4024/4056) + pos_rec[i] (D390/D392), b9=i, b8=0x77; single cursor_y++ after loop (C slice C; fires only in THEATER.BLD, see economy.md) |
+| 0x2B | RESTORE_POSITIONS | 1CD3:157E entry0: x/y/w4/w6 from [56CA]/[56CC] tables -> pos_save_x/y[0]+pos_rec[0], b8=0x70, b9=0xFF; no RNG; source identities OPEN (C slice C; TRAINING.BLD only) |
+| 0x2C | DISPATCH_11B8_1762 | 1CD3:0CE0: UI request 11B8:1762 (C slice C) |
 | 0x2D | COMBAT_ENCOUNTER | → Combat |
-| 0x2E | RESTORE_SLOTS | Restore story slots, bD55E = 0 |
+| 0x2E | RESTORE_SLOTS | 1CD3:0E2C: story[i][0]=stored[i] for i<4 then 0x1B tail (d55e reset/0x92 + UI 1467:0002 arg 0; C slice C) |
 | 0x2F | DECREMENT_STATE | StateArray[0x23] -= 4 if > 5 |
 
 All 47 cases have real (non-stub) implementations as of 2026-06-14.
@@ -256,7 +256,7 @@ decrypt raw[2:] / parse from payload offset 0 (26/26 byte-identical JSON
 round-trip; `python3 tools/bld/verify_bld_tools.py`). See
 docs/formats/bld-bytecode.md.
 
-**Opcode semantics corrected 2026-12-18:** `E4`=PLAY_SOUND (`0800:19BF`), `F0`=set text cursor X/Y (`3748/374E`, not margins), `F2`=delay/wait, `F5`=synchronous `1CD3:0004` call, `FA`=9-patch window frame (`1E56:0004`, not sprite), `FB`=key wait, `FC`=inline `1E56:03F5(base+ip)` + `strlen+1` advance, `FD`=clear window `0388`, `FE`=select window `0281(id)`, `FF`=exit only. C `bld_run` text/trace/FNV accumulation/yield stream is a legacy HARNESS model (kept for 26 pins/equivalence); verified render path uses `BldEvent`/`BldEventSink` + static `TextWindowTable`/loop bridge (FRAME draws 9-patch pixels + records id; WAIT/sound/FF audit counters, F5 callback runs dispatcher); interactive F9 menu `1E56:0B5E` and F6 Yes/No `0800:1A13` key engines + staged loop input are implemented (`198262e`; interactive mode default OFF keeps legacy pins); FA 9-patch frames `1E56:0004/01E7` + BTBORDER cell page implemented (`7e412fc`, original 22F8 signed-repeat RLE FNV `0x06efbe26`); F5 dispatch slice A (pure-state `1CD3:0004` cases + `BldDispatchCb`/`BLD_YIELD_DISPATCH`/`BldRoomState`) + post-FF outer `0x0E` implemented (`78bb47b`); F2 50-frame/key-drain + FB key semantics + opt-in shared RNG `BldLink`/new-game seed `25 13 90` implemented (`a4b4f57`); F5 dispatch slice B text/display cases `02/04/0A/24/26` + PRINT/WINDOW_FG/DRAW_TEXT events + `font_draw_00d5` + signed formatters implemented (`df69133`, 16 OK groups); remaining F5 slices C-F, E4 sound (deferred), FB demo-recorder/0x48↔F10, wait phase word open. Static descriptor table at EXE file `0x2B9B0` len `0x368` (windows id0..8, menus at 0x90+id*16, shapes 0x320..0x367, sentinel `0x00FF`; fixture anchor `TABLE_WINDOW_DESCRIPTORS`); see `docs/engine/viewport.md` Window/menu UI engine.
+**Opcode semantics corrected 2026-12-18:** `E4`=PLAY_SOUND (`0800:19BF`), `F0`=set text cursor X/Y (`3748/374E`, not margins), `F2`=delay/wait, `F5`=synchronous `1CD3:0004` call, `FA`=9-patch window frame (`1E56:0004`, not sprite), `FB`=key wait, `FC`=inline `1E56:03F5(base+ip)` + `strlen+1` advance, `FD`=clear window `0388`, `FE`=select window `0281(id)`, `FF`=exit only. C `bld_run` text/trace/FNV accumulation/yield stream is a legacy HARNESS model (kept for 26 pins/equivalence); verified render path uses `BldEvent`/`BldEventSink` + static `TextWindowTable`/loop bridge (FRAME draws 9-patch pixels + records id; WAIT/sound/FF audit counters, F5 callback runs dispatcher); interactive F9 menu `1E56:0B5E` and F6 Yes/No `0800:1A13` key engines + staged loop input are implemented (`198262e`; interactive mode default OFF keeps legacy pins); FA 9-patch frames `1E56:0004/01E7` + BTBORDER cell page implemented (`7e412fc`, original 22F8 signed-repeat RLE FNV `0x06efbe26`); F5 dispatch slice A (pure-state `1CD3:0004` cases + `BldDispatchCb`/`BLD_YIELD_DISPATCH`/`BldRoomState`) + post-FF outer `0x0E` implemented (`78bb47b`); F2 50-frame/key-drain + FB key semantics + opt-in shared RNG `BldLink`/new-game seed `25 13 90` implemented (`a4b4f57`); F5 dispatch slice B text/display cases `02/04/0A/24/26` + PRINT/WINDOW_FG/DRAW_TEXT events + `font_draw_00d5` + signed formatters implemented (`df69133`); slice C state/UI cases `03/0F/15/17/1B/2A/2B/2E` + `12/13/14/27/28/2C` `BLD_EV_UI` requests implemented (`9fdb216`, 17 OK groups); remaining F5 slices D-F, E4 sound (deferred), FB demo-recorder/0x48↔F10, wait phase word open. Static descriptor table at EXE file `0x2B9B0` len `0x368` (windows id0..8, menus at 0x90+id*16, shapes 0x320..0x367, sentinel `0x00FF`; fixture anchor `TABLE_WINDOW_DESCRIPTORS`); see `docs/engine/viewport.md` Window/menu UI engine.
 
 ### Byte Ranges (AFTER decryption; offsets from payload start = loaded 0xA0 / raw file offset 2)
 

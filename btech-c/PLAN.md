@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`): clean `make`, `--selftest` 16 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`): clean `make`, `--selftest` 17 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -110,9 +110,9 @@ live runs where stateful, corpus records always):
   (`198262e`): `1E56:0B5E` highlight menu + `0800:1A13` Yes/No prompt via
   `text_menu_*`/`text_yesno_*`, `0D1D` normalization, staged key queue/interactive
   pause APIs in loop (legacy OFF keeps pins). Still open: FA 9-patch pixels
-  (0004/01E7/0AE5/275C), F5 `1CD3:0004` body (slice A `78bb47b`, slice B `df69133`
-  `02/04/0A/24/26` + print/draw events; slices C-F remaining), E4 sound, FF outer dispatch
-  (0x0E landed). F2/FB wait semantics + shared RNG `BldLink` landed (`a4b4f57`, 16 OK
+  (0004/01E7/0AE5/275C), F5 `1CD3:0004` body (slice A `78bb47b`, slice B `df69133`,
+  slice C `9fdb216` state/UI cases; slices D-F remaining), E4 sound, FF outer dispatch
+  (0x0E landed). F2/FB wait semantics + shared RNG `BldLink` landed (`a4b4f57`, 17 OK
   groups). Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.

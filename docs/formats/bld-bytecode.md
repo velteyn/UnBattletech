@@ -174,7 +174,7 @@ Works as:
 | `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy. Opt-in `BldLink` (a4b4f57) counts 50 retraces and drains keys (`bld_link_drain`, `0800:2A2B` / `1F3D:002F`+`0259`), default NULL keeps pins. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT); NULL callback keeps legacy harness/pins. Remaining C-F cases in docs/WIP. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT) plus slice C state/UI (`03,0F,15,17,1B,2A,2B,2E` state writes; `12,13,14,27,28,2C` BLD_EV_UI requests); NULL callback keeps legacy harness/pins. Remaining D-F cases in docs/WIP. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
@@ -212,9 +212,14 @@ Works as:
 > `0x0E`; slice B (`df69133`) adds text/display cases `02,04,0A,24,26` with
 > `BldEvent.arg2/arg3`, `BldPrintSource`, `bld_format_num16/32` (207F:3BB6/3BD2 signed
 > decimal), `font_draw_00d5` (1F3D:00D5) and loop bridge PRINT/WINDOW_FG/DRAW_TEXT wiring
-> (`BldState.adapter` synced from `w4FBA`, default 2; `unit_id_counter` default 1); 16 OK
-> selftest groups. Case table `1CD3:1762` file `0x19892` (47 entries). Remaining slices C-F
-> (shop/party/room/mission/combat) are open (`docs/WIP.md` 2026-12-19 notes).
+> (`BldState.adapter` synced from `w4FBA`, default 2; `unit_id_counter` default 1); slice C
+> (`9fdb216`) adds state cases `03,0F,15,17,1B,2A,2B,2E` (marker arrays D457/D497/D4D7[64],
+> d55e[4], BldPosRec/pos_save_x/y/pos_src staging, single cursorY++ on 2A) and UI/mode
+> request cases `12,13,14,27,28,2C` (`BLD_EV_UI`, `BldUiId`: 11B8:0002/080A/0925/1762/152F,
+> 1467:0002 arg 0/1, 1631:1FDF; helper bodies OPEN, no RNG drawn; 0x28 D334=1 iff w014a==0);
+> loop_bld_last_ui_id/arg; 17 OK selftest groups. Case table `1CD3:1762` file `0x19892`
+> (47 entries). Remaining slices D-F (shop/party/room/mission/combat) are open
+> (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -279,7 +284,7 @@ The argument `wArg04` selects the interaction type.
 |------|------|-------------|
 | `0x01` | ENTER_BUILDING | Load building script data (~0x3959 bytes from segment 2FE8). Initialize viewport. Check `bD30E` for story-based variant. Render interior tiles. Set `bD55E` (building active). |
 | `0x02` | SHOW_GREETING | 1CD3:0187: read `2A0F:C724` = story slot 0 byte 0. `'L'` → `03F5` `DS:48B3` "Locust, the results are hardly surprising. "; `'W'` → `DS:48DF` "Wasp" then `DS:48EE` ", the results are all the more impressive. "; else (incl. 0xFF) → `DS:48E4` "Chameleon" then `DS:48EE`. Reads only; C emits PRINT event(s) (slice B). |
-| `0x03` | EXIT_BUILDING | Clear building state (`bC724=0xFFFF`, `bC620=0x08`). Restore world coordinates (X=3118, Y=0xC076). Reset NPC sprites with status 0x7C. |
+| `0x03` | EXIT_BUILDING | 1CD3:01C2: story slot0 byte0=0xFF; `C620`=8; cursor_x (`A44B`)=0x0C2E; cursor_y (`A44D`)=0xC076; if `state[4]` (`D310`)==0 loop i<0x40: if `(D457[i]&0x7E)==0x7C` clear D4D7/D497/D457[i]. C slice C (marker arrays D457/D497/D4D7). |
 | `0x04` | SHOW_SHOP_ITEMS | 1CD3:0231: loop i=0..2, reads contiguous `C614+4+i` (`aC618[i]`) signed byte; value `(s16)((s8)b*0x7D+0x4B)`; `207F:3BB6` signed decimal then `1F3D:00D5(str, col=0x27-strlen, row=i+5, fg=0x0A, bg=0)`. Reads only; C emits 3 DRAW_TEXT events (slice B). |
 | `0x05` | BUY_ITEM_SINGLE | Show single-item purchase prompt. Price = `C618[bD314] * 125 + 75`. If affordable: increment `C618[bD314]`, deduct price from `tD370`. Special text if type=4. |
 | `0x06` | SHOW_PLAYER_ITEMS | Check `w4FBA` flag. Display credits. Loop 3 item slots showing player-owned name/qty. `wE482` tracks count. If empty show "nothing to sell". |
@@ -291,19 +296,19 @@ The argument `wArg04` selects the interaction type.
 | `0x0C` | CLOSE_ACTION | Single call to `fn0FDC_17B9`. Return to prior menu. |
 | `0x0D` | SHOW_INVENTORY | Recursively call case 0x0E to count items. Loop 8 slots reading item names from string table. Call `fn1E56_0B5E(0x17)` for selection. |
 | `0x0E` | COUNT_INVENTORY | Count non-empty inventory slots. Set `bD31A` to count. |
-| `0x0F` | EQUIP_SLOT5 | Deduct 500 credits. Increment `aC618[5][bD31A]`. Set bit 0x01 in `bC623[1][bD31A]`. Equipment installation. |
+| `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: if credits >= 500 (unsigned 32-bit `D372!=0 || D370>=0x1F4`): credits-=500; signed `slot=(s8)bD31A*0x11`; unit +9 (`C61D`)++; unit +0x10 (`C624`) OR= 1; `bD31A=1`; UI 1631:1FDF. Else `bD31A=0`, no UI. C slice C. |
 | `0x10` | CHECK_EQUIP_SLOT5 | Test bit 0x01 of `bC623[1][bD31A]`. Store in `bD31B`. |
 | `0x11` | COUNT_PARTY | Count active party members in `bC724[0..3]`. |
-| `0x12` | DRAW_INTERIOR | Call `fn11B8_0002` to render interior map. |
-| `0x13` | DRAW_INTERIOR2 | Call `fn11B8_080A` (alternate render path). |
-| `0x14` | DRAW_INTERIOR3 | Call `fn11B8_0925` (alternate render path). |
-| `0x15` | EQUIP_SLOT6 | Check `tD370 >= 500`. Deduct 500. Increment `aC618[6][bD31A]`. Set bit 0x02 in `bC623[1][bD31A]`. |
+| `0x12` | DRAW_INTERIOR | 1CD3:0CD8: emit UI request `11B8:0002`; no RNG/state writes in case body. C slice C. |
+| `0x13` | DRAW_INTERIOR2 | 1CD3:0CE8: emit UI request `11B8:080A`; no RNG/state writes. C slice C. |
+| `0x14` | DRAW_INTERIOR3 | 1CD3:0CF0: emit UI request `11B8:0925`; no RNG/state writes. C slice C. |
+| `0x15` | EQUIP_SLOT6 | 1CD3:0C5C: same guard/deduct as 0x0F; unit +0xA (`C61E`)++; unit +0x10 (`C624`) OR= 2; `bD31A=1`; UI 1631:1FDF. Else `bD31A=0`. C slice C. |
 | `0x16` | CHECK_EQUIP_SLOT6 | Test bit 0x02 of `bC623[1][bD31A]`. |
-| `0x17` | HOSPITAL_SCAN (was CHECK_UNEQUIPPED) | Binary `1CD3:0CF8`: loop 8 slots; if occupied (`C614≠0xFF`) and `C623 ≠ 10×C615` (wounded test — max hp = attr×10), set `bD325=1`. Not unequipped-item detection. Entry half of the hospital heal (see `0x18`). |
+| `0x17` | HOSPITAL_SCAN (was CHECK_UNEQUIPPED) | Binary `1CD3:0CF8`: `D325` (`state[0x19]`)=0; loop 8 slots; skip `C614==0xFF`; if `(s16)C623` (+0xF signed byte) != `(s16)(10*(s8)C615)` (+1 signed byte) set `D325=1`. Entry half of hospital heal (`0x18`). C slice C. |
 | `0x18` | HOSPITAL_HEAL (listed as REPAIR_SERVICE — it heals people) | Binary `1CD3:0D44`: if `bD326==0`: free `fn1431_000A(0)` (self-heal). Else: price `DS:0x4F6E[D326]` (0/50/…/750), dword-check vs `tD370/tD372`, deduct, `fn1431_000A(D326)`. Insufficient funds → message + `tD370 += 0x19` (purpose OPEN). Full dice mechanic: `combat-system.md` §23.8. |
 | `0x19` | FLAG_D450 | Set `bD450 = 1`. Story progression: training complete marker. |
 | `0x1A` | FLAG_D451 | Set `bD451 = 1`. Story progression: milestone marker. |
-| `0x1B` | RESET_BUILDING | Jump to shared cleanup (reset building data, call `fn1467_0002`). |
+| `0x1B` | RESET_BUILDING | 1CD3:0E54: for i<4: `d55e[i]=0`; if story slot i byte0 != 'L' (0x4C) `d55e[i]=0x92`; emit UI `1467:0002(0)`. C slice C (d55e[4] field). |
 | `0x1C` | STORE_PARTY | Save `bC724[i]` to backup slots. Clear active slots. Set animation states. |
 | `0x1D` | COUNT_STORED | Count saved party members (char codes 0x41-0x5A). |
 | `0x1E` | DRAW_INTERIOR4 | Call `fn11B8_104E` (alternate render path). |
@@ -315,14 +320,14 @@ The argument `wArg04` selects the interaction type.
 | `0x24` | READ_UNIT_SLOT (pilot name) | 1CD3:13B2: signed `D331` (`state[0x25]`) × 0x11 → unit slot; byte0 of C614 record = pilot id; `cbw` index into far-pointer table `DS:0x1CA` (52 entries; ids 0..10 = Jason, Rex, Edward, Russ, Rick, Zeke, Possum, Marco, Rusty, Hunter, Hawk) printed via `03F5`. Ids 11..51 are non-text command data and out-of-range slots/ids read unmodelled memory (OPEN; C emits NULL PRINT). |
 | `0x25` | CLEAR_INVENTORY | Set `w014A=0`, `bC614=-1`. |
 | `0x26` | READ_D456 (pilot name) | 1CD3:13C6: read `D456` (`BldState.unit_id_counter`, outside the 256-byte D30C window; 0800:9354 init 1), shared tail 13CE `cbw` index into `DS:0x1CA` pilot-name table, print via `03F5`. Ids 0..10 verified; 11..51/out-of-range OPEN. |
-| `0x27` | TRIGGER_ACTION | Call `fn1467_0002(0x01)`. Mode trigger. |
-| `0x28` | FINALIZE_TRANSACTION | Call `fn11B8_152F` for state update. Set `bD334` flag. Post-service cleanup. |
+| `0x27` | TRIGGER_ACTION | 1CD3:13E6: emit UI `1467:0002(1)`; no state writes. C slice C. |
+| `0x28` | FINALIZE_TRANSACTION | 1CD3:13EC: emit UI `11B8:152F` (body has transitive RNG: OPEN); if staged `w014A==0` set `D334` (`state[0x28]`)=1. C slice C. |
 | `0x29` | COMBAT_HEAL | If party present: apply RNG damage (12-13 HP). If solo: show recruitment message. Confirm via `fn0800_1A13`. Apply RNG healing. |
-| `0x2A` | SAVE_POSITIONS | Save X to `0x4024`/`wD390`, Y to `0x4056`/`wD392`. 8 unit slots. |
-| `0x2B` | RESTORE_POSITIONS | Restore X/Y from saved arrays. 8 unit slots. |
-| `0x2C` | DRAW_INTERIOR5 | Call `fn11B8_1762` (alternate render path). |
+| `0x2A` | SAVE_POSITIONS | 1CD3:1515: for i<8: cursor_x -> pos_save_x[i] (4024) + pos_rec[i].x (D390); cursor_y -> pos_save_y[i] (4056) + pos_rec[i].y (D392); `pos_rec[i].b9=i` (D399), `b8=0x77` (D398). After loop exactly ONE `cursor_y++`. C slice C (pos staging). |
+| `0x2B` | RESTORE_POSITIONS | 1CD3:157E: entry 0 only: source words x [56CA]:4572 -> pos_save_x[0] + pos_rec[0].x; y [56CC]:45A4 -> pos_save_y[0] + pos_rec[0].y; w4=[56CA]:4564 (D394), w6=[56CC]:4596 (D396); b9=0xFF (D399), b8=0x70 (D398); no cursor increment/RNG. Source table identities OPEN (staging). C slice C. |
+| `0x2C` | DRAW_INTERIOR5 | 1CD3:0CE0: emit UI request `11B8:1762`; no RNG/state writes. C slice C. |
 | `0x2D` | COMBAT_ENCOUNTER | Init/resolve combat. Sets `w4FBC=1` (transition flag; read only in `1F3D:049D`'s CGA decode tail), loads combat templates, draws borders. |
-| `0x2E` | RESET_ROOM | Restore NPCs from backup, clean up, call `fn1467_0002(0x00)`. |
+| `0x2E` | RESET_ROOM | 1CD3:0E2C: for i<4 story slot i byte0 = D452 stored[i]; then 0x1B tail (d55e reset/0x92 + UI `1467:0002(0)`). C slice C. |
 | `0x2F` | DECREMENT_COUNTER | If `bC623 > 0x05`, subtract 0x04. Timer/counter decrement. |
 
 ## Text Encoding

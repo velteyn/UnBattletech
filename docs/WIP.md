@@ -419,6 +419,19 @@ FIXTURE OK).
   NULL/0 PRINT); `[4FBE]` wrap counter and game-side D456 management OPEN. Loop bridge
   PRINT/WINDOW_FG/DRAW_TEXT tested; new `selftest_bld_dispatch_b` → **16 OK groups**. Gates
   clean/209/ai/full-loop strict/ledger/live_shots/fixture/bld_tools all green.
+- **Slice C implemented (`c420e3a` cherry-pick `9fdb216`):** `bld_dispatch_state` adds state
+  cases `0x03` (story0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if state[4]==0 clear
+  D4D7/D497/D457 when (D457&0x7E)==0x7C), `0x0F/0x15` (credits>=500 unsigned, deduct 500,
+  signed slot=D31A*0x11, unit +9/+0xA++ and +0x10 OR 1/2, D31A=1 + UI 1631:1FDF else D31A=0),
+  `0x17` (D325=0; occupied slots (s16)C623 != (s16)(10*(s8)C615) -> 1), `0x1B` (d55e[4]=0/0x92
+  by story[i][0]!=0x4C + UI 1467:0002 arg0), `0x2A` (8x pos_save_x/y + pos_rec[i] x/y/b9/b8=77,
+  single cursor_y++), `0x2B` (entry0 restore from pos_src staging -> pos_save/pos_rec, b8=70,
+  b9=FF, w4/w6), `0x2E` (story[i][0]=stored[i] + 0x1B tail); UI requests `0x12/13/14/27/28/2C`
+  emit `BLD_EV_UI` (`BldUiId`: 11B8_0002/080A/0925/1762/152F, 1467_0002 arg 0/1, 1631_1FDF;
+  helper bodies OPEN/no RNG; 0x28 sets state[0x28] D334=1 iff staged w014a==0). New BldState
+  fields d457/d497/d4d7[0x40], d55e[4], BldPosRec pos_rec[8], pos_save_x/y[8], pos_src_{x,y,w4,w6}
+  + bld_pos_src_set(); loop records loop_bld_last_ui_id/arg; reset zeros fields. No RNG draws.
+  New selftest group `selftest_bld_dispatch_c` -> **17 OK groups**; gates all green.
 - **Remaining `1CD3:0004` cases audit (read-only, 2026-12-19):** all 31 remaining cases decoded
   from ASM with targets/file offsets (jump table `1CD3:1762`/file `0x19892`, base `0x18130`).
   Direct RNG only in case `0x29` (`1CD3:143C`/`14D2`); transitive RNG via `01`/`0C`/`1E`/`23`/

@@ -33,10 +33,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — interactive menu/Yes-No and F5 dispatch slices A+B implemented; slices C-F open.
+      is a no-op — interactive menu/Yes-No and F5 dispatch slices A-C implemented; slices D-F open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (16 OK groups; BldLink/F2/FB + dispatch slice B added). **Render event bridge**
+      with BARRACKS yield integration selftest (17 OK groups; BldLink/F2/FB + dispatch slices B/C added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -65,9 +65,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `DRAW_TEXT` (arg2/arg3 appended to BldEvent), `BldPrintSource` verified
       EXE strings, `bld_format_num16/32` (207F:3BB6/3BD2 signed base-10),
       `font_draw_00d5` direct draw, adapter/unit_id_counter fields; pilot-table
-      11..51 and out-of-range slots OPEN (NULL payload). Open: F5 slices C-F
-      (shop/party/room/mission/combat), E4 sound (deferred), FB [458C]
-      demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest of outer
+      11..51 and out-of-range slots OPEN (NULL payload). **F5 dispatch slice C (`9fdb216`):**
+      state cases `03/0F/15/17/1B/2A/2B/2E` (marker arrays D457/D497/D4D7[64],
+      d55e[4], BldPosRec/pos_save_x/y/pos_src staging, single cursorY++ on 2A)
+      plus UI-request cases `12/13/14/27/28/2C` emitted as `BLD_EV_UI` (`BldUiId`;
+      helper bodies OPEN, no RNG drawn; 0x28 D334 if w014a==0); `loop_bld_last_ui_id/arg`.
+      Open: F5 slices D-F (shop/party/room/mission/combat), E4 sound (deferred),
+      FB [458C] demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, rest of outer
       0FDC:0008 cleanup.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:

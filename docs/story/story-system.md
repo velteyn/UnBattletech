@@ -96,7 +96,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 |------|------|-------------|
 | `0x01` | ENTER_BUILDING | Load building BLD data, init viewport, check `bD30E` for variants |
 | `0x02` | SHOW_GREETING | 1CD3:0187: story slot 0 byte 0 `'L'`→Locust string; `'W'`→Wasp+tail; else→Chameleon+tail, via `03F5` (C slice B PRINT events) |
-| `0x03` | EXIT_BUILDING | Clear building state, restore world coordinates, reset NPCs |
+| `0x03` | EXIT_BUILDING | 1CD3:01C2: story0 byte0=FF, C620=8, cursor_x=0xC2E, cursor_y=0xC076; if D310==0 clear D4D7/D497/D457 entries with (D457&0x7E)==0x7C (C slice C) |
 | `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
 | `0x05` | BUY_ITEM_SINGLE | Single item: `C618[bD314] += 1`, `tD370 -= C618[bD314] * 125 + 75` |
 | `0x06` | SHOW_PLAYER_ITEMS | Display player's owned items (`aD374[n] != 0`) for potential sale |
@@ -108,15 +108,15 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x0C` | CLOSE_ACTION | Close current shop/action via `fn0FDC_17B9` |
 | `0x0D` | EQUIPMENT_MENU | Equipment selection from unit slots. Lists items at `0xC61C[stride 0x11]`, calls `fn1E56_03F5` + `fn1E56_0B5E` for menu. Stores selected unit index in `bD31A` |
 | `0x0E` | COUNT_UNIT_SLOTS | Count occupied units (8 slots `bC614[]`, stride 0x11). Result in `bD31A` |
-| `0x0F` | EQUIP_SLOT5 | Equip item type 5: 500cr debit, `C618[5][bD31A]++`, set `bC623[].bit0`. Calls `fn1631_1FDF` |
+| `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500 → -500, signed slot=D31A*0x11, unit +9++ (C61D), unit +0x10 OR 1 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
 | `0x10` | CHECK_EQUIP_SLOT5 | Query: `bD31B = bC623[bD31A] & 0x01` (slot 5 flag) |
 | `0x11` | COUNT_STORY_SLOTS | Count occupied story/mech slots (4 slots `bC724[]`, stride 0x7D). Result in `bD31C` |
 | `0x12` | DISPATCH_11B8_0002 | Render via `fn11B8_0002` (viewport/tile display) |
 | `0x13` | DISPATCH_11B8_080A | Render overlay via `fn11B8_080A` (building name/text) |
 | `0x14` | DISPATCH_11B8_0925 | Render text overlay via `fn11B8_0925` |
-| `0x15` | EQUIP_SLOT6 | Equip item type 6: 500cr debit, `C618[6][bD31A]++`, set `bC623[].bit1`. Calls `fn1631_1FDF` |
+| `0x15` | EQUIP_SLOT6 | 1CD3:0C5C: same guard/deduct, unit +0xA++ (C61E), unit +0x10 OR 2 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
 | `0x16` | CHECK_EQUIP_SLOT6 | Query: `bD31B = bC623[bD31A] & 0x02` (slot 6 flag) |
-| `0x17` | EQUIP_CONSISTENCY | Verify equip state vs expected: compare `aC615[n]*10` vs `bC623[n]`. Sets `bD325=1` on mismatch |
+| `0x17` | HOSPITAL_SCAN | 1CD3:0CF8: D325=0; for 8 slots occupied (C614!=FF): if (s16)C623 != (s16)(10*(s8)C615) D325=1 |
 | `0x18` | GARAGE_SERVICE | Paid service dispatch. Reads cost from table 0x4F6E indexed by `bD326`. Debits credits, calls `fn1431_000A` for service. Insufficient funds: shows message + grants 25cr pity |
 | `0x19` | FLAG_D450 | **Set `bD450 = 1`** — training complete marker |
 | `0x1A` | FLAG_D451 | **Set `bD451 = 1`** — milestone marker |
@@ -132,11 +132,11 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x24` | READ_UNIT_SLOT (pilot name) | `D331` (`state[0x25]`)×0x11 signed → unit record byte0 pilot id → `DS:0x1CA` table (0..10 names) via `03F5`; 11..51/out-of-range OPEN |
 | `0x25` | CLEAR_UNIT_SLOT | Clear `w014A=0`, set `bC614[0]=0xFF` (empty first slot) |
 | `0x26` | READ_D456 (pilot name) | Read `D456` (`BldState.unit_id_counter`), same `DS:0x1CA` pilot-name table via `03F5`; 11..51/out-of-range OPEN |
-| `0x27` | TRIGGER_ACTION | Call `fn1467_0002(0x01)` — mode trigger |
+| `0x27` | TRIGGER_ACTION | 1CD3:13E6: UI request 1467:0002 arg 1; no state writes (C slice C) |
 | `0x28` | DISPATCH_11B8_152F | Call `fn11B8_152F`, optionally set `bD334=1` |
 | `0x29` | COMBAT_HEAL | Apply RNG damage/healing to party: `heal = (RNG&1 + 6) * unit_max`, capped at current damage |
-| `0x2A` | SAVE_POSITIONS | Position save + scratch seed, fires **only in THEATER.BLD**: 8× loop saves cursor words, `bD398=0x77`, `bD399=i`, single `cursorY++` after loop. **Not** ComStar stock init — see [`economy.md`](../economy.md) |
-| `0x2B` | RESTORE_POSITIONS | Entry-0 refresh from source tables (`[4572]/[45A4]/[4564]/[4596]`), fires **only in TRAINING.BLD**: `bD398=0x70`, `bD399=0xFF`. **Not** ComStar stock refresh — see [`economy.md`](../economy.md) |
+| `0x2A` | SAVE_POSITIONS | 1CD3:1515: 8× saves cursor_x/y to pos_save_x/y (4024/4056) and pos_rec[i].x/y (D390/D392), b9=i, b8=0x77; single cursor_y++ after loop. C slice C |
+| `0x2B` | RESTORE_POSITIONS | 1CD3:157E entry0: x/y/w4/w6 from [56CA]/[56CC] source words -> pos_save_x/y[0]+pos_rec[0], b8=0x70, b9=0xFF; source table identities OPEN. C slice C |
 | `0x2C` | DISPATCH_11B8_1762 | Position/state management via `fn11B8_1762` |
 | `0x2D` | COMBAT_ENCOUNTER | **Combat transition**: set `w4FBC = 1` (transition flag; read only in `1F3D:049D`'s CGA decode tail — not a global panel-width switch), setup layout, template load, border draw |
 | `0x2E` | RESTORE_SLOTS | Restore 4 story slots from temporary backup, update `bD55E`, call `fn1467_0002` |
