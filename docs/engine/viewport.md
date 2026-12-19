@@ -1291,3 +1291,52 @@ Small items that were condensed during the move; kept here so nothing is lost:
   (`AC00` vs `A000` differ 15877/21600) and must not be paired.
 - **HARNESS boundaries:** staged `1DE9` segment and `A400` atlas, black left panel, no
   cursor/unit/marker sprites or animation, adapter 2 only; all decode links above OPEN.
+
+
+### World-map render deep audit — A400 atlas, block grids, W2/W3 fixture plan (2026-12-19)
+
+- **A400 atlas source chain (verified):** asset load `1F3D:063B` reads the u16 length
+  prefix then `raw[2:]`; `1F3D:049D` takes format byte `==1` → `207F:22F8` row-major (else
+  `207F:2368` column-major), producing a fixed 32000-byte nibble-packed buffer (2 px/byte,
+  high nibble even pixel). `207F:0260` expands **0x1F40 nibble bytes into 4 EGA planes at
+  `dstSeg:0..0x1F3F` (8000 B/plane = 250 32-byte tiles; tiles `0xFA..0xFF` stay stale)**,
+  write-mode 2, bit p → plane p. Tile index is **linear 32-byte planar chunks = 128-byte
+  nibble chunks** (not a 16-tiles/row sheet view). `MAP*.MTP` never reaches A400: MTP
+  loads `246C:101D` tiles + name/block/slot tables only.
+  - **World-map A400 = `BTTLTECH.ICN`** via `0800:4621` (DS:0xA9A, called from `0800:2DA8`
+    tail and `320B`/`32B3`); `MAP.ICN` → `135D:055A` is the overhead/star-map screen (also
+    loads MAP15.MTP + 0x664 ramp); `STARLEAG.ICN` → `135D:0004`; `DESTRUCT.ICN` only map
+    `0x0B`. `0800:240B`/`207F:0A9F` overwrites the 10 animated tiles `DS:0x4B0` =
+    `57 58 59 5A 5B 69 6A 6B 6F 71` when `[3988]==0`.
+  - **Live proof:** shipped `BTTLTECH.ICN` + `22F8` + `0260` matches the coherent 11:55
+    live A400 page in planes 0/1/2/3 with differing bytes **0/9/4/2**, all in animated
+    tiles **105,111,113** (members of the DS:0x4B0 list); this independently confirms the
+    source chain and tile-linear layout. (Earlier live hash `0xA400=0x65552d71` was not
+    reproduced by an independent full-plane FNV test — hash definition/range OPEN; use the
+    diff proof, not that hash, until re-derived.)
+- **`0x424`/`0x664` block grids + tile-type table (verified):** nine 0x40-byte cells at
+  `1DE9:0x564..0x7A3` pointed by `DS:0x170[0..8]`; `0x664` = centre of primary 3×3,
+  `0x424` = centre of shadow window (0x324..0x563). `0x424` is the **bit-7-cleared copy**
+  of `0x664` through `207F:1886` + `1DE9:9F3`/`11BB` (`value-0x80` at `0x1CEC3` bytes
+  `8A D8 80 EB 80 C3`), so the observed `0x10..0x1F` shadow is not a separate ramp.
+  `0800:2DA8` writes the `0x90++` per-block ramp into `DS:0x170[arg6]` (world paths pass
+  `arg6=4`); `135D:055A`/`079C` fill `0x664` 0x90..0xCF; `207F:104E`/`0BFB` segment the
+  static 24×24 tile-type map `1DE9:0xB0B` (768 B, 703 nonzero, file `0x205CB`, fixture
+  anchor `TABLE_1DE9_B0B_TILE_TYPES`, byte-identical to both runtime fixtures). **No MTP
+  raw-tile → grid-code mapping exists** (exhaustive reader grep). `0x424/0x664` are zero in
+  the EXE image (runtime-filled; do not anchor). The exact historical grid population
+  sequence remains OPEN; a capture-first route is recommended.
+- **W2/W3 fixture plan:** minimal deterministic capture (adapter 2, `w014A!=0`, animation
+  parked) = full `1DE9` 64K segment (minimum `0..0x2FFF` + `09ED/09EF/09F1` + `101D..111C` +
+  `A44B/A44D` cursor + `A461/A561` names optional), `A400` 4 planes ×0x2000, `AC00` 4
+  planes (or map region), `A000` 4 planes, cursor `A44B/A44D`, `w5800` phase, map/party/
+  adapter. Existing coherent 11:55 `viewport-live/map_plane{0..3}.bin` can gate `24D7`
+  commit/chunky/`0260` now; 11:39 set is incoherent (AC00 vs A000 differ 15877/21600) and
+  must not be paired. No existing artifact records `1DE9:A44B/A44D`; W3 should stage cursor
+  as a parameter (all parities) or capture known cursor frames. Reference hashes: full
+  chunky A000 `0xfa1baa06`, map region `0x3622a872`, left panel `0xa50bcf3d`; `0x97f0ee3e`
+  (AC strip) was **not reproducible** from any artifact → OPEN/re-derive before gating.
+- **Recommended order:** W0 64K map-window core (running) → W3a capture-first fresh MAP1
+  frame → W1a `render_icn_load` + `expand_0260` gated on BTTLTECH vs live A400 (diff must
+  be only animated tiles) → W1b `18EF` composer/commit/chunky → W2 CLI/world hook → later
+  `104E/0BFB` block-grid population from static `0xB0B`.

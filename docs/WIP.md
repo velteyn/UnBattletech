@@ -880,6 +880,32 @@ FIXTURE OK).
   byte0 FF/armor/structure + result fields + twin. Gates clean 0 warnings/35 OK data+no-data/
   ASan+UBSan clean/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
   bld_tools green. Docs combat-system §20.3d/WIP/README/PLAN/AGENTS/wiki/memory synced.
+- **World-map render deep audit (2026-12-19):** resolved atlas/grid links; appended canonical
+  `engine/viewport.md` deep-audit section. **A400 source:** `063B` reads raw[2:] → `049D`
+  fmt1 `22F8`/fmt2 `2368` → 32000 B nibble → `0260` 0x1F40 source bytes to 4 planes
+  0..0x1F3F (8000 B/plane = 250×32 B tiles; tiles FA..FF stale). Tile index = linear
+  32-byte planar/128-byte nibble chunks. `MAP*.MTP` never reaches A400; **world A400 =
+  BTTLTECH.ICN** via `0800:4621` DS:0xA9A; MAP.ICN via `135D:055A` overhead/star map;
+  STARLEAG via 0004; `0800:240B`/`0A9F` overwrites 10 animated tiles DS:0x4B0
+  `57 58 59 5A 5B 69 6A 6B 6F 71` when [3988]==0. Independent verification: BTTLTECH.ICN
+  decode+0260 expansion vs coherent 11:55 live A400 planes 0/1/2/3 differs 0/9/4/2 bytes,
+  all in animated tiles 105/111/113. Earlier live hash `A400=0x65552d71` not reproduced
+  by full-plane FNV test -> hash definition OPEN/re-derive. **Block grids:** 9×0x40 cells
+  at 1DE9:564..7A3 via DS:0x170; 664 primary center, 424 shadow center; 424 is bit7-cleared
+  copy of 664 via 1886 + 11BB (`value-0x80` at 0x1CEC3 bytes 8A D8 80 EB 80 C3); 0800:2DA8
+  ramp 0x90++ writes arg6=4; 104E/0BFB segments static 24×24 tile-type map 1DE9:B0B (768 B,
+  703 nonzero, file 0x205CB, fixture anchor `TABLE_1DE9_B0B_TILE_TYPES`, matches runtime
+  segments). No MTP raw-tile→grid-code mapping exists; 0x424/0x664 zero in EXE; exact grid
+  population sequence OPEN. **W2/W3 plan:** capture full 1DE9 64K (or subset)+A400 4 planes
+  +AC00/A000 planes+cursor A44B/A44D+w5800 phase+adapter on fresh MAP1 fixed cursor
+  animation parked; 11:55 `map_plane{0..3}.bin` coherent (11:39 incoherent 15877/21600);
+  no artifact records cursor; reference hashes chunky A000 fa1baa06/map 3622a872/left
+  a50bcf3d usable definitions, AC strip 97f0ee3e not reproducible OPEN. Recommended:
+  W0 → W3a capture-first → W1a ICN load/0260 gate (BTTLTECH vs A400 diff only animated
+  tiles) → W1b composer/commit/chunky → W2 CLI/world hook → later 104E/0BFB static grid.
+  Some audit routine file offsets were off by a few bytes; pin future anchors by bytes/
+  routine labels; only verified new fixture anchor is `TABLE_1DE9_B0B_TILE_TYPES`.
+  No code changed; docs viewport/file-formats/WIP/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body

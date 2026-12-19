@@ -49,6 +49,10 @@ Files: BTTITLE, INFOCOM, ENDMECH, BTSTATS, MECHSHAP, BTBORDER.
 - Same header structure as .CMP but 16-pixel-wide strips
 - Contains 16x16 pixel tiles for maps
 - Tilesets: MAP.ICN (~94 tiles), BTTLTECH.ICN, ANIMATE.ICN, STARLEAG.ICN, DESTRUCT.ICN
+  - **World-map A400 atlas source (verified 2026-12-19):** `BTTLTECH.ICN` via `0800:4621`
+    (`063B` raw[2:] → `049D` format 1 `22F8` → 32000 B nibble → `207F:0260` 250×32 B
+    tiles/plane; live match except animated tiles 105/111/113). `MAP.ICN` is the overhead/star
+    map atlas; `MAP*.MTP` never reaches A400. See `docs/engine/viewport.md` deep audit.
 - Load sites (verified 2026-10-13 via `MOV AX,imm` + r2 alignment, extended 2026-11-04):
   DEMOFILE (DS `0x0C98`, opened via `173D:0814` — demo-record/playback or title-demo
   loader, caller ~vaddr `0x51E0`); TINYLAND.CMP (DS `0x0CBB`, full-screen show via
