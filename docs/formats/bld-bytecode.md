@@ -245,8 +245,9 @@ Works as:
 > loop one raw RNG/downward 8-bit clamp), and public `bld_room_restore` (0FDC:1B41);
 > 22 OK selftest groups; heavy2 (`d9b48da`) adds `0C` building-talk/menu 0x14/activity/bump
 > (map4602/npc_name/bldg_name/menu14_rows staging, 8 bump + 16 activity strings, one
-> conditional raw RNG draw), `1E` UI request `BLD_UI_11B8_104E` (COMMANDO generation body
-> OPEN), `2D` `w4fbc` 0→1 + `BLD_UI_1CD3_2D` renderer transition request; 23 OK selftest
+> conditional raw RNG draw), `1E` originally UI request `BLD_UI_11B8_104E` (COMMANDO body
+> was OPEN; prefix+generation landed `1b08411` with tail `BLD_UI_183B_000A` OPEN), `2D`
+> `w4fbc` 0→1 + `BLD_UI_1CD3_2D` renderer transition request; 23 OK selftest
 > groups. Case table `1CD3:1762` file `0x19892` (47 entries). Arena `0x23` (`8da6daf`):
 > P1 prefix (D55E by story[0][0x7B], C620[0]/C79D[0], 48B7 1 raw RNG + UI, cursor
 > 0A2B/8057, stream 0x2A0/0x27E8, UI 1732, 11B8:137F 1 raw RNG stored &3 at
@@ -373,7 +374,7 @@ The argument `wArg04` selects the interaction type.
 | `0x1B` | RESET_BUILDING | 1CD3:0E54: for i<4: `d55e[i]=0`; if story slot i byte0 != 'L' (0x4C) `d55e[i]=0x92`; emit UI `1467:0002(0)`. C slice C (d55e[4] field). |
 | `0x1C` | STORE_PARTY | Save `bC724[i]` to backup slots. Clear active slots. Set animation states. |
 | `0x1D` | COUNT_STORED | Count saved party members (char codes 0x41-0x5A). |
-| `0x1E` | DRAW_INTERIOR4 | 1CD3:0ED2→11B8:104E (file 0xDFCE): emits UI request BLD_UI_11B8_104E (arg 0). Verified prefix (2026-12-19): cursor A44B=0x0A69/A44D=0x805E; C625=D456++; record1 attrs ([0xB]=7,[0xC]=8,[0x10]=0x78,[1]=0xC,[2]=9,[3]=8,[0xD]=[0xE]=0,[0xF]=0x78; C630=7,C631=8; D563=0); rec1 bytes4..9=DS:1E7A/file0x3C02A (01 03 02 04 04 01); first D452==FF slot 0..3 else uses story slot 4 (C918/D452[4]); copy 0x7D COMMANDO template 2965:0x467 (file 0x2B6E7); story[slot][0]=FF,[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; save positions; clear story4..7/unit8..15/24 slots; 4074=4072=1; 3999/3998=0; RNG xbase=(draw&1)+0xA72, ybase=(draw&1)+0x805D, bound=(draw&3)+0xA, generated count=(draw&3)+2 (2..5) slots 8..bound−1; per unit 6 raw + 19DD 2D6 + 1 raw%8 (9 base draws/unit); tail 183B:000A(0xFFFF) variable live-only. RNG base 3+9*count + rejection + tail. Roster audit 2026-12-19: storage capacities unit 16 / story 8 / D55E >=21 (24 one-segment reading; D566=D55E+8 at i=8..12 -> indices 16..20; combat up to 23) vs active BLD bounds 8/4/4; D452[4]=D456 and D452[5..7]=D457[0..2] aliases; safe first slice W1 capacity/active split landed `2722d41` (cap 16/8/24, active 8/4/4), then prefix+generation; tail live-only OPEN; prefix currently delegated (no staging/RNG drawn). C heavy2. |
+| `0x1E` | DRAW_INTERIOR4 | 1CD3:0ED2→11B8:104E (file 0xDFCE): emits UI request BLD_UI_11B8_104E (arg 0). Verified prefix (2026-12-19): cursor A44B=0x0A69/A44D=0x805E; C625=D456++; record1 attrs ([0xB]=7,[0xC]=8,[0x10]=0x78,[1]=0xC,[2]=9,[3]=8,[0xD]=[0xE]=0,[0xF]=0x78; C630=7,C631=8; D563=0); rec1 bytes4..9=DS:1E7A/file0x3C02A (01 03 02 04 04 01); first D452==FF slot 0..3 else uses story slot 4 (C918/D452[4]); copy 0x7D COMMANDO template 2965:0x467 (file 0x2B6E7); story[slot][0]=FF,[0x79]=1; D452[slot]=0x43; D55E[slot]=0x92; save positions; clear story4..7/unit8..15/24 slots; 4074=4072=1; 3999/3998=0; RNG xbase=(draw&1)+0xA72, ybase=(draw&1)+0x805D, bound=(draw&3)+0xA, generated count=(draw&3)+2 (2..5) slots 8..bound−1; per unit 6 raw + 19DD 2D6 + 1 raw%8 (9 base draws/unit); tail 183B:000A(0xFFFF) variable live-only. RNG base 3+9*count + rejection + tail. Roster audit 2026-12-19: storage capacities unit 16 / story 8 / D55E >=21 (24 one-segment reading; D566=D55E+8 at i=8..12 -> indices 16..20; combat up to 23) vs active BLD bounds 8/4/4; D452[4]=D456 and D452[5..7]=D457[0..2] aliases; W1 capacity/active split landed `2722d41` (cap 16/8/24, active 8/4/4); **prefix+generation implemented `1b08411`**: `bld_disp_104e`, BldState `BLD_SPAWN_N 24` arrays `pos_4036/406a/393c/4004/407a/4014/4046`, `stream_0216[24][2]`, `pos_40a2/3928/3974/4074/4072/3999/3998` (BldSnap extended), append-only `BLD_UI_183B_000A` arg 0xFFFF emitted for tail `push 0xFFFF; lcall 183B:000A` with no tail RNG/state; `BLD_UI_11B8_104E` retained but no longer emitted. Tail 183B:000A(0xFFFF) live-only OPEN. C heavy2. |
 | `0x1F` | GET_ITEM_PROP | Read `bC620[1][bD31A]`. Store in `bD32B`. |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A signed, type=C621(+0xD)-1 (idx=type-1), cur=C622(+0xE) signed, max=(s8)4DDC[idx] (=4DDB[type]); max==cur→PRINT 4C1C+keywait; print 4C60, diff=max-cur (cur==0→"all" 4C75 else signed diff+` points` 4C79), 4C81, cost=(s8)4F3E[idx]*diff signed, 4CAE, nested case 0x0A, 4CD3, yesno_cb(1) (No→return); while diff!=0 and credits>=cost/point (u32): diff--, credits-=c, C622++, UI 1FDF; tail 4CEE+(done?4D14:4D4F) or 4D67 + keywait. C slice D2. |
 | `0x21` | GAME_ACTION_1 (room push) | 1CD3:1052→0FDC:1C9B: for i<0x7D story_backup[3780]=story[0], story[0]=static LOCUST template (2965:02F0 file 0x2B570); slot1..7 set units[slot]+0xC=3 and units[slot-1]+0xC=3 (all 8 slots), unit_backup[3FE9+slot]=unit[slot].byte0, byte0=0xFF (slot0 byte0 untouched); room_active(E48E)=1. No args/UI/RNG. C room push. |
@@ -635,6 +636,25 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   `loop_enter_bld_slot/name` resolved name index, `loop_stage_bld` leaves unset. New
   `selftest_bld_outer` → **31 OK groups** (30 prior + 26 BLD pins unchanged; data/no-data
   green). OPEN: `135D:0004` graphics rest, `0800:4CAC(1)` body, D118/3248 table identities.
+- **11B8:104E prefix+party generation landed (`62dfee8` cherry-pick `1b08411`):** `bld_disp_104e`
+  replaces case 0x1E delegation: cursor `0x0A69/0x805E`; record 1 (`C625=old D456`, then
+  `D456++`) `[1]=0C,[2]=09,[3]=08,[4..9]=DS:1E7A[0..5]` (01 03 02 04 04 01, file 0x3C02A),
+  `[B]=07,[C]=08,[D..E]=0,[F]=0x78,[10]=0` (+0xA untouched); `D563=D55E+5=0`; slot first
+  `i<4 D452==FF` else 4; COMMANDO template `2965:0x467` file `0x2B6E7` 0x7D bytes (raw FNV
+  `0x4e9cf173`, after `story[0]=FF`/`[0x79]=1` `0x5248ffee`) into `story[slot]`;
+  `D452[slot]=0x43` (slot4 alias `D456=0x43`), `D55E[slot]=0x92`; `D390[0..7]=4024/4056`;
+  clear story[4..7][0]=FF / units[8..15][0]=FF and 24-slot `393C/406A/4036/4004`; `4074=4072=1`,
+  `3999=3998=0`. RNG via `bld_rng_draw`: 3 base draws (`xbase=(d&1)+0xA72`,
+  `ybase=(d&1)+0x805D`, `bound=(d&3)+0xA`), per unit 8..bound-1: staging + 6 `&1` record
+  draws + `bld_disp_d6` 2D6 (`0800:19DD` = two 19F3 1D6 rejection) -> `C615/C623=10*C615`
+  + 1 `%8` -> `C61F`; generated unit fields `byte0=0,+0xC=8,D55E[8+i]=FE,40A2=1C,stream
+  2E0/2FE8,3928/3974=6,407A=1,4014/4046=DS:1E7A/1E82[i]+base`. Tail `push 0xFFFF; lcall
+  183B:000A` file 0xE2ED remains delegated as append-only `BLD_UI_183B_000A` arg 0xFFFF with
+  zero tail RNG/state; `BLD_UI_11B8_104E` retained in enum, no longer emitted. New group
+  **34** `selftest_bld_104e` (33 prior groups + 26 pins unchanged; data/no-data green):
+  23-draw staged sequence incl rejections, max bound 0xD -> 48 draws/5 units, record1,
+  template FNV, slot0/1/4 branches + D456 alias, position copy, 24 clears, generated fields,
+  16 snapshot fields; heavy2 1E updated to tail UI + 21 draws/slot4.
 - **Delegated UI/body audit (read-only, 2026-12-19; items 1-4 implemented `cb0b264`):**
   - **`menu_sel→TextWindowTable` reverse sync:** original writes menu record `+8` directly
     (`1CD3:0B46-0B5C`: top=`374E`, rows=`D31A+1`, selection=0 before `1E56:0B5E(0x17)`);
@@ -666,9 +686,8 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     `BLD_UNIT_CAP 16`/`BLD_STORY_CAP 8`/`BLD_D55E_CAP 24`, active `BLD_ACTIVE_UNITS 8`/
     `BLD_ACTIVE_STORY 4`/`BLD_ACTIVE_D55E 4`; capacity accessors vs active loops split;
     stored/saved/unit_backup/3248 kept active-only; BldSnap test field-wise; new group 33
-    `selftest_bld_roster_w1`; 32 prior groups/26 replay pins unchanged. Next: 104E
-    prefix+generation (verified details in case 0x1E + WIP; tail 183B:000A(0xFFFF)
-    live-only OPEN).
+    `selftest_bld_roster_w1`; 32 prior groups/26 replay pins unchanged. Prefix+generation
+    landed `1b08411` (see above; tail 183B:000A(0xFFFF) `BLD_UI_183B_000A` live-only OPEN).
     Owner decisions: D452 alias vs stored widening, public story API 8 vs 4 active, D55E
     capacity 24, 24-slot staging arrays for 393C/406A/4036/4004.
   - **Arena ids:** `0FDC:0629(8)`→`0FDC:07F7`: `0D49(0x81,0)` (8 RNG sites, several
@@ -678,7 +697,8 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     tail `183B:000A(0xFFFF)` variable state-gated live-only (0x183B calls 0490/0660/0818/0EC2:
     0490 skipped arg!=0; 0818 only all 4 story slots occupied; 0EC2 only 374C!=0). Roster
     widening needed for faithful 104E: capacities 16 unit/8 story/D55E>=21 vs active bounds
-    8/4/4; W1 landed `2722d41` (see roster audit); prefix/tail next.
+    8/4/4; W1 landed `2722d41`; prefix+generation landed `1b08411` (tail `BLD_UI_183B_000A`
+    live-only OPEN); see roster audit.
   - **T3 non-kick hitloc capture:** 111 records lack row inputs; required fields:
     target_slot, weapon_map_396c `[0x563C]:[target+0x396C]`, link45b6 fallback
     `[0x5666]:[target+0x45B6]`, dir `[BP-0x60]`, ax_hitloc_roll after 0971 19DD
@@ -688,12 +708,13 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     from hitloc (not unique).
   - **Order status:** menu reverse sync, `11B8:1441` ledger, `2DA8` state subset, `0CDE`
     editor landed `cb0b264`; outer `0FDC:0008` cleanup landed `7234fbc`; remaining:
-    `11B8:104E` prefix/tail (W1 capacity split landed `2722d41`) → `0FDC:0629`/`0D49` only
+    `11B8:104E` tail `183B:000A(0xFFFF)` (prefix landed `1b08411`) → `0FDC:0629`/`0D49` only
     with live capture.
 - Remaining OPEN (after F4 + C6a + UI small): strict dispatch pause API, full world movement
   step/scroll/wrap/formation/passability/deep-water/save loading (container exists, loop load
   not wired)/tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602
   copy mechanism, remaining delegated UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E`
-  prefix/tail; `2DA8`/`1441` state done, graphics OPEN; outer cleanup landed `7234fbc`, its
-  135D graphics rest/4CAC body/D118/3248 identities OPEN), save full body map,
+  tail `183B:000A(0xFFFF)`; prefix landed `1b08411`; `2DA8`/`1441` state done, graphics OPEN;
+  outer cleanup landed `7234fbc`, its 135D graphics rest/4CAC body/D118/3248 identities
+  OPEN), save full body map,
   D55E/combat opens (see combat-system).

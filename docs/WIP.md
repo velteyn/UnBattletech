@@ -746,7 +746,33 @@ FIXTURE OK).
   unit15/story7/d55e23. Gates clean 0 warnings/33 OK data+no-data/ASan+UBSan+LSan clean/209/
   ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
   bld-bytecode/memory-map/story-system/WIP/README/PLAN/AGENTS/wiki/memory synced. Next:
-  11B8:104E prefix+generation (tail delegated UI request, live-only 183B draws not fitted).
+  11B8:104E prefix+generation (landed `1b08411` above; tail `BLD_UI_183B_000A`, no fitted 183B draws).
+- **11B8:104E prefix+party generation landed (`62dfee8` cherry-pick `1b08411`):** bld.c/.h
+  + main.c (+518/-56). `bld_disp_104e` replaces case 0x1E delegation; verified ASM
+  104E..136D file 0xDFCE: cursor A44B=0x0A69/A44D=0x805E; C625=old D456 then D456++;
+  record1 `[1]=0C,[2]=09,[3]=08,[4..9]=DS:1E7A[0..5] (01 03 02 04 04 01, file 0x3C02A),
+  [B]=07,[C]=08,[D..E]=0,[F]=0x78,[10]=0`, +0xA untouched; D563=d55e[5]=0; slot=first
+  i<4 D452==FF else 4; COMMANDO template 2965:0x467 file 0x2B6E7 0x7D bytes (raw FNV
+  0x4e9cf173 -> `0x5248ffee` after story[0]=FF/[0x79]=1) into story[slot]; D452[slot]=0x43
+  (slot4 alias D456=0x43 overwrites post-inc), D55E[slot]=0x92; D390[0..7].x/y=4024/4056;
+  clear story[4..7][0]=FF and units[8..15][0]=FF; 24-slot 393C=0/406A=0/4036=FFFF/4004=FFFF;
+  4074=4072=1,3999=3998=0. RNG via bld_rng_draw: 3 base draws (xbase=(d&1)+0xA72,
+  ybase=(d&1)+0x805D, bound=(d&3)+0xA), per i=8..bound-1: unit byte0=0,+0xC=8,
+  D55E[8+i]=0xFE,40A2[i]=0x1C, stream pair 0x2E0/0x2FE8, 3928/3974[i]=6,407A[i]=1,
+  4014/4046=DS:1E7A/1E82[i]+base; 6 &1 draws record +4..+9; bld_disp_d6 2D6 (same 19F3
+  rejection) -> C615/C623=10*C615; 1 %8 draw -> C61F. New BldState `BLD_SPAWN_N 24`,
+  pos_4036/pos_406a arrays (arena reads entry0), pos_393c/4004/407a/4014/4046,
+  stream_0216[24][2], pos_40a2/3928/3974, pos_4074/4072/3999/3998; BldSnap extended.
+  Append-only `BLD_UI_183B_000A` emitted arg 0xFFFF for tail push 0xFFFF/lcall 183B:000A
+  file 0xE2ED with **no tail RNG/state**; `BLD_UI_11B8_104E` retained in enum but no longer
+  emitted. New `selftest_bld_104e` group **34** (34 OK data+no-data; 33 prior groups/26 BLD
+  pins unchanged): 23-draw staged sequence incl 1D6 rejections, max bound 0xD -> 48 draws/5
+  units, record1 image, template FNV, slot0/1/4 branches + D456 alias, position copy, 24
+  clears, generated fields, 16 snapshot fields; `selftest_bld_heavy2` case 0x1E updated
+  (tail UI 0xFFFF, 21 draws, slot4 alias). Gates clean 0 warnings/34 OK data+no-data/
+  ASan+UBSan+LSan clean/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
+  fixture/bld_tools green. Docs bld-bytecode/story-system/WIP/README/PLAN/AGENTS/wiki/memory
+  synced. Tail 183B:000A(0xFFFF) live-only OPEN.
 - **11B8:104E roster-widening audit (read-only, 2026-12-19):** verified storage capacities
   vs active BLD bounds: unit records **16** (`11B8.asm:1748-1758` clears slots 8..15;
   savegame 16), story **8** (`:1736-1746` clears story[4..7]; savegame 8), D55E **>=21/24**
@@ -774,8 +800,9 @@ FIXTURE OK).
   units[i].byte0=0,+0xC=8,D55E[8+i]=0xFE,40A2[i]=0x1C,[i*4+0x216]=0x2E0/+0x218=0x2FE8,
   3928/3974[i]=6,407A[i]=1,4014/4046=DS:1E7A/1E82[i]+base; tail push 0xFFFF/call 183B:000A
   file 0xE2ED (4 direct RNG sites 0490/0660/0818/0EC2 + callees) remains live-only OPEN.
-  W1 landed `2722d41`; next prefix+generation (tail delegated UI request, no fitting 183B draws). Docs bld-bytecode/memory-map/story-system/WIP/wiki synced;
-  no code changed.
+  W1 landed `2722d41`; prefix+generation landed `1b08411` (tail `BLD_UI_183B_000A` OPEN, no
+  fitting 183B draws); docs bld-bytecode/memory-map/story-system/WIP/wiki synced; originally
+  read-only, later implemented above.
 - **L-AI-3 post-combat audit (read-only, 2026-12-19):** verified `183B:000A` tail; added
   canonical `combat-system.md` §20.3d. Keys: `183B:0CA1` traitor cleanup is the **only**
   ordinary combat `D330=0x7F` writer (gate `014A!=0 && D333!=0 && 374A!=0`; writes
@@ -1083,7 +1110,7 @@ FIXTURE OK).
   3r+c) (8 RNG/call state subset landed `cb0b264`; graphics/live tables OPEN), UI 207F:1DA8,
   UI 1543:0C72(0), stored/79/7A=FF, C620=8; both paths E48E=0. Modelled draws 48B7 1 raw +
   137F 1 raw + 1441 0/5/10/5 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2),
-  104E body/tail, 2DA8 graphics/state outside subset (outer cleanup landed `7234fbc`). New selftest group
+  104E tail only (prefix landed `1b08411`), 2DA8 graphics/state outside subset (outer cleanup landed `7234fbc`). New selftest group
   `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
   bodies + live arena fixture, E4 sound deferred, FB demo-recorder/0x48↔F10, wait phase word.
 - **Heavy2 cases 0x0C/0x1E/0x2D implemented (`42d671a` cherry-pick `d9b48da`):** `0x0C`
@@ -1097,8 +1124,8 @@ FIXTURE OK).
   sel==count→return no clear/D33A; special D339&&last_g==7&&sel==0&&flags[0]→D33A=1,D399[0]=0
   return no clear; else D33A=0, CLEAR; D310!=0→one raw bld_rng_draw&7 + bump[4E5E[row*4]] +
   keywait; else PRINT 172D + activity[4E32[(s16)(s8)D319]] + 1761 + selected bldg_name[D398[j]&7]
-  + 178F + keywait. `0x1E`: UI request BLD_UI_11B8_104E arg0 only (COMMANDO template/story/unit
-  staging/RNG 3+9N+variable OPEN/delegated, no drawing). `0x2D`: BldState.w4fbc field, set 0
+  + 178F + keywait. `0x1E`: originally UI request BLD_UI_11B8_104E arg0 only; prefix+generation
+  landed `1b08411` (tail BLD_UI_183B_000A/0xFFFF OPEN). `0x2D`: BldState.w4fbc field, set 0
   then 1 around UI request BLD_UI_1CD3_2D arg0 (renderer/sound/wait chain OPEN/delegated);
   no RNG/story/unit writes. New selftest group `selftest_bld_heavy2` → **23 OK groups**;
   gates all green. OPEN: runtime map4602/MTP name buffers, D319>15 activity, menu0x14 host
