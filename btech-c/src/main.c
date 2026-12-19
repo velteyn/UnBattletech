@@ -9064,7 +9064,7 @@ static int selftest_bld_arena(void)
               "bld arena: marker clear")) return 1;
 
     /* Modelled draws: 48B7 entry + 11B8:137F store (& 3). The 1441 draws
-     * (0/5/10/7 for values 0/1/2/3) are OPEN and not taken. */
+     * (0/5/10/5 for values 0/1/2/3) are OPEN and not taken. */
     bld_dispd2_begin(&st, &log);
     hosp_link(&st, &lk, &rs, rng00, sizeof rng00);
     (void)bld_dispatch_state(NULL, 0x23u, &st);
