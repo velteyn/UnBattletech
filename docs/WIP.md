@@ -379,14 +379,18 @@ FIXTURE OK).
   mismatches**. Routed: C 2D6 sum == recorded tn_roll, hit exact, rng_after exact 125 /
   forward residual 8 / mismatch 0, kick override 4/4, ML damage totals 4/4; non-kick hitloc
   row/link-dependent (111 range-checked only). Partial: no_tn_synthetic 13, dr2b_no_rng 3,
-  qless_prev_trip 2; unroutable missing weapon_idx 3. 13 explicit known-open notes: 9 stale
-  SRM2 `weapon_idx=28` metadata (notes resolve SRMissile2 to stats record 0x1D=29 dmg2 flag2;
-  canonical[28]=LRMissil20; corpus not rewritten), 2 dr2b legacy hitloc_row mismatches
-  (row 4 invalid; row3/roll9 gives 0x12 vs recorded 0x13), 2 QLESS previous-trip rng_before
-  records; 6 negative controls.
-- **Gates:** clean make, 13 OK groups, combat_diff 209/209, ai_diff OK, full_loop strict
-  0 known-open/10 negative controls, round_ledger OK (1 known-open/3 controls), live_shots_diff
-  OK (141/141 accounted/13 known-open/6 controls), FIXTURE OK, verify_bld_tools OK.
+  qless_prev_trip 2; unroutable missing weapon_idx 3. 13 explicit known-open notes initially:
+  9 stale SRM2 `weapon_idx=28` metadata (notes resolve SRMissile2 to stats record 0x1D=29
+  dmg2 flag2; canonical[28]=LRMissil20), 2 dr2b legacy hitloc_row mismatches (row 4 invalid;
+  row3/roll9 gives 0x12 vs recorded 0x13), 2 QLESS previous-trip rng_before records; 6
+  negative controls. Resolved later by immutable overlay `shots-v1.normalize.json`
+  (`067ad12`): 9 SRM2 canonical idx 29, interval-only torso totals, dr2b/Qless provenance
+  kept; result 141/141 accounted, **4 known-open notes (2 dr2b + 2 QLESS), 7 negative
+  controls** (corpus unchanged `e76efffb…`).
+- **Gates:** clean make, 25 OK groups (updated; originally 13 at this entry), combat_diff
+  209/209, ai_diff OK, full_loop strict 0 known-open/10 negative controls, round_ledger
+  0 known-open/4 controls, live_shots_diff OK (141/141/4 known-open/7 controls), FIXTURE OK,
+  verify_bld_tools OK.
 - Remaining opens (updated 2026-12-19): outer `1AE8:0D32/0D6E` 48B7 gates now modeled v37
   (`dc9f9a2`; 0BA4 setter of flag_3986 still unmodeled so 0D39 cannot fire naturally yet),
   E48E room branch modeled v38; stale-vs-fresh 42F6 cache; live hitloc row/link staging absent;
@@ -871,7 +875,8 @@ FIXTURE OK).
   loop implemented v36 (`44c06cb`, `battle_clear_empty_c614` + `v36_empty_c614`);
   presentation 240B/06C3/324C/327C audited presentation-only; (f) BLD F2/FB wait + shared RNG
   `BldLink` implemented (`a4b4f57`, 15 OK groups; eventually all 47 dispatch cases have bodies,
-  24 OK groups). BLD dispatch slices A-E complete; runtime wiring audit in WIP below.
+  runtime F1 `c5e6c77` adds mutable staging/number_cb/nested callbacks + WEAPON replay,
+  25 OK groups). BLD dispatch slices A-E complete; runtime wiring audit in WIP below.
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
