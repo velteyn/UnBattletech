@@ -452,6 +452,27 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Arena case 0x23 implemented (`23d25ef` cherry-pick `8da6daf`):** `1CD3:1062` state split +
+  UI delegation; all 47 `1CD3:0004` cases 0x01..0x2F now have implemented bodies. New BldState
+  host-staged fields `arena_render_10` ([54EA]:0010), `arena_y_4036`/`arena_y_403e`,
+  `arena_sel_406a`, `arena_grid[3][3]`; append-only BldUiId `11B8_137F`, `11B8_1441`,
+  `207F_104E`, `0800_2DA8`, `207F_1DA8`, `1543_0C72`. Verified corrections: 11B8:137F stores
+  (draw&3) at [54EA]:0010 (NOT D31C); 1441 RNG 0/5/10/7 keyed on it; story matrix first-empty
+  slot sets story[i][0]=stored[0] (D452[0]); grid 2965:0xA8 row1col2=0x02 (file 0x2B33A).
+  P1: D55E[0]=story[0][0x7B]!=0?0x92:0; C620[0]=0; C79D[0]=0; 48B7 entry 1 raw RNG (no 3938
+  gate unlike 0x01)+UI; cursor 0x0A2B/0x8057; stream 0x02A0/0x27E8; UI 1732; UI 11B8:137F
+  with 1 raw RNG&3→arena_render_10; UI 0FDC:0629(8) (variable RNG OPEN/delegated); marker
+  clear i<0x40 (D457&0x7E)==0x7C && D497==0x8A. P2: w014a==0→D334=1; D32F(state[0x23])==0
+  normal→UI 11B8:1441 (variable draws OPEN)+bld_room_restore+cursor A39/805D; D32F!=0 escape→
+  cursor 970+arena_y_4036/403E via arena_sel_406a; units[i*0x11]=unit_backup[i] i1..7 (slot0
+  untouched); story matrix (flag=all stored FF; first !flag & stored[i]==FF: flag=1,
+  story[1..3][0]=stored[1..3], story[i]=backup, story[i][0]=stored[0]; if !flag after:
+  story0=backup, story[i][0]=stored[i]); UI 207F:104E(0x89), 3x3 nonzero grid→UI 0800:2DA8(v,
+  3r+c) (per-sprite RNG OPEN), UI 207F:1DA8, UI 1543:0C72(0), stored/79/7A=FF, C620=8; both
+  paths E48E=0. Modelled draws 48B7 1 raw + 137F 1 raw; OPEN delegated 0629(8) 12/13+183B:000A(2),
+  1441 0/5/10/7, 2DA8 per sprite, helper bodies/state blocks. New selftest group
+  `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
+  bodies + live arena fixture, E4 sound deferred, FB demo-recorder/0x48↔F10, wait phase word.
 - **Heavy2 cases 0x0C/0x1E/0x2D implemented (`42d671a` cherry-pick `d9b48da`):** `0x0C`
   (`1CD3:0AEA`→`0FDC:17B9`, full flow verified against bytes): new BldState fields
   `map4602[16]`, `npc_name[8][16]`, `bldg_name[16][16]`, `menu14_rows`; new print sources

@@ -33,10 +33,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — interactive menu/Yes-No and F5 dispatch slices A-C+D1+D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D implemented; remaining 0x23 arena open.
+      is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; delegated UI/RNG bodies documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (23 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + 1B41 added). **Render event bridge**
+      with BARRACKS yield integration selftest (24 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -88,9 +88,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       plus public `bld_room_restore` = `0FDC:1B41`. **Heavy2 (`d9b48da`):** `0C` building
       talk (map4602/npc_name/bldg_name/menu14_rows staging, 8 bump+16 activity strings,
       one conditional raw RNG), `1E` UI request `BLD_UI_11B8_104E` (COMMANDO body OPEN),
-      `2D` `w4fbc` 0→1 + `BLD_UI_1CD3_2D` transition request. Open: `0x23` arena
-      (state split + live-fixture RNG), E4 sound (deferred), FB [458C] demo-recorder +
-      0x48↔F10 mapping, wait `[32AC]` phase, rest of outer 0FDC:0008 cleanup.
+      `2D` `w4fbc` 0→1 + `BLD_UI_1CD3_2D` transition request. **Arena `0x23` (`8da6daf`):**
+      all 47 F5 cases now have bodies; arena P1 prefix + D32F normal/escape split +
+      story matrix + `0FDC:1B41`/UI delegation (models 48B7 and 137F single raw RNGs).
+      Open: delegated UI sub-bodies/variable RNG (`0629(8)`, `11B8:1441`, `2DA8`, live
+      arena fixture), E4 sound (deferred), FB [458C] demo-recorder + 0x48↔F10 mapping,
+      wait `[32AC]` phase, rest of outer 0FDC:0008 cleanup.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,
