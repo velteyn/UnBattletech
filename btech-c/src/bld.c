@@ -809,6 +809,86 @@ static const u8 s_armor_pts_max[6] = { 25u, 40u, 30u, 50u, 50u, 0u };
  * Entry 5 (type 6) is 0; type 0 reads DS:0x4F3D = 0. */
 static const u8 s_armor_cost[6] = { 1u, 2u, 5u, 20u, 20u, 0u };
 
+/* --- F5 dispatch hospital (case 0x18 1CD3:0D44 file 0x18E74 + the
+ * 1431:000A helper file 0xF71A; verified EXE bytes 2026-12-19 against
+ * reko/segments/UNBTECH_1CD3.asm|c and UNBTECH_1431.asm|c, cross-checked
+ * with an independent 16-bit disassembly of the same bytes) ---
+ * DS-relative data: file = DS + 0x3A1B0. */
+
+/* DS:0x4F6E (file 0x3F11E) 16-bit hospital fee indexed by the SIGNED
+ * level byte D326 = state[0x1A] (`mov al,[D326]; cbw; mov si,ax; bx=si*2;
+ * mov ax,[bx+4F6E]; cwd`). Entries past 7 read DS:0x4F7E ("Come back ...")
+ * as fee words: OPEN. */
+#define BLD_HOSPITAL_PRICE_N 8u
+static const u16 s_hospital_price[BLD_HOSPITAL_PRICE_N] = {
+    0u, 50u, 100u, 150u, 200u, 400u, 600u, 750u
+};
+
+/* DS:0x2601 (file 0x3C7B1) 32-byte treatment table read as
+ * [0x2601 + 4*loc0C + loc8] (di = 4*loc0C, bx = loc8,
+ * `mov al,[bx+di+2601]`). High nibble = damage multiplier (0 means 1),
+ * low nibble = number of 1D6 rolls. Byte 0 (0x36) doubles as the high byte
+ * of the DS:0x25EE far-pointer segment word. */
+static const u8 s_hospital_dice[32] = {
+    0x36u, 0x01u, 0x01u, 0x01u, 0x01u, 0x02u, 0x02u, 0x02u,
+    0x02u, 0x02u, 0x02u, 0x03u, 0x04u, 0x03u, 0x04u, 0x06u,
+    0xA1u, 0x06u, 0xA1u, 0xC1u, 0x82u, 0xA1u, 0xC1u, 0x82u,
+    0xA2u, 0xC1u, 0x82u, 0xA2u, 0xC2u, 0x82u, 0xA2u, 0xC2u
+};
+
+/* Hospital sentences (1E56:03F5, NUL-terminated). */
+static const u8 s_hosp_more_time[] =
+    "Your characters need more time to recover.";   /* DS:0x25A4 file 0x3C754 */
+static const u8 s_hosp_nobody_cf[] =
+    "Nobody is wounded.";                           /* DS:0x25CF file 0x3C77F */
+static const u8 s_hosp_nobody_91[] =
+    "Nobody is wounded.";                           /* DS:0x2591 file 0x3C741 */
+static const u8 s_hosp_doctor[] =
+    "The doctor";                                   /* DS:0x252D file 0x3C6DD */
+static const u8 s_hosp_uses_his[] =
+    " uses his ";                                   /* DS:0x2538 file 0x3C6E8 */
+static const u8 s_hosp_skill_his[] =
+    " skill and his ";                              /* DS:0x2543 file 0x3C6F3 */
+static const u8 s_hosp_fumbles[] =
+    " fumbles with some bandages";                  /* DS:0x2553 file 0x3C703 */
+static const u8 s_hosp_assist[] =
+    " to assist the wounded.";                      /* DS:0x256F file 0x3C71F */
+static const u8 s_hosp_healing[] =
+    " healing.";                                    /* DS:0x2587 file 0x3C737 */
+static const u8 s_press_key[] =
+    "\rPress a key.";                               /* DS:0x050D file 0x3A6BD */
+
+/* DS far-pointer text tables (segment word 0x36DB = link DS; runtime DS
+ * 0x3858 = 0x36DB + 0x17D). 1431:000A reads the same 0x25DA..0x2601 region
+ * with three bases:
+ *   medical level text: 0x25DE + 4*loc0C (loc0C < 3),
+ *                       0x25DA + 4*loc0C (loc0C 3..4),
+ *                       0x25EE           (loc0C >= 5)
+ *     so loc0C 3 re-reads the loc0C 2 entry (duplicate) and 5+ share one.
+ *   treatment text:     0x25EE + 4*loc8 (loc8 1..4)
+ * Verified pointer targets: 0x24B6 "First Aid", 0x24C0 "Adv. First Aid",
+ * 0x24CF "Field Surgery", 0x24DD "Hospital Surgery", 0x2500 "MedKit",
+ * 0x2507 "Field Surgery Kit", 0x2519 "Hospital Facilities" (stored twice,
+ * entries 3 and 4). DS:0x25DE itself is inside "Nobody is wounded."
+ * (DS:0x25CF); loc0C 0 would read garbage 002E:6465 but the code skips the
+ * text at 0. "torn cloth strips" (DS:0x24EE) is not referenced here. */
+static const char *const s_hosp_skill_text[5] = {
+    NULL,                 /* loc0C 0: never printed */
+    "First Aid",          /* pointer slot 0x25E2 */
+    "Adv. First Aid",     /* slot 0x25E6 */
+    "Adv. First Aid",     /* slot 0x25E6 again (loc0C 3 duplicate) */
+    "Field Surgery"       /* slot 0x25EA */
+};
+static const char *const s_hosp_skill_high =
+    "Hospital Surgery";   /* slot 0x25EE, loc0C >= 5 */
+static const char *const s_hosp_treat_text[5] = {
+    "Hospital Surgery",   /* slot 0x25EE, entry 0 (shared with level 5+) */
+    "MedKit",             /* slot 0x25F2 */
+    "Field Surgery Kit",  /* slot 0x25F6 */
+    "Hospital Facilities",/* slot 0x25FA */
+    "Hospital Facilities" /* slot 0x25FE (duplicate entry) */
+};
+
 static void bld_disp_print(BldState *st, BldPrintSource src, u16 index,
                            const u8 *str, size_t len)
 {
@@ -881,6 +961,9 @@ static void bld_disp_pilot(BldState *st, int id)
  * 0x20; see bld.h for the verified case notes). --- */
 
 static int bld_link_key(BldState *st); /* BldLink key source, defined below */
+static u8 bld_rng_draw(BldState *st);   /* 207F:0BC0 draw, defined below */
+static void bld_wait_frames(BldState *st, unsigned frames);
+static void bld_link_drain(BldState *st);
 
 /* 1F3D:0259 wait-for-any-key from a dispatcher case; the key is discarded
  * exactly like the original. Consumes the same key source as FB
@@ -1302,6 +1385,203 @@ static void bld_disp_room_pop(BldState *st)
     st->room.room_active = 0u;                    /* 2A0F:E48E */
 }
 
+/* --- F5 dispatch hospital (case 0x18 + 1431:000A; see bld.h) --- */
+
+/* 0800:19F3 (1D6): do { ax = 207F:0BC0() & 7 } while (ax > 5); return
+ * ax + 1. Every raw draw counts, rejections included. */
+static u16 bld_disp_d6(BldState *st)
+{
+    u8 v;
+    do {
+        v = (u8)(bld_rng_draw(st) & 7u);
+    } while (v > 5u);
+    return (u16)v + 1u;
+}
+
+/* 1F3D:086A: 1F3D:0006(0x32) = 50 display retraces, then 0800:2A2B drains
+ * pending keys. */
+static void bld_disp_delay(BldState *st)
+{
+    bld_wait_frames(st, 50u);
+    bld_link_drain(st);
+}
+
+/* 1CD3:17C6 (file 0x198F6): select window 7, clear it, frame 0. */
+static void bld_disp_window7_reset(BldState *st)
+{
+    emit_event(st, BLD_EV_WINDOW, 0xF5u, st->ip, 7u, 0u, NULL, 0u);
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    emit_event(st, BLD_EV_FRAME, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+}
+
+/* 1431:000A(level) (file 0xF71A): hospital treatment.
+ * level = [bp+6h]: 0 = free (doctor on staff), 1..7 = paid fee tier.
+ * D335 (state[0x29]) != 0 is a cooldown: window-7 reset + wounded/none
+ * message + 50-frame delay + key wait, then return (D335 unchanged).
+ * Otherwise find the doctor (occupied unit with the strictly greatest
+ * signed Medical skill C61E = record +0xA; slot 0 when none), run the
+ * nested wounded scan 1CD3:0004(0x17) into D325 (state[0x19]), bail when
+ * nobody is wounded (silent when paid; window-7 reset + message + key
+ * drain + key wait when free), then show the treatment window, print the
+ * sentences and heal every occupied wounded unit:
+ *   C623 (+0xF) = min(C623 + mult*sum(1D6), 10*C615 (+1)).
+ * On the heal tail: fg 0x0F, 50-frame delay + drain, "\rPress a key." +
+ * key wait, roster summary 0800:4CAC(0) (UI request, body OPEN) and
+ * D335 = 0x3F. The 1D6 rolls are the only RNG draws (shared roller). */
+static void bld_disp_hospital(BldState *st, s16 level)
+{
+    unsigned i;
+    s16 doctor_skill = 0;   /* [bp-0Ch] */
+    unsigned doctor = 0;    /* [bp-6h] */
+    unsigned treat;         /* [bp-8h] */
+    s16 skill;              /* [bp-0Ch] at the text/dice reads */
+
+    if (st->state[BLD_STATE_335] != 0u) {   /* cmp byte es:[D335],0 */
+        int wounded = 0;                    /* [bp-2h] */
+        bld_disp_window7_reset(st);         /* 1431:02FB -> 1CD3:17C6 */
+        for (i = 0; i < BLD_UNIT_SLOTS && !wounded; i++) {
+            const u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+            if (rec[0] == (u8)BLD_UNIT_EMPTY)
+                continue;
+            if ((s16)(s8)rec[0x0Fu] != (s16)(10 * (s8)rec[1]))
+                wounded = 1;               /* 1431:0331 */
+        }
+        if (wounded)
+            bld_disp_print(st, BLD_PRINT_HOSP_MORE_TIME, 0u,
+                           s_hosp_more_time, sizeof s_hosp_more_time - 1u);
+        else
+            bld_disp_print(st, BLD_PRINT_HOSP_NOBODY_CF, 0u,
+                           s_hosp_nobody_cf, sizeof s_hosp_nobody_cf - 1u);
+        bld_disp_delay(st);                /* 1CD3:17EA tail */
+        bld_disp_keywait(st);              /* 1F3D:0259 */
+        return;
+    }
+    /* Doctor scan slots 0..7: occupied, strictly greater signed +0xA. */
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        const u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+        if (rec[0] == (u8)BLD_UNIT_EMPTY)
+            continue;
+        if (doctor_skill < (s16)(s8)rec[0x0Au]) {
+            doctor = i;                    /* [bp-6h] = slot */
+            doctor_skill = (s16)(s8)rec[0x0Au];
+        }
+    }
+    (void)bld_dispatch_state(NULL, 0x17u, st); /* nested 1CD3:0004(0x17) */
+    if (st->state[BLD_STATE_325] == 0u) {       /* cmp byte es:[D325],0 */
+        if (level != 0)
+            return;                        /* 1431:02DC paid silent return */
+        bld_disp_window7_reset(st);
+        bld_disp_print(st, BLD_PRINT_HOSP_NOBODY_91, 0u, s_hosp_nobody_91,
+                       sizeof s_hosp_nobody_91 - 1u);
+        bld_link_drain(st);                /* 0800:2A2B */
+        bld_disp_keywait(st);
+        return;
+    }
+    /* Treatment window: 1E56:0281(1), 1E56:0004(1), 1E56:0388. */
+    emit_event(st, BLD_EV_WINDOW, 0xF5u, st->ip, 1u, 0u, NULL, 0u);
+    emit_event(st, BLD_EV_FRAME, 0xF5u, st->ip, 1u, 0u, NULL, 0u);
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    treat = 1u;
+    if (st->training_complete)             /* bD450 */
+        treat++;
+    if (doctor_skill >= 3 && st->milestone) /* bD451 */
+        treat = 3u;
+    skill = doctor_skill;
+    if (level != 0) {                      /* cmp word [bp+6h],0 */
+        treat = 2u;
+        if (level > 2)
+            treat = 4u;
+        bld_disp_print(st, BLD_PRINT_HOSP_DOCTOR, 0u, s_hosp_doctor,
+                       sizeof s_hosp_doctor - 1u);
+        skill = level;                     /* mov [bp-0Ch],[bp+6h] */
+    } else {
+        /* DS:0x1CA[unit[doctor].byte0] via [5524] */
+        bld_disp_pilot(st,
+                       (int)(s8)st->units[(size_t)doctor * BLD_UNIT_STRIDE]);
+    }
+    if (skill == 0) {
+        bld_disp_print(st, BLD_PRINT_HOSP_FUMBLES, 0u, s_hosp_fumbles,
+                       sizeof s_hosp_fumbles - 1u);
+    } else {
+        bld_disp_print(st, BLD_PRINT_HOSP_USES_HIS, 0u, s_hosp_uses_his,
+                       sizeof s_hosp_uses_his - 1u);
+        if (skill >= 5) {
+            bld_disp_print(st, BLD_PRINT_HOSP_LEVEL_TEXT, 0x25EEu,
+                           (const u8 *)s_hosp_skill_high,
+                           strlen(s_hosp_skill_high));
+        } else if (skill > 0) {
+            /* Pointer slot: 0x25DE+4*n for n<3, 0x25DA+4*n for n 3..4. */
+            u16 slot = (u16)(((skill < 3) ? 0x25DEu : 0x25DAu) +
+                            4u * (u16)skill);
+            const char *txt = s_hosp_skill_text[skill];
+            bld_disp_print(st, BLD_PRINT_HOSP_LEVEL_TEXT, slot,
+                           (const u8 *)txt, strlen(txt));
+        } else {
+            /* Unreachable: the max scan never goes negative and a paid
+             * level <= 0 is the free branch. No string is invented. */
+            bld_disp_print(st, BLD_PRINT_HOSP_LEVEL_TEXT, 0u, NULL, 0u);
+        }
+        bld_disp_print(st, BLD_PRINT_HOSP_SKILL_HIS, 0u, s_hosp_skill_his,
+                       sizeof s_hosp_skill_his - 1u);
+        {
+            /* treat is 1..4 by construction (1/2/3 free, 2/4 paid). */
+            unsigned ti = (treat < 5u) ? treat : 0u;
+            bld_disp_print(st, BLD_PRINT_HOSP_TREAT_TEXT,
+                           (u16)(0x25EEu + 4u * treat),
+                           (const u8 *)s_hosp_treat_text[ti],
+                           strlen(s_hosp_treat_text[ti]));
+        }
+    }
+    bld_disp_print(st, BLD_PRINT_HOSP_ASSIST, 0u, s_hosp_assist,
+                   sizeof s_hosp_assist - 1u);
+    /* 0800:28A2: [5388]:37FE = 0x0A, or 1 when [53A0]:4FBA (adapter) == 0. */
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip,
+               (st->adapter == 0u) ? 1u : 0x0Au, 0u, NULL, 0u);
+    /* Heal loop slots 0..7 (1431:020A..0210 bound, 0213 body). */
+    for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+        u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+        s16 cap, cur, total, sum;
+        unsigned dindex, mult, count;
+        u8 raw;
+        if (rec[0] == (u8)BLD_UNIT_EMPTY)
+            continue;
+        cap = (s16)(10 * (s8)rec[1]);       /* imul byte C615 */
+        cur = (s16)(s8)rec[0x0Fu];          /* cbw C623 */
+        if (cur == cap)
+            continue;                      /* full: no message, no heal */
+        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                       sizeof s_newline - 1u);
+        bld_disp_pilot(st, (int)(s8)rec[0]);
+        bld_disp_print(st, BLD_PRINT_HOSP_HEALING, 0u, s_hosp_healing,
+                       sizeof s_hosp_healing - 1u);
+        dindex = (unsigned)(s16)(4 * skill + (s16)treat);
+        if (dindex >= sizeof s_hospital_dice)
+            continue;   /* OPEN: the original reads adjacent DS memory */
+        raw = s_hospital_dice[dindex];
+        mult = 1u;
+        count = raw;
+        if ((raw & 0xF0u) != 0u) {
+            mult = (unsigned)(raw >> 4);
+            count = raw & 0x0Fu;
+        }
+        total = 0;
+        while (count-- > 0u)                /* 1431:01BC do-while */
+            total = (s16)(total + (s16)bld_disp_d6(st));
+        total = (s16)(total * (s16)mult);   /* imul word [bp-2] */
+        sum = (s16)(cur + total);
+        if (sum > cap)                     /* jle 01F5 */
+            sum = cap;
+        rec[0x0Fu] = (u8)sum;               /* mov es:[bx+C623],cl */
+    }
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Fu, 0u, NULL, 0u);
+    bld_disp_delay(st);                    /* 1F3D:086A */
+    bld_disp_print(st, BLD_PRINT_PRESS_KEY, 0u, s_press_key,
+                   sizeof s_press_key - 1u); /* 0800:2A4F */
+    bld_disp_keywait(st);                  /* 0800:2A4F tail 1F3D:0259 */
+    bld_disp_ui(st, BLD_UI_0800_4CAC, 0u);  /* 0800:4CAC(0), body OPEN */
+    st->state[BLD_STATE_335] = 0x3Fu;       /* mov byte es:[D335],3Fh */
+}
+
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
 {
     unsigned i;
@@ -1576,6 +1856,38 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                 st->state[0x19u] = 1u;
         }
         break;
+    case 0x18u: { /* 1CD3:0D44 (file 0x18E74): hospital heal; the 1431:000A
+                   * helper is the only RNG source (transitive 1D6). */
+        s16 level = (s16)(s8)st->state[BLD_STATE_326]; /* cbw D326 */
+        if (level == 0) {
+            bld_disp_hospital(st, 0);   /* 1431:000A(0) free */
+            break;                     /* 0DB7 jumps to the 0181 epilogue:
+                                        * no 1631:1FDF */
+        }
+        if (level < 0 || level >= (s16)BLD_HOSPITAL_PRICE_N)
+            break;   /* DS:0x4F6E beyond the verified words: OPEN */
+        {
+            /* mov ax,[bx+4F6E]; cwd -> SIGNED word extended to 32 bits. */
+            s32 price = (s32)(s16)s_hospital_price[level];
+            if (st->credits < (u32)price) {
+                /* 0D92: newline, comeback, delay, key wait, then the
+                 * witnessed +25 credit quirk (add word / adc word carry). */
+                bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                               sizeof s_newline - 1u);
+                bld_disp_print(st, BLD_PRINT_TRAIN_COMEBACK, 0u,
+                               s_train_comeback,
+                               sizeof s_train_comeback - 1u);
+                bld_disp_delay(st);        /* 1F3D:086A */
+                bld_disp_keywait(st);      /* 1F3D:0259 */
+                st->credits += 0x19u;      /* add D370,19 / adc D372,0 */
+            } else {
+                st->credits -= (u32)price;
+                bld_disp_hospital(st, level); /* 1431:000A(level) */
+            }
+            bld_disp_ui(st, BLD_UI_1631_1FDF, 0u); /* shared 0961 tail */
+        }
+        break;
+    }
     case 0x24u: { /* 1CD3:13B2: pilot name by unit slot bD331 = state[0x25].
                    * imul byte is signed: slot = (s16)((s8)byte * 0x11). */
         s16 slot = (s16)((s8)st->state[0x25] * 0x11);

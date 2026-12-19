@@ -18,7 +18,8 @@
  * 0x0B weapon buy, 0x0D unit-slot picker), slice D2 (0x07/0x08 stock
  * trading, 0x20 personal armour repair) and the room push/pop cases
  * (0x21/0x22: 0FDC:1C9B/1A26 story+unit swap with the 1467:0B98 party
- * menu); remaining case bodies are later slices. The opt-in BldLink
+ * menu) and the hospital case (0x18 with the 1431:000A heal helper);
+ * remaining case bodies are later slices. The opt-in BldLink
  * supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
@@ -117,6 +118,15 @@
 #define BLD_STATE_31B 0x0Fu
 #define BLD_STATE_31C 0x10u
 #define BLD_STATE_32B 0x1Fu
+/* Hospital state bytes (1CD3:0004 case 0x18 + 1431:000A):
+ *   D325 = state[0x19] wounded flag written by case 0x17 and read by the
+ *          hospital helper (bD325 - D30C = 0x19);
+ *   D326 = state[0x1A] fee level (0 = free, 1..7 = DS:0x4F6E tier);
+ *   D335 = state[0x29] cooldown, nonzero = "more time to recover" branch,
+ *          set to 0x3F after a treatment. */
+#define BLD_STATE_325 0x19u
+#define BLD_STATE_326 0x1Au
+#define BLD_STATE_335 0x29u
 
 typedef struct {
     u8 story[BLD_STORY_SLOTS][BLD_STORY_STRIDE]; /* aC724 slots 0..3 */
@@ -398,9 +408,34 @@ typedef enum {
     /* room push/pop (F5 cases 0x21/0x22, append-only) */
     BLD_PRINT_ROOM_PROMPT,        /* DS:0x17A5 "Which 'Mech will you take
                                   * into combat?\r" (39 B, 0FDC:1A26) */
-    BLD_PRINT_ROOM_MECH          /* dynamic story[arg1] NUL-terminated text
+    BLD_PRINT_ROOM_MECH,         /* dynamic story[arg1] NUL-terminated text
                                   * (1467:0B98 candidate line, bounded by
                                   * the 0x7D stride) */
+    /* hospital (F5 case 0x18 + 1431:000A, append-only). DS-relative data:
+     * file = DS + 0x3A1B0. */
+    BLD_PRINT_HOSP_MORE_TIME,    /* DS:0x25A4 file 0x3C754 (42 B) "Your
+                                 * characters need more time to recover." */
+    BLD_PRINT_HOSP_NOBODY_CF,    /* DS:0x25CF file 0x3C77F (18 B) "Nobody is
+                                 * wounded." (1431 cooldown branch) */
+    BLD_PRINT_HOSP_NOBODY_91,    /* DS:0x2591 file 0x3C741 (18 B) "Nobody is
+                                 * wounded." (1431 no-wounded free path) */
+    BLD_PRINT_HOSP_DOCTOR,       /* DS:0x252D file 0x3C6DD (10 B) "The
+                                 * doctor" (paid path) */
+    BLD_PRINT_HOSP_USES_HIS,     /* DS:0x2538 file 0x3C6E8 (10 B) " uses his " */
+    BLD_PRINT_HOSP_SKILL_HIS,    /* DS:0x2543 file 0x3C6F3 (15 B) " skill and
+                                 * his " */
+    BLD_PRINT_HOSP_FUMBLES,      /* DS:0x2553 file 0x3C703 (27 B) " fumbles
+                                 * with some bandages" (skill 0) */
+    BLD_PRINT_HOSP_ASSIST,       /* DS:0x256F file 0x3C71F (23 B) " to assist
+                                 * the wounded." */
+    BLD_PRINT_HOSP_HEALING,      /* DS:0x2587 file 0x3C737 (9 B) " healing." */
+    BLD_PRINT_HOSP_LEVEL_TEXT,  /* DS far-pointer text table read at
+                                 * 0x25DE/0x25DA/0x25EE; arg1 = pointer slot
+                                 * address (0x25DE+4*n / 0x25DA+4*n / 0x25EE) */
+    BLD_PRINT_HOSP_TREAT_TEXT,  /* DS:0x25EE+4*loc8 far-pointer entry;
+                                 * arg1 = pointer slot address */
+    BLD_PRINT_PRESS_KEY         /* DS:0x050D file 0x3A6BD (13 B) "\rPress a
+                                 * key." via 0800:2A4F */
 } BldPrintSource;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
@@ -435,6 +470,14 @@ typedef enum {
     BLD_UI_1631_1FDF,
     BLD_UI_0FDC_13DE,
     BLD_UI_0FDC_15E6,
+    BLD_UI_0800_4CAC,   /* 1431:000A heal tail (reached via case 0x18):
+                         * 0800:4CAC(0) roster summary panel. The body
+                         * selects window 3 / frame 3, draws the unit rows
+                         * (DS:0x0ACA text, up to 4 entries at columns
+                         * 0x0E+2*i via CS:4AA6), calls 1631:1FDF and then
+                         * selects window 4 / frame 4; it is delegated to
+                         * the host (body OPEN). arg1 = 0 (the pushed
+                         * argument; 0 skips the 1E56:0388 clear). */
     BLD_UI_ID_COUNT
 } BldUiId;
 
@@ -854,6 +897,21 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   1631:1FDF. Then PRINT DS:0x4CEE + (repaired any ?
  *                   DS:0x4D14 : DS:0x4D4F) when diff != 0, else PRINT
  *                   DS:0x4D67; key wait. No RNG.
+ *   0x18 1CD3:0D44 (file 0x18E74) hospital heal. level = (s16)(s8)
+ *                   state[0x1A] (D326). level == 0: run 1431:000A(0), return
+ *                   (no 1631:1FDF). price = (s32)(s16) DS:0x4F6E[level]
+ *                   (word read then cwd, so sign-extended; 8 verified words
+ *                   0,50,100,150,200,400,600,750, further entries OPEN). If
+ *                   credits < (u32)price (UNSIGNED 32-bit compare: cmp dx /
+ *                   ja / cmp ax): PRINT DS:0x4FA0 "\r" (1CD3:181E), PRINT
+ *                   DS:0x4F7E "Come back when you can afford it."
+ *                   (1CD3:1809), 50-frame delay + key drain (1F3D:086A), key
+ *                   wait (1F3D:0259), credits += 0x19 with carry into the
+ *                   high word (add/adc; the witnessed original quirk, whose
+ *                   purpose is OPEN; with the verified prices the carry
+ *                   never triggers), UI 1631:1FDF, return. Else
+ *                   credits -= price, run 1431:000A(level), UI 1631:1FDF.
+ *                   The helper is the only RNG source (transitive 1D6).
  * and the room push/pop cases (no args, no RNG):
  *   0x21 1CD3:1052 (file 0x19182) lcall 0FDC:1C9B; jmp 1CD3:17C0 (epilogue).
  *                   for i<0x7D: story_backup[i] (2A0F:3780) = story[0][i];

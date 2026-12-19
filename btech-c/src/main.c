@@ -69,6 +69,7 @@ static int selftest_bld_dispatch_c(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_d(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_d2(void); /* HARNESS: defined below selftest */
 static int selftest_bld_room_pushpop(void); /* HARNESS: defined below selftest */
+static int selftest_bld_hospital(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -263,6 +264,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 dispatch slice D2 07/08 stock trading + 20 armour repair green)\n");
     if (selftest_bld_room_pushpop() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 room push/pop 21/22 story+unit swap + party menu green)\n");
+    if (selftest_bld_hospital() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 hospital 18 fee tiers + 1431:000A heal/dice/cooldown green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -6936,6 +6939,305 @@ static int selftest_bld_link(void)
     if (check(!loop_bld_active() && loop_bld_wait_ticks() == 50u,
               "link: loop wait ticks")) return 1;
     loop_unstage_bld();
+    return 0;
+}
+
+/* --- Phase B BLD F5 hospital (1CD3:0004 case 0x18 + the 1431:000A heal
+ * helper). The fee table DS:0x4F6E, the dice table DS:0x2601 and the
+ * 0x25DE/0x25EE far-pointer text tables are verified EXE bytes. The 1D6
+ * rejection loop draws through a staged BldLink sequence so every raw draw
+ * (rejections included) is counted. --- */
+static void hosp_unit(BldState *st, unsigned slot, u8 pilot, u8 maxh,
+                      u8 cur, u8 medical)
+{
+    u8 *r = st->units + (size_t)slot * BLD_UNIT_STRIDE;
+    r[0] = pilot;
+    r[1] = maxh;
+    r[0x0A] = medical;
+    r[0x0F] = cur;
+}
+
+static void hosp_link(BldState *st, BldLink *lk, BldRngSeq *rs,
+                      const u8 *vals, size_t n)
+{
+    memset(lk, 0, sizeof *lk);
+    memset(rs, 0, sizeof *rs);
+    rs->vals = vals;
+    rs->n = n;
+    lk->rng_next = bld_rng_seq;
+    lk->rng_ctx = rs;
+    st->link = lk;
+}
+
+static unsigned hosp_count(const TwEvLog *log, BldEventKind kind, u16 arg0)
+{
+    unsigned n = 0, i;
+    for (i = 0; i < log->count; i++)
+        if (log->ev[i].kind == kind && log->ev[i].arg0 == arg0)
+            n++;
+    return n;
+}
+
+static int selftest_bld_hospital(void)
+{
+    static const u16 prices[8] = { 0u, 50u, 100u, 150u, 200u, 400u, 600u, 750u };
+    /* 1D6 rolls for the paid tiers: dice at 4*level + treat with treat 2 for
+     * level <= 2 and 4 above (level 7 indexes past the 32-byte table). */
+    static const u8 paid_dice[8] = { 0u, 2u, 2u, 1u, 2u, 2u, 2u, 0u };
+    static const u8 twos[16] = { 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u,
+                                 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u };
+    static const u8 rej_then2[2] = { 7u, 2u };
+    static const u8 three[1] = { 3u };
+    BldState st;
+    static TwEvLog log;
+    BldLink lk;
+    BldRngSeq rs;
+    u8 rng0[3];
+    unsigned i;
+    int key;
+
+    if (check(bld_dispatch_state(NULL, 0x18u, NULL) == 0,
+              "bld hospital: null state")) return 1;
+
+    /* Free (level 0), nobody wounded: window-7 reset + "Nobody is wounded."
+     * + key drain + key wait (headless no-ops), no 1FDF, no D335 write. */
+    bld_dispd2_begin(&st, &log);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(log.count == 4 && log.ev[0].kind == BLD_EV_WINDOW &&
+              log.ev[0].arg0 == 7u && log.ev[1].kind == BLD_EV_CLEAR &&
+              log.ev[2].kind == BLD_EV_FRAME && log.ev[2].arg0 == 0u &&
+              log.ev[3].kind == BLD_EV_PRINT &&
+              log.ev[3].arg0 == BLD_PRINT_HOSP_NOBODY_91 &&
+              strcmp(log.text[3], "Nobody is wounded.") == 0 &&
+              st.state[0x29] == 0u, "bld hospital: free nobody")) return 1;
+
+    /* Free heal: doctor skill max 5, treatment 1, dice 0x2601[21] = 0xA1
+     * (mult 10, one 1D6). Raw draws 7 then 2: one rejection, 1D6 = 3,
+     * total 30, C623 40 -> 70. */
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 3u, 8u, 40u, 5u);
+    memcpy(rng0, st.rng, sizeof rng0);
+    hosp_link(&st, &lk, &rs, rej_then2, sizeof rej_then2);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(rs.calls == 2 && lk.rng_draws == 2u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0 &&
+              st.units[0x0F] == 70u && st.state[0x29] == 0x3Fu &&
+              lk.frames_waited == 50u && lk.key_timeouts == 1u,
+              "bld hospital: free heal state")) return 1;
+    if (check(log.count == 16 &&
+              log.ev[3].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[3].arg1 == 3u &&
+              log.ev[4].arg0 == BLD_PRINT_HOSP_USES_HIS &&
+              log.ev[5].arg0 == BLD_PRINT_HOSP_LEVEL_TEXT &&
+              log.ev[5].arg1 == 0x25EEu &&
+              strcmp(log.text[5], "Hospital Surgery") == 0 &&
+              log.ev[6].arg0 == BLD_PRINT_HOSP_SKILL_HIS &&
+              log.ev[7].arg0 == BLD_PRINT_HOSP_TREAT_TEXT &&
+              log.ev[7].arg1 == 0x25F2u &&
+              strcmp(log.text[7], "MedKit") == 0 &&
+              log.ev[8].arg0 == BLD_PRINT_HOSP_ASSIST &&
+              log.ev[9].kind == BLD_EV_WINDOW_FG &&
+              log.ev[9].arg0 == 0x0Au &&
+              log.ev[10].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[11].arg1 == 3u &&
+              log.ev[12].arg0 == BLD_PRINT_HOSP_HEALING &&
+              log.ev[13].kind == BLD_EV_WINDOW_FG &&
+              log.ev[13].arg0 == 0x0Fu &&
+              log.ev[14].arg0 == BLD_PRINT_PRESS_KEY &&
+              strcmp(log.text[14], "\rPress a key.") == 0 &&
+              log.ev[15].kind == BLD_EV_UI &&
+              log.ev[15].arg0 == BLD_UI_0800_4CAC &&
+              st.state[0x19] == 1u &&
+              hosp_count(&log, BLD_EV_UI, BLD_UI_1631_1FDF) == 0,
+              "bld hospital: free heal events")) return 1;
+
+    /* Paid level 4: fee 200 (1000 -> 800), treatment 4, the doctor text uses
+     * the paid level (4 -> "Field Surgery"), dice 0x2601[20] = 0xA1, 1D6 = 4
+     * -> 40, C623 70 + 40 capped at 80. */
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 1u, 8u, 70u, 0u);
+    st.state[0x1A] = 4u;
+    st.credits = 1000u;
+    hosp_link(&st, &lk, &rs, three, sizeof three);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.credits == 800u && st.units[0x0F] == 80u &&
+              st.state[0x29] == 0x3Fu && lk.rng_draws == 2u,
+              "bld hospital: paid heal state")) return 1;
+    if (check(log.count == 17 &&
+              log.ev[3].arg0 == BLD_PRINT_HOSP_DOCTOR &&
+              log.ev[5].arg1 == 0x25EAu &&
+              strcmp(log.text[5], "Field Surgery") == 0 &&
+              log.ev[7].arg1 == 0x25FEu &&
+              strcmp(log.text[7], "Hospital Facilities") == 0 &&
+              log.ev[16].kind == BLD_EV_UI &&
+              log.ev[16].arg0 == BLD_UI_1631_1FDF,
+              "bld hospital: paid heal events")) return 1;
+
+    /* Fee tiers 1..7 (DS:0x4F6E): credits == fee succeeds (credits 0),
+     * credits == fee-1 takes the failure path (+0x19 credits, no heal,
+     * 1FDF), one tier above succeeds with the remainder. */
+    for (i = 1u; i <= 7u; i++) {
+        bld_dispd2_begin(&st, &log);
+        hosp_unit(&st, 0, 1u, 8u, 10u, 0u);
+        st.state[0x1A] = (u8)i;
+        st.credits = prices[i];
+        hosp_link(&st, &lk, &rs, twos, sizeof twos);
+        (void)bld_dispatch_state(NULL, 0x18u, &st);
+        if (check(st.credits == 0u && st.state[0x29] == 0x3Fu &&
+                  lk.rng_draws == paid_dice[i],
+                  "bld hospital: fee exact")) return 1;
+
+        bld_dispd2_begin(&st, &log);
+        hosp_unit(&st, 0, 1u, 8u, 10u, 0u);
+        st.state[0x1A] = (u8)i;
+        st.credits = (u32)prices[i] - 1u;
+        (void)bld_dispatch_state(NULL, 0x18u, &st);
+        if (check(st.credits == (u32)prices[i] - 1u + 0x19u &&
+                  st.units[0x0F] == 10u && st.state[0x29] == 0u &&
+                  log.count == 3 &&
+                  log.ev[0].arg0 == BLD_PRINT_NEWLINE &&
+                  log.ev[1].arg0 == BLD_PRINT_TRAIN_COMEBACK &&
+                  log.ev[2].kind == BLD_EV_UI &&
+                  log.ev[2].arg0 == BLD_UI_1631_1FDF,
+                  "bld hospital: fee poor")) return 1;
+    }
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 1u, 8u, 10u, 0u);
+    st.state[0x1A] = 3u;
+    st.credits = 151u;
+    hosp_link(&st, &lk, &rs, twos, sizeof twos);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.credits == 1u, "bld hospital: fee above")) return 1;
+
+    /* Cooldown D335 != 0: window-7 reset + wounded message + 50-frame delay
+     * + one key wait; D325/D335 untouched. */
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 1u, 8u, 10u, 0u);
+    st.state[0x29] = 1u;
+    st.state[0x19] = 0xAAu;
+    key = 0x0D;
+    memset(&lk, 0, sizeof lk);
+    lk.scripted = 1;
+    lk.key_buffer_read = d2_key_read;
+    lk.key_ctx = &key;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.state[0x29] == 1u && st.state[0x19] == 0xAAu &&
+              lk.frames_waited == 51u && lk.buffer_keys_read == 1u &&
+              log.count == 4 && log.ev[0].arg0 == 7u &&
+              log.ev[3].arg0 == BLD_PRINT_HOSP_MORE_TIME &&
+              strcmp(log.text[3],
+                     "Your characters need more time to recover.") == 0,
+              "bld hospital: cooldown wounded")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.state[0x29] = 1u;
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(log.count == 4 &&
+              log.ev[3].arg0 == BLD_PRINT_HOSP_NOBODY_CF,
+              "bld hospital: cooldown nobody")) return 1;
+
+    /* Doctor scan: strictly greatest signed +0xA, first slot wins ties,
+     * negative skill never wins. */
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 1u, 8u, 10u, 2u);
+    hosp_unit(&st, 1, 5u, 8u, 10u, 5u);
+    hosp_unit(&st, 2, 7u, 8u, 10u, 5u);
+    hosp_unit(&st, 3, 9u, 8u, 10u, 0x80u);
+    hosp_unit(&st, 4, 2u, 8u, 40u, 0u);
+    hosp_link(&st, &lk, &rs, twos, sizeof twos);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(log.ev[3].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[3].arg1 == 5u,
+              "bld hospital: doctor max tie")) return 1;
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 1u, 8u, 10u, 2u);
+    hosp_unit(&st, 1, 5u, 8u, 10u, 0x80u);
+    hosp_unit(&st, 2, 2u, 8u, 40u, 0u);
+    hosp_link(&st, &lk, &rs, twos, sizeof twos);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(log.ev[3].arg1 == 1u,
+              "bld hospital: doctor negative")) return 1;
+
+    /* Treatment text: free skill 2 + D450 -> 2 (0x25F6); skill 3 + D451 ->
+     * forced 3 (0x25FA); skill 3 plain -> 1 (0x25F2); paid level 2 -> 2;
+     * paid level 3 -> 4 (0x25FE). */
+    {
+        static const struct {
+            u8 skill, train, mile, lvl;
+            u16 slot;
+        } t[5] = {
+            { 2u, 1u, 0u, 0u, 0x25F6u },
+            { 3u, 0u, 1u, 0u, 0x25FAu },
+            { 3u, 0u, 0u, 0u, 0x25F2u },
+            { 0u, 0u, 0u, 2u, 0x25F6u },
+            { 0u, 0u, 0u, 3u, 0x25FEu }
+        };
+        for (i = 0; i < 5u; i++) {
+            bld_dispd2_begin(&st, &log);
+            hosp_unit(&st, 0, 1u, 8u, 10u, t[i].skill);
+            hosp_unit(&st, 1, 3u, 8u, 40u, 0u);
+            st.training_complete = t[i].train;
+            st.milestone = t[i].mile;
+            st.state[0x1A] = t[i].lvl;
+            st.credits = 1000u;
+            hosp_link(&st, &lk, &rs, twos, sizeof twos);
+            (void)bld_dispatch_state(NULL, 0x18u, &st);
+            if (check(hosp_count(&log, BLD_EV_PRINT,
+                                 BLD_PRINT_HOSP_TREAT_TEXT) == 1 &&
+                      log.ev[7].arg1 == t[i].slot,
+                      "bld hospital: treatment text")) return 1;
+        }
+    }
+
+    /* Heal loop skips empty and full slots (one message pair only). */
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 1, 4u, 8u, 80u, 4u);   /* full: doctor, no heal */
+    hosp_unit(&st, 2, 3u, 8u, 40u, 0u);   /* wounded */
+    hosp_link(&st, &lk, &rs, twos, sizeof twos);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(hosp_count(&log, BLD_EV_PRINT, BLD_PRINT_HOSP_HEALING) == 1 &&
+              hosp_count(&log, BLD_EV_PRINT, BLD_PRINT_NEWLINE) == 1 &&
+              st.units[1u * BLD_UNIT_STRIDE + 0x0Fu] == 80u &&
+              st.units[2u * BLD_UNIT_STRIDE + 0x0Fu] != 40u,
+              "bld hospital: heal skips")) return 1;
+
+    /* No sink and no link: the heal still runs through the private roller. */
+    bld_state_reset(&st);
+    hosp_unit(&st, 0, 1u, 8u, 40u, 0u);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.units[0x0F] >= 41u && st.units[0x0F] <= 46u &&
+              st.state[0x29] == 0x3Fu,
+              "bld hospital: no sink heal")) return 1;
+
+    /* Failure path draws no RNG (private roller unchanged). */
+    bld_dispd2_begin(&st, &log);
+    st.state[0x1A] = 2u;
+    st.credits = 50u;
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.credits == 75u &&
+              memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld hospital: poor no rng")) return 1;
+
+    /* 32-bit credit math: the successful subtract wraps exactly like
+     * sub/sbb at 0xFFFFFFFF; the failure +0x19 add cannot carry with the
+     * verified fees (max 750), so its adc never sets the high word (the u32
+     * add is exact regardless) - witnessed 749 -> 774. */
+    bld_dispd2_begin(&st, &log);
+    hosp_unit(&st, 0, 1u, 8u, 10u, 0u);
+    st.state[0x1A] = 1u;
+    st.credits = 0xFFFFFFFFu;
+    hosp_link(&st, &lk, &rs, twos, sizeof twos);
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.credits == 0xFFFFFFCDu,
+              "bld hospital: 32-bit subtract wrap")) return 1;
+    bld_dispd2_begin(&st, &log);
+    st.state[0x1A] = 7u;
+    st.credits = 749u;
+    (void)bld_dispatch_state(NULL, 0x18u, &st);
+    if (check(st.credits == 774u,
+              "bld hospital: +25 credit quirk")) return 1;
+
     return 0;
 }
 
