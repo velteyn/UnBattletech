@@ -173,9 +173,22 @@ typedef struct {
     u8 outer_ui_arg[2];
     u8 outer_135d_calls[2];
     u8 arena_render_10[2];
-    u8 arena_y_4036[2];
+    u8 pos_4036[BLD_SPAWN_N * 2u];
     u8 arena_y_403e[2];
-    u8 arena_sel_406a[2];
+    u8 pos_406a[BLD_SPAWN_N * 2u];
+    u8 pos_393c[BLD_SPAWN_N * 2u];
+    u8 pos_4004[BLD_SPAWN_N * 2u];
+    u8 pos_407a[BLD_SPAWN_N * 2u];
+    u8 pos_4014[BLD_SPAWN_N * 2u];
+    u8 pos_4046[BLD_SPAWN_N * 2u];
+    u8 stream_0216[BLD_SPAWN_N * 4u]; /* two words per slot */
+    u8 pos_40a2[BLD_SPAWN_N];
+    u8 pos_3928[BLD_SPAWN_N];
+    u8 pos_3974[BLD_SPAWN_N];
+    u8 pos_4074[2];
+    u8 pos_4072[2];
+    u8 pos_3999;
+    u8 pos_3998;
     u8 arena_grid[9];                /* [row][col] flattened */
     u8 w014c[2];
     u8 w0150[2];
@@ -279,9 +292,25 @@ static void snap_take(const BldState *st, BldSnap *snap)
     snap16(snap->outer_ui_arg, st->outer_ui_arg);
     snap16(snap->outer_135d_calls, st->outer_135d_calls);
     snap16(snap->arena_render_10, st->arena_render_10);
-    snap16(snap->arena_y_4036, st->arena_y_4036);
+    for (i = 0; i < BLD_SPAWN_N; i++) {
+        snap16(snap->pos_4036 + i * 2u, st->pos_4036[i]);
+        snap16(snap->pos_406a + i * 2u, st->pos_406a[i]);
+        snap16(snap->pos_393c + i * 2u, st->pos_393c[i]);
+        snap16(snap->pos_4004 + i * 2u, st->pos_4004[i]);
+        snap16(snap->pos_407a + i * 2u, st->pos_407a[i]);
+        snap16(snap->pos_4014 + i * 2u, st->pos_4014[i]);
+        snap16(snap->pos_4046 + i * 2u, st->pos_4046[i]);
+        snap16(snap->stream_0216 + i * 4u, st->stream_0216[i][0]);
+        snap16(snap->stream_0216 + i * 4u + 2u, st->stream_0216[i][1]);
+        snap->pos_40a2[i] = st->pos_40a2[i];
+        snap->pos_3928[i] = st->pos_3928[i];
+        snap->pos_3974[i] = st->pos_3974[i];
+    }
+    snap16(snap->pos_4074, st->pos_4074);
+    snap16(snap->pos_4072, st->pos_4072);
+    snap->pos_3999 = st->pos_3999;
+    snap->pos_3998 = st->pos_3998;
     snap16(snap->arena_y_403e, st->arena_y_403e);
-    snap16(snap->arena_sel_406a, st->arena_sel_406a);
     for (i = 0; i < 9u; i++)
         snap->arena_grid[i] = st->arena_grid[i / 3u][i % 3u];
     snap16(snap->w014c, st->w014c);
@@ -2366,8 +2395,8 @@ static void bld_disp_arena(BldState *st)
     } else {
         /* Escape path 1CD3:116E. */
         st->cursor_x = 0x0970u;
-        st->cursor_y = st->arena_y_4036;
-        if (st->arena_sel_406a == 0u)
+        st->cursor_y = st->pos_4036[0];
+        if (st->pos_406a[0] == 0u)
             st->cursor_y = st->arena_y_403e;
         /* 1CD3:11A5 unit restore, slots 1..7 (slot 0 byte 0 untouched). */
         for (i = 1; i < BLD_ACTIVE_UNITS; i++)
@@ -2419,6 +2448,134 @@ static void bld_disp_arena(BldState *st)
             st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u; /* C620 */
     }
     st->room.room_active = 0u;           /* [56C6]:E48E, both paths */
+}
+
+/* --- F5 dispatch case 0x1E: 11B8:104E party generation ---
+ * 1CD3:0ED2 (file 0x19002) calls 11B8:104E (EXE file 0xDFCE) with no
+ * argument. Prefix/generation verified against UNBTECH_11B8.asm
+ * 104E..136D (2026-12-19). The tail `push 0xFFFF; lcall 183B:000A`
+ * (file 0xE2ED) stays delegated: its body has 4 direct 207F:0BC0 sites
+ * (183B:0490/0660/0818/0EC2) plus callees and stages the battle map, so
+ * only a UI request is emitted and no tail RNG is drawn. */
+
+/* DS:1E7A (file 0x3C02A) and DS:1E82 (file 0x3C032). 104E reads [0..5]
+ * into record 1 bytes +4..+9 and [i] for i=8..bound-1 as the spawn X/Y
+ * bases (bound <= 0xD, so only these 13 bytes are read here). */
+static const u8 s_ds1e7a[13] = {
+    0x01u, 0x03u, 0x02u, 0x04u, 0x04u, 0x01u, 0x00u, 0x00u,
+    0x00u, 0x01u, 0x02u, 0x00u, 0x01u
+};
+static const u8 s_ds1e82[13] = {
+    0x00u, 0x01u, 0x02u, 0x00u, 0x01u, 0x02u, 0x00u, 0x01u,
+    0x01u, 0x01u, 0x01u, 0x02u, 0x02u
+};
+
+/* COMMANDO story template 2965:0x467 = EXE file 0x2B6E7 (0x7D bytes; the
+ * [54D6] selector holds the runtime segment). 104E copies it over one
+ * story slot, then writes [0] = 0xFF and [0x79] = 1. Raw template FNV-1a/32
+ * 0x4e9cf173; after those two writes 0x5248ffee. */
+static const u8 s_mech_commando[BLD_STORY_STRIDE] = {
+    0x43u, 0x4Fu, 0x4Du, 0x4Du, 0x41u, 0x4Eu, 0x44u, 0x4Fu, 0x20u, 0x20u,
+    0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x00u, 0x19u, 0x06u, 0x06u, 0x08u,
+    0x06u, 0x08u, 0x06u, 0x06u, 0x08u, 0x03u, 0x04u, 0x03u, 0x04u, 0x06u,
+    0x06u, 0x03u, 0x08u, 0x04u, 0x06u, 0x06u, 0xFFu, 0xFFu, 0x06u, 0xFFu,
+    0x19u, 0x0Fu, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x06u,
+    0x00u, 0x11u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x22u, 0x22u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x1Fu, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x22u, 0x22u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x20u, 0x00u, 0x00u, 0x06u, 0x06u, 0x08u, 0x06u,
+    0x08u, 0x06u, 0x06u, 0x08u, 0x03u, 0x04u, 0x03u, 0x04u, 0x06u, 0x06u,
+    0x03u, 0x08u, 0x04u, 0x06u, 0x06u, 0xFFu, 0xFFu, 0xFFu, 0x19u, 0x0Fu,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x01u, 0x00u, 0xFFu, 0x03u, 0x00u,
+};
+
+static void bld_disp_104e(BldState *st)
+{
+    unsigned i;
+    unsigned slot;
+    u16 xbase, ybase, bound;
+    u8 old_id = st->unit_id_counter;
+
+    st->cursor_x = 0x0A69u;                 /* [54D0]:A44B */
+    st->cursor_y = 0x805Eu;                 /* [54D4]:A44D */
+    st->unit_id_counter = (u8)(old_id + 1u); /* inc [D456] */
+    {
+        u8 *r = st->units + BLD_UNIT_STRIDE; /* record 1 (aC625) */
+        r[0x00] = old_id;
+        r[0x01] = 0x0Cu;
+        r[0x02] = 0x09u;
+        r[0x03] = 0x08u;
+        for (i = 0; i < 6u; i++)
+            r[0x04u + i] = s_ds1e7a[i];
+        r[0x0B] = 0x07u;
+        r[0x0C] = 0x08u;
+        r[0x0D] = 0x00u;
+        r[0x0E] = 0x00u;
+        r[0x0F] = 0x78u;
+        r[0x10] = 0x00u;
+        /* +0x0A is never written by 104E (no C62F store in the body). */
+    }
+    st->d55e[5] = 0u;                       /* D563 = D55E+5 */
+    slot = 0;
+    while (slot < BLD_ACTIVE_STORY && st->room.stored[slot] != 0xFFu)
+        slot++;                             /* first FF, else 4 */
+    memcpy(st->room.story[slot], s_mech_commando, BLD_STORY_STRIDE);
+    if (slot < BLD_ACTIVE_STORY)
+        st->room.stored[slot] = 0x43u;       /* aD452[slot] */
+    else
+        st->unit_id_counter = 0x43u;         /* aD452[4] aliases aD456 */
+    st->room.story[slot][0] = 0xFFu;         /* C724[slot] */
+    st->room.story[slot][0x79] = 1u;         /* C79D */
+    st->d55e[slot] = 0x92u;                  /* D55E[slot] */
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        st->pos_rec[i].x = st->pos_save_x[i]; /* [54D8]:4024 */
+        st->pos_rec[i].y = st->pos_save_y[i]; /* [54DA]:4056 */
+    }
+    for (i = BLD_ACTIVE_STORY; i < BLD_STORY_CAP; i++)
+        st->room.story[i][0] = 0xFFu;        /* C918 = C724+4*7D */
+    for (i = BLD_ACTIVE_UNITS; i < BLD_UNIT_CAP; i++)
+        st->units[(size_t)i * BLD_UNIT_STRIDE] = 0xFFu;
+    for (i = 0; i < BLD_SPAWN_N; i++) {
+        st->pos_393c[i] = 0u;
+        st->pos_406a[i] = 0u;
+        st->pos_4036[i] = 0xFFFFu;
+        st->pos_4004[i] = 0xFFFFu;
+    }
+    st->pos_4074 = 1u;
+    st->pos_4072 = 1u;
+    st->pos_3999 = 0u;
+    st->pos_3998 = 0u;
+
+    xbase = (u16)((bld_rng_draw(st) & 1u) + 0xA72u);
+    ybase = (u16)((bld_rng_draw(st) & 1u) + 0x805Du);
+    bound = (u16)((bld_rng_draw(st) & 3u) + 0x0Au);
+
+    for (i = 8; i < bound; i++) {
+        size_t o = (size_t)i * BLD_UNIT_STRIDE;
+        unsigned j;
+        u16 sum;
+        st->units[o] = 0u;                  /* C614 byte 0 */
+        st->units[o + 0x0Cu] = 8u;           /* C620 */
+        st->d55e[8u + i] = 0xFEu;            /* D566 = D55E+8 */
+        st->pos_40a2[i] = 0x1Cu;
+        st->stream_0216[i][0] = 0x02E0u;     /* [i*4+0x216] */
+        st->stream_0216[i][1] = 0x2FE8u;     /* [i*4+0x218] */
+        st->pos_3928[i] = 6u;
+        st->pos_3974[i] = 6u;
+        st->pos_407a[i] = 1u;
+        st->pos_4014[i] = (u16)((s16)(s8)s_ds1e7a[i] + (s16)xbase);
+        st->pos_4046[i] = (u16)((s16)(s8)s_ds1e82[i] + (s16)ybase);
+        for (j = 0; j < 6u; j++)             /* C618..C61D */
+            st->units[o + 0x04u + j] = (u8)(bld_rng_draw(st) & 1u);
+        sum = (u16)(bld_disp_d6(st) + bld_disp_d6(st)); /* 0800:19DD */
+        st->units[o + 0x01u] = (u8)sum;      /* C615 */
+        st->units[o + 0x0Fu] = (u8)(10u * sum); /* C623 = 10*C615 */
+        /* 207F:0BC0 -> cwd; mov cx,8; idiv cx; store DL. The draw is
+         * 0..0xFF (AH = 0), so the signed remainder is 0..7. */
+        st->units[o + 0x0Bu] = (u8)((s16)bld_rng_draw(st) % 8);
+    }
+    bld_disp_ui(st, BLD_UI_183B_000A, 0xFFFFu);
 }
 
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
@@ -2918,13 +3075,9 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         break;
     }
     case 0x1Eu: /* 1CD3:0ED2 (file 0x19002): lcall 11B8:104E party
-                 * generation. The body builds a COMMANDO party member from
-                 * the static 2965:0x467 template, stages story/unit slots
-                 * and draws the shared RNG (3+9N with N=(RNG&3)+0xA plus
-                 * variable 183B:000A(0xFFFF)); it is delegated to the host
-                 * as a UI request (body OPEN), so nothing is staged and no
-                 * RNG is drawn here. */
-        bld_disp_ui(st, BLD_UI_11B8_104E, 0u);
+                 * generation. Prefix/generation implemented; the tail
+                 * 183B:000A(0xFFFF) is delegated as BLD_UI_183B_000A. */
+        bld_disp_104e(st);
         break;
     case 0x1Fu: /* 1CD3:0EDA: bD32B = C621[bD31A*0x11] (unit +0x0D). */
         st->state[BLD_STATE_32B] =

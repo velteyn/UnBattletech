@@ -90,6 +90,7 @@ static int selftest_bld_arena(void); /* HARNESS: defined below selftest */
 static int selftest_bld_ui_small(void); /* HARNESS: defined below selftest */
 static int selftest_bld_outer(void); /* HARNESS: defined below selftest */
 static int selftest_bld_roster_w1(void); /* HARNESS: defined below selftest */
+static int selftest_bld_104e(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -324,6 +325,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD outer 0FDC:0008 cleanup windows/UI + slot14 D342/135D:0004 state green)\n");
     if (selftest_bld_roster_w1() != 0) return 1;
     printf("selftest: OK (phaseB: BLD roster W1 storage 16/8/24 vs active 8/4/4 split green)\n");
+    if (selftest_bld_104e() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD 11B8:104E party generation prefix+RNG green, tail delegated)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -9479,20 +9482,25 @@ static int selftest_bld_heavy2(void)
     (void)bld_dispatch_state(NULL, 0x2Du, &st);
     if (check(st.w4fbc == 1u, "bld heavy2: null sink")) return 1;
 
-    /* --- Case 0x1E (1CD3:0ED2): delegated 11B8:104E party generation.
-     * One UI request, no state/RNG/menu side effects. --- */
+    /* --- Case 0x1E (1CD3:0ED2): 11B8:104E prefix/generation; the tail
+     * 183B:000A(0xFFFF) is the only delegated request. One-value RNG
+     * sequence: draw 7 -> xbase 0xA73, then 0 -> ybase 0x805D, bound
+     * 0xA (2 units), nine zero draws per unit. Exact pins per field live
+     * in selftest_bld_104e. --- */
     bld_dispd2_begin(&st, &log);
-    st.menu_sel[0x14] = 3u;
     st.unit_id_counter = 1u;
-    h2_snap(&snap, &st);
     hosp_link(&st, &lk, &rs, (const u8 *)"\x07", 1u);
     (void)bld_dispatch_state(NULL, 0x1Eu, &st);
     if (check(log.count == 1 && log.ev[0].kind == BLD_EV_UI &&
-              log.ev[0].arg0 == BLD_UI_11B8_104E &&
-              log.ev[0].arg1 == 0u &&
-              lk.rng_draws == 0u && rs.calls == 0 && lk.keys_read == 0u &&
-              st.unit_id_counter == 1u && h2_same(&snap, &st),
-              "bld heavy2: 1E ui request")) return 1;
+              log.ev[0].arg0 == BLD_UI_183B_000A &&
+              log.ev[0].arg1 == 0xFFFFu &&
+              lk.rng_draws == 21u && rs.calls == 21 && lk.keys_read == 0u &&
+              st.cursor_x == 0x0A69u && st.cursor_y == 0x805Eu &&
+              st.unit_id_counter == 0x43u &&
+              st.room.story[4][0] == 0xFFu &&
+              st.room.story[4][0x79] == 1u &&
+              st.room.story[4][1] == 'O' && st.d55e[4] == 0x92u,
+              "bld heavy2: 1E generation")) return 1;
 
     /* --- Case 0x2D (1CD3:15DD): w4FBC 0 -> 1 and one delegated chain
      * request; no other state and no RNG. The sink sees w4FBC == 0 at
@@ -9646,9 +9654,9 @@ static int selftest_bld_arena(void)
     /* --- Escape path (D32F != 0): cursor, unit restore, UI. --- */
     bld_dispd2_begin(&st, &log);
     st.state[0x23] = 1u;
-    st.arena_y_4036 = 0x1234u;
+    st.pos_4036[0] = 0x1234u;
     st.arena_y_403e = 0x5678u;
-    st.arena_sel_406a = 1u;
+    st.pos_406a[0] = 1u;
     st.units[0] = 0x42u;
     for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
         st.room.unit_backup[i] = (u8)(0x10u + i);
@@ -9679,9 +9687,9 @@ static int selftest_bld_arena(void)
     /* [56BE]:406A == 0 selects the 403E word instead of 4036. */
     bld_dispd2_begin(&st, &log);
     st.state[0x23] = 1u;
-    st.arena_y_4036 = 0x1111u;
+    st.pos_4036[0] = 0x1111u;
     st.arena_y_403e = 0x2222u;
-    st.arena_sel_406a = 0u;
+    st.pos_406a[0] = 0u;
     (void)bld_dispatch_state(NULL, 0x23u, &st);
     if (check(st.cursor_y == 0x2222u, "bld arena: cursor 403E")) return 1;
 
@@ -9774,8 +9782,8 @@ static int selftest_bld_arena(void)
     /* No sink attached (and no link): the same state writes run. */
     bld_state_reset(&st);
     st.state[0x23] = 1u;
-    st.arena_sel_406a = 1u;
-    st.arena_y_4036 = 0xABCDu;
+    st.pos_406a[0] = 1u;
+    st.pos_4036[0] = 0xABCDu;
     (void)bld_dispatch_state(NULL, 0x23u, &st);
     if (check(st.room.room_active == 0u && st.cursor_x == 0x0970u &&
               st.cursor_y == 0xABCDu,
@@ -10305,9 +10313,10 @@ static int bld_rw1_mut_cb(void *ctx, u8 case_id, BldState *st)
 }
 
 /* F9/F5/F8 walk that revisits the F9 site (same shape as the outer d118
- * guard): HALT_LOOP when the snapshot repeats, ERR_STEPS when `mut` keeps
- * changing a compared storage byte past the 100-step cap. */
-static BldStatus bld_rw1_loop_run(u8 mut)
+ * guard): HALT_LOOP when the snapshot repeats, ERR_STEPS when the dispatch
+ * callback keeps changing a compared storage byte past the 100-step cap.
+ * Shared by the roster W1 and 11B8:104E snapshot groups. */
+static BldStatus bld_loop_cb_run(BldDispatchCb cb)
 {
     static u8 limg[BLD_BASE + 9u];
     BldState lst;
@@ -10322,9 +10331,14 @@ static BldStatus bld_rw1_loop_run(u8 mut)
     limg[BLD_BASE + 7] = 0x00u;
     limg[BLD_BASE + 8] = 0x00u;
     bld_state_reset(&lst);
-    lst.dispatch_cb = bld_rw1_mut_cb;
-    s_rw1_mut = mut;
+    lst.dispatch_cb = cb;
     return bld_run(limg, BLD_BASE + 9u, &lst, 100);
+}
+
+static BldStatus bld_rw1_loop_run(u8 mut)
+{
+    s_rw1_mut = mut;
+    return bld_loop_cb_run(bld_rw1_mut_cb);
 }
 
 static int selftest_bld_roster_w1(void)
@@ -10512,6 +10526,243 @@ static int selftest_bld_roster_w1(void)
     /* --- 5. The 26 pinned BLD replays are unchanged (the helper re-runs
      * them silently; 2 = no original/bld, already skipped by group bld). */
     if (check(bld_replay_pins(0) != 1, "bld rosterW1: 26 replay pins"))
+        return 1;
+
+    return 0;
+}
+
+/* --- Phase B BLD 11B8:104E party generation (F5 case 0x1E) ---
+ * 1CD3:0ED2 -> 11B8:104E (EXE file 0xDFCE), verified against
+ * UNBTECH_11B8.asm 104E..136D 2026-12-19: prefix record/party staging, the
+ * 24-slot clears, 3 base draws and per generated unit 6 record draws +
+ * 0800:19DD 2D6 (C615, C623 = 10*C615) + one %8 draw (C61F). The tail
+ * 183B:000A(0xFFFF) is delegated as BLD_UI_183B_000A with no RNG here. --- */
+
+/* Snap walk mutation: bump one 11B8:104E staging field per dispatch visit.
+ * A BldSnap that omitted it would look like a fixed point on the next F9. */
+static u8 s_104e_mut;
+
+static int bld_104e_mut_cb(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    (void)case_id;
+    if (!st)
+        return 0;
+    switch (s_104e_mut) {
+    case 1u: st->pos_393c[BLD_SPAWN_N - 1u]++; break;
+    case 2u: st->pos_406a[BLD_SPAWN_N - 1u]++; break;
+    case 3u: st->pos_4036[BLD_SPAWN_N - 1u]++; break;
+    case 4u: st->pos_4004[BLD_SPAWN_N - 1u]++; break;
+    case 5u: st->pos_407a[BLD_SPAWN_N - 1u]++; break;
+    case 6u: st->pos_4014[BLD_SPAWN_N - 1u]++; break;
+    case 7u: st->pos_4046[BLD_SPAWN_N - 1u]++; break;
+    case 8u: st->stream_0216[BLD_SPAWN_N - 1u][0]++; break;
+    case 9u: st->stream_0216[BLD_SPAWN_N - 1u][1]++; break;
+    case 10u: st->pos_40a2[BLD_SPAWN_N - 1u]++; break;
+    case 11u: st->pos_3928[BLD_SPAWN_N - 1u]++; break;
+    case 12u: st->pos_3974[BLD_SPAWN_N - 1u]++; break;
+    case 13u: st->pos_4074++; break;
+    case 14u: st->pos_4072++; break;
+    case 15u: st->pos_3999++; break;
+    case 16u: st->pos_3998++; break;
+    default: break;
+    }
+    return 0;
+}
+
+static BldStatus bld_104e_loop_run(u8 mut)
+{
+    s_104e_mut = mut;
+    return bld_loop_cb_run(bld_104e_mut_cb);
+}
+
+static int selftest_bld_104e(void)
+{
+    BldState st;
+    BldLink lk;
+    BldRngSeq rs;
+    static TwEvLog log;
+    /* 23 draws: 3 base (xbase 0xA72, ybase 0x805E, bound 0xA = 2 units);
+     * unit 8 = 6 record + 1D6(7 rejected, 2) + 1D6(6 rejected, 5) + %8;
+     * unit 9 = 6 record + 1D6(0) + 1D6(0) + %8. */
+    static const u8 seq2[] = {
+        2u, 3u, 0u,
+        0u, 1u, 0u, 1u, 1u, 0u, 7u, 2u, 6u, 5u, 11u,
+        1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 9u
+    };
+    unsigned i;
+    int ok;
+
+    /* --- 1. Prefix staging + 2-unit generation from a staged sequence:
+     * record 1 image, slot 4 (all D452 bytes non-FF) with the D456 alias,
+     * template copy, 24-slot clears, position copy and exact draw count. */
+    bld_dispd2_begin(&st, &log);
+    st.units[BLD_UNIT_STRIDE + 0x0Au] = 0x5Au; /* record 1 +0xA untouched */
+    st.d55e[5] = 0x77u;                        /* D563 = D55E+5 cleared */
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        st.pos_save_x[i] = (u16)(0x100u + i);
+        st.pos_save_y[i] = (u16)(0x200u + i);
+        st.pos_rec[i].w4 = 0x44u;
+        st.pos_rec[i].w6 = 0x66u;
+        st.pos_rec[i].b8 = 0x88u;
+        st.pos_rec[i].b9 = 0x99u;
+    }
+    for (i = BLD_ACTIVE_STORY; i < BLD_STORY_CAP; i++)
+        st.room.story[i][0] = 0x11u;
+    for (i = BLD_ACTIVE_UNITS; i < BLD_UNIT_CAP; i++)
+        st.units[i * BLD_UNIT_STRIDE] = 0x22u;
+    for (i = 0; i < BLD_SPAWN_N; i++) {
+        st.pos_393c[i] = 0xAAAAu;
+        st.pos_406a[i] = 0xAAAAu;
+        st.pos_4036[i] = 0xBBBBu;
+        st.pos_4004[i] = 0xBBBBu;
+    }
+    st.pos_4074 = 0x99u;
+    st.pos_4072 = 0x99u;
+    st.pos_3999 = 1u;
+    st.pos_3998 = 1u;
+    hosp_link(&st, &lk, &rs, seq2, sizeof seq2);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+
+    if (check(log.count == 1u && log.ev[0].kind == BLD_EV_UI &&
+              log.ev[0].arg0 == BLD_UI_183B_000A &&
+              log.ev[0].arg1 == 0xFFFFu,
+              "bld 104E: tail request")) return 1;
+    if (check(lk.rng_draws == 23u && rs.calls == 23 && rs.i == sizeof seq2,
+              "bld 104E: 23 staged draws")) return 1;
+    if (check(st.cursor_x == 0x0A69u && st.cursor_y == 0x805Eu,
+              "bld 104E: cursor")) return 1;
+    {
+        static const u8 rec1[BLD_UNIT_STRIDE] = {
+            0x01u, 0x0Cu, 0x09u, 0x08u, 0x01u, 0x03u, 0x02u, 0x04u, 0x04u,
+            0x01u, 0x5Au, 0x07u, 0x08u, 0x00u, 0x00u, 0x78u, 0x00u
+        };
+        const u8 *r = bld_unit_record(&st, 1u);
+        if (check(r != NULL && memcmp(r, rec1, sizeof rec1) == 0,
+                  "bld 104E: record 1 image")) return 1;
+    }
+    if (check(st.unit_id_counter == 0x43u && st.d55e[5] == 0u &&
+              st.d55e[4] == 0x92u,
+              "bld 104E: slot 4 alias + D563")) return 1;
+    if (check(bld_fnv(st.room.story[4], BLD_STORY_STRIDE) == 0x5248ffeeu &&
+              st.room.story[4][0] == 0xFFu &&
+              st.room.story[4][0x79] == 1u &&
+              st.room.story[4][0x7A] == 0xFFu &&
+              st.room.story[4][0x7B] == 3u,
+              "bld 104E: commando template")) return 1;
+
+    ok = st.room.story[5][0] == 0xFFu && st.room.story[6][0] == 0xFFu &&
+         st.room.story[7][0] == 0xFFu;
+    for (i = BLD_ACTIVE_UNITS + 2u; i < BLD_UNIT_CAP; i++) /* 8/9 spawn */
+        ok = ok && st.units[i * BLD_UNIT_STRIDE] == 0xFFu;
+    for (i = 0; i < BLD_SPAWN_N; i++)
+        ok = ok && st.pos_393c[i] == 0u && st.pos_406a[i] == 0u &&
+             st.pos_4036[i] == 0xFFFFu && st.pos_4004[i] == 0xFFFFu;
+    ok = ok && st.pos_4074 == 1u && st.pos_4072 == 1u &&
+         st.pos_3999 == 0u && st.pos_3998 == 0u;
+    if (check(ok, "bld 104E: 24-slot clears")) return 1;
+
+    ok = 1;
+    for (i = 0; i < BLD_POS_RECS; i++)
+        ok = ok && st.pos_rec[i].x == (u16)(0x100u + i) &&
+             st.pos_rec[i].y == (u16)(0x200u + i) &&
+             st.pos_rec[i].w4 == 0x44u && st.pos_rec[i].w6 == 0x66u &&
+             st.pos_rec[i].b8 == 0x88u && st.pos_rec[i].b9 == 0x99u;
+    if (check(ok, "bld 104E: position copy")) return 1;
+
+    ok = st.units[8u * BLD_UNIT_STRIDE] == 0u &&
+         st.units[8u * BLD_UNIT_STRIDE + 0x0Cu] == 8u &&
+         st.units[8u * BLD_UNIT_STRIDE + 0x01u] == 9u &&
+         st.units[8u * BLD_UNIT_STRIDE + 0x0Fu] == 90u &&
+         st.units[8u * BLD_UNIT_STRIDE + 0x0Bu] == 3u &&
+         st.d55e[16] == 0xFEu && st.d55e[17] == 0xFEu &&
+         st.d55e[18] == 0u &&
+         st.pos_40a2[8] == 0x1Cu && st.pos_3928[8] == 6u &&
+         st.pos_3974[8] == 6u && st.pos_407a[8] == 1u &&
+         st.stream_0216[8][0] == 0x02E0u &&
+         st.stream_0216[8][1] == 0x2FE8u &&
+         st.pos_4014[8] == 0xA72u && st.pos_4046[8] == 0x805Fu;
+    for (i = 0; i < 6u; i++)
+        ok = ok && st.units[8u * BLD_UNIT_STRIDE + 4u + i] ==
+                   (i == 1u || i == 3u || i == 4u ? 1u : 0u);
+    ok = ok && st.units[9u * BLD_UNIT_STRIDE + 0x01u] == 2u &&
+         st.units[9u * BLD_UNIT_STRIDE + 0x0Fu] == 20u &&
+         st.units[9u * BLD_UNIT_STRIDE + 0x0Bu] == 1u &&
+         st.pos_4014[9] == 0xA73u && st.pos_4046[9] == 0x805Fu &&
+         st.units[10u * BLD_UNIT_STRIDE] == 0xFFu; /* bound stops at 10 */
+    for (i = 0; i < 6u; i++)
+        ok = ok && st.units[9u * BLD_UNIT_STRIDE + 4u + i] == 1u;
+    if (check(ok, "bld 104E: generated unit fields")) return 1;
+
+    /* --- 2. Maximum bound: third base draw & 3 = 3 -> bound 0xD, five
+     * generated units, 3 + 5*9 = 48 draws; slot 12 generated, 13 not. */
+    {
+        static const u8 seqmax[] = { 0u, 0u, 3u };
+        bld_dispd2_begin(&st, &log);
+        hosp_link(&st, &lk, &rs, seqmax, sizeof seqmax);
+        (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+        if (check(lk.rng_draws == 48u && rs.calls == 48 &&
+                  st.units[12u * BLD_UNIT_STRIDE] == 0u &&
+                  st.units[13u * BLD_UNIT_STRIDE] == 0xFFu &&
+                  st.d55e[20] == 0xFEu && st.d55e[21] == 0u &&
+                  st.pos_4014[10] == 0xA74u && st.pos_4046[10] == 0x805Eu &&
+                  st.pos_4014[11] == 0xA72u && st.pos_4046[11] == 0x805Fu &&
+                  st.pos_4014[12] == 0xA73u &&
+                  st.pos_4046[12] == 0x805Fu,
+                  "bld 104E: max bound 5 units")) return 1;
+    }
+
+    /* --- 3. Slot search: first D452 == FF; slot < 4 keeps the incremented
+     * counter and writes stored[slot]; all non-FF falls through to slot 4
+     * where D452[4] aliases D456 (0x43 overwrites the post-increment). */
+    bld_dispd2_begin(&st, &log);
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
+        st.room.stored[i] = 0xFFu;
+    st.unit_id_counter = 5u;
+    hosp_link(&st, &lk, &rs, NULL, 0u);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    if (check(st.room.stored[0] == 0x43u && st.unit_id_counter == 6u &&
+              st.room.story[0][0] == 0xFFu &&
+              st.room.story[0][0x79] == 1u &&
+              bld_fnv(st.room.story[0], BLD_STORY_STRIDE) == 0x5248ffeeu &&
+              st.d55e[0] == 0x92u && st.room.story[1][1] == 0u,
+              "bld 104E: first FF slot 0")) return 1;
+
+    bld_dispd2_begin(&st, &log);
+    st.room.stored[0] = 0xAAu;
+    st.room.stored[1] = 0xFFu;
+    st.room.stored[2] = 0xFFu;
+    st.room.stored[3] = 0xFFu;
+    hosp_link(&st, &lk, &rs, NULL, 0u);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    if (check(st.room.stored[1] == 0x43u && st.room.stored[2] == 0xFFu &&
+              st.room.story[1][0] == 0xFFu && st.room.story[1][0x79] == 1u &&
+              st.d55e[1] == 0x92u,
+              "bld 104E: first FF slot 1")) return 1;
+
+    bld_dispd2_begin(&st, &log);
+    st.room.stored[0] = 0xAAu;
+    st.room.stored[1] = 0xBBu;
+    st.room.stored[2] = 0xCCu;
+    st.room.stored[3] = 0xDDu;
+    st.unit_id_counter = 5u;
+    hosp_link(&st, &lk, &rs, NULL, 0u);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    if (check(st.unit_id_counter == 0x43u &&
+              st.room.stored[0] == 0xAAu && st.room.stored[3] == 0xDDu &&
+              bld_fnv(st.room.story[4], BLD_STORY_STRIDE) == 0x5248ffeeu &&
+              st.d55e[4] == 0x92u,
+              "bld 104E: slot 4 D456 alias")) return 1;
+
+    /* --- 4. Loop-guard snapshot covers every new staging field. */
+    if (check(bld_104e_loop_run(0u) == BLD_HALT_LOOP,
+              "bld 104E: snapshot control")) return 1;
+    for (i = 1u; i <= 16u; i++)
+        if (check(bld_104e_loop_run((u8)i) == BLD_ERR_STEPS,
+                  "bld 104E: snapshot fields")) return 1;
+
+    /* --- 5. The 26 pinned BLD replays are unchanged. */
+    if (check(bld_replay_pins(0) != 1, "bld 104E: 26 replay pins"))
         return 1;
 
     return 0;

@@ -127,6 +127,11 @@
  * (D390-D30C = 0x84; record 7 ends at 0x16B), so it is modelled as
  * dedicated fields instead of extending state[]. */
 #define BLD_POS_RECS 8u
+/* 11B8:104E staging arrays: word (or byte) arrays behind the runtime segment
+ * selectors [54D8]..[54E8], indexed by unit slot. 104E clears entries 0..23
+ * (`cmp word ptr [bp-6h],18h` in the 11B8:11CB loop) and writes generated
+ * slots 8..bound-1 with bound = (207F:0BC0() & 3) + 0xA <= 0xD. */
+#define BLD_SPAWN_N 24u
 /* Entries in each [53CA]:4564 / [53CC]:4596 word table indexed by a byte. */
 #define BLD_POS_TABLE_N 256u
 
@@ -613,13 +618,13 @@ typedef enum {
                          * state[0]; the body is OPEN. */
     /* heavy cases (append-only) */
     BLD_UI_11B8_104E,   /* case 0x1E 1CD3:0ED2 (file 0x19002): lcall
-                         * 11B8:104E party generation. The body builds a
-                         * COMMANDO party member from the static 2965:0x467
-                         * template, stages story/unit slots and draws the
-                         * shared RNG (3+9N with N=(RNG&3)+0xA, plus
-                         * variable 183B:000A(0xFFFF)); it is delegated to
-                         * the host (body OPEN). arg1 = 0 (the call pushes
-                         * no argument). */
+                         * 11B8:104E party generation. RETAINED ID: the
+                         * 104E prefix/generation is now implemented in
+                         * bld.c, so this id is no longer emitted (the
+                         * append-only enum keeps it; see
+                         * BLD_UI_183B_000A for the remaining tail). It
+                         * formerly reported the whole delegated body with
+                         * arg1 = 0. */
     BLD_UI_1CD3_2D,     /* case 0x2D 1CD3:15DD (file 0x1970D): the
                          * renderer/sound/wait transition chain (w4FBA
                          * branches, ENDMECH.CMP / STARLEAG.ICN loads,
@@ -664,6 +669,19 @@ typedef enum {
                          * from [5572]:1C1D back to DS:0x5804 and re-applies
                          * DS:0x2B8E overrides; no RNG. arg1 = 0.
                          * Delegated (its state block is outside BldState). */
+    /* 11B8:104E tail (F5 case 0x1E, append-only) */
+    BLD_UI_183B_000A,   /* 11B8:136D: push 0xFFFF; lcall 183B:000A (EXE file
+                         * 0xE2ED) combat encounter setup. arg1 = 0xFFFF
+                         * (the pushed word). The body is OPEN: it has 4
+                         * direct 207F:0BC0 sites (183B:0490/0660/0818/0EC2)
+                         * plus callees and stages the battle map/party. The
+                         * interpreter emits the request and draws no RNG
+                         * for it.
+                         * BLD_UI_11B8_104E above is retained (append-only
+                         * ids are never renumbered or removed) but is no
+                         * longer emitted: case 0x1E now runs the verified
+                         * 104E prefix/generation itself and delegates only
+                         * this tail. */
     BLD_UI_ID_COUNT
 } BldUiId;
 
@@ -744,9 +762,10 @@ struct BldState {
      *                    it (its draw loops take 0/5/10/5 draws for values
      *                    0/1/2/3). Both the 137F draw/store and the 1441
      *                    draws are modelled.
-     *   arena_y_4036     [56BC]:4036 word -> cursor_y (escape path)
-     *   arena_y_403e     [56BC]:403E word -> cursor_y when 406A == 0
-     *   arena_sel_406a   [56BE]:406A word gate
+     *   pos_4036         [56BC]:4036 word array -> cursor_y entry 0
+     *                    (escape path)
+     *   arena_y_403e     [56BC]:403E word -> cursor_y when 406A[0] == 0
+     *   pos_406a         [56BE]:406A word array gate (entry 0)
      *   arena_grid       [56C4]:0xA8 + row*0x10 + col 3x3 marker bytes; a
      *                    nonzero v calls 0800:2DA8(v, 3*row+col). If [56C4]
      *                    points at the 2965 template image at runtime, the
@@ -754,17 +773,41 @@ struct BldState {
      *                    0x2B33A); the only other nonzero nearby is col 5
      *                    of row 0 (file 0x2B32D), outside the 3x3 read. */
     u16 arena_render_10;    /* [54EA]:0010 mirror */
-    u16 arena_y_4036;       /* [56BC]:4036 */
+    u16 pos_4036[BLD_SPAWN_N]; /* [54DA]:4036 word array (arena escape
+                             * reads entry 0; 11B8:104E clears all 24 to
+                             * 0xFFFF) */
     u16 arena_y_403e;       /* [56BC]:403E */
-    u16 arena_sel_406a;     /* [56BE]:406A */
+    u16 pos_406a[BLD_SPAWN_N]; /* [54DE]:406A word array (arena gate reads
+                             * entry 0; 11B8:104E clears all 24 to 0) */
     u8 arena_grid[3][3];    /* [56C4]:0xA8+row*0x10+col */
+    /* 11B8:104E party-generation staging (F5 case 0x1E; 1CD3:0ED2 ->
+     * 11B8:104E, ASM 104E..136D, EXE file 0xDFCE). The original keeps each
+     * array behind a runtime segment selector, so the identities are OPEN;
+     * only the entries 104E writes or clears are modelled. Word elements
+     * unless marked byte. 104E also clears pos_4036/pos_406a above. */
+    u16 pos_393c[BLD_SPAWN_N];      /* [54DC]:393C cleared to 0 */
+    u16 pos_4004[BLD_SPAWN_N];      /* [54D8]:4004 cleared to 0xFFFF */
+    u16 pos_407a[BLD_SPAWN_N];      /* [54DE]:407A set to 1 per unit */
+    u16 pos_4014[BLD_SPAWN_N];      /* [54D8]:4014 x = DS:1E7A[i]+xbase */
+    u16 pos_4046[BLD_SPAWN_N];      /* [54DA]:4046 y = DS:1E82[i]+ybase */
+    u16 stream_0216[BLD_SPAWN_N][2]; /* [54E4]:0216/+0218 word pair
+                             * (0x2E0, 0x2FE8) per unit */
+    u8 pos_40a2[BLD_SPAWN_N];       /* [54E2]:40A2 set to 0x1C per unit */
+    u8 pos_3928[BLD_SPAWN_N];       /* [54E6]:3928 set to 6 per unit */
+    u8 pos_3974[BLD_SPAWN_N];       /* [54E8]:3974 set to 6 per unit */
+    u16 pos_4074;                  /* [54DE]:4074 set to 1 */
+    u16 pos_4072;                  /* [54DE]:4072 set to 1 */
+    u8 pos_3999;                   /* [54E0]:3999 set to 0 */
+    u8 pos_3998;                   /* [54E0]:3998 set to 0 */
     u8 unit_id_counter;     /* bD456, the pilot id printed by dispatcher
                              * case 0x26. Outside the 256-byte D30C window
-                             * (D456-D30C = 0x14A). Default 1 (the
-                             * 0800:9354 new-game init); the 11B8
-                             * increment/wrap-to-2 is game logic outside
-                             * the dispatcher, so the BLD library never
-                             * writes it. */
+                             * (D456-D30C = 0x14A). Also aD452[4]: case
+                             * 0x1E increments it for the generated record
+                             * 1 and, when the party slot search falls
+                             * through to slot 4, overwrites it with 0x43
+                             * (11B8:104E `inc [D456]` then
+                             * `mov [D452+4],0x43`). Default 1 (the
+                             * 0800:9354 new-game init). */
     u8 d457[BLD_MARK_N];    /* aD457 [569E] marker array (case 0x03) */
     u8 d497[BLD_MARK_N];    /* aD497 [569E] marker array (case 0x03) */
     u8 d4d7[BLD_MARK_N];    /* aD4D7 [569E] marker array (case 0x03) */
@@ -1251,7 +1294,7 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
  *                   cursor_y = 0x805D.
  *                   Else (escape path): cursor_x = 0x0970; cursor_y =
- *                   arena_y_4036, or arena_y_403e when arena_sel_406a == 0
+ *                   pos_4036[0], or arena_y_403e when pos_406a[0] == 0
  *                   (staged [56BC]:4036/403E and [56BE]:406A; the runtime
  *                   identities are OPEN); units[i*0x11] = unit_backup[i]
  *                   for i=1..7 (slot 0 byte 0 untouched); story copy
@@ -1344,11 +1387,26 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   for flagged j: sel--; if sel >= 0 continue; else k =
  *                   pos_rec[j].b8 & 7, PRINT bldg_name[k] + DS:0x178F ".",
  *                   key wait, break.
- *   0x1E 1CD3:0ED2 (file 0x19002) lcall 11B8:104E party generation: UI
- *                   request BLD_UI_11B8_104E (arg1 0). The body (static
- *                   COMMANDO template 2965:0x467, story/unit staging, RNG
- *                   3+9N with N=(RNG&3)+0xA + 183B:000A(0xFFFF)) is OPEN;
- *                   the dispatcher stages nothing and draws no RNG.
+ *   0x1E 1CD3:0ED2 (file 0x19002) lcall 11B8:104E party generation. The
+ *                   prefix/generation is implemented (ASM 104E..136D, EXE
+ *                   file 0xDFCE): cursor A44B=0x0A69/A44D=0x805E; record 1
+ *                   (C625) = old D456 with D456 incremented; C626=0x0C,
+ *                   C627=0x09, C628=0x08, C629..C62E = DS:1E7A[0..5]
+ *                   (file 0x3C02A, 01 03 02 04 04 01), C630=7, C631=8,
+ *                   C632/C633/C635=0, C634=0x78 (record +0xA is not
+ *                   written); D563 (D55E+5) = 0; slot = first i<4 with
+ *                   D452[i]==0xFF else 4; COMMANDO template 2965:0x467
+ *                   (file 0x2B6E7) copied to story[slot], story[slot][0]=FF,
+ *                   [0x79]=1, D452[slot]=0x43 (slot 4 writes D456=0x43),
+ *                   D55E[slot]=0x92; D390[i].x/y = 4024/4056[i]; story[4..7]
+ *                   byte 0 = FF; units[8..15] byte 0 = FF; 24-word arrays
+ *                   393C=0/406A=0/4036=FFFF/4004=FFFF; 4074=4072=1,
+ *                   3999=3998=0; then 3 base draws (xbase, ybase,
+ *                   bound=(RNG&3)+0xA) and per generated unit 8..bound-1:
+ *                   unit/story staging + 6 record draws, 0800:19DD 2D6 into
+ *                   C615 with C623=10*C615, and one %8 draw into C61F.
+ *                   Tail: UI request BLD_UI_183B_000A (arg1 0xFFFF,
+ *                   push 0xFFFF; lcall 183B:000A) stays OPEN with no RNG.
  *   0x2D 1CD3:15DD (file 0x1970D) renderer/sound/wait transition: w4fbc
  *                   ([56CE]:4FBC) = 0, UI request BLD_UI_1CD3_2D (arg1 0;
  *                   the chain loads ENDMECH.CMP / STARLEAG.ICN, palette,
