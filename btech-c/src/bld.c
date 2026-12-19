@@ -2106,7 +2106,7 @@ static void bld_disp_talk(BldState *st)
  * Modelled RNG draws (raw 207F:0BC0): 0800:48B7's entry draw (0800:4900)
  * and 11B8:137F's single draw (stored & 3 at [54EA]:0010). OPEN draws,
  * documented but not taken here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0)
- * variable + 183B:000A(2)), 11B8:1441 (0/5/10/7 for [54EA]:0010 0..3) and
+ * variable + 183B:000A(2)), 11B8:1441 (0/5/10/5 for [54EA]:0010 0..3) and
  * 0800:2DA8 (per sprite). */
 static void bld_disp_arena(BldState *st)
 {

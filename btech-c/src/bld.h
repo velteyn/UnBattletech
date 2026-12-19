@@ -578,7 +578,7 @@ typedef enum {
                          * render sprite ids selected by it. The draw is
                          * modelled; the sprite writes are OPEN. arg1 = 0. */
     BLD_UI_11B8_1441,   /* 1CD3:114B normal path: 11B8:1441. Reads
-                         * [54EA]:0010 and draws 0/5/10/7 RNG bytes for
+                         * [54EA]:0010 and draws 0/5/10/5 RNG bytes for
                          * values 0/1/2/3 (1469/149F/14F7 loops) while
                          * writing render sprite ids. The variable draws
                          * are OPEN/delegated. arg1 = 0. */
@@ -660,7 +660,7 @@ struct BldState {
      * the values are host-staged (defaults zero):
      *   arena_render_10  [54EA]:0010 render-state word. 11B8:137F stores
      *                    (207F:0BC0() & 3) there and 11B8:1441 switches on
-     *                    it (its draw loops take 0/5/10/7 draws for values
+     *                    it (its draw loops take 0/5/10/5 draws for values
      *                    0/1/2/3). The case models the 137F draw and store;
      *                    the variable 1441 draws are OPEN.
      *   arena_y_4036     [56BC]:4036 word -> cursor_y (escape path)
@@ -1131,7 +1131,7 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   d4d7/d497/d457[i] = 0.
  *                   P2: w014a == 0 -> state[0x28] = 1 (D334).
  *                   D32F (state[0x23]) == 0 (normal path): 11B8:1441
- *                   (BLD_UI_11B8_1441; it draws 0/5/10/7 for
+ *                   (BLD_UI_11B8_1441; it draws 0/5/10/5 for
  *                   arena_render_10 0/1/2/3, those variable draws are
  *                   OPEN), 0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
  *                   cursor_y = 0x805D.
