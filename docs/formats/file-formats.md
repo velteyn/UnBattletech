@@ -235,6 +235,10 @@ no checksum/compression/overlay:
 - `0x0F45..0x0F46` cursor X (`[0x246C]:A44B`, little-endian)
 - `0x0F47..0x0F48` cursor Y (`[0x246C]:A44D`, little-endian)
 
+**C implementation:** `btech-c/src/savegame.c/.h` (C6a `8216daa`) parses/writes this container,
+exposes typed anchors, and round-trips `original/saves/GAME1..6` byte-identically (group 28);
+remaining OPEN fields are listed in `docs/formats/memory-map.md` + WIP.
+
 ---
 
 ## Mech Data Format

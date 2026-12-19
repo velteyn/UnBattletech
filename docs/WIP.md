@@ -561,6 +561,23 @@ FIXTURE OK).
   breakpoint 0x14FC6/1465:0971 file 0x16BF1). Docs bld-bytecode/viewport/story-system/
   t3-differential + code comments corrected; wiki/memory synced. Next BLD small-slice
   builder after F4: menu reverse sync + 1441 ledger + 2DA8 state + 0CDE editor.
+- **C6a save container landed (`2b92123` cherry-pick `8216daa`):** new `savegame.c/.h` +
+  main.c/Makefile/CMakeLists. Constants SAVEGAME_VERSION 0x0C/BODY 0x0F44/TOTAL 0x0F49/DS
+  base 0xC614/end 0xD557 + anchor DS offsets; `SaveGame {version, body[0xF44], cursor_x,
+  cursor_y}`; `savegame_parse` (reject NULL/len!=0x0F49/version!=0x0C; LE cursors; out
+  untouched on failure), `savegame_write` (0x0F49 or 0 on NULL/short cap), `savegame_byte`
+  + accessors `savegame_credits`, `savegame_holdings`, `savegame_unit_record`,
+  `savegame_story_slot`, `savegame_visibility`, `savegame_state_block`,
+  `savegame_shared_table_row`, `savegame_marker_array` (bounds-checked; body_index =
+  DS−0xC614, file=1+body_index). New selftest group 28 `selftest_savegame` (28 OK groups):
+  synthetic vector parse/write byte-exact + NULL/len/version/short-cap rejects; accessor
+  anchors/bounds incl write→parse roundtrip; file-backed `original/saves/GAME1..6`
+  parse→write→memcmp 3913/3913 identical + GAME5 credits 57, holdings {0,13326,0}, cursor
+  0x0215/0xC035, story0 CHAMELEON; loud per-file skips when data absent. Gates clean/28 OK
+  data and no-data (28 skips no-data)/209/ai/full-loop strict/ledger/live_shots(4 notes,
+  7 controls)/fixture/bld_tools green. OPEN full body map D40C..D44F/D50x..D557,
+  load→save-without-play identity, [0x3092] vs live segment relocation, D390 row layout.
+  Docs memory-map/file-formats/WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body

@@ -451,7 +451,9 @@ memory image is **`[0x3092]:0xC614`** (NOT `:0xC164`).
 GAME5 cross-checks: credits `57`, holdings `{0,13326,0}`, cursor `0x0215/0xC035` (tile
 `(10,26)`). The old row list (`0x0D50` C-Bill row, `0x0E30..` malformed rows) was
 approximate/superseded; remaining unmapped body fields (`D40C..D44F`, `D50x..D557`) and
-load→save-without-play byte identity are OPEN (see `docs/WIP.md` C6 audit).
+load→save-without-play byte identity are OPEN (see `docs/WIP.md` C6 audit). **C6a landed**:
+`btech-c/src/savegame.c/.h` implements container parse/write + anchors and round-trips all six
+`original/saves/GAME1..6` byte-identically (selftest group 28).
 
 **Verified file size (2026-12-18, byte-checked):** all six shipped saves
 (`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6` and `original/saves/GAME1..6`)

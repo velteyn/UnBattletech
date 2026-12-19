@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; delegated UI/RNG bodies documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (27 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 added). **Render event bridge**
+      with BARRACKS yield integration selftest (28 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -112,8 +112,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       arrow step/trigger prompt (`0800:1A13` text_yesno)/enter BLD (interactive+RNG link+
       dispatcher)/key routing/terminal restore, CLI `--world MAP1`; one-unit step bounds-
       only HARNESS (passability/scroll/formation beyond unit0/open; world tile rendering
-      still heartbeat). `selftest_bld_world_loop` → **27 OK groups** (Citadel 6E147638/
-      D8E087D7, Training 067A63DD/BC4B4FC0).
+      still heartbeat). `selftest_bld_world_loop` → 27 OK groups (Citadel 6E147638/
+      D8E087D7, Training 067A63DD/BC4B4FC0). **C6a save container (`8216daa`):** new
+      `savegame.c/.h` (0xF49 = 0x0C version + 0xF44 body [0x3092]:C614..D557 + LE cursor
+      X A44B/Y A44D), `savegame_parse/write`, typed anchors/accessors, synthetic + all six
+      `original/saves/GAME1..6` 3913-byte round-trip + GAME5 anchors; `selftest_savegame`
+      → **28 OK groups** data/no-data (28 skips no-data); full body map/load→save live
+      identity OPEN.
       **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
       ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`
