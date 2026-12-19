@@ -527,6 +527,9 @@ u8 battle_map_prop(const BattleState *b, int idx);
  * (base/col/row_off from the cursor) before the E48E dummy-target check. */
 void battle_map_update_base(BattleState *b);
 void battle_map_rebuild_1314(BattleState *b);
+/* 207F:13D9 block renderer over the staged map segment (raw/raw_len);
+ * the exact port with the 64K segment model is map_window_13d9. */
+u8 battle_map_13d9(BattleTileMap *m, u16 *di_io, u8 al, u8 bl);
 int battle_los_1bfe(BattleState *b, int target_slot, u16 tx, u16 ty);
 /* 0800:0E4B combat-overlay render-cache update (cache portion; sprite queue /
  * 324C/327C/painter calls are presentation-only). Clears visible[24] (42F6),

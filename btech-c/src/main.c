@@ -5,6 +5,7 @@
 #include "loop.h"
 #include "state.h"
 #include "render.h"
+#include "map_window.h"
 #include "platform.h"
 #include "assets.h"
 #include "blit.h"
@@ -100,6 +101,7 @@ static int selftest_bld_world(void); /* HARNESS: defined below selftest */
 static int selftest_bld_world_loop(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static int selftest_savegame(void); /* HARNESS: defined below selftest */
+static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -330,6 +332,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD roster W1 storage 16/8/24 vs active 8/4/4 split green)\n");
     if (selftest_bld_104e() != 0) return 1;
     printf("selftest: OK (phaseB: BLD 11B8:104E party generation prefix+RNG green, tail delegated)\n");
+    if (selftest_world_compose() != 0) return 1;
+    printf("selftest: OK (phaseB: world W0 64K map window + W1 18EF composer/commit/chunky green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -12627,6 +12631,381 @@ static int selftest_savegame(void)
             if (check(p && strncmp((const char *)p, "CHAMELEON", 9) == 0,
                       "save: GAME5 story0 CHAMELEON")) return 1;
         }
+    }
+    return 0;
+}
+
+/* --- W0/W1: 1DE9 map-window core + world-map composer/commit/chunky --------
+ * Original: 207F:13D9/1314/1DF8 and 207F:18EF -> 1F3D:06C3 -> 207F:245C ->
+ * 24D7 (docs/engine/viewport.md "Minimal world-map render slice plan").
+ * The composer reference below is a literal transliteration of the ASM with
+ * the registers kept as locals; it shares no code with render.c. --------- */
+
+typedef struct {
+    unsigned calls;               /* painter calls */
+    unsigned side, top, body;      /* 1AA8 / 1ACE / 1AF4 */
+    unsigned seen[4][RENDER_PLANE_BYTES]; /* per-plane write count */
+} WorldRefCensus;
+
+/* One EGA byte write with GC[5]=2/GC[8]=0: the latches loaded by the
+ * preceding A400 read are stored into all four planes. */
+static void world_ref_copy4(u8 dst[4][RENDER_PLANE_BYTES],
+                            const u8 src[4][RENDER_PLANE_BYTES],
+                            unsigned d, unsigned s, WorldRefCensus *cen)
+{
+    int p;
+    for (p = 0; p < 4; p++) {
+        dst[p][d] = src[p][s];
+        cen->seen[p][d]++;
+    }
+}
+
+/* 207F:1C83 (called from the 1AA8 wrapper). */
+static void world_ref_1c83(u8 dst[4][RENDER_PLANE_BYTES],
+                           const u8 src[4][RENDER_PLANE_BYTES],
+                           u8 prop, unsigned di, int a44f, int a450,
+                           int a451, WorldRefCensus *cen)
+{
+    unsigned s = (unsigned)prop * 32u;
+    int rows = a44f ? 8 : 16;
+    if (a451) s += 0x10;
+    if (!a450) s += 1;
+    cen->side++;
+    while (rows-- > 0) {
+        world_ref_copy4(dst, src, di, s, cen);
+        s += 2;
+        di += 40;
+    }
+}
+
+/* 207F:1BDF (called from the 1ACE wrapper). */
+static void world_ref_1bdf(u8 dst[4][RENDER_PLANE_BYTES],
+                           const u8 src[4][RENDER_PLANE_BYTES],
+                           u8 prop, unsigned di, WorldRefCensus *cen)
+{
+    unsigned s = (unsigned)prop * 32u + 0x10u;
+    int rows;
+    cen->top++;
+    for (rows = 8; rows > 0; rows--) {
+        world_ref_copy4(dst, src, di, s, cen);
+        world_ref_copy4(dst, src, di + 1, s + 1, cen);
+        s += 2;
+        di += 40;
+    }
+}
+
+/* 207F:1B71 (called from the 1AF4 wrapper). */
+static void world_ref_1b71(u8 dst[4][RENDER_PLANE_BYTES],
+                           const u8 src[4][RENDER_PLANE_BYTES],
+                           u8 prop, unsigned di, int a44f, WorldRefCensus *cen)
+{
+    unsigned s = (unsigned)prop * 32u;
+    int rows = a44f ? 8 : 16;
+    cen->body++;
+    while (rows-- > 0) {
+        world_ref_copy4(dst, src, di, s, cen);
+        world_ref_copy4(dst, src, di + 1, s + 1, cen);
+        s += 2;
+        di += 40;
+    }
+}
+
+/* Literal 207F:18EF walk, EGA tB764==2 branch.  The 1AA8/1ACE/1AF4 wrappers
+ * push/pop DI around the inner painter, so only the caller's DI updates
+ * (A452 / A452>>1) survive.  Label comments cite the ASM addresses. */
+static void world_ref_18ef(u8 dst[4][RENDER_PLANE_BYTES],
+                           const u8 src[4][RENDER_PLANE_BYTES],
+                           const u8 win[RENDER_PROP_WINDOW],
+                           u16 cur_x, u16 cur_y, WorldRefCensus *cen)
+{
+    unsigned di = 0x0D;   /* 191E..192D: DI=0x0D, A452=2 */
+    unsigned bx, xt, yt;
+    int a44f = 0, a450 = 0, a451 = 0;
+    int i, k;
+
+    memset(cen, 0, sizeof *cen);
+    /* 1959..197E: bx = xt + 24*yt, [09ED]=bx, bx += 0x7AD. */
+    yt = (unsigned)(((cur_y & 0xFF) >> 1) & 7) + 2u;
+    xt = (unsigned)(((cur_x & 0xFF) >> 1) & 7) + 2u;
+    bx = xt + yt * 24u;
+    /* 197F: mov [A44F],0 */
+    a44f = 0;
+    /* 1982: test [A44D],1 / jz 19F5 */
+    if ((cur_y & 1u) != 0) {
+        /* 1993: test [A44B],1 / jz 19B7 */
+        if ((cur_x & 1u) != 0) {
+            a450 = 0; a44f = 1; a451 = 1;             /* 198B..199B */
+            world_ref_1c83(dst, src, win[bx], di, a44f, a450, a451, cen);
+            bx++; di += 1;                            /* 19A0..19A5 */
+        }
+        for (i = 0; i < 0x0D; i++) {                  /* 19B7..19BA */
+            world_ref_1bdf(dst, src, win[bx], di, cen);
+            di += 2; bx++;                           /* 19B0..19B4 */
+        }
+        /* 19C8: test [A44B],1 / jnz 19EE */
+        if ((cur_x & 1u) == 0) {
+            a450 = 1; a44f = 1; a451 = 1;             /* 19D0..19D6 */
+            world_ref_1c83(dst, src, win[bx], di, a44f, a450, a451, cen);
+            di += 1; bx++;                           /* 19DB..19DD */
+        }
+        bx += 0x0A; di += 0x125;                      /* 19EE..19F2: A456 */
+    }
+    /* 19F5: A44F=A450=A451=0, A458=0x0C */
+    a44f = a450 = a451 = 0;
+    for (k = 0; k < 0x0C; k++) {                      /* 1A05..1A4A */
+        if ((cur_x & 1u) != 0) {
+            a450 = 0;                                /* 1A0D..1A0F */
+            world_ref_1c83(dst, src, win[bx], di, a44f, a450, a451, cen);
+            bx++; di += 1;                           /* 1A14..1A19 */
+        }
+        for (i = 0; i < 0x0D; i++) {                  /* 1A1F..1A22 */
+            world_ref_1b71(dst, src, win[bx], di, a44f, cen);
+            bx++; di += 2;                           /* 1A27..1A2C */
+        }
+        if ((cur_x & 1u) == 0) {
+            a450 = 1;                                /* 1A38..1A3A */
+            world_ref_1c83(dst, src, win[bx], di, a44f, a450, a451, cen);
+            bx++; di += 1;
+        }
+        bx += 0x0A; di += 0x265;                      /* 1A4A..1A55: A454 */
+    }
+    /* 1A57: test [A44D],1 / jnz 1AA1 */
+    if ((cur_y & 1u) == 0) {
+        a44f = 1;                                    /* 1A5F */
+        if ((cur_x & 1u) != 0) {
+            a450 = 0;                                /* 1A6C..1A6E */
+            world_ref_1c83(dst, src, win[bx], di, a44f, a450, a451, cen);
+            bx++; di += 1;
+        }
+        for (i = 0; i < 0x0D; i++) {                  /* 1A7E..1A81 */
+            world_ref_1b71(dst, src, win[bx], di, a44f, cen);
+            di += 2; bx++;                           /* 1A86..1A89 */
+        }
+        if ((cur_x & 1u) == 0) {
+            a450 = 1;                                /* 1A97..1A99 */
+            world_ref_1c83(dst, src, win[bx], di, a44f, a450, a451, cen);
+        }
+    }
+    cen->calls = cen->side + cen->top + cen->body;
+}
+
+static int selftest_world_compose(void)
+{
+    static u8 seg[MAP_WINDOW_SEG_BYTES];
+    static u8 seg_ref[MAP_WINDOW_SEG_BYTES];
+    static u8 a400[4][RENDER_PLANE_BYTES];
+    static u8 ac00[4][RENDER_PLANE_BYTES];
+    static u8 ac00_ref[4][RENDER_PLANE_BYTES];
+    static u8 a000[4][RENDER_PLANE_BYTES];
+    static u8 prop[RENDER_PROP_WINDOW];
+    static u8 chunky[SCREEN_N];
+    static const u16 cursors[][2] = {
+        { 0x0000, 0x0000 }, { 0x0001, 0x0000 }, { 0x0000, 0x0001 },
+        { 0x0001, 0x0001 }, { 0x1234, 0x5678 }
+    };
+    BattleState b;
+    WorldRefCensus cen;
+    RenderWorldStats st;
+    int i, p, r, c, t;
+
+    /* --- (A) W0: 64K segment support for world grid1 0x90..0x9F --- */
+    for (i = 0; i < (int)MAP_WINDOW_SEG_BYTES; i++)
+        seg[i] = (u8)(i * 13 + 7);
+    /* block (al=5, bl=3) -> si=0x424+3*8+5=0x441; grid1=0x90 (template
+     * 0x301D), grid2=0x80 (direct template-copy path). */
+    seg[0x441] = 0x90;
+    seg[0x441 + 0x240] = 0x80;
+    {
+        u16 di = 0x0100;
+        u8 ret = map_window_13d9(seg, MAP_WINDOW_SEG_BYTES, &di, 5, 3);
+        if (check(ret == 0x90 && di == 0x0108,
+                  "w0: 13D9 64K return/di")) return 1;
+        if (check(seg[0x273] == (u8)((5 + 3) & 3) &&
+                  seg[0x272] == 0,
+                  "w0: 13D9 parity bytes")) return 1;
+        for (r = 0; r < 8; r++)
+            for (c = 0; c < 8; c++)
+                if (check(seg[0x100 + r * 0x18 + c] ==
+                          (u8)((0x301D + r * 8 + c) * 13 + 7),
+                          "w0: 13D9 reads template >0x3000 (64K)")) return 1;
+    }
+    {
+        /* Same call capped at 0x3000: the template read is guarded -> 0. */
+        u16 di = 0x0100;
+        (void)map_window_13d9(seg, BATTLE_MAP_RAW_MAX, &di, 5, 3);
+        for (r = 0; r < 8; r++)
+            for (c = 0; c < 8; c++)
+                if (check(seg[0x100 + r * 0x18 + c] == 0,
+                          "w0: 13D9 0x3000 cap guarded")) return 1;
+    }
+    {
+        /* grid1 0x9F -> template 0x33DD (the top of the world range). */
+        u16 di = 0x0200;
+        seg[0x441] = 0x9F;
+        (void)map_window_13d9(seg, MAP_WINDOW_SEG_BYTES, &di, 5, 3);
+        for (r = 0; r < 8; r++)
+            for (c = 0; c < 8; c++)
+                if (check(seg[0x200 + r * 0x18 + c] ==
+                          (u8)((0x33DD + r * 8 + c) * 13 + 7),
+                          "w0: 13D9 grid1 0x9F template")) return 1;
+        seg[0x441] = 0x90;
+    }
+    /* --- (B) W0: battle wrappers delegate to the core --- */
+    battle_init(&b);
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    memcpy(b.map.raw, seg, BATTLE_MAP_RAW_MAX);
+    b.cursor_x = 0x0215;
+    b.cursor_y = 0xC035;
+    memcpy(seg_ref, seg, MAP_WINDOW_SEG_BYTES);
+    battle_map_rebuild_1314(&b);
+    map_window_rebuild_1314(seg_ref, BATTLE_MAP_RAW_MAX, 0x0215, 0xC035);
+    if (check(memcmp(b.map.raw, seg_ref, BATTLE_MAP_RAW_MAX) == 0 &&
+              memcmp(b.map.props, seg_ref + MAP_WINDOW_PROP_OFF,
+                     BATTLE_MAP_MAX) == 0,
+              "w0: battle 1314 wrapper parity")) return 1;
+    {
+        u16 di_b = 0x0300, di_c = 0x0300;
+        u8 rb = battle_map_13d9(&b.map, &di_b, 3, 4);
+        u8 rc = map_window_13d9(seg_ref, BATTLE_MAP_RAW_MAX, &di_c, 3, 4);
+        if (check(rb == rc && di_b == di_c,
+                  "w0: battle 13D9 wrapper parity")) return 1;
+    }
+    /* Edge block coordinates exercise the 0xFF/8 adjustments under bounds. */
+    {
+        static const u8 edges[][2] = {
+            { 0xFF, 0xFF }, { 8, 8 }, { 1, 0xFF }, { 0xFF, 1 }, { 1, 8 }
+        };
+        for (t = 0; t < (int)(sizeof edges / sizeof edges[0]); t++) {
+            u16 dib = 0x0400, dic = 0x0400;
+            u8 rb, rc;
+            memcpy(b.map.raw, seg, BATTLE_MAP_RAW_MAX);
+            memcpy(seg_ref, seg, BATTLE_MAP_RAW_MAX);
+            rb = battle_map_13d9(&b.map, &dib, edges[t][0], edges[t][1]);
+            rc = map_window_13d9(seg_ref, BATTLE_MAP_RAW_MAX, &dic,
+                                 edges[t][0], edges[t][1]);
+            if (check(rb == rc && dib == dic &&
+                      memcmp(b.map.raw, seg_ref, BATTLE_MAP_RAW_MAX) == 0,
+                      "w0: 13D9 edge coords parity")) return 1;
+        }
+    }
+
+    b.cursor_x = 0x001A;
+    b.cursor_y = 0x000C;
+    battle_map_update_base(&b);
+    {
+        MapWindowBase w = map_window_base_calc(0x001A, 0x000C);
+        if (check(b.map.col == w.xt && b.map.row_off == w.row &&
+                  b.map.base == w.base,
+                  "w0: battle 1DF8 wrapper parity")) return 1;
+    }
+
+    /* --- (C) W0: 1DF8 writes [09F1]/[09EF]/[09ED] byte-guarded --- */
+    memset(seg_ref, 0xEE, 0x9F4);
+    map_window_base_1df8(seg_ref, 0x9ED, 0x1234, 0x5678);
+    if (check(seg_ref[0x9ED] == 0xEE, "w0: 1DF8 nothing below 0x9ED")) return 1;
+    map_window_base_1df8(seg_ref, 0x9EE, 0x1234, 0x5678);
+    if (check(seg_ref[0x9ED] == 0x94 && seg_ref[0x9EE] == 0xEE,
+              "w0: 1DF8 base low byte")) return 1;
+    map_window_base_1df8(seg_ref, 0x9F0, 0x1234, 0x5678);
+    if (check(seg_ref[0x9ED] == 0x94 && seg_ref[0x9EE] == 0x00 &&
+              seg_ref[0x9EF] == 0x04 && seg_ref[0x9F0] == 0xEE,
+              "w0: 1DF8 col low byte")) return 1;
+    map_window_base_1df8(seg_ref, 0x9F3, 0x1234, 0x5678);
+    if (check(seg_ref[0x9ED] == 0x94 && seg_ref[0x9EE] == 0x00 &&
+              seg_ref[0x9EF] == 0x04 && seg_ref[0x9F0] == 0x00 &&
+              seg_ref[0x9F1] == 0x90 && seg_ref[0x9F2] == 0x00,
+              "w0: 1DF8 row/base words")) return 1;
+
+    /* --- (D) W1: 18EF composer census/parity/coverage --- */
+    for (p = 0; p < 4; p++)
+        for (i = 0; i < (int)RENDER_PLANE_BYTES; i++)
+            a400[p][i] = (u8)((i * 37 + p * 11 + 5) & 0xFF);
+    for (i = 0; i < (int)RENDER_PROP_WINDOW; i++)
+        prop[i] = (u8)(i * 7 + 3);
+    for (t = 0; t < (int)(sizeof cursors / sizeof cursors[0]); t++) {
+        u16 cx = cursors[t][0], cy = cursors[t][1];
+        memset(ac00, 0xAA, sizeof ac00);
+        memset(ac00_ref, 0xAA, sizeof ac00_ref);
+        render_world_compose_stats(ac00, a400, prop, cx, cy, &st);
+        world_ref_18ef(ac00_ref, a400, prop, cx, cy, &cen);
+        if (check(memcmp(ac00, ac00_ref, sizeof ac00) == 0,
+                  "w1: 18EF matches literal reference walk")) return 1;
+        if (check(st.calls == 182 && st.side == 13 &&
+                  st.top == ((cy & 1) ? 13u : 0u) &&
+                  st.body == ((cy & 1) ? 156u : 169u) &&
+                  st.bytes == 5400,
+                  "w1: 18EF call census")) return 1;
+        if (check(cen.calls == 182 && cen.side == 13 &&
+                  cen.top == ((cy & 1) ? 13u : 0u) &&
+                  cen.body == ((cy & 1) ? 156u : 169u),
+                  "w1: reference census")) return 1;
+        for (p = 0; p < 4; p++) {
+            for (i = 0; i < (int)RENDER_PLANE_BYTES; i++) {
+                unsigned row = (unsigned)i / RENDER_ROW_BYTES;
+                unsigned col = (unsigned)i % RENDER_ROW_BYTES;
+                unsigned want = (col >= RENDER_MAP_X && row < RENDER_MAP_ROWS)
+                                    ? 1u : 0u;
+                if (check(cen.seen[p][i] == want,
+                          "w1: exact map-region coverage")) return 1;
+                if (want == 0 && ac00[p][i] != 0xAA) {
+                    check(0, "w1: non-map region untouched");
+                    return 1;
+                }
+            }
+        }
+    }
+
+    /* --- (E) W1: 06C3 commit = AC00 cols 13..39 -> A000, no strays --- */
+    for (p = 0; p < 4; p++)
+        for (i = 0; i < (int)RENDER_PLANE_BYTES; i++)
+            ac00[p][i] = (u8)((i * 29 + p * 7 + 1) & 0xFF);
+    memset(a000, 0x5A, sizeof a000);
+    render_world_commit(a000, ac00);
+    for (p = 0; p < 4; p++) {
+        for (r = 0; r < (int)RENDER_MAP_ROWS; r++) {
+            for (c = 0; c < (int)RENDER_MAP_W; c++) {
+                unsigned o = (unsigned)r * RENDER_ROW_BYTES + RENDER_MAP_X + (unsigned)c;
+                if (check(a000[p][o] == ac00[p][o],
+                          "w1: commit copies map region")) return 1;
+            }
+            for (c = 0; c < (int)RENDER_MAP_X; c++)
+                if (check(a000[p][(unsigned)r * RENDER_ROW_BYTES + (unsigned)c] == 0x5A,
+                          "w1: commit leaves left panel")) return 1;
+        }
+        for (i = (int)RENDER_MAP_ROWS * (int)RENDER_ROW_BYTES;
+             i < (int)RENDER_PLANE_BYTES; i++)
+            if (check(a000[p][i] == 0x5A, "w1: commit leaves rows 200+")) return 1;
+    }
+
+    /* --- (F) W1: planar -> chunky, hand-computed pattern --- */
+    memset(a000, 0, sizeof a000);
+    a000[0][0] = 0x80;   /* (0,0) plane0 bit7 -> pixel 1 */
+    a000[1][0] = 0x40;   /* (0,1) plane1 bit6 -> pixel 2 */
+    a000[2][0] = 0x20;   /* (0,2) plane2 bit5 -> pixel 4 */
+    a000[3][0] = 0x10;   /* (0,3) plane3 bit4 -> pixel 8 */
+    a000[0][1] = 0x01;   /* (0,15) plane0 bit0 -> pixel 1 (MSB-first) */
+    a000[3][40] = 0x80;  /* (1,0) plane3 bit7 -> pixel 8 */
+    render_planar_to_chunky(chunky, a000);
+    if (check(chunky[0] == 1 && chunky[1] == 2 && chunky[2] == 4 &&
+              chunky[3] == 8 && chunky[15] == 1 && chunky[320] == 8,
+              "w1: chunky hand pattern")) return 1;
+    {
+        int bad = 0;
+        for (i = 0; i < SCREEN_N; i++)
+            if (i != 0 && i != 1 && i != 2 && i != 3 && i != 15 && i != 320 &&
+                chunky[i] != 0)
+                bad = 1;
+        if (check(!bad, "w1: chunky no strays")) return 1;
+    }
+    for (p = 0; p < 4; p++)
+        memset(a000[p], 0xFF, RENDER_PLANE_BYTES);
+    render_planar_to_chunky(chunky, a000);
+    {
+        int bad = 0;
+        for (i = 0; i < SCREEN_N; i++)
+            if (chunky[i] != 0x0F)
+                bad = 1;
+        if (check(!bad, "w1: chunky all-planes 0xF")) return 1;
     }
     return 0;
 }

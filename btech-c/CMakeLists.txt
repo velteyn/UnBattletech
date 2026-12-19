@@ -34,6 +34,7 @@ add_executable(btech-c
     src/main.c
     src/loop.c
     src/render.c
+    src/map_window.c
     src/platform.c
     src/assets.c
     src/blit.c
