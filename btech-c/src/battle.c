@@ -2830,6 +2830,35 @@ static void battle_clear_target_marks(BattleState *b)
     }
 }
 
+/* 0FAE:0C63 part 3 (0EA5-0F1F): trailing C614 cleanup. For each of the 16
+ * C614 records whose status byte is 0xFF (empty record), the mapped unit
+ * j = i + 4 (+4 when j >= 0xC, so i 0..7 -> units 4..11 and i 8..15 ->
+ * units 16..23) is reset: when i != 0 its 0x4036/0x4004 packed coords
+ * (BattleUnit.x/y) become 0xFFFF; units >= 0x10 get D55E = 0xFE; record 0
+ * forces D55E[4] = 0x96. Occupied records are skipped entirely. Order of
+ * writes is 0x4036, 0x4004, then D55E. Structural bounds: i < 16 and
+ * j <= 23 < BATTLE_UNITS, so no runtime guard is needed. */
+static void battle_clear_empty_c614(BattleState *b)
+{
+    int i;
+    for (i = 0; i < BATTLE_INFANTRY_RECORDS; i++) {
+        int unit;
+        if (b->infantry_records[i][0] != 0xFF)
+            continue;
+        unit = i + 4;
+        if (unit >= 0x0C)
+            unit += 4;
+        if (i != 0) {
+            b->units[unit].x = (int)(u16)0xFFFF;
+            b->units[unit].y = (int)(u16)0xFFFF;
+        }
+        if (unit >= 0x10)
+            b->units[unit].d55e = 0xFE;
+        if (i == 0)
+            b->units[unit].d55e = 0x96;
+    }
+}
+
 void battle_dissipate_heat(BattleState *b)
 {
     int g, gi;
@@ -2882,6 +2911,7 @@ void battle_dissipate_heat(BattleState *b)
             u->heat_pool = 0;
         }
     }
+    battle_clear_empty_c614(b);
 }
 
 /* 183B:273D prop-index -> mech-record location mapping:
@@ -7509,6 +7539,95 @@ static int battle_selftest_v35_present_48b7(void)
     return 0;
 }
 
+/* V36: 0FAE:0C63 trailing C614 cleanup (0EA5-0F1F). For each empty C614
+ * record (byte0 0xFF) the mapped unit j = i+4 (+4 if >= 0xC) gets
+ * x/y = 0xFFFF (i != 0), D55E = 0xFE (j >= 0x10) and D55E[4] = 0x96
+ * (i == 0); occupied records are skipped entirely. */
+static void battle_selftest_v36_seed(BattleState *b)
+{
+    int k;
+    for (k = 0; k < BATTLE_UNITS; k++) {
+        b->units[k].x = 0x1000 + k;
+        b->units[k].y = 0x2000 + k;
+        b->units[k].d55e = 0x55;
+    }
+}
+
+static int battle_selftest_v36_empty_c614(void)
+{
+    BattleState b;
+    int i, k;
+
+    /* A) Every record empty: i=0 -> unit 4 keeps coords, D55E=0x96;
+     * i=1..7 -> units 5..11 coords FFFF, D55E untouched;
+     * i=8..15 -> units 16..23 coords FFFF, D55E=0xFE. */
+    battle_init(&b);
+    battle_selftest_v36_seed(&b);
+    for (i = 0; i < BATTLE_INFANTRY_RECORDS; i++)
+        b.infantry_records[i][0] = 0xFF;
+    battle_dissipate_heat(&b);
+    if (b.units[4].x != 0x1004 || b.units[4].y != 0x2004 ||
+        b.units[4].d55e != 0x96)
+        return bbad("v36 i=0 unit4 coords kept + D55E 0x96");
+    for (k = 5; k <= 11; k++) {
+        if (b.units[k].x != 0xFFFF || b.units[k].y != 0xFFFF ||
+            b.units[k].d55e != 0x55)
+            return bbad("v36 i=1..7 units 5..11");
+    }
+    for (k = 16; k <= 23; k++) {
+        if (b.units[k].x != 0xFFFF || b.units[k].y != 0xFFFF ||
+            b.units[k].d55e != 0xFE)
+            return bbad("v36 i=8..15 units 16..23");
+    }
+    for (k = 0; k < 4; k++) {
+        if (b.units[k].x != 0x1000 + k || b.units[k].y != 0x2000 + k ||
+            b.units[k].d55e != 0x55)
+            return bbad("v36 mechs 0..3 untouched");
+    }
+    for (k = 12; k < 16; k++) {
+        if (b.units[k].x != 0x1000 + k || b.units[k].y != 0x2000 + k ||
+            b.units[k].d55e != 0x55)
+            return bbad("v36 mechs 12..15 untouched");
+    }
+
+    /* B) Occupied records are skipped entirely (record 0 -> no D55E[4]
+     * write), empty ones still act on their mapped unit. */
+    battle_init(&b);
+    battle_selftest_v36_seed(&b);
+    for (i = 0; i < BATTLE_INFANTRY_RECORDS; i++)
+        b.infantry_records[i][0] = 0; /* occupied */
+    b.infantry_records[5][0] = 0xFF;  /* -> unit 9  */
+    b.infantry_records[12][0] = 0xFF; /* -> unit 20 */
+    b.infantry_records[15][0] = 0xFF; /* -> unit 23 */
+    battle_dissipate_heat(&b);
+    if (b.units[4].x != 0x1004 || b.units[4].y != 0x2004 ||
+        b.units[4].d55e != 0x55)
+        return bbad("v36 occupied record 0 untouched");
+    if (b.units[9].x != 0xFFFF || b.units[9].y != 0xFFFF ||
+        b.units[9].d55e != 0x55)
+        return bbad("v36 record 5 -> unit 9");
+    if (b.units[20].x != 0xFFFF || b.units[20].y != 0xFFFF ||
+        b.units[20].d55e != 0xFE)
+        return bbad("v36 record 12 -> unit 20");
+    if (b.units[23].x != 0xFFFF || b.units[23].y != 0xFFFF ||
+        b.units[23].d55e != 0xFE)
+        return bbad("v36 record 15 -> unit 23");
+    for (k = 0; k < BATTLE_UNITS; k++) {
+        if (k == 9 || k == 20 || k == 23)
+            continue;
+        if (b.units[k].x != 0x1000 + k || b.units[k].y != 0x2000 + k ||
+            b.units[k].d55e != 0x55)
+            return bbad("v36 occupied/no-write slots untouched");
+    }
+
+    /* C) The C614 records themselves are read-only here. */
+    if (b.infantry_records[5][0] != 0xFF ||
+        b.infantry_records[12][0] != 0xFF || b.infantry_records[0][0] != 0 ||
+        b.infantry_records[8][0] != 0)
+        return bbad("v36 C614 records unchanged");
+    return 0;
+}
+
 int selftest_battle(void)
 {
     if (battle_selftest_nat_r1())
@@ -7588,6 +7707,8 @@ int selftest_battle(void)
     if (battle_selftest_v34_draw_ledger())
         return 1;
     if (battle_selftest_v35_present_48b7())
+        return 1;
+    if (battle_selftest_v36_empty_c614())
         return 1;
     if (battle_selftest_perturb())
         return 1;
