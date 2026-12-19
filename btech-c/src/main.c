@@ -65,6 +65,7 @@ static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
+static int selftest_bld_dispatch_c(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -251,6 +252,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD F5 dispatch slice A + post-FF 0x0E bridge green)\n");
     if (selftest_bld_dispatch_b() != 0) return 1;
     printf("selftest: OK (phaseB: BLD F5 dispatch slice B 02/04/0A/24/26 + print/draw events green)\n");
+    if (selftest_bld_dispatch_c() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD F5 dispatch slice C 03/0F/12/13/14/15/17/1B/27/28/2A/2B/2C/2E + UI requests green)\n");
     if (selftest_text_window() != 0) return 1;
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
@@ -3795,6 +3798,12 @@ typedef struct {
     u16 w014a;
     u16 adapter;
     u8 unit_id_counter;
+    u16 cursor_x, cursor_y;
+    u8 d457[BLD_MARK_N], d497[BLD_MARK_N], d4d7[BLD_MARK_N];
+    u8 d55e[BLD_D55E_N];
+    BldPosRec pos_rec[BLD_POS_RECS];
+    u16 pos_save_x[BLD_POS_RECS], pos_save_y[BLD_POS_RECS];
+    u16 pos_src_x, pos_src_y, pos_src_w4, pos_src_w6;
 } BldSnap;
 
 static void bld_snap(const BldState *st, BldSnap *s)
@@ -3809,6 +3818,19 @@ static void bld_snap(const BldState *st, BldSnap *s)
     s->w014a = st->w014a;
     s->adapter = st->adapter;
     s->unit_id_counter = st->unit_id_counter;
+    s->cursor_x = st->cursor_x;
+    s->cursor_y = st->cursor_y;
+    memcpy(s->d457, st->d457, sizeof s->d457);
+    memcpy(s->d497, st->d497, sizeof s->d497);
+    memcpy(s->d4d7, st->d4d7, sizeof s->d4d7);
+    memcpy(s->d55e, st->d55e, sizeof s->d55e);
+    memcpy(s->pos_rec, st->pos_rec, sizeof s->pos_rec);
+    memcpy(s->pos_save_x, st->pos_save_x, sizeof s->pos_save_x);
+    memcpy(s->pos_save_y, st->pos_save_y, sizeof s->pos_save_y);
+    s->pos_src_x = st->pos_src_x;
+    s->pos_src_y = st->pos_src_y;
+    s->pos_src_w4 = st->pos_src_w4;
+    s->pos_src_w6 = st->pos_src_w6;
 }
 
 static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
@@ -3821,7 +3843,17 @@ static int bld_snap_eq(const BldSnap *a, const BldSnap *b)
            a->milestone == b->milestone &&
            memcmp(&a->room, &b->room, sizeof a->room) == 0 &&
            a->w014a == b->w014a && a->adapter == b->adapter &&
-           a->unit_id_counter == b->unit_id_counter;
+           a->unit_id_counter == b->unit_id_counter &&
+           a->cursor_x == b->cursor_x && a->cursor_y == b->cursor_y &&
+           memcmp(a->d457, b->d457, sizeof a->d457) == 0 &&
+           memcmp(a->d497, b->d497, sizeof a->d497) == 0 &&
+           memcmp(a->d4d7, b->d4d7, sizeof a->d4d7) == 0 &&
+           memcmp(a->d55e, b->d55e, sizeof a->d55e) == 0 &&
+           memcmp(a->pos_rec, b->pos_rec, sizeof a->pos_rec) == 0 &&
+           memcmp(a->pos_save_x, b->pos_save_x, sizeof a->pos_save_x) == 0 &&
+           memcmp(a->pos_save_y, b->pos_save_y, sizeof a->pos_save_y) == 0 &&
+           a->pos_src_x == b->pos_src_x && a->pos_src_y == b->pos_src_y &&
+           a->pos_src_w4 == b->pos_src_w4 && a->pos_src_w6 == b->pos_src_w6;
 }
 
 static void bld_dispb_begin(BldState *st, TwEvLog *log)
@@ -4159,6 +4191,379 @@ static int selftest_bld_dispatch_b(void)
                   "bld dispB: loop 04 pixels")) return 1;
         loop_unstage_bld();
     }
+    return 0;
+}
+
+/* --- Phase B BLD F5 dispatch slice C (1CD3:0004 state + UI/mode request
+ * cases 0x03/0x0F/0x12/0x13/0x14/0x15/0x17/0x1B/0x27/0x28/0x2A/0x2B/0x2C/
+ * 0x2E). Synthetic BldState/event sink; no original game data required. The
+ * UI routine bodies are OPEN: only the request event is modelled, and no
+ * RNG is drawn. --- */
+static void bld_dispc_begin(BldState *st, TwEvLog *log)
+{
+    bld_state_reset(st);
+    tw_ev_reset(log);
+    st->event_sink = tw_ev_sink;
+    st->event_ctx = log;
+}
+
+static int selftest_bld_dispatch_c(void)
+{
+    BldState st;
+    BldSnap before, after;
+    static TwEvLog log;
+    u8 rng0[3];
+    u8 units0[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE];
+    unsigned i;
+
+    /* New fields default to zero (fresh-boot assumption, documented). */
+    bld_state_reset(&st);
+    {
+        int zero = 1;
+        for (i = 0; i < BLD_MARK_N; i++)
+            zero = zero && st.d457[i] == 0 && st.d497[i] == 0 &&
+                   st.d4d7[i] == 0;
+        for (i = 0; i < BLD_D55E_N; i++)
+            zero = zero && st.d55e[i] == 0;
+        for (i = 0; i < BLD_POS_RECS; i++)
+            zero = zero && st.pos_save_x[i] == 0 && st.pos_save_y[i] == 0 &&
+                   st.pos_rec[i].x == 0 && st.pos_rec[i].y == 0 &&
+                   st.pos_rec[i].w4 == 0 && st.pos_rec[i].w6 == 0 &&
+                   st.pos_rec[i].b8 == 0 && st.pos_rec[i].b9 == 0;
+        zero = zero && st.pos_src_x == 0 && st.pos_src_y == 0 &&
+               st.pos_src_w4 == 0 && st.pos_src_w6 == 0;
+        if (check(zero, "bld dispC: new field defaults")) return 1;
+    }
+
+    /* --- Case 0x03 (1CD3:01C2): exit building. --- */
+    bld_dispc_begin(&st, &log);
+    st.room.story[0][0] = 'X';
+    st.room.story[0][1] = 'Y';
+    st.units[0x0C] = 0x11;
+    st.cursor_x = 0x1111;
+    st.cursor_y = 0x2222;
+    st.state[0x04] = 0;
+    st.d457[0] = 0x7C; st.d457[1] = 0x7D; st.d457[2] = 0x7E;
+    st.d457[3] = 0xFC; st.d457[4] = 0x00;
+    for (i = 0; i < 5; i++) {
+        st.d497[i] = (u8)(0x10 + i);
+        st.d4d7[i] = (u8)(0x20 + i);
+    }
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x03u, &st);
+    if (check(st.room.story[0][0] == 0xFF && st.room.story[0][1] == 'Y',
+              "bld dispC: 03 story")) return 1;
+    if (check(st.units[0x0C] == 8 && st.units[0x0D] == 0,
+              "bld dispC: 03 C620")) return 1;
+    if (check(st.cursor_x == 0x0C2E && st.cursor_y == 0xC076,
+              "bld dispC: 03 cursor")) return 1;
+    if (check(st.d457[0] == 0 && st.d457[1] == 0 && st.d457[2] == 0x7E &&
+              st.d457[3] == 0 && st.d457[4] == 0,
+              "bld dispC: 03 D457 tag")) return 1;
+    if (check(st.d497[0] == 0 && st.d497[1] == 0 && st.d497[2] == 0x12 &&
+              st.d497[3] == 0 && st.d4d7[0] == 0 && st.d4d7[1] == 0 &&
+              st.d4d7[2] == 0x22 && st.d4d7[3] == 0,
+              "bld dispC: 03 D497/D4D7")) return 1;
+    if (check(log.count == 0 && memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld dispC: 03 neutral")) return 1;
+
+    /* D310 (state[4]) nonzero: the marker loop is skipped, earlier writes
+     * still happen. */
+    bld_dispc_begin(&st, &log);
+    st.state[0x04] = 1;
+    st.room.story[0][0] = 'Z';
+    st.d457[0] = 0x7C; st.d497[0] = 0x33; st.d4d7[0] = 0x44;
+    (void)bld_dispatch_state(NULL, 0x03u, &st);
+    if (check(st.room.story[0][0] == 0xFF && st.cursor_x == 0x0C2E &&
+              st.cursor_y == 0xC076 &&
+              st.d457[0] == 0x7C && st.d497[0] == 0x33 &&
+              st.d4d7[0] == 0x44,
+              "bld dispC: 03 D310 gate")) return 1;
+
+    /* --- Case 0x0F/0x15 (1CD3:0BFC/0C5C): 500-credit equipment buys. --- */
+    bld_dispc_begin(&st, &log);
+    st.credits = 600u;
+    st.units[0x09] = 0u;
+    st.units[0x10] = 0x04u;
+    (void)bld_dispatch_state(NULL, 0x0Fu, &st);
+    if (check(st.credits == 100u && st.units[0x09] == 1 &&
+              st.units[0x10] == 0x05u && st.state[0x0E] == 1,
+              "bld dispC: 0F buy")) return 1;
+    if (check(log.count == 1 && log.ev[0].kind == BLD_EV_UI &&
+              log.ev[0].arg0 == BLD_UI_1631_1FDF && log.ev[0].arg1 == 0,
+              "bld dispC: 0F ui")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.credits = 499u;
+    st.state[0x0E] = 5u;
+    st.units[0x09] = 0x20u;
+    st.units[0x10] = 0x40u;
+    (void)bld_dispatch_state(NULL, 0x0Fu, &st);
+    if (check(st.credits == 499u && st.state[0x0E] == 0 &&
+              st.units[0x09] == 0x20u && st.units[0x10] == 0x40u &&
+              log.count == 0, "bld dispC: 0F poor")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.credits = 500u;
+    (void)bld_dispatch_state(NULL, 0x0Fu, &st);
+    if (check(st.credits == 0u && st.state[0x0E] == 1 && log.count == 1,
+              "bld dispC: 0F boundary")) return 1;
+
+    /* D372 (high word) nonzero is affordable even with D370 < 500. */
+    bld_dispc_begin(&st, &log);
+    st.credits = 0x10001u;
+    (void)bld_dispatch_state(NULL, 0x0Fu, &st);
+    if (check(st.credits == 0xFE0Du && st.state[0x0E] == 1,
+              "bld dispC: 0F high word")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.credits = 500u;
+    st.state[0x0E] = 3u;
+    (void)bld_dispatch_state(NULL, 0x0Fu, &st);
+    if (check(st.units[3u * BLD_UNIT_STRIDE + 0x09] == 1 &&
+              st.units[3u * BLD_UNIT_STRIDE + 0x10] == 1 &&
+              st.units[0x09] == 0 && st.units[0x10] == 0 &&
+              st.state[0x0E] == 1, "bld dispC: 0F slot")) return 1;
+
+    /* Signed imul slot 0x80 -> -2176: outside the staged records (OPEN),
+     * so the unit writes are skipped but the purchase still happens. */
+    bld_dispc_begin(&st, &log);
+    st.credits = 500u;
+    st.state[0x0E] = 0x80u;
+    memcpy(units0, st.units, sizeof units0);
+    (void)bld_dispatch_state(NULL, 0x0Fu, &st);
+    if (check(memcmp(units0, st.units, sizeof units0) == 0 &&
+              st.credits == 0u && st.state[0x0E] == 1 && log.count == 1,
+              "bld dispC: 0F signed slot OPEN")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.credits = 600u;
+    st.state[0x0E] = 1u;
+    st.units[BLD_UNIT_STRIDE + 0x0A] = 0u;
+    st.units[BLD_UNIT_STRIDE + 0x10] = 0x04u;
+    (void)bld_dispatch_state(NULL, 0x15u, &st);
+    if (check(st.credits == 100u &&
+              st.units[BLD_UNIT_STRIDE + 0x0A] == 1 &&
+              st.units[BLD_UNIT_STRIDE + 0x10] == 0x06u &&
+              st.state[0x0E] == 1 && log.count == 1 &&
+              log.ev[0].arg0 == BLD_UI_1631_1FDF,
+              "bld dispC: 15 buy")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.credits = 499u;
+    st.state[0x0E] = 2u;
+    (void)bld_dispatch_state(NULL, 0x15u, &st);
+    if (check(st.credits == 499u && st.state[0x0E] == 0 && log.count == 0,
+              "bld dispC: 15 poor")) return 1;
+
+    /* --- Case 0x17 (1CD3:0CF8): wounded-unit scan. --- */
+    bld_dispc_begin(&st, &log);
+    st.state[0x19] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 0, "bld dispC: 17 empty")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.units[0] = 1u; st.units[1] = 2u; st.units[0x0F] = 20u;
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 0, "bld dispC: 17 match")) return 1;
+
+    st.units[0x0F] = 21u;
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 1, "bld dispC: 17 mismatch")) return 1;
+
+    /* Empty slot (0xFF) is skipped even with mismatching bytes. */
+    bld_dispc_begin(&st, &log);
+    st.units[0] = 0xFFu; st.units[1] = 2u; st.units[0x0F] = 21u;
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 0, "bld dispC: 17 skip empty")) return 1;
+
+    /* imul byte is signed: 10 * -10 == -100 matches C623 0x9C. */
+    bld_dispc_begin(&st, &log);
+    st.units[0] = 1u; st.units[1] = 0xF6u; st.units[0x0F] = 0x9Cu;
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 0, "bld dispC: 17 signed match")) return 1;
+
+    st.units[1] = 0x80u; st.units[0x0F] = 0x00u;  /* 10*-128 != 0 */
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 1, "bld dispC: 17 signed -128")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.units[0] = 1u; st.units[1] = 2u; st.units[0x0F] = 20u;
+    st.units[0x11] = 1u; st.units[0x12] = 3u; st.units[0x1F] = 31u;
+    (void)bld_dispatch_state(NULL, 0x17u, &st);
+    if (check(st.state[0x19] == 1, "bld dispC: 17 slot1")) return 1;
+
+    /* --- Case 0x2A (1CD3:1515): save 8 positions, one cursor_y step. --- */
+    bld_dispc_begin(&st, &log);
+    st.cursor_x = 0x1234u;
+    st.cursor_y = 0x5678u;
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        st.pos_save_x[i] = 0xAAAAu;
+        st.pos_save_y[i] = 0xBBBBu;
+        st.pos_rec[i].w4 = 0xCCCCu;
+        st.pos_rec[i].w6 = 0xDDDDu;
+        st.pos_rec[i].b8 = 0xEEu;
+        st.pos_rec[i].b9 = 0x11u;
+    }
+    (void)bld_dispatch_state(NULL, 0x2Au, &st);
+    {
+        int ok = st.cursor_x == 0x1234u && st.cursor_y == 0x5679u;
+        for (i = 0; i < BLD_POS_RECS; i++)
+            ok = ok && st.pos_save_x[i] == 0x1234u &&
+                 st.pos_save_y[i] == 0x5678u &&
+                 st.pos_rec[i].x == 0x1234u && st.pos_rec[i].y == 0x5678u &&
+                 st.pos_rec[i].w4 == 0xCCCCu && st.pos_rec[i].w6 == 0xDDDDu &&
+                 st.pos_rec[i].b8 == 0x77u && st.pos_rec[i].b9 == (u8)i;
+        if (check(ok, "bld dispC: 2A save")) return 1;
+    }
+    if (check(log.count == 0, "bld dispC: 2A neutral")) return 1;
+
+    /* --- Case 0x2B (1CD3:157E): restore entry 0 only, no cursor step. --- */
+    bld_dispc_begin(&st, &log);
+    st.cursor_x = 0xAAAAu;
+    st.cursor_y = 0xBBBBu;
+    bld_pos_src_set(&st, 0x1111u, 0x2222u, 0x3333u, 0x4444u);
+    st.pos_save_x[0] = 0xEEEEu; st.pos_save_y[0] = 0xEEEEu;
+    st.pos_save_x[1] = 0xEEEEu; st.pos_save_y[1] = 0xEEEEu;
+    st.pos_rec[0].x = 0xEEEEu; st.pos_rec[0].y = 0xEEEEu;
+    st.pos_rec[0].w4 = 0xEEEEu; st.pos_rec[0].w6 = 0xEEEEu;
+    st.pos_rec[0].b8 = 0xEEu; st.pos_rec[0].b9 = 0xEEu;
+    st.pos_rec[1].x = 0xEEEEu; st.pos_rec[1].b8 = 0xEEu;
+    (void)bld_dispatch_state(NULL, 0x2Bu, &st);
+    if (check(st.pos_save_x[0] == 0x1111u && st.pos_save_y[0] == 0x2222u &&
+              st.pos_rec[0].x == 0x1111u && st.pos_rec[0].y == 0x2222u &&
+              st.pos_rec[0].w4 == 0x3333u && st.pos_rec[0].w6 == 0x4444u &&
+              st.pos_rec[0].b8 == 0x70u && st.pos_rec[0].b9 == 0xFFu,
+              "bld dispC: 2B restore")) return 1;
+    if (check(st.cursor_x == 0xAAAAu && st.cursor_y == 0xBBBBu &&
+              st.pos_save_x[1] == 0xEEEEu && st.pos_save_y[1] == 0xEEEEu &&
+              st.pos_rec[1].x == 0xEEEEu && st.pos_rec[1].b8 == 0xEEu &&
+              log.count == 0, "bld dispC: 2B entry0 only")) return 1;
+
+    /* --- UI/mode request cases: exactly one request event, no state
+     * writes, no RNG draw (the snapshot covers the shared roller). --- */
+    {
+        static const struct { u8 c; BldUiId id; u16 arg; } UI[] = {
+            { 0x12u, BLD_UI_11B8_0002, 0u },
+            { 0x13u, BLD_UI_11B8_080A, 0u },
+            { 0x14u, BLD_UI_11B8_0925, 0u },
+            { 0x2Cu, BLD_UI_11B8_1762, 0u },
+            { 0x27u, BLD_UI_1467_0002, 1u }
+        };
+        for (i = 0; i < sizeof UI / sizeof UI[0]; i++) {
+            bld_dispc_begin(&st, &log);
+            bld_snap(&st, &before);
+            (void)bld_dispatch_state(NULL, UI[i].c, &st);
+            bld_snap(&st, &after);
+            if (check(log.count == 1 && log.ev[0].kind == BLD_EV_UI &&
+                      log.ev[0].op == 0xF5u &&
+                      log.ev[0].arg0 == (u16)UI[i].id &&
+                      log.ev[0].arg1 == UI[i].arg,
+                      "bld dispC: UI request")) return 1;
+            if (check(bld_snap_eq(&before, &after),
+                      "bld dispC: UI no writes")) return 1;
+        }
+    }
+
+    /* --- Case 0x28 (1CD3:13EC): UI request then D334 gate on w014A. --- */
+    bld_dispc_begin(&st, &log);
+    st.w014a = 0u;
+    st.state[0x28] = 0x55u;
+    (void)bld_dispatch_state(NULL, 0x28u, &st);
+    if (check(st.state[0x28] == 1 && log.count == 1 &&
+              log.ev[0].arg0 == BLD_UI_11B8_152F,
+              "bld dispC: 28 gate open")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.w014a = 1u;
+    st.state[0x28] = 0x55u;
+    bld_snap(&st, &before);
+    (void)bld_dispatch_state(NULL, 0x28u, &st);
+    bld_snap(&st, &after);
+    if (check(st.state[0x28] == 0x55u && log.count == 1 &&
+              log.ev[0].arg0 == BLD_UI_11B8_152F &&
+              bld_snap_eq(&before, &after),
+              "bld dispC: 28 gate closed")) return 1;
+
+    /* --- Case 0x1B (1CD3:0E54): D55E flags from story byte 0. --- */
+    bld_dispc_begin(&st, &log);
+    st.room.story[0][0] = 'L';
+    st.room.story[1][0] = 'X';
+    st.room.story[2][0] = 0xFFu;
+    st.room.story[3][0] = 0x00u;
+    st.room.story[0][1] = 0x42u;
+    memset(st.d55e, 0xAA, sizeof st.d55e);
+    memcpy(rng0, st.rng, sizeof rng0);
+    (void)bld_dispatch_state(NULL, 0x1Bu, &st);
+    if (check(st.d55e[0] == 0 && st.d55e[1] == 0x92u &&
+              st.d55e[2] == 0x92u && st.d55e[3] == 0x92u,
+              "bld dispC: 1B flags")) return 1;
+    if (check(st.room.story[0][0] == 'L' && st.room.story[0][1] == 0x42u &&
+              log.count == 1 && log.ev[0].arg0 == BLD_UI_1467_0002 &&
+              log.ev[0].arg1 == 0u && memcmp(rng0, st.rng, sizeof rng0) == 0,
+              "bld dispC: 1B neutral")) return 1;
+
+    /* --- Case 0x2E (1CD3:0E2C): restore story byte 0 from D452 + 0x1B. --- */
+    bld_dispc_begin(&st, &log);
+    {
+        static const u8 SV[4] = { 0x41u, 0x4Cu, 0xFFu, 0x00u };
+        for (i = 0; i < BLD_STORY_SLOTS; i++) {
+            st.room.stored[i] = SV[i];
+            st.room.story[i][0] = 0x99u;
+            st.room.story[i][1] = 0x77u;
+        }
+    }
+    (void)bld_dispatch_state(NULL, 0x2Eu, &st);
+    if (check(st.room.story[0][0] == 0x41u && st.room.story[1][0] == 0x4Cu &&
+              st.room.story[2][0] == 0xFFu && st.room.story[3][0] == 0x00u,
+              "bld dispC: 2E copy")) return 1;
+    if (check(st.room.story[0][1] == 0x77u && st.room.story[3][1] == 0x77u,
+              "bld dispC: 2E rest untouched")) return 1;
+    if (check(st.d55e[0] == 0x92u && st.d55e[1] == 0 &&
+              st.d55e[2] == 0x92u && st.d55e[3] == 0x92u,
+              "bld dispC: 2E d55e")) return 1;
+    if (check(log.count == 1 && log.ev[0].arg0 == BLD_UI_1467_0002 &&
+              log.ev[0].arg1 == 0u, "bld dispC: 2E ui")) return 1;
+
+    /* NULL state and a missing sink are tolerated by the new cases. */
+    if (check(bld_dispatch_state(NULL, 0x03u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x0Fu, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x17u, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x2Au, NULL) == 0 &&
+              bld_dispatch_state(NULL, 0x2Bu, NULL) == 0,
+              "bld dispC: null state")) return 1;
+    bld_state_reset(&st);
+    st.event_sink = NULL;
+    (void)bld_dispatch_state(NULL, 0x12u, &st);
+    (void)bld_dispatch_state(NULL, 0x27u, &st);
+    (void)bld_dispatch_state(NULL, 0x28u, &st);
+    if (check(st.state[0x28] == 1, "bld dispC: no sink")) return 1;
+
+    /* --- Loop bridge records the UI request (count + last id/arg). --- */
+    {
+        static u8 limg[BLD_BASE + 3u];
+        int guard = 0;
+        memset(limg, 0, sizeof limg);
+        limg[BLD_BASE + 0] = 0xF5u;
+        limg[BLD_BASE + 1] = 0x27u;
+        limg[BLD_BASE + 2] = 0xFFu;
+        loop_unstage_bld();
+        if (check(loop_stage_bld(limg, sizeof limg, 1000) == 1,
+                  "bld dispC: loop stage")) return 1;
+        if (check(loop_bld_set_dispatcher(bld_dispatch_state, NULL) == 1,
+                  "bld dispC: loop dispatcher")) return 1;
+        while (loop_bld_active() && guard++ < 1000)
+            phase_bld();
+        if (check(loop_bld_event_count(BLD_EV_UI) == 1u &&
+                  loop_bld_last_ui_id() == (int)BLD_UI_1467_0002 &&
+                  loop_bld_last_ui_arg() == 1,
+                  "bld dispC: loop ui record")) return 1;
+        loop_unstage_bld();
+        if (check(loop_bld_last_ui_id() == -1 &&
+                  loop_bld_last_ui_arg() == -1,
+                  "bld dispC: loop ui reset")) return 1;
+    }
+
     return 0;
 }
 

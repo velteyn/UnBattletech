@@ -75,14 +75,17 @@ void loop_unstage_bld(void);
  * status is only meaningful after the first phase_bld call (BLD_ERR_NULL
  * before that); state/window are NULL when unstaged. window is the live
  * bridge window (selected descriptor + text_03f5 cursor); last_frame_id is
- * the latest FA arg0 (signed) or -1 before any FA event; event_count returns
- * the number of delivered bridge events of that kind (0 when unstaged or
- * out of range). */
+ * the latest FA arg0 (signed) or -1 before any FA event; last_ui_id/arg are
+ * the latest BLD_EV_UI arg0/arg1 (BldUiId + routine argument) or -1 before
+ * any UI event; event_count returns the number of delivered bridge events
+ * of that kind (0 when unstaged or out of range). */
 int loop_bld_active(void);
 BldStatus loop_bld_status(void);
 const BldState *loop_bld_state(void);
 const TextWindow *loop_bld_window(void);
 int loop_bld_last_frame_id(void);
+int loop_bld_last_ui_id(void);
+int loop_bld_last_ui_arg(void);
 unsigned loop_bld_event_count(BldEventKind kind);
 
 /* Install the F5 1CD3:0004(case) dispatcher on the staged session (staging

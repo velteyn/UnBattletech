@@ -241,6 +241,8 @@ static int s_bld_post_ff_done;
 static TextWindowTable s_bld_table;
 static TextWindow s_bld_window;
 static int s_bld_last_frame_id = -1;
+static int s_bld_last_ui_id = -1;
+static int s_bld_last_ui_arg = -1;
 static unsigned s_bld_ev_counts[BLD_EV_KIND_COUNT];
 static char s_bld_textbuf[LOOP_BLD_CAP + 1u];
 
@@ -356,6 +358,8 @@ static void bld_bridge_reset(void)
     text_descriptors_defaults(&s_bld_table);
     memset(&s_bld_window, 0, sizeof s_bld_window);
     s_bld_last_frame_id = -1;
+    s_bld_last_ui_id = -1;
+    s_bld_last_ui_arg = -1;
     s_bld_textbuf[0] = '\0';
     for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
         s_bld_ev_counts[i] = 0;
@@ -437,6 +441,12 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
     case BLD_EV_SOUND:
         /* E4 0800:19BF sound driver not ported. */
         break;
+    case BLD_EV_UI:
+        /* F5 dispatch slice C: the original UI/mode routine is delegated to
+         * the host; record the request for audit. */
+        s_bld_last_ui_id = (int)ev->arg0;
+        s_bld_last_ui_arg = (int)ev->arg1;
+        break;
     case BLD_EV_HALT:
         /* FF exit flag: the outer 0FDC:0008 1CD3:0004(0x0E) call runs once
          * from bld_bridge_after_status when the terminal status is seen. */
@@ -504,6 +514,16 @@ const TextWindow *loop_bld_window(void)
 int loop_bld_last_frame_id(void)
 {
     return s_bld_last_frame_id;
+}
+
+int loop_bld_last_ui_id(void)
+{
+    return s_bld_last_ui_id;
+}
+
+int loop_bld_last_ui_arg(void)
+{
+    return s_bld_last_ui_arg;
 }
 
 unsigned loop_bld_event_count(BldEventKind kind)

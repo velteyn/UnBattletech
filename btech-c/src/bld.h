@@ -8,11 +8,13 @@
  * legacy C text accumulator/trace/yield stream is preserved HARNESS state
  * for the 26 pinned replays. The F5 dispatcher has a callback hook plus the
  * pure-state slice A of 1CD3:0004 (bld_dispatch_state: cases 0x0E/0x10/0x11/
- * 0x16/0x19/0x1A/0x1C/0x1D/0x1F/0x25/0x2F) and the text/display slice B
+ * 0x16/0x19/0x1A/0x1C/0x1D/0x1F/0x25/0x2F), the text/display slice B
  * (0x02 greeting, 0x04 decimal status lines, 0x0A credits + window fg,
  * 0x24/0x26 pilot name) emitted as BLD_EV_PRINT/WINDOW_FG/DRAW_TEXT with the
- * verified 207F:3BB6/3BD2 formatters; shop/room case bodies are later
- * slices. The opt-in BldLink supplies the verified runtime services
+ * verified 207F:3BB6/3BD2 formatters, and the state/UI-request slice C
+ * (0x03/0x0F/0x15/0x17/0x1B/0x2A/0x2B/0x2E state writes plus 0x12/0x13/0x14/
+ * 0x27/0x28/0x2C UI requests emitted as BLD_EV_UI); shop/room case bodies
+ * are later slices. The opt-in BldLink supplies the verified runtime services
  * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
  * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
  * marked HARNESS.
@@ -75,6 +77,23 @@
 #define BLD_STORY_SLOTS 4u
 #define BLD_STORY_STRIDE 0x7D
 
+/* Marker arrays aD457/aD497/aD4D7: 0x40 bytes each in the [569E] segment,
+ * outside the 256-byte D30C window (D457-D30C = 0x14B, D497 = 0x18B,
+ * D4D7 = 0x1CB). Case 0x03 clears entry i of all three when
+ * (D457[i] & 0x7E) == 0x7C. Their identity is OPEN (animation/marker use
+ * elsewhere); fresh-boot bytes are assumed zero. */
+#define BLD_MARK_N 0x40u
+/* aD55E: 4 party bytes in the separate [569C] segment (cases 0x1B/0x2E
+ * write 0 or 0x92). */
+#define BLD_D55E_N 4u
+/* Saved map positions: [56C8]:4024 x and [56BC]:4056 y (8 words each), and
+ * the 8 position records at [569E]:D390 with stride 0x1A (word 0 = x,
+ * word 2 = y, word 4/6 = restored extras, byte 8/9 = 0x77/i on save,
+ * 0x70/0xFF on restore). The record array crosses the 256-byte D30C window
+ * (D390-D30C = 0x84; record 7 ends at 0x16B), so it is modelled as
+ * dedicated fields instead of extending state[]. */
+#define BLD_POS_RECS 8u
+
 /* D30C state-block offsets read/written by the F5 dispatcher cases
  * (bD31A..bD32B; D31A - D30C = 0x0E etc.). D450/D451 are OUTSIDE the 256-byte
  * D30C window and live in BldState.training_complete/milestone; D452 is
@@ -88,6 +107,19 @@ typedef struct {
     u8 story[BLD_STORY_SLOTS][BLD_STORY_STRIDE]; /* aC724 slots 0..3 */
     u8 stored[BLD_STORY_SLOTS]; /* aD452 stored party array (0x1C/0x1D) */
 } BldRoomState;
+
+/* One saved-position record (D390 + i*0x1A). Only the fields 1CD3 touches
+ * are modelled: +0 word x, +2 word y, +4/+6 words restored by case 0x2B,
+ * +8/+9 status bytes (0x77/i after a save, 0x70/0xFF after a restore).
+ * The remaining record bytes are untouched by 1CD3 and not modelled. */
+typedef struct {
+    u16 x;   /* +0  D390 */
+    u16 y;   /* +2  D392 */
+    u16 w4;  /* +4  D394 (case 0x2B only) */
+    u16 w6;  /* +6  D396 (case 0x2B only) */
+    u8 b8;   /* +8  D398 */
+    u8 b9;   /* +9  D399 */
+} BldPosRec;
 
 /* HARNESS output capacities (largest BLD is 8501 bytes; traces stay small
  * because text bytes accumulate silently — only flushes/opcodes trace). */
@@ -194,6 +226,12 @@ typedef struct BldLink {
  *   DRAW_TEXT F5 case 0x04: arg0 = column, arg1 = row, arg2 = fg, arg3 = bg
  *               for the direct 1F3D:00D5 draw; str/str_len = the decimal
  *               text (207F:3BB6 of the signed byte formula).
+ *   UI       F5 dispatch slice C: arg0 = BldUiId (the original UI/mode
+ *               routine called by the case), arg1 = routine argument (mode
+ *               0/1 for 1467:0002, else 0). The event reports the request;
+ *               the routine bodies (menus, screens, their state writes and
+ *               RNG draws) are OPEN and delegated to the host, so the
+ *               interpreter itself draws no RNG for these cases.
  * ip is the opcode's bytecode offset from BLD_BASE. Callbacks run synchronously
  * on the interpreter's stack; TEXT str is only borrowed for the callback. */
 typedef enum {
@@ -209,6 +247,7 @@ typedef enum {
     BLD_EV_PRINT,
     BLD_EV_WINDOW_FG,
     BLD_EV_DRAW_TEXT,
+    BLD_EV_UI,
     BLD_EV_KIND_COUNT
 } BldEventKind;
 
@@ -240,6 +279,30 @@ typedef enum {
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
 #define BLD_PILOT_TEXT_COUNT 11u
+
+/* UI/mode request target for BLD_EV_UI (F5 dispatch slice C, 1CD3:0004).
+ * Each id names the original routine a case calls (far-call targets as
+ * resolved by Reko). The bodies are OPEN: they draw text through
+ * 1E56:03F5, mutate game state and several of them draw the shared RNG, so
+ * the dispatcher only reports the request and never runs them.
+ *   11B8_0002  1CD3:0CD8 case 0x12  main building-interaction screen
+ *   11B8_080A  1CD3:0CE8 case 0x13
+ *   11B8_0925  1CD3:0CF0 case 0x14
+ *   11B8_1762  1CD3:0CE0 case 0x2C
+ *   11B8_152F  1CD3:13EC case 0x28  (transitive RNG in the body: OPEN)
+ *   1467_0002  1CD3:0E92 cases 0x1B/0x27/0x2E; arg1 = pushed mode (0 or 1)
+ *   1631_1FDF  1CD3:0961 shared tail of cases 0x0F/0x15 (price display)
+ */
+typedef enum {
+    BLD_UI_11B8_0002 = 0,
+    BLD_UI_11B8_080A,
+    BLD_UI_11B8_0925,
+    BLD_UI_11B8_1762,
+    BLD_UI_11B8_152F,
+    BLD_UI_1467_0002,
+    BLD_UI_1631_1FDF,
+    BLD_UI_ID_COUNT
+} BldUiId;
 
 typedef struct {
     BldEventKind kind;
@@ -289,6 +352,19 @@ struct BldState {
                              * increment/wrap-to-2 is game logic outside
                              * the dispatcher, so the BLD library never
                              * writes it. */
+    u8 d457[BLD_MARK_N];    /* aD457 [569E] marker array (case 0x03) */
+    u8 d497[BLD_MARK_N];    /* aD497 [569E] marker array (case 0x03) */
+    u8 d4d7[BLD_MARK_N];    /* aD4D7 [569E] marker array (case 0x03) */
+    u8 d55e[BLD_D55E_N];    /* aD55E [569C] party flags (cases 0x1B/0x2E:
+                             * 0 or 0x92 per story slot) */
+    BldPosRec pos_rec[BLD_POS_RECS]; /* aD390 [569E] saved-position
+                             * records, stride 0x1A (cases 0x2A/0x2B) */
+    u16 pos_save_x[BLD_POS_RECS]; /* [56C8]:4024 saved cursor x */
+    u16 pos_save_y[BLD_POS_RECS]; /* [56BC]:4056 saved cursor y */
+    u16 pos_src_x;          /* [56CA]:4572 entry 0 (case 0x2B source) */
+    u16 pos_src_y;          /* [56CC]:45A4 entry 0 (case 0x2B source) */
+    u16 pos_src_w4;         /* [56CA]:4564 entry 0 (case 0x2B -> D394) */
+    u16 pos_src_w6;         /* [56CC]:4596 entry 0 (case 0x2B -> D396) */
     char fmt[16];           /* scratch for the verified 207F:3BB6/3BD2
                              * formatter; event strings point here and are
                              * borrowed for the synchronous callback only. */
@@ -488,7 +564,7 @@ BldStatus bld_run_yield(const u8 *img, size_t len, BldState *st,
                         int step_cap);
 BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
 
-/* Slices A+B of the F5 dispatcher body (1CD3:0004), usable directly as a
+/* Slices A+B+C of the F5 dispatcher body (1CD3:0004), usable directly as a
  * BldDispatchCb (ctx ignored) or called by a wrapping callback. Implements
  * the pure-state cases verified from reko/segments/UNBTECH_1CD3.asm:
  *   0x0E 1CD3:0AF2  bD31A = count of occupied unit slots 1..7
@@ -517,11 +593,44 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *   0x24 1CD3:13B2  slot=(s16)((s8)state[0x25]*0x11); PRINT pilot name
  *                   of units[slot] byte 0, else OPEN NULL event.
  *   0x26 1CD3:13C6  PRINT pilot name of unit_id_counter, else OPEN NULL.
+ * and the state/UI-request slice C (state writes verified from the case
+ * bodies; the original far-call routine bodies are OPEN and only reported
+ * as BLD_EV_UI through st->event_sink, so no RNG is drawn):
+ *   0x03 1CD3:01C2  story[0][0]=0xFF; units[0xC]=8; cursor_x=0x0C2E;
+ *                   cursor_y=0xC076; if state[0x04]==0: for i<0x40 clear
+ *                   d4d7/d497/d457[i] when (d457[i]&0x7E)==0x7C.
+ *   0x0F 1CD3:0BFC  if credits >= 500 (unsigned 32-bit: D372!=0 ||
+ *                   D370>=0x1F4): credits-=500; slot=(s16)((s8)D31A*0x11);
+ *                   C61D[slot]++ (unit +9); C624[slot]|=1 (unit +0x10);
+ *                   D31A=1; UI 1631:1FDF. Else D31A=0 (no UI).
+ *   0x15 1CD3:0C5C  same with unit +0xA and C624 |= 2.
+ *   0x17 1CD3:0CF8  D325=0; for i<8 occupied slots: if
+ *                   (s16)C623[i*0x11+0xF] != (s16)(10*(s8)C615[+1]) D325=1.
+ *   0x1B 1CD3:0E54  for i<4: d55e[i] = (story[i][0]=='L') ? 0 : 0x92;
+ *                   UI 1467:0002 arg 0.
+ *   0x2A 1CD3:1515  for i<8: pos_save_x/y[i]=cursor_x/y; pos_rec[i].x/y =
+ *                   cursor_x/y; pos_rec[i].b9=i; b8=0x77. Then exactly one
+ *                   cursor_y++.
+ *   0x2B 1CD3:157E  entry 0: pos_save_x[0]=pos_src_x -> pos_rec[0].x;
+ *                   pos_save_y[0]=pos_src_y -> pos_rec[0].y; b9=0xFF;
+ *                   b8=0x70; w4=pos_src_w4; w6=pos_src_w6.
+ *   0x2E 1CD3:0E2C  for i<4: story[i][0]=stored[i]; then the 0x1B tail.
+ *   0x12/0x13/0x14/0x2C/0x28 1CD3:0CD8/0CE8/0CF0/0CE0/13EC  UI request
+ *                   (11B8:0002/080A/0925/1762/152F); 0x28 additionally sets
+ *                   state[0x28]=1 iff w014a==0 after the (OPEN) call.
+ *   0x27 1CD3:13E6  UI 1467:0002 arg 1.
  * Case 0 and > 0x2F return (the original's case-1 table bounds); every other
  * case is a documented no-op here (shop/room bodies are later slices).
- * Unit field reads with bD31A >= 8 are guarded to 0 (the original reads
- * adjacent memory unchecked: OPEN). Returns 0 (immediate) always. */
+ * Unit field reads/writes with a signed bD31A*0x11 index outside the 8
+ * staged records are guarded (the original accesses adjacent memory
+ * unchecked: OPEN). Returns 0 (immediate) always. */
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
+
+/* Stage the four [56CA]/[56CC] source words read by dispatcher case 0x2B
+ * (only entry 0 is read: x [56CA]:4572, y [56CC]:45A4, w4 [56CA]:4564,
+ * w6 [56CC]:4596). The tables' full identity/length beyond entry 0 is OPEN
+ * (they are map position tables shared with 0800 code); NULL is a no-op. */
+void bld_pos_src_set(BldState *st, u16 x, u16 y, u16 w4, u16 w6);
 
 /* Verified 207F:3BB6 (16-bit) / 207F:3BD2 (32-bit) integer formatter.
  * Writes a NUL-terminated string to out (cap > 0) and returns its length.

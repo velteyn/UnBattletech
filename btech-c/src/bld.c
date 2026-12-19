@@ -5,8 +5,9 @@
  * phase_bld are implemented; the verified render path emits synchronous
  * BldEventSink events at the relevant opcode cases. The legacy C text
  * accumulator/trace/flush/yield stream is HARNESS state pinned by the 26
- * replays and is not the original 0FDC:01C0 render model. Real menu input/F5
- * dispatcher bodies remain open. HARNESS-only helpers are marked HARNESS.
+ * replays and is not the original 0FDC:01C0 render model. The F5 dispatcher
+ * slices A-C are implemented; the remaining 1CD3:0004 bodies are open.
+ * HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (loader decrypt), fn0FDC_01C0 (dispatch loop),
  *   fn207F_0BC0 (E8 RNG draw; shared global state), fn0800_1A13 (F6 Yes/No),
@@ -460,6 +461,16 @@ int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v)
     return 1;
 }
 
+void bld_pos_src_set(BldState *st, u16 x, u16 y, u16 w4, u16 w6)
+{
+    if (!st)
+        return;
+    st->pos_src_x = x;
+    st->pos_src_y = y;
+    st->pos_src_w4 = w4;
+    st->pos_src_w6 = w6;
+}
+
 void bld_state_reset(BldState *st)
 {
     memset(st, 0, sizeof *st);
@@ -619,6 +630,22 @@ static u8 bld_unit_byte(const BldState *st, u8 slot, unsigned off)
     return st->units[(size_t)slot * BLD_UNIT_STRIDE + off];
 }
 
+/* Mutable unit record byte for the dispatcher's `mov al,11h; imul byte
+ * [bD31A]` index: slot base = (s16)((s8)bD31A * 0x11), SIGNED like imul.
+ * The original writes aC614 + base unchecked; an index outside the 8 staged
+ * records touches adjacent memory, which this model does not represent
+ * (OPEN), so it returns NULL and the caller skips the write. */
+static u8 *bld_unit_mut(BldState *st, u8 slot, unsigned off)
+{
+    s16 base;
+    if (!st || off >= BLD_UNIT_STRIDE)
+        return NULL;
+    base = (s16)((s8)slot * (s16)BLD_UNIT_STRIDE);
+    if (base < 0 || (unsigned)base + off >= sizeof st->units)
+        return NULL;
+    return st->units + (unsigned)base + off;
+}
+
 /* --- F5 dispatch slice B text tables (verified EXE data) ---
  * DS-relative data: file = DS + 0x3A1B0. Bytes verified 2026-12-19 against
  * UNBTECH.exe (see bld.h BldPrintSource for the offsets). */
@@ -639,6 +666,24 @@ static void bld_disp_print(BldState *st, BldPrintSource src, u16 index,
                            const u8 *str, size_t len)
 {
     emit_event(st, BLD_EV_PRINT, 0xF5u, st->ip, (u16)src, index, str, len);
+}
+
+/* F5 dispatch slice C: report a UI/mode routine call without running it. */
+static void bld_disp_ui(BldState *st, BldUiId id, u16 arg)
+{
+    emit_event(st, BLD_EV_UI, 0xF5u, st->ip, (u16)id, arg, NULL, 0);
+}
+
+/* 1CD3:0E54 tail shared by cases 0x1B and 0x2E: rewrite the [569C] party
+ * flags from story slot byte 0 ('L' keeps 0, anything else becomes 0x92). */
+static void bld_disp_d55e(BldState *st)
+{
+    unsigned i;
+    for (i = 0; i < BLD_D55E_N; i++) {
+        st->d55e[i] = 0u;
+        if (st->room.story[i][0] != 0x4Cu)
+            st->d55e[i] = 0x92u;
+    }
 }
 
 /* 1CD3:13CE shared tail: PRINT the pilot-table far pointer for a signed id.
@@ -679,6 +724,23 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                            sizeof s_greet_impressive - 1u);
         }
         break;
+    case 0x03u: /* 1CD3:01C2: exit building: clear story slot 0, mark unit
+                 * 0 +0xC, reset the cursor, and (only when state[4],
+                 * aD310, is 0) drop the marker entries tagged 0x7C. */
+        st->room.story[0][0] = 0xFFu;
+        st->units[0x0Cu] = 8u;         /* C620 = C614 + 0xC, slot 0 */
+        st->cursor_x = 0x0C2Eu;       /* [56A6]:0A44B */
+        st->cursor_y = 0xC076u;       /* [56A2]:0A44D */
+        if (st->state[0x04u] == 0u) {  /* D310 - D30C = 4 */
+            for (i = 0; i < BLD_MARK_N; i++) {
+                if ((st->d457[i] & 0x7Eu) == 0x7Cu) {
+                    st->d4d7[i] = 0u;
+                    st->d497[i] = 0u;
+                    st->d457[i] = 0u;
+                }
+            }
+        }
+        break;
     case 0x04u: /* 1CD3:0231: three direct-drawn decimal lines. Reads only.
                  * C618 = C614+4, so the flat bytes are units[4..6] (the
                  * original indexes es:[bx+0C618h] with bx = i, no stride). */
@@ -705,6 +767,43 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
                        sizeof s_credits_suffix);
         break;
     }
+    case 0x0Fu: /* 1CD3:0BFC: buy equipment for unit slot bD31A (slot 5). */
+    case 0x15u: { /* 1CD3:0C5C: same for slot 6 (+0xA, C624 bit 2). */
+        u8 slot = st->state[BLD_STATE_31A];
+        unsigned stat_off = (case_id == 0x0Fu) ? 0x09u : 0x0Au;
+        u8 bit = (case_id == 0x0Fu) ? 0x01u : 0x02u;
+        /* Original: D372 != 0 or D370 >= 0x1F4 (unsigned pair compare),
+         * i.e. the 32-bit credit counter is >= 500. */
+        if (st->credits >= 500u) {
+            u8 *p;
+            st->credits -= 500u;       /* sub D370,1F4; sbb D372,0 */
+            p = bld_unit_mut(st, slot, stat_off);
+            if (p)
+                (*p)++;               /* C61D (+9) / C61E (+0xA) */
+            p = bld_unit_mut(st, slot, 0x10u);
+            if (p)
+                *p |= bit;            /* C624 |= 1 / 2 */
+            st->state[BLD_STATE_31A] = 1u;
+            bld_disp_ui(st, BLD_UI_1631_1FDF, 0u); /* 1CD3:0961 tail */
+        } else {
+            st->state[BLD_STATE_31A] = 0u; /* 1CD3:0C3D */
+        }
+        break;
+    }
+    case 0x17u: /* 1CD3:0CF8: wounded-unit scan -> D325 (state 0x19). */
+        st->state[0x19u] = 0u;
+        for (i = 0; i < BLD_UNIT_SLOTS; i++) {
+            const u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+            s16 have;
+            if (rec[0] == (u8)BLD_UNIT_EMPTY)
+                continue;
+            /* mov al,C623 (+0xF); cbw; mov cx,ax; mov al,0Ah;
+             * imul byte C615 (+1); cmp ax,cx */
+            have = (s16)(s8)rec[0x0Fu];
+            if ((s16)(10 * (s8)rec[1]) != have)
+                st->state[0x19u] = 1u;
+        }
+        break;
     case 0x24u: { /* 1CD3:13B2: pilot name by unit slot bD331 = state[0x25].
                    * imul byte is signed: slot = (s16)((s8)byte * 0x11). */
         s16 slot = (s16)((s8)st->state[0x25] * 0x11);
@@ -719,6 +818,54 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     }
     case 0x26u: /* 1CD3:13C6: pilot name by bD456 counter (cbw, signed). */
         bld_disp_pilot(st, (int)(s8)st->unit_id_counter);
+        break;
+    /* UI/mode request cases: the original far-calls a screen/menu routine.
+     * The request is reported; the routine body (state writes, text, RNG)
+     * is OPEN and delegated to the host. */
+    case 0x12u: /* 1CD3:0CD8: 11B8:0002 */
+        bld_disp_ui(st, BLD_UI_11B8_0002, 0u);
+        break;
+    case 0x13u: /* 1CD3:0CE8: 11B8:080A */
+        bld_disp_ui(st, BLD_UI_11B8_080A, 0u);
+        break;
+    case 0x14u: /* 1CD3:0CF0: 11B8:0925 */
+        bld_disp_ui(st, BLD_UI_11B8_0925, 0u);
+        break;
+    case 0x2Cu: /* 1CD3:0CE0: 11B8:1762 */
+        bld_disp_ui(st, BLD_UI_11B8_1762, 0u);
+        break;
+    case 0x27u: /* 1CD3:13E6: 1467:0002(1) */
+        bld_disp_ui(st, BLD_UI_1467_0002, 1u);
+        break;
+    case 0x28u: /* 1CD3:13EC: 11B8:152F, then D334 = 1 iff w014A == 0.
+                 * The routine body (which may itself touch [014A]) is
+                 * OPEN, so the gate reads the staged w014a. */
+        bld_disp_ui(st, BLD_UI_11B8_152F, 0u);
+        if (st->w014a == 0u)
+            st->state[0x28u] = 1u;    /* D334 - D30C = 0x28 */
+        break;
+    case 0x2Au: /* 1CD3:1515: save 8 cursor positions, then ONE
+                 * cursor_y increment (after the loop, not per record). */
+        for (i = 0; i < BLD_POS_RECS; i++) {
+            st->pos_save_x[i] = st->cursor_x;    /* [56C8]:4024 */
+            st->pos_save_y[i] = st->cursor_y;    /* [56BC]:4056 */
+            st->pos_rec[i].x = st->cursor_x;     /* D390 + i*0x1A */
+            st->pos_rec[i].y = st->cursor_y;     /* D392 */
+            st->pos_rec[i].b9 = (u8)i;           /* D399 */
+            st->pos_rec[i].b8 = 0x77u;           /* D398 */
+        }
+        st->cursor_y++;
+        break;
+    case 0x2Bu: /* 1CD3:157E: restore entry 0 from the [56CA]/[56CC]
+                 * tables (no cursor increment, no RNG). */
+        st->pos_save_x[0] = st->pos_src_x;  /* [56C8]:4024 = [56CA]:4572 */
+        st->pos_rec[0].x = st->pos_src_x;   /* D390 */
+        st->pos_save_y[0] = st->pos_src_y;  /* [56BC]:4056 = [56CC]:45A4 */
+        st->pos_rec[0].y = st->pos_src_y;   /* D392 */
+        st->pos_rec[0].b9 = 0xFFu;          /* D399 */
+        st->pos_rec[0].b8 = 0x70u;          /* D398 */
+        st->pos_rec[0].w4 = st->pos_src_w4; /* D394 = [56CA]:4564 */
+        st->pos_rec[0].w6 = st->pos_src_w6; /* D396 = [56CC]:4596 */
         break;
     case 0x0Eu: { /* 1CD3:0AF2 (table 1CD3:177C): count occupied unit
                    * slots 1..7 into bD31A (slot 0 not counted). */
@@ -753,6 +900,18 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         break;
     case 0x1Au: /* 1CD3:0DCF: bD451 = 1. */
         st->milestone = 1u;
+        break;
+    case 0x1Bu: /* 1CD3:0E54: party flags from story slot byte 0, then
+                 * 1467:0002(0). */
+        bld_disp_d55e(st);
+        bld_disp_ui(st, BLD_UI_1467_0002, 0u);
+        break;
+    case 0x2Eu: /* 1CD3:0E2C: restore story slot byte 0 from D452, then
+                 * the 0x1B tail (falls into it in the original). */
+        for (i = 0; i < BLD_STORY_SLOTS; i++)
+            st->room.story[i][0] = st->room.stored[i];
+        bld_disp_d55e(st);
+        bld_disp_ui(st, BLD_UI_1467_0002, 0u);
         break;
     case 0x1Cu: /* 1CD3:0DDC: move story byte 0 into D452, clear the story
                  * slot, and set +0xC = 8 on all 8 unit slots. C664 is
