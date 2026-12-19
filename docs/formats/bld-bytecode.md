@@ -174,7 +174,7 @@ Works as:
 | `f2` | -14 | `~0x0D` | WAIT_DELAY | 0 bytes | Call `1F3D:086A`: `1F3D:0006(0x32)` = 50 vertical-retrace frames (1 tick = 1 display frame via `207F:0B40`), then `0800:2A2B` drains all pending keys (`1F3D:002F`/`0259` while kbhit/`[3938]`). **No text render/flush** (`0FDC:0337`); C harness flush/yield is legacy. Opt-in `BldLink` (a4b4f57) counts 50 retraces and drains keys (`bld_link_drain`, `0800:2A2B` / `1F3D:002F`+`0259`), default NULL keeps pins. |
 | `f3` | -13 | `~0x0C` | SHOP_INTERACTION | 1 byte | Read 1 byte as index into state table `bD30C[index]`; sign-extend (`cbw`), `<<1`, table WORD at `base + ip + 2 + state*2` (`0FDC:0311`; after index byte `bp-0Ah` is op+2 — C fixed from `ip+1` 2026-12-18, exposed by corrected payload loader; CITADEL/TRAINING previously hit bogus targets). |
 | `f4` | -12 | `~0x0B` | SET_STATE_VALUE | 2 bytes | Read 2 bytes: byte1=index into `D30C` state array, byte2=value to set. `state[index] = value`. |
-| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + slice A `bld_dispatch_state` implement pure-state cases (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return); NULL callback keeps legacy harness/pins. Slice A details and remaining B-F cases in docs/WIP. |
+| `f5` | -11 | `~0x0A` | SHOP_DISPATCH | 1 byte | Read case byte, call `1CD3:0004(case)` synchronously (`0FDC:02D3`), ignore return, continue; no text flush. C `BldDispatchCb` + `bld_dispatch_state` implement pure-state slice A (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`; `BLD_YIELD_DISPATCH` for wait return) and text/display slice B (`02,04,0A,24,26`; events PRINT/WINDOW_FG/DRAW_TEXT); NULL callback keeps legacy harness/pins. Remaining C-F cases in docs/WIP. |
 | `f6` | -10 | `~0x09` | CHECK_CONDITION | 2 bytes (LE target) | **Yes/No prompt** (`fn0800_1A13(0x01)`: 1=Yes, 0=No). Jump to the 2-byte WORD target on Yes; skip it on No. |
 | `f7` | -9 | `~0x08` | STATE_COND_CHECK | 1 byte + 2 bytes (LE target) | Read 1 byte as index into `D30C`. If `state[index] != 0`, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `f8` | -8 | `~0x07` | JUMP_FORWARD | 2 bytes LE | Read 2-byte WORD → absolute jump target (new IP = word value). Confirmed absolute (not relative) from Reko: `ip = fn0FDC_05F7(segment:(base+ip))`. |
@@ -209,8 +209,12 @@ Works as:
 
 > **F5/FF dispatch (2026-12-19):** slice A implements `BldDispatchCb` + `bld_dispatch_state`
 > for pure-state `1CD3:0004` cases (`0E,10,11,16,19,1A,1C,1D,1F,25,2F`) and post-FF outer
-> `0x0E`; case table `1CD3:1762` file `0x19892` (47 entries). Remaining case slices B-F
-> (text/shop/party/room/renderer) are open (`docs/WIP.md` 2026-12-19 note).
+> `0x0E`; slice B (`df69133`) adds text/display cases `02,04,0A,24,26` with
+> `BldEvent.arg2/arg3`, `BldPrintSource`, `bld_format_num16/32` (207F:3BB6/3BD2 signed
+> decimal), `font_draw_00d5` (1F3D:00D5) and loop bridge PRINT/WINDOW_FG/DRAW_TEXT wiring
+> (`BldState.adapter` synced from `w4FBA`, default 2; `unit_id_counter` default 1); 16 OK
+> selftest groups. Case table `1CD3:1762` file `0x19892` (47 entries). Remaining slices C-F
+> (shop/party/room/mission/combat) are open (`docs/WIP.md` 2026-12-19 notes).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
@@ -274,15 +278,15 @@ The argument `wArg04` selects the interaction type.
 | Case | Name | Description |
 |------|------|-------------|
 | `0x01` | ENTER_BUILDING | Load building script data (~0x3959 bytes from segment 2FE8). Initialize viewport. Check `bD30E` for story-based variant. Render interior tiles. Set `bD55E` (building active). |
-| `0x02` | SHOW_GREETING | Display room entry text. Check `bC724` (building type byte) for 0x4C or 0x57 to select greeting string. Call `fn1E56_03F5` with text offset. |
+| `0x02` | SHOW_GREETING | 1CD3:0187: read `2A0F:C724` = story slot 0 byte 0. `'L'` → `03F5` `DS:48B3` "Locust, the results are hardly surprising. "; `'W'` → `DS:48DF` "Wasp" then `DS:48EE` ", the results are all the more impressive. "; else (incl. 0xFF) → `DS:48E4` "Chameleon" then `DS:48EE`. Reads only; C emits PRINT event(s) (slice B). |
 | `0x03` | EXIT_BUILDING | Clear building state (`bC724=0xFFFF`, `bC620=0x08`). Restore world coordinates (X=3118, Y=0xC076). Reset NPC sprites with status 0x7C. |
-| `0x04` | SHOW_SHOP_ITEMS | Display 3 shop item names. Read from `aC618[loop] * 0x7D + 0x4B`. Format via `fn207F_3BB6`/`fn1F3D_00D5`. |
+| `0x04` | SHOW_SHOP_ITEMS | 1CD3:0231: loop i=0..2, reads contiguous `C614+4+i` (`aC618[i]`) signed byte; value `(s16)((s8)b*0x7D+0x4B)`; `207F:3BB6` signed decimal then `1F3D:00D5(str, col=0x27-strlen, row=i+5, fg=0x0A, bg=0)`. Reads only; C emits 3 DRAW_TEXT events (slice B). |
 | `0x05` | BUY_ITEM_SINGLE | Show single-item purchase prompt. Price = `C618[bD314] * 125 + 75`. If affordable: increment `C618[bD314]`, deduct price from `tD370`. Special text if type=4. |
 | `0x06` | SHOW_PLAYER_ITEMS | Check `w4FBA` flag. Display credits. Loop 3 item slots showing player-owned name/qty. `wE482` tracks count. If empty show "nothing to sell". |
 | `0x07` | BUY_ITEM_BULK | Bulk buy at 1 cr/unit. Get selection via `fn1E56_0B5E(0x07)`. Get quantity via `fn1543_0CDE` (capped by `tD370` credits). `aD374[sel] += qty`, `tD370 -= qty`. |
 | `0x08` | SELL_ITEM_BULK | Bulk sell at 1 cr/unit. Get selection. Get quantity via `fn1543_0CDE` (capped by `aD374[sel]` owned qty). `aD374[sel] -= qty`, `tD370 += qty`. |
 | `0x09` | REPAIR_ARMOR (was mislabeled HOSPITAL_HEAL) | Binary `1CD3:09C7`: read price from `w0178` or `w0168`. If affordable (check `tD372`/`tD370`): deduct cost, call `fn1631_1FDF` (cost display) and `fn0FDC_13DE` with `(type, 4DDB[type])` to restore armour `C622` to max. People-healing is case `0x17` → `fn1431:000A` (see `story-system.md` §17.11b, `combat-system.md` §23.7/§23.8). |
-| `0x0A` | SHOW_CREDITS | Format and display `tD370`/`tD372` (32-bit credit value). Set `t37FE` flag. |
+| `0x0A` | SHOW_CREDITS | 1CD3:096F: `207F:3BD2` signed 32-bit decimal of `tD372:tD370` (credits); writes window fg word `2A0F:37FE` = 2, or 1 when `DS:4FBA` adapter == 0; prints digits via `03F5`, then `DS:4C18` bytes `06 0F 2E` (fg=0x0F then '.'). No game-state write; C emits WINDOW_FG + 2 PRINT events (slice B). |
 | `0x0B` | BUY_QUANTITY | Purchase with quantity tracking. Read base price. Apply modifiers for bulk (0x06 or 0x09). If affordable: deduct, call `fn0FDC_15E6` (increment count). |
 | `0x0C` | CLOSE_ACTION | Single call to `fn0FDC_17B9`. Return to prior menu. |
 | `0x0D` | SHOW_INVENTORY | Recursively call case 0x0E to count items. Loop 8 slots reading item names from string table. Call `fn1E56_0B5E(0x17)` for selection. |
@@ -308,9 +312,9 @@ The argument `wArg04` selects the interaction type.
 | `0x21` | GAME_ACTION_1 | Call `fn0FDC_1C9B`. |
 | `0x22` | GAME_ACTION_2 | Call `fn0FDC_1A26`. |
 | 0x23 | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT) | Binary `1CD3:1062`: clears `C620`/`C79D`, sets cursor + stream ptrs, `1732(0)`, `11B8_137F`, **`fn0FDC_0629(8)` (arena bout on the mission engine)**, `0x40`-entry clear loop, `D334=1` if not in combat; tail gated on `D32F` (stands-destroyed → escape-lance grant at `116E`, else normal resolution `114B`). No F5 case performs new-game init (that lives in `fn0800_4DC7`, direct code calls) — the 1500cr attribution is unhomed (micro-item). |
-| `0x24` | GET_ITEM_BY_INDEX | Read `bC614[bD331]` (item at character index). Fallthrough to case 0x26. |
+| `0x24` | READ_UNIT_SLOT (pilot name) | 1CD3:13B2: signed `D331` (`state[0x25]`) × 0x11 → unit slot; byte0 of C614 record = pilot id; `cbw` index into far-pointer table `DS:0x1CA` (52 entries; ids 0..10 = Jason, Rex, Edward, Russ, Rick, Zeke, Possum, Marco, Rusty, Hunter, Hawk) printed via `03F5`. Ids 11..51 are non-text command data and out-of-range slots/ids read unmodelled memory (OPEN; C emits NULL PRINT). |
 | `0x25` | CLEAR_INVENTORY | Set `w014A=0`, `bC614=-1`. |
-| `0x26` | SHOW_ITEM_NAME | Display item name/description from string table using `bD456` or `bD314` as index. |
+| `0x26` | READ_D456 (pilot name) | 1CD3:13C6: read `D456` (`BldState.unit_id_counter`, outside the 256-byte D30C window; 0800:9354 init 1), shared tail 13CE `cbw` index into `DS:0x1CA` pilot-name table, print via `03F5`. Ids 0..10 verified; 11..51/out-of-range OPEN. |
 | `0x27` | TRIGGER_ACTION | Call `fn1467_0002(0x01)`. Mode trigger. |
 | `0x28` | FINALIZE_TRANSACTION | Call `fn11B8_152F` for state update. Set `bD334` flag. Post-service cleanup. |
 | `0x29` | COMBAT_HEAL | If party present: apply RNG damage (12-13 HP). If solo: show recruitment message. Confirm via `fn0800_1A13`. Apply RNG healing. |

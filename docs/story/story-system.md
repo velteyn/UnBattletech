@@ -95,15 +95,15 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | Case | Name | Description |
 |------|------|-------------|
 | `0x01` | ENTER_BUILDING | Load building BLD data, init viewport, check `bD30E` for variants |
-| `0x02` | SHOW_GREETING | Display entry text via `fn1E56_03F5`. Checks `bC724` for variant |
+| `0x02` | SHOW_GREETING | 1CD3:0187: story slot 0 byte 0 `'L'`→Locust string; `'W'`→Wasp+tail; else→Chameleon+tail, via `03F5` (C slice B PRINT events) |
 | `0x03` | EXIT_BUILDING | Clear building state, restore world coordinates, reset NPCs |
-| `0x04` | SHOW_SHOP_ITEMS | Render 3 shop item slots (loop 0-2). Reads `C618[n]`, computes price, calls `fn207F_3BB6`/`fn1F3D_00D5` |
+| `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
 | `0x05` | BUY_ITEM_SINGLE | Single item: `C618[bD314] += 1`, `tD370 -= C618[bD314] * 125 + 75` |
 | `0x06` | SHOW_PLAYER_ITEMS | Display player's owned items (`aD374[n] != 0`) for potential sale |
 | `0x07` | BUY_ITEM_BULK | Bulk buy at 1 cr/unit: `fn1543_0CDE`→qty, `aD374[sel] += qty`, `tD370 -= qty` |
 | `0x08` | SELL_ITEM_BULK | Bulk sell at 1 cr/unit: `fn1543_0CDE`→qty, `aD374[sel] -= qty`, `tD370 += qty` |
 | `0x09` | REPAIR_ARMOR (was mislabeled HOSPITAL_HEAL) | Binary `1CD3:09C7`: price check → deduct, `fn1631_1FDF` cost display, restore `C622` to `4DDB` max via `fn0FDC_13DE`. People-healing is case `0x17` → `fn1431:000A` (see §17.11b) |
-| `0x0A` | SHOW_CREDITS | Display `tD370/tD372` formatted via `fn207F_3BD2` |
+| `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
 | `0x0B` | BUY_WITH_UNIT_SEL | Purchase + unit selection. Cost from table 0x4F44/0x4F46. Calls `fn1631_1FDF` + `fn0FDC_15E6` |
 | `0x0C` | CLOSE_ACTION | Close current shop/action via `fn0FDC_17B9` |
 | `0x0D` | EQUIPMENT_MENU | Equipment selection from unit slots. Lists items at `0xC61C[stride 0x11]`, calls `fn1E56_03F5` + `fn1E56_0B5E` for menu. Stores selected unit index in `bD31A` |
@@ -129,9 +129,9 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x21` | DISPATCH_0FDC_1C9B | Call `fn0FDC_1C9B` |
 | `0x22` | DISPATCH_0FDC_1A26 | Call `fn0FDC_1A26` |
 | `0x23` | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT — verified via jump table file `0x19892`) | Binary `1CD3:1062`: cursor/stream config, `11B8_137F`, `fn0FDC_0629(8)` (arena bout), clear loop, `D334=1`, `D32F`-gated tail. New-game init is `fn0800_4DC7` (direct code path). |
-| `0x24` | READ_UNIT_SLOT | Read `bC614[bD331].b0000` → display via item name lookup |
+| `0x24` | READ_UNIT_SLOT (pilot name) | `D331` (`state[0x25]`)×0x11 signed → unit record byte0 pilot id → `DS:0x1CA` table (0..10 names) via `03F5`; 11..51/out-of-range OPEN |
 | `0x25` | CLEAR_UNIT_SLOT | Clear `w014A=0`, set `bC614[0]=0xFF` (empty first slot) |
-| `0x26` | READ_D456 | Read `bD456`, look up item name in `a01CC/a01CA` tables, render via `fn1E56_03F5` |
+| `0x26` | READ_D456 (pilot name) | Read `D456` (`BldState.unit_id_counter`), same `DS:0x1CA` pilot-name table via `03F5`; 11..51/out-of-range OPEN |
 | `0x27` | TRIGGER_ACTION | Call `fn1467_0002(0x01)` — mode trigger |
 | `0x28` | DISPATCH_11B8_152F | Call `fn11B8_152F`, optionally set `bD334=1` |
 | `0x29` | COMBAT_HEAL | Apply RNG damage/healing to party: `heal = (RNG&1 + 6) * unit_max`, capped at current damage |

@@ -407,6 +407,31 @@ FIXTURE OK).
   `loop_bld_set_dispatcher`, `loop_bld_post_ff_dispatches`; loop runs outer 0FDC:0008
   `1CD3:0004(0x0E)` once after BLD_HALT_FF and mirrors w014A to GameState.w014A.
   New selftest group → **14 OK groups** (15 after BldLink below).
+- **Slice B implemented (`f8612b9` cherry-pick `df69133`):** F5 dispatch cases `0x02/0x04/0x0A/
+  0x24/0x26` + text/display path. `BldEvent` appends `arg2/arg3`; new `BLD_EV_PRINT`
+  (arg0=BldPrintSource, arg1=index), `BLD_EV_WINDOW_FG`, `BLD_EV_DRAW_TEXT` (arg0 col, arg1
+  row, arg2 fg, arg3 bg); exact verified strings DS:48B3/48DF/48E4/48EE/4C18 and pilot table
+  DS:0x1CA 0..10; `bld_format_num16/32` (207F:3BB6/3BD2 signed base-10, INT_MIN-safe, cap);
+  `font_draw_00d5` (1F3D:00D5 chunky model, &0x7F, 0x0D newline, 40-col wrap, clipped);
+  `BldState.adapter` default 2 synced from `g.w4FBA` (`phase_bld`), `unit_id_counter` default 1,
+  `fmt[16]`. Case 0x04 reads contiguous `C614+4+i` (`C618+i`) — audit table had stride error,
+  corrected. Pilot ids 11..51 / negative / out-of-range and slot out-of-range are OPEN (C emits
+  NULL/0 PRINT); `[4FBE]` wrap counter and game-side D456 management OPEN. Loop bridge
+  PRINT/WINDOW_FG/DRAW_TEXT tested; new `selftest_bld_dispatch_b` → **16 OK groups**. Gates
+  clean/209/ai/full-loop strict/ledger/live_shots/fixture/bld_tools all green.
+- **Remaining `1CD3:0004` cases audit (read-only, 2026-12-19):** all 31 remaining cases decoded
+  from ASM with targets/file offsets (jump table `1CD3:1762`/file `0x19892`, base `0x18130`).
+  Direct RNG only in case `0x29` (`1CD3:143C`/`14D2`); transitive RNG via `01`/`0C`/`1E`/`23`/
+  `28` helpers (0800:48B7, 0FDC:0629/17B9, 11B8:104E/137F/1441/152F); all others RNG-free.
+  Slice C proposal (lower risk): pure-state `03/0F/15/17/2A/2B` + mode/UI request events
+  `12/13/14/27/1B/2E/2C` (and `28` flag with helper RNG delegated), room push/pop `21/22`
+  (state/template copies) — needs new fields `d55e[4]`, marker arrays D457/D497/D4D7[64],
+  position records D390/D4024/4056, `BldUiCb`/UI event ids; slice D proposal `05/06/09/0B/18/20`
+  (shop/numeric helpers 1543:0CDE/1431:000A/1631:1FDF/13DE/15E6). Verified corrections:
+  case `0x05` prints skill-level strings from `C618[D314]` (legacy "shop item type" label
+  inconsistent; D314 writer OPEN); `0x09` price table entry 0 is a far-pointer value (index
+  mapping OPEN); `0x0C` `0FDC:17B9` full contract OPEN; `0x2A/2B` source table identities
+  OPEN; `1467:0002` semantics OPEN (keep as UI event); `01/23/2D/29` deferred.
 - **BLD audit (read-only):** all 47 `1CD3:0004` cases classified (pure state/text/shop/party/
   room/renderer/combat); slices B-F proposed (text/decimals; shop+numeric editor 1543:0CDE;
   unit/party heal helpers 13DE/15E6/1431; building/room state 17B9/1B9B/1A26/position saves/
@@ -533,8 +558,8 @@ FIXTURE OK).
   `0D39`/`0D6E` at most one per shot stay call-conditional not drawn; (e) 0C63 trailing C614
   loop implemented v36 (`44c06cb`, `battle_clear_empty_c614` + `v36_empty_c614`);
   presentation 240B/06C3/324C/327C audited presentation-only; (f) BLD F2/FB wait + shared RNG
-  `BldLink` implemented (`a4b4f57`, 15 OK groups). Next: BLD dispatch slices B+ (spec audit in
-  flight).
+  `BldLink` implemented (`a4b4f57`, 15 OK groups; slice B `df69133` now 16 OK groups). Next:
+  BLD dispatch slice C (state/UI lower-risk cases; remaining-case audit complete in WIP).
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
