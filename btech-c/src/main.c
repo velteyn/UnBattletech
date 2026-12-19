@@ -29,6 +29,11 @@ static void usage(const char *argv0)
         "       %s --map MAP1 [--enter SLOT]\n"
         "                              (HARNESS: parse the MTP; with --enter\n"
         "                                resolve the slot and run its BLD)\n"
+        "       %s --world MAP1        (HARNESS: start the loop with a world map\n"
+        "                                loaded; arrows and the building\n"
+        "                                prompt/entry keys route through the\n"
+        "                                verified world->BLD chain, no tile\n"
+        "                                rendering yet; ESC/frames to stop)\n"
         "       %s --shot 'op=... ...'  (combat differential entry, no window)\n"
         "       %s --render-scene CAPDIR OUTDIR  (Phase-B HARNESS: render a\n"
         "                                render_capture.py scene dir to OUTDIR)\n"
@@ -36,7 +41,7 @@ static void usage(const char *argv0)
         "                                with the vendored font to OUT.bin)\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0, argv0, argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -84,6 +89,7 @@ static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
 static int selftest_bld_loop_runtime(void); /* HARNESS: defined below selftest */
 static int selftest_bld_world(void); /* HARNESS: defined below selftest */
+static int selftest_bld_world_loop(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
@@ -293,6 +299,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD loop runtime F2 bounded PRINT + menu17 rows + real replay coverage green)\n");
     if (selftest_bld_world() != 0) return 1;
     printf("selftest: OK (phaseB: BLD world entry F3b MTP parser + 26-name table + building trigger + slot loader + TRAINING run green)\n");
+    if (selftest_bld_world_loop() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD world->loop F4 session + key dispatch + building prompt/entry + restore green)\n");
     if (selftest_text_frame() != 0) return 1;
     printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
@@ -9369,6 +9377,10 @@ static int selftest_bld_world(void)
               world_bld_name_index(NULL) == -1,
               "world: name lookup")) return 1;
 
+    /* Release the synthetic map first: the rejection parses zero `m`, which
+     * would drop the tiles pointer (LeakSanitizer). */
+    world_map_free(&m);
+
     /* Parse rejection: NULL, short, zero dims, one tile short. */
     if (check(!world_map_parse(NULL, sizeof mtp, &m),
               "world: parse NULL")) return 1;
@@ -9629,6 +9641,270 @@ static int selftest_bld_world(void)
     return 0;
 }
 
+
+/* --- F4: world session -> loop key dispatch -> building prompt/entry ---
+ * HARNESS session staging (loop.h): one unit + the [D55C] latch, bounded
+ * steps and the verified prompt/entry chain. File-backed checks use
+ * original/ when present (loud SKIP otherwise). The BLD pins below were
+ * measured from the actual run through the live-loop configuration
+ * (interactive + shared RNG link + bld_dispatch_state dispatcher), NOT taken
+ * from the legacy F3b pins: installing the dispatcher changes the text.
+ * The initial RNG seed (new-game 25 13 90) is set before each run. --- */
+
+/* HARNESS driver: Enter at top-level menus, Yes at Yes/No prompts, bounded
+ * by max_phases. Returns the number of phase_bld calls made. */
+static int world_loop_drive(int max_phases)
+{
+    int guard = 0;
+    while (loop_bld_active() && guard++ < max_phases) {
+        LoopBldPauseKind pk = loop_bld_pause_kind();
+        if (pk == LOOP_BLD_PAUSE_MENU)
+            loop_bld_input_push(KEY_ENTER);
+        else if (pk == LOOP_BLD_PAUSE_YESNO)
+            loop_bld_input_push(KEY_YES);
+        phase_bld();
+    }
+    return guard;
+}
+
+/* Compare a pinned BLD event-count vector; prints the actual vector on
+ * mismatch. */
+static int world_loop_events_ok(const unsigned want[BLD_EV_KIND_COUNT],
+                                const char *what)
+{
+    unsigned got[BLD_EV_KIND_COUNT];
+    unsigned i;
+    int bad = 0;
+    for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++) {
+        got[i] = loop_bld_event_count((BldEventKind)i);
+        if (got[i] != want[i])
+            bad = 1;
+    }
+    if (bad) {
+        fprintf(stderr, "world loop: %s events", what);
+        for (i = 0; i < (unsigned)BLD_EV_KIND_COUNT; i++)
+            fprintf(stderr, " %u", got[i]);
+        fprintf(stderr, "\n");
+        return 0;
+    }
+    return 1;
+}
+
+static int selftest_bld_world_loop(void)
+{
+    WorldUnit u;
+    const WorldMap *m;
+
+    /* No map loaded: the world path is inert (the SPACE menu stub stays). */
+    g.w014A = 1;
+    g.w4FBA = 2;
+    g.w4FBC = 0;
+    g.cursor_x = 0x1234;
+    g.cursor_y = 0x5678;
+    loop_world_unload();
+    if (check(loop_world_map() == NULL && loop_world_prompt_pending() == 0 &&
+              !loop_world_bld_active(),
+              "world loop: clean session")) return 1;
+    if (check(loop_world_step(1, 0) == LOOP_WORLD_STEP_NO_MAP,
+              "world loop: step without map")) return 1;
+    loop_dispatch_key(KEY_UP);
+    if (check(g.cursor_x == 0x1234 && g.cursor_y == 0x5678,
+              "world loop: inert dispatch without map")) return 1;
+
+    if (!loop_world_load("MAP1")) {
+        selftest_skip("BLD world loop session", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    m = loop_world_map();
+    if (check(m != NULL && m->width == 64 && m->height == 64,
+              "world loop: MAP1 loaded")) return 1;
+    if (check(loop_world_load("MAP1.MTP") && loop_world_map() != NULL,
+              "world loop: reload by name.MTP")) return 1;
+    if (check(!loop_world_load("NOPE") && loop_world_map() == NULL,
+              "world loop: failed load clears session")) return 1;
+    if (check(loop_world_load("MAP1"), "world loop: reload MAP1")) return 1;
+
+    /* Citadel slot1: unit staged on the raw table words; a +1 X step is
+     * inside the verified +-1 window (Y exact). */
+    u.x = 0x0C45; u.y = 0xC014; u.active = 1;
+    loop_world_set_unit(&u);
+    if (check(g.cursor_x == 0x0C45 && g.cursor_y == 0xC016,
+              "world loop: formation cursor")) return 1;
+    if (check(loop_world_step(1, 0) == LOOP_WORLD_STEP_PROMPT &&
+              loop_world_prompt_pending() && loop_world_prompt_slot() == 1 &&
+              loop_world_trigger()->latch_d55c == 1,
+              "world loop: Citadel prompt")) return 1;
+    if (check(loop_world_step(-1, 0) == LOOP_WORLD_STEP_LATCHED &&
+              loop_world_prompt_pending(),
+              "world loop: latched step")) return 1;
+
+    /* No: stays out of the BLD and the HARNESS re-arms the latch. */
+    loop_dispatch_key(KEY_NO);
+    if (check(!loop_world_prompt_pending() && !loop_bld_active() &&
+              loop_world_trigger()->latch_d55c == 0,
+              "world loop: No re-arms")) return 1;
+
+    /* Y exact-only: a Y step moves the unit and does not prompt. */
+    if (check(loop_world_step(0, 1) == LOOP_WORLD_STEP_MOVED &&
+              loop_world_unit().y == 0xC015 &&
+              loop_world_trigger()->latch_d55c == 0,
+              "world loop: Y exact reject")) return 1;
+
+    /* X exact from one word unit left. */
+    u.x = 0x0C44; u.y = 0xC014; u.active = 1;
+    loop_world_set_unit(&u);
+    if (check(loop_world_step(1, 0) == LOOP_WORLD_STEP_PROMPT &&
+              loop_world_prompt_slot() == 1,
+              "world loop: X exact")) return 1;
+
+    /* Yes: CITADEL staged with the live-loop configuration; the latch
+     * stays set after entry (verified). */
+    g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+    loop_dispatch_key(KEY_YES);
+    if (check(loop_bld_active() && loop_world_bld_active() &&
+              loop_bld_interactive() &&
+              loop_world_trigger()->latch_d55c == 1,
+              "world loop: CITADEL staged")) return 1;
+    if (check(loop_bld_state() != NULL &&
+              loop_bld_state()->dispatch_cb == bld_dispatch_state &&
+              loop_bld_state()->link != NULL &&
+              loop_bld_state()->number_cb != NULL,
+              "world loop: CITADEL configured")) return 1;
+
+    /* While the BLD is active the key goes to the BLD queue, not the
+     * world unit. */
+    {
+        WorldUnit before = loop_world_unit();
+        loop_dispatch_key(KEY_DOWN);
+        if (check(loop_bld_input_pending() == 1,
+                  "world loop: BLD owns key")) return 1;
+        if (check(loop_world_unit().x == before.x &&
+                  loop_world_unit().y == before.y,
+                  "world loop: BLD key does not move unit")) return 1;
+        loop_bld_input_clear();
+    }
+
+    /* CITADEL: Down x4 + Enter leaves the citadel menu (row 4). Pins
+     * measured from this exact run: HALT_FF, text FNV 6E147638 (217
+     * bytes), trace FNV D8E087D7 (405 bytes). */
+    {
+        static const unsigned WANT[BLD_EV_KIND_COUNT] =
+            { 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0 };
+        const BldState *ps;
+        int guard, i;
+        for (i = 0; i < 4; i++)
+            loop_bld_input_push(KEY_DOWN);
+        loop_bld_input_push(KEY_ENTER);
+        guard = world_loop_drive(2000);
+        ps = loop_bld_state();
+        if (check(guard < 2000 && !loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL,
+                  "world loop: CITADEL terminal")) return 1;
+        if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                      0x6E147638u &&
+                  bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                      0xD8E087D7u,
+                  "world loop: CITADEL FNV pins")) return 1;
+        if (check(world_loop_events_ok(WANT, "CITADEL"),
+                  "world loop: CITADEL events")) return 1;
+    }
+    /* Deferred restore: terminal stays auditable for one call, then the
+     * world session is back (unit/cursor preserved, latch re-armed). A
+     * script clearing w014A (dispatch case 0x25) is simulated here; the
+     * HARNESS restore puts it back to 1 (exact original path OPEN). */
+    g.w014A = 0;
+    phase_bld();
+    if (check(loop_bld_state() == NULL && !loop_world_bld_active() &&
+              loop_world_trigger()->latch_d55c == 0 && g.w014A == 1,
+              "world loop: restored after CITADEL")) return 1;
+    if (check(loop_world_unit().x == 0x0C44 &&
+              loop_world_unit().y == 0xC014,
+              "world loop: unit preserved")) return 1;
+
+    /* Training Center slot0 through the same chain, then a full terminal
+     * cycle. Pins: HALT_FF, text FNV 067A63DD (1031 bytes), trace FNV
+     * BC4B4FC0 (2289 bytes), UI requests 7. */
+    u.x = 0x0C2E; u.y = 0xC072; u.active = 1;
+    loop_world_set_unit(&u);
+    if (check(loop_world_step(1, 0) == LOOP_WORLD_STEP_PROMPT &&
+              loop_world_prompt_slot() == 0,
+              "world loop: Training prompt")) return 1;
+    g.rng_s0 = 0x25; g.rng_s1 = 0x13; g.rng_s2 = 0x90;
+    loop_dispatch_key(KEY_YES);
+    if (check(loop_bld_active() && loop_world_bld_active(),
+              "world loop: TRAINING staged")) return 1;
+    {
+        static const unsigned WANT[BLD_EV_KIND_COUNT] =
+            { 8, 4, 6, 2, 0, 4, 2, 1, 0, 0, 0, 0, 7 };
+        const BldState *ps;
+        int guard = world_loop_drive(2000);
+        ps = loop_bld_state();
+        if (check(guard < 2000 && !loop_bld_active() &&
+                  loop_bld_status() == BLD_HALT_FF && ps != NULL,
+                  "world loop: TRAINING terminal")) return 1;
+        if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                      0x067A63DDu &&
+                  bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                      0xBC4B4FC0u,
+                  "world loop: TRAINING FNV pins")) return 1;
+        if (check(world_loop_events_ok(WANT, "TRAINING"),
+                  "world loop: TRAINING events")) return 1;
+    }
+    phase_bld();
+    if (check(loop_bld_state() == NULL && !loop_world_bld_active() &&
+              loop_world_trigger()->latch_d55c == 0 && g.w014A == 1 &&
+              loop_world_unit().x == 0x0C2E &&
+              loop_world_unit().y == 0xC072,
+              "world loop: restored after TRAINING")) return 1;
+
+    /* MAP5 slot mapping through the loop path: slot2 -> REPAIR.BLD
+     * (verified slot map 05 05 05 09 09 0F 0F 04), and bounds-only
+     * blocking on the 32x32 map (tile 63 is outside). */
+    if (!loop_world_load("MAP5")) {
+        selftest_skip("BLD world loop MAP5", "original/mtp/MAP5.MTP");
+    } else {
+        m = loop_world_map();
+        if (check(m != NULL && m->width == 32 && m->height == 32,
+                  "world loop: MAP5 loaded")) return 1;
+        u.x = 0x0216; u.y = 0xC00E; u.active = 1;
+        loop_world_set_unit(&u);
+        if (check(loop_world_step(1, 0) == LOOP_WORLD_STEP_PROMPT &&
+                  loop_world_prompt_slot() == 2,
+                  "world loop: MAP5 slot2 prompt")) return 1;
+        loop_dispatch_key(KEY_NO);
+        /* 32x32 map: tile index 63 (low 7 bits 0x7F >> 1) is outside. */
+        u.x = 0x007E; u.y = 0x0000; u.active = 1;
+        loop_world_set_unit(&u);
+        if (check(loop_world_step(1, 0) == LOOP_WORLD_STEP_BLOCKED,
+                  "world loop: bounds block")) return 1;
+        loop_world_unload();
+    }
+
+    /* Direct slot resolution (0x12 and >= 0x16 bypass the map table and
+     * need no loaded map): stage, then clean up through the world session. */
+    if (check(loop_world_enter_slot(0x12) == LOOP_BLD_ENTER_OK &&
+              loop_bld_active() && loop_world_bld_active() &&
+              loop_bld_interactive(),
+              "world loop: direct slot 0x12")) return 1;
+    loop_world_unload();
+    if (check(loop_world_enter_slot(22) == LOOP_BLD_ENTER_OK &&
+              loop_bld_active(),
+              "world loop: direct slot 22")) return 1;
+    loop_world_unload();
+    if (check(!loop_bld_active() && loop_bld_state() == NULL,
+              "world loop: unload unstages")) return 1;
+
+    /* A BLD staged directly (not from the world) still owns the keys. */
+    if (loop_enter_bld_name("THEATER") == LOOP_BLD_ENTER_OK) {
+        loop_dispatch_key(KEY_ENTER);
+        if (check(loop_bld_input_pending() == 1,
+                  "world loop: direct BLD key")) return 1;
+        loop_bld_input_clear();
+        loop_unstage_bld();
+    }
+    g.w014A = 1;
+    return 0;
+}
 
 /* --- Phase B 9-patch window frame selftests (1E56:0004/01E7, 207F:275C,
  * 22F8/0AE5/0A3B/0313 BTBORDER cell page, BLD FRAME event bridge). --- */
@@ -10152,6 +10428,7 @@ int main(int argc, char **argv)
     int scale = 3;
     const char *bld_name = NULL;
     const char *map_name = NULL;
+    const char *world_name = NULL;
     int enter_slot = -1;
     int has_enter = 0;
     int i;
@@ -10173,6 +10450,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--workdir")) { i++; continue; }
         else if (!strcmp(argv[i], "--bld") && i + 1 < argc) bld_name = argv[++i];
         else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_name = argv[++i];
+        else if (!strcmp(argv[i], "--world") && i + 1 < argc) world_name = argv[++i];
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
             enter_slot = atoi(argv[++i]);
             has_enter = 1;
@@ -10196,6 +10474,10 @@ int main(int argc, char **argv)
         usage(argv[0]);
         return 2;
     }
+    if (world_name && (bld_name || map_name)) {
+        usage(argv[0]);
+        return 2;
+    }
     if (bld_name)
         return bld_cli_run_name(bld_name);
     if (map_name)
@@ -10207,6 +10489,12 @@ int main(int argc, char **argv)
 
     memset(&g, 0, sizeof g);
     render_clear(0);
+    /* --world: stage the map before the window so a bad name fails clean. */
+    if (world_name && !loop_world_load(world_name)) {
+        fprintf(stderr, "btech-c: cannot load world %s "
+                "(original/mtp/<NAME>.MTP; pass --workdir?)\n", world_name);
+        return 1;
+    }
 
     if (!plat_init(scale)) {
         fprintf(stderr, "btech-c: SDL init failed: %s\n", SDL_GetError());

@@ -16,7 +16,11 @@ void phase_input(void);
 
 /* Route the latched key: unit/map cursor moves, SPACE menu, BLD triggers.
  * Original: fn0800_2A2B, fn1E56_0D1D/0281, fn0800_218F (arrows), fn0800_051B,
- * fn0800_231D, fn0800_2C50 (SPACE -> action menu). */
+ * fn0800_231D, fn0800_2C50 (SPACE -> action menu).
+ * F4 HARNESS routing: while a BLD session is active every key is queued into
+ * the interactive bridge (loop_bld_input_push) and never moves the world;
+ * otherwise a staged world session consumes the arrows / Yes-No prompt keys
+ * (see the world-session block below). */
 void phase_dispatch(void);
 
 /* Decrement game timers (3-day economy cycle counters).
@@ -307,6 +311,90 @@ typedef enum {
 int loop_enter_bld_slot(const WorldMap *map, int slot);
 int loop_enter_bld_name(const char *name);
 const char *loop_bld_enter_str(int status);
+
+/* --- World session -> main loop (F4 HARNESS staging) ---
+ * Stages a parsed .MTP for the running 0800 loop and models the verified
+ * world-entry chain (unit position -> fn0800_1C12 trigger -> [D55C] latch ->
+ * 0800:1A13(1) Yes/No prompt -> fn0FDC_0008 slot map -> BLD). The original
+ * keeps the map, 24 party-unit slots and the latch in the game-state segment
+ * (unit0 X [0x53A4]:0x4004, Y [0x53A6]:0x4036, gate [0x5392]:0x406A, latch
+ * [0x5386]:0xD55C); this session keeps ONE staged unit plus the latch.
+ * HARNESS staging, not a port of the unit/formation/save machinery.
+ *
+ * loop_world_load resolves "MAP1"/"MAP1.MTP" to original/mtp/MAP1.MTP via the
+ * world_read_file search rules (world_set_repo_root); a name containing '/'
+ * is used as given. A failed load clears any previous session. MAP15 is the
+ * 768-byte star map and is rejected by the MTP parser.
+ * loop_world_unload frees the map and drops the session; a BLD entered from
+ * the world is unstaged too, a directly staged BLD session is left alone.
+ *
+ * Unit step (HARNESS): loop_world_step adds (dx,dy) to the single staged
+ * unit's packed word (plain 16-bit add), checks the MTP bounds only (tile
+ * passability / deep-water block / scroll are NOT modeled: OPEN), then runs
+ * the verified trigger on the tentative position (unit + pending delta, Y
+ * exact, X exact/+-1). The +-1 step size is the one implied by the verified
+ * trigger recipe (a 2-unit step cannot match the +-1 window). On a match the
+ * prompt starts with [D55C] latched and the unit does NOT move (the original
+ * prompt halts the step). No match: the unit commits and the derived cursor
+ * follows: unit0 = cursor+(0,-2 sub-tiles) is inverted to cursor =
+ * unit+(0,+2), the one formation offset verified by walk-tracking; the rest
+ * of the formation is OPEN.
+ *
+ * Prompt: 0800:1A13(1) default-Yes semantics via text_yesno_begin/step. The
+ * question bytes reuse the verified EXE strings DS:0x430 "Will you enter the"
+ * + CR, the MTP building name (246C:A561 + slot*0x10), and "?"; the exact
+ * original call order is inferred from the string layout (OPEN). Y/N confirm
+ * immediately, Left/Right toggle, Enter/Space confirm the current answer.
+ * Yes resolves the slot through world_bld_for_slot and stages the BLD with
+ * the live-loop configuration: interactive ON, shared game RNG link
+ * (loop_bld_link_game_rng), bld_dispatch_state dispatcher and an explicit
+ * headless numeric callback returning 0. The latch stays SET after entry
+ * (verified). No: HARNESS re-arms by clearing the latch (the exact original
+ * clear site is OPEN; the observed trigger-spot re-fire quirk is consistent
+ * with a clear on prompt/exit).
+ *
+ * While a BLD session is active (from the world or staged directly),
+ * phase_dispatch queues every key into loop_bld_input_push instead of moving
+ * the world. When a world-entered BLD reaches its terminal status, the next
+ * phase_bld call unstages it and restores the world session: unit/cursor are
+ * preserved, [D55C] is cleared (HARNESS re-arm) and w014A is set to 1 (the
+ * world map renders with it nonzero; interiors clear it, e.g. dispatch case
+ * 0x25. The exact original restore path is OPEN). The terminal status and
+ * text/trace FNV remain auditable until that next call.
+ */
+typedef enum {
+    LOOP_WORLD_STEP_MOVED = 0,
+    LOOP_WORLD_STEP_PROMPT,   /* trigger matched; Yes/No prompt pending */
+    LOOP_WORLD_STEP_BLOCKED,  /* out of the MTP bounds (passability OPEN) */
+    LOOP_WORLD_STEP_LATCHED,  /* [D55C] set / prompt / BLD active */
+    LOOP_WORLD_STEP_NO_MAP
+} LoopWorldStep;
+
+typedef enum {
+    LOOP_WORLD_ANSWER_NONE = 0,      /* no prompt pending */
+    LOOP_WORLD_ANSWER_NO,           /* answered No; trigger re-armed */
+    LOOP_WORLD_ANSWER_YES,          /* answered Yes; BLD staged */
+    LOOP_WORLD_ANSWER_YES_FAILED    /* Yes but slot/file did not enter */
+} LoopWorldAnswer;
+
+int loop_world_load(const char *name_or_path);
+void loop_world_unload(void);
+const WorldMap *loop_world_map(void);
+void loop_world_set_unit(const WorldUnit *unit);
+WorldUnit loop_world_unit(void);
+const WorldTrigger *loop_world_trigger(void);
+void loop_world_reset_trigger(void);
+int loop_world_prompt_pending(void);
+int loop_world_prompt_slot(void);
+int loop_world_prompt_answer(int yes);
+LoopWorldStep loop_world_step(int dx, int dy);
+int loop_world_enter_slot(int slot);
+int loop_world_enter_name(const char *name);
+int loop_world_bld_active(void);
+
+/* Drive one key through phase_dispatch exactly like phase_input would
+ * (HARNESS key injection for tests; no platform needed). */
+void loop_dispatch_key(int key);
 
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll

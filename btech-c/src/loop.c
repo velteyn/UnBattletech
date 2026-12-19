@@ -16,6 +16,10 @@ GameState g;
 
 static GameKey s_key = KEY_NONE;
 
+/* F4 key routing helpers (defined with their subsystems below). */
+static int bld_dispatch_key(int key);
+static int world_dispatch_key(int key);
+
 /* Poll wall-clock/keys: timer tick or scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
 void phase_input(void)
@@ -26,14 +30,32 @@ void phase_input(void)
 
 /* Route the latched key: arrows scroll + move cursor, SPACE opens the menu.
  * Original: fn0800_2A2B, fn1E56_0D1D/0281, fn0800_218F, fn0800_051B,
- * fn0800_231D; SPACE (0x20) -> fn0800_2C50 action menu. */
+ * fn0800_231D; SPACE (0x20) -> fn0800_2C50 action menu.
+ * F4 HARNESS: an active BLD session owns the keyboard (queued into the
+ * interactive bridge), then a staged world session (arrows / Yes-No prompt).
+ * Without either, behavior is unchanged. */
 void phase_dispatch(void)
 {
-    if (s_key == KEY_SPACE) {
+    int key = (int)s_key;
+    s_key = KEY_NONE;
+    if (key == KEY_NONE)
+        return;
+    if (bld_dispatch_key(key))
+        return;
+    if (world_dispatch_key(key))
+        return;
+    if (key == KEY_SPACE) {
         /* MENU stub (ring 4 will run the real 0D27:0044 handler). */
         fprintf(stderr, "[menu] SPACE pressed (stub)\n");
     }
-    s_key = KEY_NONE;
+}
+
+/* HARNESS key injection (loop.h): set the latched key and run the same
+ * dispatch phase_input would feed. */
+void loop_dispatch_key(int key)
+{
+    s_key = (GameKey)key;
+    phase_dispatch();
 }
 
 /* Per-stock ticker tables (game DS statics, cf. reko/segments/UNBTECH_0800.asm).
@@ -684,6 +706,302 @@ const char *loop_bld_enter_str(int status)
     }
 }
 
+/* --- World session (F4 HARNESS staging; contract in loop.h) --- */
+
+/* Verified EXE string DS:0x430 (file 0x3A5E0): "Will you enter the" + CR.
+ * The following NUL then '?' (DS:0x441) suggest the caller prints this lead,
+ * the MTP building name and the question mark in sequence (order inferred
+ * from the string layout: OPEN, not byte-verified as call sequence). */
+static const char LOOP_WORLD_PROMPT_LEAD[] = "Will you enter the\r";
+
+static WorldMap s_world_map;
+static int s_world_loaded;
+static WorldUnit s_world_unit;
+static WorldTrigger s_world_trig;
+static int s_world_prompt;
+static int s_world_prompt_slot = -1;
+static int s_world_bld;            /* BLD session entered from the world */
+static TextWindowTable s_world_table;
+static TextWindow s_world_window;
+static TextYesNoState s_world_yesno;
+
+/* "MAP1"/"MAP1.MTP" -> "original/mtp/MAP1.MTP"; anything with a '/' is used
+ * as given (HARNESS file access, world_read_file rules). */
+static int world_rel_path(const char *name, char *rel, size_t cap)
+{
+    char base[64];
+    size_t n = 0;
+    int len;
+    if (!name || !name[0] || !rel || cap == 0)
+        return 0;
+    if (strchr(name, '/')) {
+        if (strlen(name) >= cap)
+            return 0;
+        strcpy(rel, name);
+        return 1;
+    }
+    while (name[n]) {
+        char c = name[n];
+        if (n >= sizeof base - 5)
+            return 0;
+        if (c >= 'a' && c <= 'z')
+            c = (char)(c - 'a' + 'A');
+        base[n] = c;
+        n++;
+    }
+    base[n] = '\0';
+    if (n > 4 && strcmp(base + n - 4, ".MTP") == 0) {
+        n -= 4;
+        base[n] = '\0';
+    }
+    len = snprintf(rel, cap, "original/mtp/%s.MTP", base);
+    return len > 0 && (size_t)len < cap;
+}
+
+void loop_world_unload(void)
+{
+    if (s_world_bld) {
+        /* Only a session entered from the world is torn down here; a
+         * directly staged BLD session is left alone (loop.h). */
+        loop_unstage_bld();
+        s_world_bld = 0;
+    }
+    world_map_free(&s_world_map);
+    s_world_loaded = 0;
+    memset(&s_world_unit, 0, sizeof s_world_unit);
+    world_trigger_reset(&s_world_trig);
+    s_world_prompt = 0;
+    s_world_prompt_slot = -1;
+    memset(&s_world_yesno, 0, sizeof s_world_yesno);
+    memset(&s_world_window, 0, sizeof s_world_window);
+}
+
+int loop_world_load(const char *name_or_path)
+{
+    char rel[128];
+    WorldMap m;
+    loop_world_unload();   /* a failed load leaves no stale session */
+    if (!world_rel_path(name_or_path, rel, sizeof rel))
+        return 0;
+    if (!world_map_load(rel, &m))
+        return 0;
+    s_world_map = m;
+    s_world_loaded = 1;
+    /* HARNESS defaults for a fresh session: unit0 at the origin with the
+     * 0x406A gate armed (the party leader is active in the original). The
+     * real save/new-game unit staging is OPEN (save loading is unported). */
+    s_world_unit.x = 0;
+    s_world_unit.y = 0;
+    s_world_unit.active = 1;
+    g.cursor_x = s_world_unit.x;
+    g.cursor_y = (u16)(s_world_unit.y + 2u);   /* cursor = unit - (0,-2) */
+    world_trigger_reset(&s_world_trig);
+    s_world_prompt = 0;
+    s_world_prompt_slot = -1;
+    text_descriptors_defaults(&s_world_table);
+    memset(&s_world_window, 0, sizeof s_world_window);
+    (void)text_window_select(&s_world_table, &s_world_window, 0);
+    text_window_clear(&s_world_window);
+    return 1;
+}
+
+const WorldMap *loop_world_map(void)
+{
+    return s_world_loaded ? &s_world_map : NULL;
+}
+
+void loop_world_set_unit(const WorldUnit *unit)
+{
+    if (!unit)
+        return;
+    s_world_unit = *unit;
+    /* Invert the one verified formation offset: unit0 = cursor+(0,-2). */
+    g.cursor_x = s_world_unit.x;
+    g.cursor_y = (u16)(s_world_unit.y + 2u);
+}
+
+WorldUnit loop_world_unit(void)
+{
+    return s_world_unit;
+}
+
+const WorldTrigger *loop_world_trigger(void)
+{
+    return &s_world_trig;
+}
+
+void loop_world_reset_trigger(void)
+{
+    world_trigger_reset(&s_world_trig);
+}
+
+int loop_world_prompt_pending(void)
+{
+    return s_world_prompt;
+}
+
+int loop_world_prompt_slot(void)
+{
+    return s_world_prompt_slot;
+}
+
+int loop_world_bld_active(void)
+{
+    return s_world_bld;
+}
+
+/* Headless numeric-editor default (1543:0CDE): no keys staged, returns 0
+ * like the NULL-callback path in bld.c. Keeps a world-entered session
+ * self-contained and never blocking. */
+static u32 bld_number_headless(void *ctx)
+{
+    (void)ctx;
+    return 0u;
+}
+
+/* Configure a world-entered BLD session like the live loop (F4 HARNESS):
+ * interactive input bridge, shared game RNG, the slice-A dispatcher and an
+ * explicit headless numeric default. The event bridge is already installed by
+ * loop_stage_bld; no host event hook is installed. */
+static void world_configure_bld(void)
+{
+    s_world_bld = 1;
+    loop_bld_set_interactive(1);
+    (void)loop_bld_link_game_rng(1);
+    (void)loop_bld_set_dispatcher(bld_dispatch_state, NULL);
+    (void)loop_bld_set_number_cb(bld_number_headless, NULL);
+}
+
+/* Render the verified prompt strings into the world text window and start
+ * the 0800:1A13(1) default-Yes session. */
+static void world_prompt_begin(int slot)
+{
+    const char *name = world_building_name(&s_world_map, slot);
+    size_t n = name ? strlen(name) : 0;
+    text_window_clear(&s_world_window);
+    (void)text_03f5_len(&s_world_window,
+                       (const u8 *)LOOP_WORLD_PROMPT_LEAD,
+                       sizeof LOOP_WORLD_PROMPT_LEAD - 1u);
+    if (n)
+        (void)text_03f5_len(&s_world_window, (const u8 *)name, n);
+    (void)text_03f5_len(&s_world_window, (const u8 *)"?", 1u);
+    (void)text_yesno_begin(&s_world_window, 1, &s_world_yesno);
+}
+
+int loop_world_prompt_answer(int yes)
+{
+    int slot;
+    if (!s_world_prompt)
+        return LOOP_WORLD_ANSWER_NONE;
+    slot = s_world_prompt_slot;
+    s_world_prompt = 0;
+    s_world_prompt_slot = -1;
+    if (yes) {
+        if (loop_world_enter_slot(slot) != LOOP_BLD_ENTER_OK) {
+            /* Nothing was entered: re-arm so the player can retry. */
+            world_trigger_reset(&s_world_trig);
+            return LOOP_WORLD_ANSWER_YES_FAILED;
+        }
+        /* The latch stays SET after entry (verified): the game clears it
+         * before a new attempt, not here. */
+        return LOOP_WORLD_ANSWER_YES;
+    }
+    /* No: HARNESS re-arm. The exact original clear site is OPEN; the
+     * observed trigger-spot re-fire quirk is consistent with clearing on
+     * prompt/exit (loop.h). */
+    world_trigger_reset(&s_world_trig);
+    return LOOP_WORLD_ANSWER_NO;
+}
+
+LoopWorldStep loop_world_step(int dx, int dy)
+{
+    WorldUnit t;
+    int slot, tx, ty;
+    if (!s_world_loaded)
+        return LOOP_WORLD_STEP_NO_MAP;
+    if (s_world_prompt || s_world_bld || s_world_trig.latch_d55c != 0)
+        return LOOP_WORLD_STEP_LATCHED;
+    t = s_world_unit;
+    t.x = (u16)(t.x + (u16)(s16)dx);
+    t.y = (u16)(t.y + (u16)(s16)dy);
+    /* Bounds only: tile passability ([0x7AD]/t0150), the 8x8-block deep
+     * water check and the original scroll/wrap behavior are OPEN. */
+    tx = (t.x & 0x7Fu) >> 1;
+    ty = (t.y & 0x7Fu) >> 1;
+    if (tx >= (int)s_world_map.width || ty >= (int)s_world_map.height)
+        return LOOP_WORLD_STEP_BLOCKED;
+    slot = world_trigger_unit(&s_world_trig, &s_world_map, &t);
+    if (slot >= 0) {
+        s_world_prompt_slot = slot;
+        world_prompt_begin(slot);
+        s_world_prompt = 1;
+        return LOOP_WORLD_STEP_PROMPT;
+    }
+    s_world_unit = t;
+    g.cursor_x = s_world_unit.x;
+    g.cursor_y = (u16)(s_world_unit.y + 2u);
+    return LOOP_WORLD_STEP_MOVED;
+}
+
+int loop_world_enter_slot(int slot)
+{
+    /* Slots 0x12 and >=0x16 resolve directly and do not need a loaded map
+     * (world_bld_for_slot handles a NULL map for them). */
+    const char *name = world_bld_for_slot(
+        s_world_loaded ? &s_world_map : NULL, slot);
+    if (!name)
+        return LOOP_BLD_ENTER_BAD_SLOT;
+    return loop_world_enter_name(name);
+}
+
+int loop_world_enter_name(const char *name)
+{
+    int idx = world_bld_name_index(name);
+    int st;
+    if (idx < 0)
+        return LOOP_BLD_ENTER_BAD_NAME;
+    st = loop_enter_bld_image(world_bld_name(idx));
+    if (st != LOOP_BLD_ENTER_OK)
+        return st;
+    world_configure_bld();
+    return LOOP_BLD_ENTER_OK;
+}
+
+/* Deferred world restore after a world-entered BLD terminal (phase_bld). */
+static void world_bld_return(void)
+{
+    loop_unstage_bld();
+    s_world_bld = 0;
+    /* HARNESS re-arm: the latch stays set after entry and the game clears
+     * it before each new attempt; the exact clear site on exit is OPEN. */
+    world_trigger_reset(&s_world_trig);
+    /* The world map renders with w014A nonzero (new-game init sets 1);
+     * interiors clear it (dispatch case 0x25, 1CD3:139A). The exact restore
+     * path on leaving a building is OPEN; HARNESS restores 1. */
+    g.w014A = 1;
+}
+
+/* Prompt / movement key routing for a staged world session. Returns 1 when
+ * the key was consumed. */
+static int world_dispatch_key(int key)
+{
+    if (!s_world_loaded)
+        return 0;
+    if (s_world_prompt) {
+        int r = text_yesno_step(&s_world_window, &s_world_yesno, key);
+        if (r == 1)
+            (void)loop_world_prompt_answer(s_world_yesno.returned);
+        return 1;
+    }
+    switch (key) {
+    case KEY_UP:    (void)loop_world_step(0, -1); return 1;
+    case KEY_DOWN:  (void)loop_world_step(0, 1); return 1;
+    case KEY_LEFT:  (void)loop_world_step(-1, 0); return 1;
+    case KEY_RIGHT: (void)loop_world_step(1, 0); return 1;
+    default:        return 0;
+    }
+}
+
 int loop_bld_active(void)
 {
     return s_bld_active && !s_bld_done;
@@ -1125,6 +1443,22 @@ static void bld_bridge_after_status(void)
     }
 }
 
+/* F4 key routing: an active BLD session owns the keyboard; keys are queued
+ * for the interactive bridge (menus, Yes/No, wait-key) and never reach the
+ * world. Returns 1 when consumed. */
+static int bld_dispatch_key(int key)
+{
+    if (!s_bld_active)
+        return 0;
+    /* A terminal session is about to be unstaged by the deferred world
+     * return; swallow the key rather than moving the world. A full input
+     * queue also drops the key: while a BLD is active it never leaks to the
+     * world. */
+    if (!s_bld_done)
+        (void)loop_bld_input_push(key);
+    return 1;
+}
+
 void phase_bld(void)
 {
     u16 w014a, w4fbc;
@@ -1137,8 +1471,16 @@ void phase_bld(void)
      * w01A8 belongs to the deferred outer UI phase. Existing tests pin both
      * (case 0x25 clears GameState.w014A; a staged session runs with
      * g.w014A == 1). */
-    if (!s_bld_active || s_bld_done)
+    if (!s_bld_active)
         return;
+    if (s_bld_done) {
+        /* F4: a world-entered session is restored on the call AFTER its
+         * terminal status, so the terminal status and text/trace FNV stay
+         * auditable for one call (loop.h). */
+        if (s_world_bld)
+            world_bld_return();
+        return;
+    }
     /* Staged mirror of the world-render gate [2A0F:014A]: case 0x25 clears
      * it inside the dispatcher; copy changes back after the walk. The
      * adapter mirror (w4FBA) feeds dispatch case 0x0A's colour select, and
