@@ -511,10 +511,12 @@ FIXTURE OK).
   shipped artifact** — it is a locally created unpacked working copy the author made with
   `exepack.exe -d` from shipped EXE-PACKED `BTECH.EXE` for manual initial Ghidra/r2/Reko
   inspection (the packed original gave strange tool results at the time). Original shipped
-  binary: `BTECH.EXE` (152,429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`);
+  packaged copy: `BTECH.EXE` (152,429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a` — same build plus known quiz crack);
   derived working copy: `UNBTECH.exe` (260,528 B, SHA-256
   `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`; deterministic via
-  `exepack.exe -d BTECH.EXE out.exe`). The fixture manifest still pins the derived working
+  `exepack.exe -d BTECH.EXE out.exe`). Pristine shipped original packed `BTECH.EXE`:
+  152,429 B, SHA-256 `615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103`
+  (unpacked `544484085eb73bd8a1554c45ab0490014c6c0727ecd6221feffc6884528853e4`). The fixture manifest still pins the derived working
   copy identity and byte offsets (all offsets/Reko labels refer to it); metadata now marks
   provenance. Updated `fixtures/unbtech_exe.json`, `fixtures/README.md`, `docs/SOURCES.md`,
   `docs/context.md`, `docs/techniques.md`, `docs/engine/fingerprint-mines-of-titan.md`,
@@ -523,10 +525,17 @@ FIXTURE OK).
   re-run OK. No `$VERIFY.EXE` delta conclusion changes: its manifest lists the shipped
   packed `BTECH.EXE` (still the only non-1980s/1988-dated listed asset, prime suspect for the
   +119 aggregate difference); `game/BTECH.EXE` is the locally created unpacked copy, not an
-  original artifact. Alternative 🟡 hypothesis: later build/EXEPACK repack or a
-  cracked/patched/repacked EXE from a later archive (1998-02-20 mtime; manual says disk not
-  copy protected); need a known-pristine 1988 Disk 1/Disk 2 set run through
-  `verify_disk_qa.py`/`$VERIFY.EXE` (expect GOOD) + per-file hash/sum diff to localize.
+  original artifact. **RESOLVED 2026-12-19:** pristine 1988 floppy archive found
+  (Archive.org `battletech-the-crescent-hawks-inception-1988-infocom-ms-dos`, zip md5
+  d1b7d0a56276c5a3406cc25c8303d6c3, local sha256 06c96ffc…ee897): its `$VERIFY.EXE` is
+  byte-identical, `verify_disk_qa.py` on extracted set prints GOOD (sum 0x0440E075), all
+  78 distinct listed files match ours byte-for-byte except `BTECH.EXE`. Entire +119 delta is
+  ONE byte: packed 0xD2DE / unpacked 0x104DE pristine 0x74 (`JZ +5`) vs ours 0xEB
+  (`JMP +5`) = 235-116=119 — the known training-quiz-bypass crack (combat-system §25.6.12).
+  Clean packed sha 615c7535…, clean unpacked sha 54448408…; project packed/working sha
+  15a17126…/e2900776…. Fixture anchors/tables unaffected (none covers 0x104DE); manifest
+  provenance note + SOURCES/context/fixtures README/AGENTS/README/secrets/combat-system/wiki/
+  memory updated. No open discrepancy remains.
 - **Secrets chapter + `$VERIFY.EXE` first run (2026-12-19):** new canonical
   [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) inventories in-game secrets/gags
   (Phoenix Hawk LAM, Star League cache + orphan `D30C[0x35]`, double agents, Tellhim/Frob/tetanus

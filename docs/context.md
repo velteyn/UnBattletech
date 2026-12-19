@@ -19,8 +19,9 @@ items still open; the older **Godot prototype** (`BattleTechCHI/`) is frozen and
 
 | Property | Value |
 |----------|-------|
-| **Original shipped binary** | `BTECH.EXE` (EXEPACK-packed; 152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) |
-| **Local unpacked working copy** | `UNBTECH.EXE` (created by the project author with `exepack.exe -d` for analysis; **not an original artifact**; 260528 B, SHA-256 `e2900776…ed5306`) |
+| **Original shipped binary (pristine 1988 floppy)** | `BTECH.EXE` (EXEPACK-packed; 152429 B, SHA-256 `615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103`; Archive.org `battletech-the-crescent-hawks-inception-1988-infocom-ms-dos`) |
+| **Project packaged copy** | `BTECH.EXE` (`original/exe/BTECH.EXE`; 152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) — same build plus the known one-byte training-quiz-bypass crack at packed `0xD2DE` (`0xEB` vs pristine `0x74`; unpacked `0x104DE`) |
+| **Local unpacked working copy** | `UNBTECH.EXE` (created by the project author with `exepack.exe -d` from the project's packaged copy for analysis; **not an original artifact**; 260528 B, SHA-256 `e2900776…ed5306`; pristine-original unpack is 260528 B SHA-256 `54448408…8853e4`, differing only at `0x104DE`) |
 | **Platform** | MS-DOS 16-bit Real Mode (MZ executable) |
 | **Compiler** | Microsoft C 5.0 (identified by Reko decompiler) |
 | **Entry point** | `19EF:2D82` (linear 0x1CC72) |

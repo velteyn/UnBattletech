@@ -117,22 +117,29 @@ A scratch copy of the asset tree was mounted read-only in DOSBox-X with stdout r
   makes the original `$VERIFY.EXE` print `GOOD`. That confirms the algorithm and the
   list/double-count model exactly.
 
-**Interpretation:** the asset set is **complete** with respect to the 1988 manifest (all
-78 distinct filenames present) and every file is within a tiny aggregate difference
-(+119 sum across 91 entries). Because there is no per-file reference checksum, the
-original tool **cannot localise** which file(s) differ. Prime suspect (🟡 inferred):
-`BTECH.EXE` is the only listed asset with a non-1980s/1988 timestamp (1998-02-20;
-152,429 B packed — the shipped original; `game/BTECH.EXE` is actually the locally created
-unpacked analysis copy `UNBTECH.exe`, 260,528 B, not an original artifact),
-while every other asset carries its 1979–1988 date matching `$VERIFY.EXE`'s 1988-10-25
-build date. Possible explanations (🟡 none proven): a later build/packaging difference, a
-different EXEPACK repack/recompression, or a **cracked/patched/repacked copy** from a later
-archive (the 1988 manual says the disk was not copy protected, but scene/archive trainers,
-disk-swap fixes and repacks can still alter an EXE; this `BTECH.EXE` carries the only
-1998-02-20 timestamp in the set). To resolve: run `verify_disk_qa.py` / `$VERIFY.EXE` on a
-known-pristine 1988 Disk 1 / Disk 2 image (expected `GOOD`), then hash/sum-diff every listed
-file against ours to localize the difference. Do **not** patch an asset to make the sum pass.
-❓ Open.
+**Resolved 2026-12-19 (pristine 1988 floppy archive found):** Archive.org item
+`battletech-the-crescent-hawks-inception-1988-infocom-ms-dos` ("Archived from original floppy
+disk"; zip md5 `d1b7d0a56276c5a3406cc25c8303d6c3`, local download SHA-256
+`06c96ffc722e090812d841279b178c5fa8ff52e367b1131f4b2cbee3823ee897`, 79 extracted files)
+supplies the clean 1988 set. Its `$VERIFY.EXE` is byte-identical to ours
+(`b410e713…1e1a856d`), `verify_disk_qa.py` on its extracted files prints **`GOOD`**
+(byte-sum `0x0440E075` exact), and every one of the 78 distinct listed files matches ours
+byte-for-byte **except `BTECH.EXE`**. The entire `+119` discrepancy is one byte:
+- packed offset **`0xD2DE`** (unpacked offset **`0x104DE`**): pristine `0x74` (`JZ +5`) vs
+  ours `0xEB` (`JMP +5`); `235 − 116 = 119`.
+- This is the known **training-quiz-bypass crack** already documented in
+  [`combat-system.md`](combat-system.md) §25.6.12 ("The crack").
+- Clean packed `BTECH.EXE` (152,429 B): SHA-256
+  `615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103`; its `exepack.exe -d`
+  output (260,528 B): SHA-256
+  `544484085eb73bd8a1554c45ab0490014c6c0727ecd6221feffc6884528853e4`.
+- Our project copy (cracked): packed SHA-256
+  `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`; unpacked working copy
+  SHA-256 `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`, differing from
+  the clean unpack only at `0x104DE`.
+
+So the asset set is complete and exact apart from the intentional one-byte quiz patch;
+`$VERIFY.EXE`'s aggregate caught it. No open discrepancy remains.
 
 ### 2.4 Host-side replica
 [`tools/analysis/verify_disk_qa.py`](../tools/analysis/verify_disk_qa.py) reproduces the
@@ -146,8 +153,9 @@ python3 tools/analysis/verify_disk_qa.py /path/to/game-assets --list
 python3 tools/analysis/verify_disk_qa.py /path/to/game-assets --json
 ```
 
-Current result on `BATTLETECH_CHI`: 91 entries / 78 distinct files present, byte-sum
-`0x0440e0ec`, delta `+119`, `NO GOOD` (same as the DOS run). This is a coarse completeness
+Result on `BATTLETECH_CHI`: 91 entries / 78 distinct files present, byte-sum
+`0x0440e0ec`, delta `+119`, `NO GOOD` (same as the DOS run; the single byte is the quiz
+crack). Pristine archive extraction prints `GOOD` (`0x0440e075` exact). This is a coarse completeness
 and identity check, not a replacement for per-file fixtures/hashes; it does not cover
 saves or files absent from the 1988 manifest.
 

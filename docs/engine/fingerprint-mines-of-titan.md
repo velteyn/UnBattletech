@@ -19,7 +19,7 @@ Archive.org DOS releases are often EXEPACK-packed, so each binary was checked:
 
 | Binary | Packed? | Evidence |
 |--------|---------|----------|
-| `BTECH.EXE` (BattleTech, shipped original; 152429 B, sha256 `15a17126…`) | **Yes (EXEPACK)** | `exepack.exe -d BTECH.EXE out.exe` reproduces the locally created `UNBTECH.exe` byte-for-byte (sha256 `e2900776…`) |
+| `BTECH.EXE` (BattleTech; project copy 152429 B sha256 `15a17126…`, pristine 1988 floppy 152429 B sha256 `615c7535…`) | **Yes (EXEPACK)** | `exepack.exe -d` reproduces the locally created `UNBTECH.exe` (`e2900776…` from project copy; pristine unpack `54448408…`, diff = one crack byte at `0x104DE`) |
 | `TITAN.EXE` (Mines of Titan) | **No** | `exepack.exe` refuses it ("relocations before decompression are not supported"); readable strings; data tables byte-identical to BattleTech's |
 
 **Unpack procedure**: `wine BATTLETECH_CHI/exepack.exe -d IN.EXE OUT.EXE` (the tool both packs and unpacks;

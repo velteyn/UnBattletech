@@ -34,7 +34,14 @@ shipped EXEPACK-packed original `BTECH.EXE` (152429 B, SHA-256
 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) for manual analysis
 (Ghidra/r2/Reko) because the packed version gave strange tool results at the time. The
 unpack is deterministic and reproduces the working copy byte-for-byte. All fixture file
-offsets/Reko labels refer to this unpacked working copy unless noted.
+offsets/Reko labels refer to this unpacked working copy unless noted. **Known crack note:**
+the project's packaged `BTECH.EXE` (sha256 `15a17126…`) and its unpacked copy (`UNBTECH.exe`,
+`e2900776…`) carry the one-byte training-quiz-bypass patch at packed `0xD2DE` / unpacked
+`0x104DE` (`0xEB` vs pristine `0x74`); pristine 1988 floppy original `BTECH.EXE` is sha256
+`615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103` (unpacked sha256
+`54448408…`), verified via Archive.org item
+`battletech-the-crescent-hawks-inception-1988-infocom-ms-dos` (`$VERIFY.EXE` prints `GOOD`).
+No fixture anchor covers `0x104DE`.
 
 ## Files
 

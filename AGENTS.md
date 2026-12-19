@@ -25,10 +25,14 @@ spaces, calling `40B4` fog and `32C6`/`2D1A` terrain, inventing functions that d
 - **Frozen fixture:** [`fixtures/unbtech_exe.json`](fixtures/unbtech_exe.json) pins
   `UNBTECH.exe` (size `260528`, SHA-256
   `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`) — a **locally created
-  unpacked working copy** derived with `exepack.exe -d` from the shipped packed original
-  `BTECH.EXE` (152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`)
-  for manual analysis because the packed version gave strange tool results at the time; **not
-  an original shipped artifact** — plus byte-anchored
+  unpacked working copy** derived with `exepack.exe -d` from the project's packaged `BTECH.EXE`
+  (152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) for
+  manual analysis because the packed version gave strange tool results at the time; **not an
+  original shipped artifact**. The project packaged copy (and unpacked working copy) carries
+  the known one-byte training-quiz-bypass patch at packed `0xD2DE`/unpacked `0x104DE`
+  (`0xEB` vs pristine `0x74`); pristine 1988 floppy original packed `BTECH.EXE` is 152429 B,
+  SHA-256 `615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103` (unpacked SHA-256
+  `544484085eb73bd8a1554c45ab0490014c6c0727ecd6221feffc6884528853e4`) — plus byte-anchored
   function slices, DS data-table fixtures, and golden runtime fixtures (tracked combat corpus
   + optional local live captures). See [`fixtures/README.md`](fixtures/README.md).
 - **Gate:** run `python3 tools/verify_fixture.py` whenever touching fixtures/addresses or before

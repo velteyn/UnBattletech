@@ -4263,13 +4263,21 @@ binary has it neutered with a **one-byte patch**.
 - **Fail path (dead in this binary):** *"That was miserable. Study up before
   coming back here again."* (`0x2886`), `D320=0xFF` (entry cooldown — the main
   loop DECs it back to 0, re-arming the quiz), return nonzero → entry denied.
-- **The crack** (file offset **`0x104DE`**): byte **`0xEB`** (`JMP +5`, always
-  skips the fail-mark `C7 46 EE 01 00` = `mov [BP-0x12],1`) where the original
-  was **`0x74`** (`JZ +5`, skip only on correct answer). Same length, same
-  displacement — minimal one-byte patch. Net effect: `[BP-0x12]` stays 0 forever,
-  the quiz always "passes", the fail branch is unreachable. (Verification path:
-  flip the byte back to `0x74` in a copy and watch wrong answers fail — needs
-  the emulator, filed under T3.)
+- **The crack** (unpacked file offset **`0x104DE`**; packed offset **`0xD2DE`**):
+  byte **`0xEB`** (`JMP +5`, always skips the fail-mark `C7 46 EE 01 00` =
+  `mov [BP-0x12],1`) where the original was **`0x74`** (`JZ +5`, skip only on
+  correct answer). Same length, same displacement — minimal one-byte patch. Net
+  effect: `[BP-0x12]` stays 0 forever, the quiz always "passes", the fail branch
+  is unreachable. **Confirmed 2026-12-19 against pristine 1988 floppy archive**
+  (Archive.org item `battletech-the-crescent-hawks-inception-1988-infocom-ms-dos`,
+  zip md5 `d1b7d0a56276c5a3406cc25c8303d6c3`): clean packed `BTECH.EXE` has
+  `0x74` at `0xD2DE` (sha256
+  `615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103`), its
+  `exepack -d` output has `0x74` at `0x104DE` (sha256
+  `544484085eb73bd8a1554c45ab0490014c6c0727ecd6221feffc6884528853e4`), and
+  `$VERIFY.EXE` prints `GOOD` on the clean archive set. The single byte is the
+  entire `+119` byte-sum delta of our asset set. (Live flip-back wrong-answer
+  test remains optional, filed under T3.)
 - OPEN S3 remainder (training proper — **closed 2026-11-05**, static): grading
   engine + mission advance + timer + invasion trigger all decoded below. Remnants:
   `C724==0x4C` letter-identity (inference + T3 recipe), `C61B/C61C` consumer

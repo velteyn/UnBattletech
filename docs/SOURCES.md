@@ -16,8 +16,7 @@ The only ground truth is the executable bytes and witnessed runtime artifacts:
 - **Fixture manifest:** [`fixtures/unbtech_exe.json`](../fixtures/unbtech_exe.json) pins
   `UNBTECH.exe` (size `260528`, SHA-256
   `e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306`), which is a **locally
-  created unpacked working copy** derived from the shipped EXEPACK-packed original `BTECH.EXE`
-  (152429 B, SHA-256 `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) with
+  created unpacked working copy** derived from the project's packaged `BTECH.EXE` with
   `exepack.exe -d` — **not an original shipped artifact** — and carries byte-anchored
   prologue slices, DS data-table byte fixtures (base `0x3A1B0` for runtime `DS=0x3858`), and
   golden runtime fixture metadata. Run `python3 tools/verify_fixture.py` (see
@@ -30,6 +29,16 @@ The only ground truth is the executable bytes and witnessed runtime artifacts:
   open and must not be implemented on.
 - **Never fit; decode or measure.** Docs/wiki/megamemory are caches of prior interpretations,
   not evidence. Re-verify against the binary/trace before promoting any claim or porting it.
+- **Known one-byte crack in the packaged/working copy:** our `BTECH.EXE` (152429 B, SHA-256
+  `15a1712682cf1fe50ca9e6a68a4b31d3bef7912401915edf7bb6242be193562a`) has `0xEB` at packed
+  offset `0xD2DE` (unpacked `0x104DE`) where the pristine 1988 floppy original has `0x74`
+  (training-quiz bypass; see `docs/combat-system.md` §25.6.12). Pristine original packed
+  `BTECH.EXE`: 152429 B, SHA-256
+  `615c7535dee64038c50aaa21a32012811e134bf0d743adf61ecd6b9d55034103` (Archive.org item
+  `battletech-the-crescent-hawks-inception-1988-infocom-ms-dos`, zip md5
+  `d1b7d0a56276c5a3406cc25c8303d6c3`); its `exepack.exe -d` output is 260528 B, SHA-256
+  `544484085eb73bd8a1554c45ab0490014c6c0727ecd6221feffc6884528853e4`. All fixture anchors
+  and tables are unaffected (none covers 0x104DE).
 
 A changed byte anchor/table requires updating the fixture manifest and running the gate in the
 same turn as the docs/wiki/memory sync.

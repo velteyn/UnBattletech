@@ -105,8 +105,9 @@ behaviour as the spec.
 - **Golden rule — fixture-first evidence:** run `python3 tools/verify_fixture.py`.
   [`fixtures/unbtech_exe.json`](fixtures/unbtech_exe.json) pins `UNBTECH.exe`'s hash/size and
   byte slices/data tables (`UNBTECH.exe` is a locally unpacked working copy derived from the
-  shipped packed original `BTECH.EXE`, not an original artifact); file offset + bytes is
-  primary truth, labels are derived aliases.
+  project's packaged `BTECH.EXE` — which carries the known one-byte quiz-bypass patch at
+  `0x104DE` — not an original artifact; pristine 1988 original packed `BTECH.EXE` SHA-256
+  `615c7535…`); file offset + bytes is primary truth, labels are derived aliases.
   Documents/wiki/memory are caches, not evidence — mark inferred/open until a fixture or live
   witness exists; never fit, decode or measure.
 - For **behaviour**, the binary/emulator wins; documents are authoritative only for **intent**.
