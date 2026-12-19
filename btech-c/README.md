@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; delegated UI/RNG bodies documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (26 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b added). **Render event bridge**
+      with BARRACKS yield integration selftest (27 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -106,7 +106,14 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       0x1E5/0x205/0x215/0x21D), 26-name BLD table EXE 0x3F072, slot resolver (0x12/>=0x16
       bypass), building trigger (Y exact, X ±1, D55C latch), `loop_enter_bld_slot/name` +
       CLI `--bld`/`--map --enter`, TRAINING pin (text FNV ec9bc5ab, trace 3a8baee2),
-      `selftest_bld_world` → **26 OK groups** data/no-data (21 skips no-data).
+      `selftest_bld_world` → 26 OK groups data/no-data (21 skips no-data).
+      **World/loop F4 (`46d0488`):** loop world session APIs (`loop_world_load/unload/
+      map/set_unit/unit/trigger/prompt_*/step/enter_*/bld_active`), `loop_dispatch_key`,
+      arrow step/trigger prompt (`0800:1A13` text_yesno)/enter BLD (interactive+RNG link+
+      dispatcher)/key routing/terminal restore, CLI `--world MAP1`; one-unit step bounds-
+      only HARNESS (passability/scroll/formation beyond unit0/open; world tile rendering
+      still heartbeat). `selftest_bld_world_loop` → **27 OK groups** (Citadel 6E147638/
+      D8E087D7, Training 067A63DD/BC4B4FC0).
       **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
       ring (0x7C), `combat_text_to_stats[0x1C]=0x1D` skew pin; v35/v37/v39/v40. **Runtime F3a (`fc5e45a`):** `BldSnap`

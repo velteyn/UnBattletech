@@ -509,6 +509,30 @@ FIXTURE OK).
   ranked: 42F6 snapshot (1), 0BA4+0D76 (2), 1E46 marker (3), dummy_flag/E484 writer (4), SRM2
   pin (5), no-target/193B extension (6, keep guards docs only). Combat builder wave19-combat-0ba4
   implementing 1-3+SRM2; docs §3.9b + wiki synced.
+- **BLD world/loop F4 landed (`089038c` cherry-pick `46d0488`):** loop.h/c + main.c only
+  (+724/-6); 27 OK groups. APIs: `loop_world_load/unload/map`, `loop_world_set_unit/unit/
+  trigger/reset_trigger`, `loop_world_prompt_pending/slot/answer`, `loop_world_step`
+  (`LoopWorldStep`), `loop_world_enter_slot/enter_name`, `loop_world_bld_active`,
+  `loop_dispatch_key`; CLI `--world MAP1` (starts loop with map staged; phase_render
+  remains heartbeat). Verified: one staged unit trigger tentative=unit+pending delta, Y
+  exact, X exact/±1, slots 0..0xB first wins, D55C latch, 0x406A gate; slot map→26-name
+  table; `0800:1A13` Yes/No prompt via text_yesno with EXE DS:0x430 lead + MTP building
+  name + `?` (call order inferred OPEN); prompt halts step; Yes enters BLD with
+  interactive ON + game RNG link + bld_dispatch_state + headless number callback; latch
+  stays set after entry; BLD terminal restore preserves unit/cursor, clears latch HARNESS,
+  sets w014A=1; BLD-active keys all to loop_bld_input_push. HARNESS: one unit vs 24,
+  1-word arrow step bounds-only, prompt window0/geometry inferred, latch re-arm/restore
+  sites OPEN. OPEN: exact 207F:158C/163B/16E3/17C5 step/scroll/wrap, formation beyond
+  unit0, tile passability/deep-water, save loading, original latch-clear/exit restore,
+  world tile rendering/interior art/ANM wiring. Tests `selftest_bld_world_loop` (group27):
+  Citadel slot1 N→Y run HALT_FF text FNV 6E147638 (217B) trace D8E087D7 (405B) events
+  1 1 1 1 0 0 0 1 0 0 0 0 0; Training slot0 run FNV 067A63DD (1031B) trace BC4B4FC0 (2289B)
+  events 8 4 6 2 0 4 2 1 0 0 0 0 7; Y-exact reject/X-exact/latched/MAP5 REPAIR prompt/
+  direct slots 0x12,22/unload/key routing; 26 BLD pins unchanged. Also fixed pre-existing
+  4-byte LeakSanitizer issue in F3b synthetic-map test; state.h w014A comment corrected.
+  Gates clean/27 OK data+no-data (22 skips)/209/ai/full-loop strict/ledger/live_shots
+  (4 notes,7 controls)/fixture/bld_tools green. Docs map-bld-triggers/bld-bytecode/WIP/
+  README/PLAN/AGENTS/wiki/memory synced.
 - **BLD delegated UI/RNG audit (read-only, 2026-12-19):** anchors verified by signature
   (`1543` base 0x10830, `207F` 0x1BBEA, `11B8` 0xCF80, `0FDC` 0xB1C0, `0800` 0x3400,
   `183B` 0x137B0, `135D` 0xE9D0). **Immediate small slices:** (1) menu_sel→TextWindowTable

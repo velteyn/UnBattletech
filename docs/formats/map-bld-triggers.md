@@ -154,10 +154,32 @@ storage quirk — the meaningful name is the trailing full form):
   `loop_bld_enter_str` resolve/load/decrypt and stage a BLD; CLI `--bld NAME` and
   `--map MAP1 [--enter SLOT]`. Real TRAINING entry through `loop_enter_bld_slot`:
   `HALT_FF`, text FNV `ec9bc5ab`, trace FNV `3a8baee2`, events `8 4 6 2 0 4 2 1 0 0 0 0 0`
-  (pinned in new selftest group `selftest_bld_world` → **26 OK groups**; all 26 BLD replay
-  pins unchanged). OPEN: full world movement/key dispatch, unit formation, tile
-  passability, save loading, interior art/ANM wiring, MTP header byte semantics, original
-  slot over-read, `0x4602` copy mechanism, pending move delta wording.
+  (pinned in new selftest group `selftest_bld_world` → **26 OK groups** at F3b; all 26 BLD
+  replay pins unchanged).
+- **F4 world/loop integration landed (`089038c` cherry-pick `46d0488`, 2026-12-19):**
+  `loop_world_load/unload/map`, `loop_world_set_unit/unit/trigger/reset_trigger`,
+  `loop_world_prompt_pending/slot/answer`, `loop_world_step` (`LoopWorldStep`),
+  `loop_world_enter_slot/enter_name`, `loop_world_bld_active`, `loop_dispatch_key`;
+  CLI `--world MAP1` starts the loop with a map staged (world tile rendering still
+  heartbeat/not implemented yet). Verified chain: one staged unit, trigger on tentative
+  position (`unit + pending delta`, Y exact, X exact/±1, scan 0..0xB first wins, `[D55C]`
+  latch, `0x406A` gate), slot map→26-name BLD table, `0800:1A13` Yes/No prompt via
+  `text_yesno_*` with EXE strings DS:0x430 + MTP building name + `?` (call order inferred
+  OPEN), prompt halts step, Yes enters via `loop_enter_bld_slot` with interactive ON +
+  game RNG link + `bld_dispatch_state` dispatcher + headless number callback; latch stays
+  set after entry; BLD terminal restore preserves unit/cursor, clears latch (HARNESS
+  re-arm), sets `w014A=1`; BLD-active key routing sends every key to
+  `loop_bld_input_push`. HARNESS: one unit instead of 24, 1-word arrow step bounds-only,
+  prompt window 0/geometry inferred, latch re-arm/restore sites OPEN. OPEN: exact
+  `207F:158C/163B/16E3/17C5` step/scroll/wrap, formation beyond unit0, tile
+  passability/deep-water, save loading, original latch-clear/exit restore sites, world
+  tile rendering/interior art/ANM wiring. New `selftest_bld_world_loop` → **27 OK groups**
+  (data and no-data; 22 skips no-data): Citadel prompt N→Y→CITADEL run pin `HALT_FF` text
+  FNV `6E147638` (217 B) trace FNV `D8E087D7` (405 B) events `1 1 1 1 0 0 0 1 0 0 0 0 0`,
+  Training Center slot0 pin text FNV `067A63DD` (1031 B) trace FNV `BC4B4FC0` (2289 B)
+  events `8 4 6 2 0 4 2 1 0 0 0 0 7`, Y-exact reject/X-exact/MAP5 REPAIR prompt/direct
+  slots 0x12/22/unload/key-routing. All 26 BLD replay pins unchanged; gates clean/27 OK/
+  209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green.
 
 ## Consequences / corrections
 

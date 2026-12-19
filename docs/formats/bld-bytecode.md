@@ -575,6 +575,20 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   TRAINING via loader pin HALT_FF text FNV `ec9bc5ab` trace FNV `3a8baee2` events
   `8 4 6 2 0 4 2 1 0 0 0 0 0`; `selftest_bld_world` → **26 OK groups** (data and no-data
   green; 21 skips without data). All 26 BLD replay pins unchanged.
+- **F4 world/loop integration landed (`089038c` cherry-pick `46d0488`):** loop-owned
+  world session APIs (`loop_world_load/unload/map/set_unit/unit/trigger/reset_trigger/
+  prompt_pending/prompt_slot/prompt_answer/step/enter_slot/enter_name/bld_active`,
+  `LoopWorldStep`, `loop_dispatch_key`); `phase_dispatch` routes arrows to HARNESS
+  one-unit step (bounds only; passability/scroll OPEN), runs verified trigger Y exact/X
+  exact±1 + D55C latch, `0800:1A13` Yes/No prompt (text_yesno; verified strings + MTP
+  name + '?', order inferred), Yes enters BLD configured interactive ON/game RNG link/
+  bld_dispatch_state/headless number callback; BLD-active keys go to
+  `loop_bld_input_push`; terminal restores world (unit/cursor preserved, latch cleared
+  HARNESS, w014A=1). CLI `--world MAP1`. OPEN: exact step/scroll/wrap
+  `207F:158C/163B/16E3/17C5`, formation beyond unit0, passability/deep-water, save
+  loading, original latch-clear/exit restore, world tile rendering/interior art.
+  `selftest_bld_world_loop` → **27 OK groups** (Citadel text/trace FNV `6E147638`/
+  `D8E087D7`, Training `067A63DD`/`BC4B4FC0`; 26 replay pins unchanged).
 - **Delegated UI/body audit (read-only, 2026-12-19):**
   - **`menu_sel→TextWindowTable` reverse sync:** original writes menu record `+8` directly
     (`1CD3:0B46-0B5C`: top=`374E`, rows=`D31A+1`, selection=0 before `1E56:0B5E(0x17)`);
@@ -613,7 +627,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   - **Suggested implement order:** menu reverse sync → `11B8:1441` ledger + `2DA8` state →
     `1543:0CDE` editor → `11B8:104E` prefix (after roster-storage decision) → outer cleanup →
     `0FDC:0629`/`0D49` only with live capture.
-- Remaining OPEN: strict dispatch pause API, `menu_sel→table` reverse sync, full world
-  movement/key dispatch/formation/passability/save loading/interior art, MTP header byte
-  semantics, slot over-read, 0x4602 copy mechanism, delegated UI bodies/variable RNG,
-  D55E/combat opens (see combat-system).
+- Remaining OPEN (after F4): strict dispatch pause API, `menu_sel→table` reverse sync,
+  full world movement step/scroll/wrap/formation/passability/deep-water/save loading/
+  tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602 copy
+  mechanism, delegated UI bodies/variable RNG, D55E/combat opens (see combat-system).
