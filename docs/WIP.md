@@ -523,7 +523,10 @@ FIXTURE OK).
   re-run OK. No `$VERIFY.EXE` delta conclusion changes: its manifest lists the shipped
   packed `BTECH.EXE` (still the only non-1980s/1988-dated listed asset, prime suspect for the
   +119 aggregate difference); `game/BTECH.EXE` is the locally created unpacked copy, not an
-  original artifact.
+  original artifact. Alternative 🟡 hypothesis: later build/EXEPACK repack or a
+  cracked/patched/repacked EXE from a later archive (1998-02-20 mtime; manual says disk not
+  copy protected); need a known-pristine 1988 Disk 1/Disk 2 set run through
+  `verify_disk_qa.py`/`$VERIFY.EXE` (expect GOOD) + per-file hash/sum diff to localize.
 - **Secrets chapter + `$VERIFY.EXE` first run (2026-12-19):** new canonical
   [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) inventories in-game secrets/gags
   (Phoenix Hawk LAM, Star League cache + orphan `D30C[0x35]`, double agents, Tellhim/Frob/tetanus

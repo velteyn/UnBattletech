@@ -125,9 +125,14 @@ original tool **cannot localise** which file(s) differ. Prime suspect (🟡 infe
 152,429 B packed — the shipped original; `game/BTECH.EXE` is actually the locally created
 unpacked analysis copy `UNBTECH.exe`, 260,528 B, not an original artifact),
 while every other asset carries its 1979–1988 date matching `$VERIFY.EXE`'s 1988-10-25
-build date. It may be a packaging/version difference (or a tiny revision skew). Do **not**
-patch an asset to make the sum pass; resolve with a pristine 1988 disk/archive image or
-fix provenance. ❓ Open.
+build date. Possible explanations (🟡 none proven): a later build/packaging difference, a
+different EXEPACK repack/recompression, or a **cracked/patched/repacked copy** from a later
+archive (the 1988 manual says the disk was not copy protected, but scene/archive trainers,
+disk-swap fixes and repacks can still alter an EXE; this `BTECH.EXE` carries the only
+1998-02-20 timestamp in the set). To resolve: run `verify_disk_qa.py` / `$VERIFY.EXE` on a
+known-pristine 1988 Disk 1 / Disk 2 image (expected `GOOD`), then hash/sum-diff every listed
+file against ours to localize the difference. Do **not** patch an asset to make the sum pass.
+❓ Open.
 
 ### 2.4 Host-side replica
 [`tools/analysis/verify_disk_qa.py`](../tools/analysis/verify_disk_qa.py) reproduces the
