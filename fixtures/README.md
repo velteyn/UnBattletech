@@ -68,7 +68,8 @@ Binary is **gitignored** under `original/`; the manifest pins its identity:
 
 | Fixture | Witness |
 |---|---|
-| `tools/playtest/corpus/shots-v1.json` (tracked, required) | 209-record combat replay corpus; `combat_diff.py` 209/209 |
+| `tools/playtest/corpus/shots-v1.json` (tracked, required) | 209-record combat replay corpus; `combat_diff.py` 209/209; sha `e76efffb…` immutable |
+| `tools/playtest/corpus/shots-v1.normalize.json` (tracked, required) | metadata overlay for 13 live-shot records (canonical SRM2 idx 29, interval-only totals, dr2b/Qless provenance); pins corpus sha; `live_shots_diff.py`/`verify_fixture.py` |
 | `/mnt/data/opencode/ui-window/live_descriptors.bin` (optional) | live `1E56` window/menu descriptor table, ids 0–8 + menu1 |
 | `/mnt/data/opencode/viewport-live/mode13_palette.json` (optional) | mode-13h DAC palette proof, 64000/64000 recombination |
 | `/mnt/data/opencode/viewport-live/mode13_shot2.png` (optional) | live mode-13h world-map screenshot reference |

@@ -155,8 +155,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `[9,12,13]` with `present_48b7` modeled at `1AE8:1AD6`, `d1acfad`, 0
       known-open, 4 negative controls); `tools/playtest/live_shots_diff.py` routes
       all 141 live-shot corpus records through C (120 routed/18 partial/3
-      unroutable/0 hard mismatch/13 explicit known-open metadata notes, 6 negative
-      controls).
+      unroutable/0 hard mismatch; immutable overlay `shots-v1.normalize.json` (067ad12)
+      leaves 4 explicit known-open notes (2 dr2b + 2 QLESS), 7 negative controls).
       OPEN: `phase_combat` in `loop.c` still drives legacy scripted
       `battle_run_round`; 17BB epilogue presentation; A6 room/dummy `E48E`
       micro-branch; stale-vs-fresh 42F6 cache; D55E staging (clip identity only); 16AB

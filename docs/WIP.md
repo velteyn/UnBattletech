@@ -390,7 +390,8 @@ FIXTURE OK).
 - Remaining opens (updated 2026-12-19): outer `1AE8:0D32/0D6E` 48B7 gates now modeled v37
   (`dc9f9a2`; 0BA4 setter of flag_3986 still unmodeled so 0D39 cannot fire naturally yet),
   E48E room branch modeled v38; stale-vs-fresh 42F6 cache; live hitloc row/link staging absent;
-  stale corpus metadata overlay in flight; live per-site addresses not separable.
+  stale corpus metadata cleanup landed via immutable overlay (067ad12; 4 known-open notes
+  remain: 2 dr2b + 2 QLESS); live per-site addresses not separable.
 
 **Session 2026-12-19 (BLD F5 dispatch slice A + FF outer 0x0E; post-shot 48B7 draw; BLD/combat runtime audits):**
 - **BLD dispatch slice A landed (`e2dd9c2` cherry-pick `78bb47b`, docs in this commit):** `BldDispatchCb`,
@@ -468,6 +469,19 @@ FIXTURE OK).
   green. OPEN: 0BA4 setter of flag_3986 not modeled (0D39 can't fire naturally yet), [569A]:0x65B
   identity, C620 alias b->c620 vs infantry_records[0][0xC], staged dummy_flag writer (0CAF),
   40A8/A9 slot inference.
+- **T3 overlay implemented (`0954a4b` cherry-pick `067ad12`):** immutable
+  `tools/playtest/corpus/shots-v1.normalize.json` (5553 B sha256 7a6e711d…, pins corpus
+  `e76efffb…`) with 13 record entries (9 SRM2 canonical_weapon_idx 29, live_srm2_hit_r1
+  stale_dmg_flag 1/8→2/2, 2 torso total_check interval_only, dr2b_s1 hitloc_row_invalid +
+  derived row [3], dr2b_s3 ambiguous [1,2], 2 QLESS rng_before_kind previous_trip);
+  `live_shots_diff.py` applies/validates overlay (missing_file/pin_mismatch/unknown_id/
+  duplicate_id/canonical_idx_range guards) and adds overlay_widx negative control (29→28
+  rejected); overlay registered required in `fixtures/unbtech_exe.json` with
+  `pins_runtime_fixture: combat_corpus_shots_v1`; `verify_fixture.py` checks overlay source
+  corpus sha. Corpus unchanged. Result: 141/141 accounted (120 routed/18 partial/3
+  unroutable/0 hard mismatches), **4 known-open notes (2 dr2b + 2 QLESS)**, 7 negative
+  controls. Remaining witness notes: torso totals 4 kept interval-only (+6 draw interval),
+  hit_r1 no total; dr2b/Qless OPEN.
 - **T3 / live-shot known-open audit (read-only, 2026-12-19):** baseline `live_shots_diff` 141/141
   accounted, 120 routed/18 partial/3 unroutable/0 hard mismatches/13 known-open notes/6 controls.
   Corpus shots-v1.json immutable (209 records, 108110 B, sha256 e76efffb37cb5a8c6c3c761253a78f91944308e022fb5442fe6241d147c63f5d).
@@ -823,8 +837,8 @@ FIXTURE OK).
   (`183B:0D6D..0ED2` one draw when no enemy mech active and `[374C]!=0`, `&1`; enemy-mech
   branch clears `[374C]`) and actor-only `396C=FF` clear (`1AE8:1E28-1E34`); enemy planning
   clears `[374C]` (`183B:082F`). Gaps: (a) the 141 live-shot records are now routed via
-  `live_shots_diff.py` (120 routed/18 partial/3 unroutable/0 hard mismatches/13 explicit
-  known-open notes; 6 negative controls); (b) `0800:0E4B` cache helper/wiring implemented
+  `live_shots_diff.py` (120 routed/18 partial/3 unroutable/0 hard mismatches; after
+  067ad12 overlay: 4 known-open notes, 7 negative controls); (b) `0800:0E4B` cache helper/wiring implemented
   v32/v33 (`6f3f41c`/`abe31b5`) and 32AE/3750/45CE/4554/map_base gated strictly every
   checkpoint; remaining presentation paint/sprite/240B/06C3 and 1AE8:1D0C E48E branch;
   (c) `BattleDrawLedger` + `round_ledger.py` implemented for 1AE8 inline sites (round totals

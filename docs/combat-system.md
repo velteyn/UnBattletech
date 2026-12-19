@@ -720,7 +720,8 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   exactly — round2 `[9,12,13]` with `present_48b7` modeled at `1AE8:1AD6` (`d1acfad`,
   0 known-open, 4 negative controls; the old known-open allowance removed);
   `live_shots_diff.py` routes all 141 live records (120 routed, 18 partial, 3 unroutable,
-  0 hard mismatches, 13 explicit known-open corpus/row/QLESS notes). **Combat audit
+  0 hard mismatches; after immutable overlay shots-v1.normalize.json (067ad12) 4 explicit
+  known-open notes (2 dr2b + 2 QLESS), 7 controls). **Combat audit
   2026-12-19:** A8 `1000:521D→5847` = `1465:12C7` (file `0x17547`): `1AD6 -> 0800:48B7`
   (`play_anm`; entry `0800:4900` unconditionally consumes 1 raw `0BC0` byte) once per shot
   when hit ∧ widx>=7 ∧ target visible `42F6[target]!=0` ∧ `[BP-0x24]!=0` (`[BP-0x24]=1` widx

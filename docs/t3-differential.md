@@ -12,10 +12,12 @@
 > `rng_before`, recorded TN where present): **120 routed, 18 partial, 3 unroutable, 0 hard
 > mismatches**; routed checks include exact C 2D6 to-hit sum == recorded `tn_roll`, exact
 > hit/miss, kick override hitloc 4/4, ML damage totals 4/4, `rng_after` exact 125 /
-> forward-residual 8 / mismatch 0; **13 explicit known-open notes** (9 stale SRM2
-> `weapon_idx=28` corpus metadata vs canonical record 29/0x1D per notes, 2 dr2b legacy
-> `hitloc_row` field mismatches, 2 QLESS previous-trip `rng_before` records), 6 negative
-> controls rejected. Non-kick live hitloc remains row/link-dependent on unrecorded defender
+> forward-residual 8 / mismatch 0; **4 explicit known-open notes** after immutable overlay
+> `tools/playtest/corpus/shots-v1.normalize.json` (`067ad12`, pinned to corpus sha
+> `e76efffb…`; 9 stale SRM2 `weapon_idx=28` records replay as canonical 29/0x1D, stale
+> dmg/flag annotated, 2 torso totals interval-only witnesses, 2 dr2b legacy `hitloc_row`
+> issues, 2 QLESS previous-trip `rng_before` records), 7 negative controls rejected (incl.
+> overlay widx 29→28). Non-kick live hitloc remains row/link-dependent on unrecorded defender
 > staging (111 records range-checked only).
 > **Per-site draw ledger (2026-12-18, closed 2026-12-19, `BattleDrawLedger` +
 > `tools/playtest/round_ledger.py`):** C ledger totals match live4 RNG fixture exactly for
