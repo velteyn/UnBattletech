@@ -228,6 +228,8 @@ static u8 s_bld_img[LOOP_BLD_CAP];
 static size_t s_bld_len;
 static int s_bld_step_cap;
 static BldState s_bld_state;
+static BldLink *s_bld_link;      /* opt-in link attached to s_bld_state */
+static BldLink s_bld_game_link;  /* loop-owned link drawing from g.rng_* */
 static BldStatus s_bld_status = BLD_ERR_NULL;
 static int s_bld_active;
 static int s_bld_started;
@@ -436,6 +438,7 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
     memcpy(s_bld_img, decrypted_img, len);
     s_bld_len = len;
     s_bld_step_cap = step_cap;
+    s_bld_link = NULL;   /* fresh session: no link (pins stay default) */
     bld_state_reset(&s_bld_state);
     bld_bridge_reset();
     s_bld_state.event_sink = bld_event_bridge;
@@ -455,6 +458,7 @@ void loop_unstage_bld(void)
     s_bld_done = 0;
     s_bld_interactive = 0;
     s_bld_len = 0;
+    s_bld_link = NULL;
     s_bld_status = BLD_ERR_NULL;
     bld_state_reset(&s_bld_state);
     bld_bridge_reset();
@@ -499,6 +503,39 @@ int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx)
     s_bld_state.dispatch_cb = cb;
     s_bld_state.dispatch_ctx = ctx;
     return 1;
+}
+
+/* 207F:0BC0 shared draw over the game's 3-byte state (g.rng_s0..2, the same
+ * roller map/economy/combat use). */
+static u8 bld_game_rng(void *ctx)
+{
+    (void)ctx;
+    return (u8)rng_draw();
+}
+
+int loop_bld_set_link(BldLink *link)
+{
+    if (!s_bld_active)
+        return 0;
+    s_bld_link = link;
+    s_bld_state.link = link;
+    return 1;
+}
+
+int loop_bld_link_game_rng(int on)
+{
+    if (!s_bld_active)
+        return 0;
+    if (!on)
+        return loop_bld_set_link(NULL);
+    memset(&s_bld_game_link, 0, sizeof s_bld_game_link);
+    s_bld_game_link.rng_next = bld_game_rng;
+    return loop_bld_set_link(&s_bld_game_link);
+}
+
+unsigned long loop_bld_wait_ticks(void)
+{
+    return s_bld_link ? s_bld_link->frames_waited : 0u;
 }
 
 unsigned loop_bld_post_ff_dispatches(void)
@@ -775,12 +812,15 @@ static void bld_bridge_after_status(void)
         return;
     }
     if (s_bld_status == BLD_YIELD_TEXT) {
-        if (s_bld_interactive && s_bld_state.yield_op == 0xFBu) {
+        if (s_bld_interactive && s_bld_state.yield_op == 0xFBu &&
+            !(s_bld_state.link && s_bld_state.link->key_read)) {
             int key;
             /* 1F3D:0259 wait-key: consume one staged key if supplied,
              * otherwise pause for one phase (LOOP_BLD_PAUSE_WAIT_KEY); the
              * next phase call consumes a late key or auto-acknowledges so a
-             * bounded headless walk never hangs (WAIT_KEY_AUTO). */
+             * bounded headless walk never hangs (WAIT_KEY_AUTO). A BldLink
+             * with key_read owns FB input (verified wait/key path runs in
+             * bld.c), so the bridge does not pause for it. */
             if (bld_input_pop(&key))
                 bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED);
             else

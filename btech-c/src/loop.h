@@ -93,6 +93,19 @@ unsigned loop_bld_event_count(BldEventKind kind);
 int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx);
 unsigned loop_bld_post_ff_dispatches(void);
 
+/* Attach an opt-in BldLink (bld.h) to the staged BLD session: shared E8 RNG
+ * source and/or F2/FB wait+key services. The link is caller-owned and must
+ * stay valid while staged; NULL detaches. Staging/unstaging resets it (a
+ * fresh session starts with no link, keeping the 26 replay pins). Returns 1
+ * when a session is staged, 0 otherwise. loop_bld_link_game_rng(on)
+ * installs a loop-owned RNG-only link drawing from the shared game state
+ * (g.rng_s0..2, the same 207F:0BC0 roller as map/economy/combat).
+ * loop_bld_wait_ticks reports the attached link's accumulated display
+ * retraces (F2 requests 50, FB's 0x48 marker 30, the FB buffer path 1). */
+int loop_bld_set_link(BldLink *link);
+int loop_bld_link_game_rng(int on);
+unsigned long loop_bld_wait_ticks(void);
+
 /* --- BLD interactive input bridge (HARNESS staging of verified 1E56/0800
  * menu, Yes/No and wait-key behavior) ---
  * Default interactive mode is OFF: phase_bld keeps the legacy auto-resume
@@ -113,7 +126,9 @@ unsigned loop_bld_post_ff_dispatches(void);
  *    phase_bld call a supplied key is consumed and BLD resumes; with an
  *    empty queue the wait is auto-acknowledged (documented headless
  *    simplification: legacy bld.c FB yield has already advanced ip, and
- *    this never hangs default/non-interactive or bounded callers).
+ *    this never hangs default/non-interactive or bounded callers). When the
+ *    attached BldLink supplies key_read, FB input is owned by the link
+ *    (verified 1F3D:0259 path in bld.c) and this pause is skipped.
  * Keys pushed with loop_bld_input_push() are staged scancodes/GameKey
  * values: ASCII unchanged, C GameKey codes 0x80..0xFF sign-extended to the
  * original 16-bit words (e.g. KEY_DOWN=0xB0 -> 0xFFB0), negative original

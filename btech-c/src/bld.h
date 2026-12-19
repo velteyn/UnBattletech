@@ -9,7 +9,10 @@
  * for the 26 pinned replays. The F5 dispatcher has a callback hook plus the
  * pure-state slice A of 1CD3:0004 (bld_dispatch_state: cases 0x0E/0x10/0x11/
  * 0x16/0x19/0x1A/0x1C/0x1D/0x1F/0x25/0x2F); text/shop/room case bodies are
- * later slices. HARNESS-only helpers are marked HARNESS.
+ * later slices. The opt-in BldLink supplies the verified runtime services
+ * the library cannot own: the shared 207F:0BC0 RNG (E8), 1F3D:0006 display
+ * retraces and 1F3D:002F/0259 key I/O (F2/FB). HARNESS-only helpers are
+ * marked HARNESS.
  *
  * Original: fn0FDC_1D94 (decrypt staged payload in-place at segment offset 0xA0),
  *   fn0FDC_01C0 (dispatch loop over the decrypted stream, jump table at
@@ -108,6 +111,61 @@ struct BldState; /* tagged definition below (BldState) */
  * at F5, keeping the 26 pinned replays byte-identical. */
 typedef int (*BldDispatchCb)(void *ctx, u8 case_id, struct BldState *st);
 
+/* Opt-in runtime link: the verified original services the interpreter
+ * cannot own, supplied by the host. Attach with BldState.link; all
+ * callbacks are optional and a NULL field keeps the legacy HARNESS
+ * behavior for that service (private BldState.rng draw for E8, no wait
+ * and no key read for F2/FB). The struct is caller-owned, must stay valid
+ * for the whole run, and is never freed or modified by the library except
+ * for the counter/last_key outputs. Zero it before a run (counters
+ * accumulate across runs otherwise).
+ *
+ * Verified sources (reko/segments/UNBTECH_1F3D.asm, _0FDC.asm, _0800.asm):
+ *   rng_next    207F:0BC0 raw draw; the 3-byte state is the single global
+ *               roller shared by battle/map/economy/BLD (runtime DS
+ *               0x3858:0x4FC0; image default 04 03 02 at file 0x3F170).
+ *   wait_frames 1F3D:0006(n) loop -> 207F:0B40 vertical-retrace wait, one
+ *               full display frame per iteration (F2 passes 0x32 = 50,
+ *               FB's 0x48 marker 0x1E, the FB buffer path 1).
+ *   key_ready   1F3D:002F (207F:3BDC key check).
+ *   key_read    1F3D:0259/207F:0B8A (int 16h read of the real keyboard);
+ *               negative = no key so a headless walk never blocks. Also
+ *               used for the 02EA discard read.
+ *   key_buffer_read
+ *               the scripted-buffer read at 02C1 ([3092:39F8] index into
+ *               [3092:0A0]); negative = buffer exhausted. Only used when
+ *               scripted is nonzero.
+ *   key_pending [56F8]:0152 = 1: a real pending key was discarded, or the
+ *               buffered key was 0x50 (main-loop exit flag).
+ *   scripted    mirror of [5384]:3938 (nonzero = scripted key-buffer mode):
+ *               F2 skips its pending-key drain and FB reads the staged
+ *               buffer instead of the interactive key source.
+ * OPEN: the [56F2]:458C demo key-recorder branch of the FB interactive
+ * path (only ever written 0 at 0800:51E0) and the 0x48 marker's F10 mapping
+ * are not linked. */
+typedef struct BldLink {
+    u8 (*rng_next)(void *ctx);            /* 207F:0BC0 raw byte */
+    void *rng_ctx;
+    void (*wait_frames)(void *ctx, unsigned frames); /* 1F3D:0006 */
+    void *wait_ctx;
+    int (*key_ready)(void *ctx);          /* 1F3D:002F */
+    int (*key_read)(void *ctx);           /* 1F3D:0259, 0..255 or <0 */
+    int (*key_buffer_read)(void *ctx);    /* scripted [39F8] buffer, 0..255
+                                          * or <0 when exhausted */
+    void (*key_pending)(void *ctx);       /* [0152] = 1 */
+    void *key_ctx;
+    int scripted;                        /* [3938] key-buffer mode */
+    /* Outputs (interpreter-accumulated): */
+    unsigned long rng_draws;    /* E8 draws taken through rng_next */
+    unsigned long frames_waited;/* display retraces requested */
+    unsigned long keys_read;    /* real key_read calls that returned a byte */
+    unsigned long buffer_keys_read; /* scripted buffer bytes consumed */
+    unsigned long keys_drained; /* keys consumed by F2's 0800:2A2B loop */
+    unsigned long key_timeouts; /* key source had nothing (no-hang exits) */
+    unsigned long drain_overflows; /* F2 drain guard trips */
+    int last_key;               /* last FB result: 0..255, -1 none/timeout */
+} BldLink;
+
 /* Synchronous verified-render event kinds. One event is emitted at opcode
  * execution in both one-shot and resumable walks (before a resumable yield):
  *   TEXT     FC: str points into the image at base+ip+1, str_len excludes NUL
@@ -156,7 +214,8 @@ struct BldState {
     u8 units[BLD_UNIT_SLOTS * BLD_UNIT_STRIDE]; /* aC614 8x0x11 unit
                              * records (ED; byte 0 = type, 0xFF = empty) */
     u32 credits;            /* tD370 32-bit C-Bills (E5/EE/EF) */
-    u8 rng[3];              /* 19FC roller bytes (E8 draws here) */
+    u8 rng[3];              /* 19FC roller bytes (E8 draws here unless a
+                             * BldLink.rng_next is attached) */
     u16 cursor_x;           /* tA44B (E6 set, E7 compare) */
     u16 cursor_y;           /* tA44D (E6 set) */
     u8 margin_l;            /* legacy harness F0 operand store (raw byte);
@@ -177,6 +236,12 @@ struct BldState {
                                 * HARNESS flush/yield, pinned replays) */
     void *cb_ctx;           /* opaque callback context */
     void *dispatch_ctx;     /* opaque F5 dispatcher context */
+    BldLink *link;          /* opt-in verified runtime services (E8 RNG,
+                             * F2/FB waits and keys); NULL = legacy
+                             * private-rng/no-wait behavior. Preserved
+                             * across bld_run/bld_run_yield/bld_resume
+                             * like the callbacks; bld_state_reset
+                             * clears it. */
     /* Outputs (legacy HARNESS model, pinned by 26 replays): text stream =
      * flushed accumulated segments joined by '\n'; trace = one event per
      * line (TEXT/MODE/OP/HOOK/HALT/ERR, see bld.c). This is NOT the verified
@@ -288,6 +353,14 @@ int bld_decode_char(u8 b, char *out);
  * index 0, Yes/No default Yes; all 8 unit slots empty sentinel 0xFF). */
 void bld_state_reset(BldState *st);
 
+/* New-game seed for the shared 207F:0BC0 RNG state (the 3 bytes at runtime
+ * DS 0x3858:0x4FC0 used with a BldLink.rng_next, or any other shared
+ * roller). Verified 0800:522C..5238 title path: mov [0x4FC0],0x1325 and
+ * [0x4FC2],0x0090 -> bytes 25 13 90. The image default is 04 03 02 (file
+ * 0x3F170); this helper only writes the seed, the roller is combat_rng_next
+ * or the host's own. */
+void bld_rng_seed_new_game(u8 state[3]);
+
 /* Unit-record staging for ED UNIT_CHECK_LOOP (aC614 8 x 0x11 bytes).
  * bld_units_clear marks every slot empty (record byte 0 = 0xFF, rest zero).
  * bld_unit_set copies one full 0x11-byte record into slot 0..7 (returns 1;
@@ -325,7 +398,8 @@ int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v);
  * F2/FB/F5/FF/E4. Branches follow staged/default inputs; F5 runs
  * dispatch_cb when installed (else the legacy flush/yield), while EA/E9/FA
  * bodies only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
- * byte (combat_rng_next) and tests (draw & mask). ED scans the staged 8-slot
+ * byte (BldLink.rng_next when linked, else combat_rng_next on st->rng) and
+ * tests (draw & mask). ED scans the staged 8-slot
  * unit array (empty slots skipped; signed byte >= threshold matches).
  * F9 indexes the WORD table directly with explicit image bounds only (the
  * original performs no table scan/clamp; out-of-image -> BLD_ERR_TRUNC for

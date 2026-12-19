@@ -66,6 +66,7 @@ static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
+static int selftest_bld_link(void); /* HARNESS: defined below selftest */
 static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
@@ -251,6 +252,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: text window 03F5/07CB + BLD render bridge + BARRACKS yields green)\n");
     if (selftest_bld_input() != 0) return 1;
     printf("selftest: OK (phaseB: BLD interactive menu/yesno/wait input bridge green)\n");
+    if (selftest_bld_link() != 0) return 1;
+    printf("selftest: OK (phaseB: BLD shared-RNG link + F2/FB wait/key semantics green)\n");
     if (selftest_text_frame() != 0) return 1;
     printf("selftest: OK (phaseB: 9-patch frames 0004/01E7 + BTBORDER cells + BARRACKS FA bridge green)\n");
     if (selftest_scene() != 0) return 1;
@@ -4598,6 +4601,383 @@ static int selftest_bld_input(void)
     loop_bld_set_interactive(0);
     loop_bld_input_clear();
     render_clear(0x00);
+    return 0;
+}
+
+/* --- BLD runtime link selftests: shared RNG for E8 (207F:0BC0), the
+ * 0800:522C new-game seed, and the verified F2/FB wait/key services
+ * (1F3D:086A/0006/0800:2A2B and 1F3D:0259/002F). Default NULL link
+ * behavior is pinned first so the 26 replay pins stay protected. --- */
+typedef struct {
+    const u8 *vals;
+    size_t n, i;
+    int calls;
+} BldRngSeq;
+
+static u8 bld_rng_seq(void *ctx)
+{
+    BldRngSeq *s = (BldRngSeq *)ctx;
+    s->calls++;
+    if (s->i < s->n)
+        return s->vals[s->i++];
+    return 0;
+}
+
+typedef struct {
+    int keys[16];
+    unsigned nkeys, ikey;
+    int ready_mode;   /* 0 = ready while keys remain, 1 = always, 2 = never */
+    int fill;         /* returned when the key list is exhausted (<0 = none) */
+    int reads, pendings;
+} BldKeySrc;
+
+static int bld_key_ready_cb(void *ctx)
+{
+    BldKeySrc *k = (BldKeySrc *)ctx;
+    if (k->ready_mode == 1)
+        return 1;
+    if (k->ready_mode == 2)
+        return 0;
+    return k->ikey < k->nkeys;
+}
+
+static int bld_key_read_cb(void *ctx)
+{
+    BldKeySrc *k = (BldKeySrc *)ctx;
+    k->reads++;
+    if (k->ikey < k->nkeys)
+        return k->keys[k->ikey++];
+    return k->fill;
+}
+
+static void bld_key_pending_cb(void *ctx)
+{
+    ((BldKeySrc *)ctx)->pendings++;
+}
+
+typedef struct {
+    unsigned calls;
+    unsigned frames[8];
+    unsigned n;
+} BldWaitLog;
+
+static void bld_wait_cb(void *ctx, unsigned frames)
+{
+    BldWaitLog *w = (BldWaitLog *)ctx;
+    w->calls++;
+    if (w->n < 8)
+        w->frames[w->n++] = frames;
+}
+
+static int selftest_bld_link(void)
+{
+    static u8 img[BLD_BASE + 16u];
+    static u8 limg[BLD_BASE + 16u];
+    static const u8 E8_MASK1[5] = { 0xE8u, 0x01u, 0x04u, 0x00u, 0xFFu };
+    static const u8 E8_MASK4[5] = { 0xE8u, 0x04u, 0x04u, 0x00u, 0xFFu };
+    static const u8 WAIT_FF[2] = { 0xF2u, 0xFFu };
+    static const u8 KEY_FF[2] = { 0xFBu, 0xFFu };
+    static const u8 RNG_ONE[1] = { 0x01u };
+    BldLink lk;
+    BldWaitLog wl;
+    BldRngSeq rs;
+    BldKeySrc ks;
+    BldStatus s;
+    u8 seed[3];
+    int guard;
+
+    memset(img, 0, sizeof img);
+
+    /* Legacy default (no link): private roller advances exactly one draw. */
+    memcpy(img + BLD_BASE, E8_MASK1, sizeof E8_MASK1);
+    bld_state_reset(&bld_st);
+    if (check(bld_run(img, BLD_BASE + sizeof E8_MASK1, &bld_st, 1000) ==
+                  BLD_HALT_FF,
+              "link: legacy E8 halt")) return 1;
+    if (check(bld_st.rng[0] == 0x02 && bld_st.rng[1] == 0x06 &&
+                  bld_st.rng[2] == 0x04,
+              "link: legacy E8 private rng")) return 1;
+    if (check(bld_trace_has(&bld_st,
+                  "OP 0000 E8 mask=01 draw=04 ->0004 taken=0"),
+              "link: legacy E8 trace")) return 1;
+
+    /* Linked RNG: draw 01 with mask 01 takes a branch the private draw
+     * (04 & 01 == 0) would not, and BldState.rng stays untouched. */
+    memset(&lk, 0, sizeof lk);
+    rs.vals = RNG_ONE; rs.n = 1; rs.i = 0; rs.calls = 0;
+    lk.rng_next = bld_rng_seq;
+    lk.rng_ctx = &rs;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof E8_MASK1, &bld_st, 1000) ==
+                  BLD_HALT_FF,
+              "link: E8 linked halt")) return 1;
+    if (check(rs.calls == 1 && lk.rng_draws == 1u,
+              "link: E8 linked draw count")) return 1;
+    if (check(bld_st.rng[0] == 0x04 && bld_st.rng[1] == 0x03 &&
+                  bld_st.rng[2] == 0x02,
+              "link: E8 linked private rng untouched")) return 1;
+    if (check(bld_trace_has(&bld_st,
+                  "OP 0000 E8 mask=01 draw=01 ->0004 taken=1"),
+              "link: E8 linked trace")) return 1;
+
+    /* Link present but no rng_next: falls back to the private roller. */
+    memset(&lk, 0, sizeof lk);
+    memcpy(img + BLD_BASE, E8_MASK4, sizeof E8_MASK4);
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof E8_MASK4, &bld_st, 1000) ==
+                  BLD_HALT_FF &&
+              bld_st.rng[0] == 0x02 && bld_st.rng[1] == 0x06 &&
+              bld_st.rng[2] == 0x04 &&
+              bld_trace_has(&bld_st,
+                  "OP 0000 E8 mask=04 draw=04 ->0004 taken=1"),
+              "link: E8 no-callback fallback")) return 1;
+
+    /* New-game shared seed (0800:522C): bytes 25 13 90; first 207F:0BC0
+     * draw is 0xB5 (independent ASM-step reference: carry=(25>>1)&1=0,
+     * al=9, rcl 90->20, rcl 13->27, cmc/sbb al=0xE3, rcr 25->92,
+     * return 92^27) and the state becomes 92 27 20. */
+    seed[0] = seed[1] = seed[2] = 0;
+    bld_rng_seed_new_game(seed);
+    if (check(seed[0] == 0x25 && seed[1] == 0x13 && seed[2] == 0x90,
+              "link: new-game seed bytes")) return 1;
+    if (check(combat_rng_next(seed) == 0xB5 && seed[0] == 0x92 &&
+                  seed[1] == 0x27 && seed[2] == 0x20,
+              "link: new-game first draw")) return 1;
+    bld_rng_seed_new_game(NULL); /* documented no-op guard */
+
+    /* F2 legacy default: no wait, no key, same flush/yield text as before. */
+    memcpy(img + BLD_BASE, WAIT_FF, sizeof WAIT_FF);
+    bld_state_reset(&bld_st);
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF &&
+              bld_st.text_len == 2u && bld_st.text[0] == '\n' &&
+              bld_st.text[1] == '\n' &&
+              bld_st.rng[0] == 0x04 && bld_st.rng[1] == 0x03 &&
+              bld_st.rng[2] == 0x02,
+              "link: F2 legacy default")) return 1;
+
+    /* F2 linked: 50 display retraces (1F3D:086A -> 0006(0x32)), counted even
+     * without a host wait callback, delivered as one wait when installed. */
+    memset(&lk, 0, sizeof lk);
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.frames_waited == 50u,
+              "link: F2 50 retraces counted")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&wl, 0, sizeof wl);
+    lk.wait_frames = bld_wait_cb;
+    lk.wait_ctx = &wl;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.frames_waited == 50u && wl.calls == 1u &&
+              wl.n == 1u && wl.frames[0] == 50u,
+              "link: F2 one 50-frame wait")) return 1;
+
+    /* Resumable F2 counts once, not once per resume. */
+    memset(&wl, 0, sizeof wl);
+    lk.frames_waited = 0;
+    bld_state_reset(&bld_res_st);
+    bld_res_st.link = &lk;
+    s = bld_run_yield(img, BLD_BASE + sizeof WAIT_FF, &bld_res_st, 1000);
+    if (check(s == BLD_YIELD_TEXT && bld_res_st.yield_op == 0xF2u &&
+                  lk.frames_waited == 50u,
+              "link: F2 resumable first yield")) return 1;
+    s = bld_resume(img, BLD_BASE + sizeof WAIT_FF, &bld_res_st, 1000);
+    if (check(s == BLD_YIELD_TEXT && bld_res_st.yield_op == 0xFFu &&
+                  bld_res_st.halt_pending == 1u && lk.frames_waited == 50u,
+              "link: F2 resumable no double count")) return 1;
+    s = bld_resume(img, BLD_BASE + sizeof WAIT_FF, &bld_res_st, 1000);
+    if (check(s == BLD_HALT_FF && lk.frames_waited == 50u,
+              "link: F2 resumable halt")) return 1;
+
+    /* F2 drain (0800:2A2B): pending keys are read through FB until the
+     * source clears; the scripted key buffer skips the drain entirely. */
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x41; ks.keys[1] = 0x42; ks.keys[2] = 0x43;
+    ks.nkeys = 3; ks.ready_mode = 0; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_pending = bld_key_pending_cb;
+    lk.key_ctx = &ks;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.keys_drained == 3u && ks.reads == 3 &&
+              lk.keys_read == 3u && lk.key_timeouts == 0u &&
+              lk.last_key == 0x43,
+              "link: F2 drains pending keys")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x41; ks.nkeys = 1; ks.ready_mode = 0; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    lk.scripted = 1;   /* [3938] != 0: 2A2B returns before the loop */
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.keys_drained == 0u && ks.reads == 0 &&
+              lk.frames_waited == 50u,
+              "link: F2 scripted skips drain")) return 1;
+    /* A host that never clears "ready" is capped, not spun forever. */
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.ready_mode = 1; ks.fill = 0;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &bld_st, 100000) ==
+                  BLD_HALT_FF && lk.drain_overflows == 1u &&
+              lk.keys_drained == 4096u,
+              "link: F2 drain cap")) return 1;
+
+    /* FB interactive path: one key, no retrace; no key = timeout, no hang. */
+    memcpy(img + BLD_BASE, KEY_FF, sizeof KEY_FF);
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x41; ks.nkeys = 1; ks.ready_mode = 2; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_pending = bld_key_pending_cb;
+    lk.key_ctx = &ks;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.last_key == 0x41 && ks.reads == 1 &&
+              lk.keys_read == 1u && lk.frames_waited == 0u &&
+              lk.key_timeouts == 0u && ks.pendings == 0,
+              "link: FB interactive key")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.ready_mode = 2; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.last_key == -1 && lk.key_timeouts == 1u &&
+              lk.frames_waited == 0u,
+              "link: FB timeout no hang")) return 1;
+
+    /* FB scripted buffer path ([3938] != 0): 0x48 is an 0x1E-retrace delay
+     * marker (never returned), then one retrace per returned key; 0x50 sets
+     * [0152]; a pending real key is discarded with [0152] set. */
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x48; ks.keys[1] = 0x48; ks.keys[2] = 0x42;
+    ks.nkeys = 3; ks.ready_mode = 2; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_buffer_read = bld_key_read_cb;
+    lk.key_pending = bld_key_pending_cb;
+    lk.key_ctx = &ks;
+    lk.scripted = 1;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.last_key == 0x42 &&
+              lk.frames_waited == 0x1Eu + 0x1Eu + 1u && ks.reads == 3 &&
+              lk.buffer_keys_read == 3u && lk.keys_read == 0u &&
+              ks.pendings == 0,
+              "link: FB 0x48 marker loop")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x50; ks.nkeys = 1; ks.ready_mode = 2; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_buffer_read = bld_key_read_cb;
+    lk.key_pending = bld_key_pending_cb;
+    lk.key_ctx = &ks;
+    lk.scripted = 1;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.last_key == 0x50 &&
+              lk.frames_waited == 1u && lk.buffer_keys_read == 1u &&
+              ks.pendings == 1,
+              "link: FB 0x50 sets exit flag")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x41; ks.keys[1] = 0x99; ks.nkeys = 2;
+    ks.ready_mode = 1; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_buffer_read = bld_key_read_cb;
+    lk.key_pending = bld_key_pending_cb;
+    lk.key_ctx = &ks;
+    lk.scripted = 1;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.last_key == 0x41 && ks.reads == 2 &&
+              lk.buffer_keys_read == 1u && lk.keys_read == 1u &&
+              ks.pendings == 1 && lk.frames_waited == 1u,
+              "link: FB discards pending key")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = 0x50; ks.keys[1] = 0x77; ks.nkeys = 2;
+    ks.ready_mode = 1; ks.fill = -1;
+    lk.key_ready = bld_key_ready_cb;
+    lk.key_read = bld_key_read_cb;
+    lk.key_buffer_read = bld_key_read_cb;
+    lk.key_pending = bld_key_pending_cb;
+    lk.key_ctx = &ks;
+    lk.scripted = 1;
+    bld_state_reset(&bld_st);
+    bld_st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &bld_st, 1000) ==
+                  BLD_HALT_FF && lk.last_key == 0x50 && ks.reads == 2 &&
+              ks.pendings == 2,
+              "link: FB 0x50 + discard")) return 1;
+
+    /* Loop bridge integration: opt-in link consumes the shared game RNG;
+     * the default staged session leaves g.rng untouched. F2 wait ticks are
+     * exposed through loop_bld_wait_ticks. */
+    memset(limg, 0, sizeof limg);
+    memcpy(limg + BLD_BASE, E8_MASK1, sizeof E8_MASK1);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(limg, BLD_BASE + sizeof E8_MASK1, 100000) == 1,
+              "link: loop stage E8")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    if (check(loop_bld_link_game_rng(1) == 1, "link: loop link install"))
+        return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() &&
+              loop_bld_status() == BLD_HALT_FF &&
+              g.rng_s0 == 0x02 && g.rng_s1 == 0x06 && g.rng_s2 == 0x04 &&
+              bld_trace_has(loop_bld_state(),
+                            "OP 0000 E8 mask=01 draw=04 ->0004 taken=0"),
+              "link: loop shared rng consumed")) return 1;
+    loop_unstage_bld();
+    if (check(loop_stage_bld(limg, BLD_BASE + sizeof E8_MASK1, 100000) == 1,
+              "link: loop restage E8")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() && g.rng_s0 == 0x04 && g.rng_s1 == 0x03 &&
+              g.rng_s2 == 0x02,
+              "link: loop default rng untouched")) return 1;
+    memset(limg, 0, sizeof limg);
+    memcpy(limg + BLD_BASE, WAIT_FF, sizeof WAIT_FF);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(limg, BLD_BASE + sizeof WAIT_FF, 100000) == 1 &&
+              loop_bld_link_game_rng(1) == 1,
+              "link: loop F2 stage/link")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() && loop_bld_wait_ticks() == 50u,
+              "link: loop wait ticks")) return 1;
+    loop_unstage_bld();
     return 0;
 }
 

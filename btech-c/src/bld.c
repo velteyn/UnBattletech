@@ -9,8 +9,10 @@
  * dispatcher bodies remain open. HARNESS-only helpers are marked HARNESS.
  *
  * Original: fn0FDC_1D94 (loader decrypt), fn0FDC_01C0 (dispatch loop),
- *   fn207F_0BC0 (E8 RNG draw), fn0800_1A13 (F6 Yes/No), fn1E56_0B5E (F9
- *   menu index), vendored CipherDecoder table (Godot mechanics reference).
+ *   fn207F_0BC0 (E8 RNG draw; shared global state), fn0800_1A13 (F6 Yes/No),
+ *   fn1E56_0B5E (F9 menu index), fn1F3D_086A + fn1F3D_0006 + fn0800_2A2B
+ *   (F2 50-frame delay + key drain), fn1F3D_0259 + fn1F3D_002F (FB key/tick
+ *   waits), vendored CipherDecoder table (Godot mechanics reference).
  * Corrected opcode meanings (verified 0FDC:01C0 / tab 0FDC:05B1):
  *   E4 PLAY_SOUND 0800:19BF, F0 SET_TEXT_CURSOR -> 2A0F:3748/374E,
  *   F2 WAIT_DELAY 1F3D:086A, F5 synchronous 1CD3:0004(case), F7 4-byte
@@ -164,6 +166,11 @@ static int loop_seen(unsigned ip, const BldState *st)
 {
     u8 snap[BLD_SNAP_N];
     unsigned i;
+    /* A linked shared RNG advances state that is NOT in this snapshot
+     * (BldLink is host-owned), so a repeat cannot be proven: never report
+     * HALT_LOOP in that mode. The step cap still guards runaway scripts. */
+    if (st->link && st->link->rng_next)
+        return 0;
     snap_take(st, snap);
     for (i = 0; i < (unsigned)BLD_LOOP_SLOTS; i++) {
         if (s_loop[i].used && s_loop[i].ip == ip &&
@@ -455,6 +462,17 @@ void bld_state_reset(BldState *st)
     bld_room_reset(&st->room);
 }
 
+void bld_rng_seed_new_game(u8 state[3])
+{
+    if (!state)
+        return;
+    /* 0800:522C: mov word ptr es:[4FC0h],1325h; mov word ptr es:[4FC2h],90h
+     * (es = the runtime DS segment holding the shared 207F:0BC0 state). */
+    state[0] = 0x25u;
+    state[1] = 0x13u;
+    state[2] = 0x90u;
+}
+
 u32 bld_fnv(const u8 *d, size_t n)
 {
     u32 h = 0x811c9dc5u;
@@ -623,6 +641,107 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     return 0;
 }
 
+/* --- opt-in runtime link (BldLink, see bld.h) ---
+ * The default NULL link keeps the legacy HARNESS behavior byte-identical
+ * for the 26 pinned replays: E8 draws from the private BldState.rng and
+ * F2/FB only flush/yield. With a link attached, the verified original
+ * services run synchronously at the opcode. */
+
+/* One 207F:0BC0 raw draw: shared linked source when installed, else the
+ * private roller. The linked path does not touch BldState.rng (the shared
+ * 3-byte state lives in the host). */
+static u8 bld_rng_draw(BldState *st)
+{
+    if (st->link && st->link->rng_next) {
+        st->link->rng_draws++;
+        return st->link->rng_next(st->link->rng_ctx);
+    }
+    return combat_rng_next(st->rng);
+}
+
+/* 1F3D:0006(n): n display retraces via 207F:0B40 (one full vertical-retrace
+ * cycle each). The count is always accumulated; the host callback performs
+ * the actual wait when installed (NULL = headless count-only no-op). */
+static void bld_wait_frames(BldState *st, unsigned frames)
+{
+    if (!st->link)
+        return;
+    st->link->frames_waited += frames;
+    if (st->link->wait_frames)
+        st->link->wait_frames(st->link->wait_ctx, frames);
+}
+
+/* One 1F3D:0259 key acquisition (no [458C] recorder path, OPEN).
+ * Interactive ([3938] == 0): int 16h read; the original blocks, the callback
+ * returns < 0 instead so headless walks never hang.
+ * Scripted buffer ([3938] != 0): read the staged byte; 0x48 is a delay
+ * marker (0x1E retraces, then read the next byte, never returned); a real
+ * pending key is discarded with [0152] = 1; one retrace is waited; 0x50
+ * sets [0152] = 1. Returns the key or -1. */
+static int bld_link_key(BldState *st)
+{
+    BldLink *lk = st->link;
+    int key;
+    if (!lk)
+        return -1;
+    if (lk->scripted) {
+        do {
+            key = lk->key_buffer_read ? lk->key_buffer_read(lk->key_ctx) : -1;
+            if (key < 0) {
+                lk->key_timeouts++;
+                lk->last_key = -1;
+                return -1;
+            }
+            lk->buffer_keys_read++;
+            if (key == 0x48)
+                bld_wait_frames(st, 0x1Eu);
+        } while (key == 0x48);
+        if (lk->key_ready && lk->key_ready(lk->key_ctx)) {
+            if (lk->key_pending)
+                lk->key_pending(lk->key_ctx);
+            if (lk->key_read && lk->key_read(lk->key_ctx) >= 0)
+                lk->keys_read++;
+        }
+        bld_wait_frames(st, 1u);
+        if (key == 0x50 && lk->key_pending)
+            lk->key_pending(lk->key_ctx);
+        lk->last_key = key;
+        return key;
+    }
+    key = lk->key_read ? lk->key_read(lk->key_ctx) : -1;
+    if (key < 0) {
+        lk->key_timeouts++;
+        lk->last_key = -1;
+        return -1;
+    }
+    lk->keys_read++;
+    lk->last_key = key;
+    return key;
+}
+
+/* 0800:2A2B: after F2's 50 retraces, drain pending keys through the FB
+ * reader unless the scripted key buffer is active ([3938] != 0 returns
+ * immediately). The original loops while 1F3D:002F reports a key; the cap
+ * only guards a host callback that never clears (int 16h cannot stay ready
+ * forever). */
+#define BLD_LINK_DRAIN_MAX 4096u
+static void bld_link_drain(BldState *st)
+{
+    BldLink *lk = st->link;
+    unsigned guard = 0;
+    if (!lk || lk->scripted)
+        return;
+    while (lk->key_ready && lk->key_ready(lk->key_ctx)) {
+        if (guard++ >= BLD_LINK_DRAIN_MAX) {
+            lk->drain_overflows++;
+            break;
+        }
+        if (bld_link_key(st) < 0)
+            break;   /* claimed ready but produced nothing: no spin */
+        lk->keys_drained++;
+    }
+}
+
 /* Shared interpreter core. resumable=0 is the one-shot bld_run walk;
  * resumable=1 enables yields at flush boundaries and interactive sites.
  * The caller validates img/len and initializes/resets session fields. */
@@ -779,7 +898,9 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             break;
         }
-        case 0xE8u: { /* RNG_CHECK: one 19FC draw; jump iff (draw&mask)!=0. */
+        case 0xE8u: { /* RNG_CHECK: one 19FC draw; jump iff (draw&mask)!=0.
+                       * Original 0FDC:04E2 calls 207F:0BC0 exactly once
+                       * (shared state), then tests the mask byte. */
             u8 mask, draw;
             u16 tgt;
             int taken;
@@ -789,7 +910,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             mask = rd8(img, ip + 1u);
             tgt = rd16(img, ip + 2u);
-            draw = combat_rng_next(st->rng);
+            draw = bld_rng_draw(st);
             taken = ((draw & mask) != 0u);
             if (!tr_op(st, ip, b) || !tr_s(st, " mask=") ||
                 !tr_u8h(st, mask) || !tr_s(st, " draw=") ||
@@ -997,6 +1118,12 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             if (!flush_seg(st))
                 return BLD_ERR_OVERFLOW;
             ip += 1u;
+            if (st->link) {
+                /* Verified 1F3D:086A: 1F3D:0006(0x32) = 50 display
+                 * retraces, then 0800:2A2B drains pending keys. */
+                bld_wait_frames(st, 50u);
+                bld_link_drain(st);
+            }
             if (resumable) {
                 st->ip = ip;
                 st->yield_op = b;
@@ -1284,6 +1411,8 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             if (!flush_seg(st))
                 return BLD_ERR_OVERFLOW;
             ip += 1u;
+            if (st->link)
+                (void)bld_link_key(st);
             if (resumable) {
                 st->ip = ip;
                 st->yield_op = b;
