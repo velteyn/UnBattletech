@@ -560,7 +560,7 @@ These represent code sections within the main code segment, as labeled by Reko:
 | `A000:0000` (phys `0xA0000`, aperture `0x0000`) | 0x2000/plane | **Visible framebuffer** (320×200 4-bit, 4 bit-planes sharing every offset, row stride 40 B; live plane-select dump matches screenshot 64000/64000) |
 | `A400:0000` (aperture `0x4000`) | 0x2000/plane | **Tile atlas**: 256 × 16×16 px × 4 bpp (32 B/tile/plane); read by `1B71/1BDF/1C83` via `DS=A400` |
 | `A800:0000` (aperture `0x8000`) | 0x2000/plane | **Staged 4-plane image page**: `0260` expands nibble staging `1DE9:244B` into it; `1F3D:0086` blits it to `A000` via `245C` |
-| `AC00:0000` (aperture `0xC000`) | 0x2000/plane | **Map composition page** (4 planes): `207F:18EF` composes the 13×12 tile viewport; `1F3D:06C3` → `245C` commits cols 13..39 to `A000` |
+| `AC00:0000` (aperture `0xC000`) | 0x2000/plane | **Map composition page** (4 planes): `207F:18EF` composes 13 rows × 13 full tiles + half-width side byte; `1F3D:06C3` → `245C` commits cols 13..39 to `A000` |
 | `B800:0000` | 32768 | CGA/text-mode path (not visible in EGA mode 0Dh) |
 
 The 4 planes are selected via VGA Graphics Controller index 4 (Read Map Select) / sequencer map mask; they are **not** at `+0x2000` offsets in the CPU address space. Old "AC00 1-bpp plane / planes 1–3 zero" and odd/even `plane*0x2000` notes came from reading only the selected plane (corrected live 2026-12-17).
@@ -832,7 +832,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `094C:17B9` | unknown_094C_17B9_0AC79 — BLD index translation |
 | `207F:0BC0` | fn207F_0BC0 — RNG (same algorithm, segment 207F) |
 | `207F:2FDC` | fn207F_2FDC — MS C 5.x alloca/stack probe (`__chkstk`); adjusts SP or calls stack-overflow vector [5330] |
-| `207F:18EF` | fn207F_18EF — Screen refresh (13×12 tile grid) |
+| `207F:18EF` | fn207F_18EF — Screen refresh (13 rows × 13 tiles + half-width side byte) |
 | `207F:1CB8` | fn207F_1CB8 — Full border draw |
 | `207F:1D3A` | fn207F_1D3A — Narrow border draw |
 | `207F:245C` | fn207F_245C — Text overlay border |

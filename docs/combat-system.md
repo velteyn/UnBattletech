@@ -3150,7 +3150,7 @@ units 2→10: party slots 0–1 + enemies 12,13 (mechs) + 16,17,19,21,22,23 (inf
 ### Tactical combat
 - **Left panel**: unit title `<Pilot>'s <MECH>` (e.g. `Jason's CHAMELEON`) over a command menu:
   `Walk / Run / Jump / Use Weapons / Kick / Computer / Scan Unit / Next Unit / Flee / Begin Fight`.
-- **Map region (right 216 px, cols 13..39)**: fixed 13×12-tile composer (`18EF`/`06C3`); cursor/unit
+- **Map region (right 216 px, cols 13..39)**: fixed 13-row × (13 tiles + half-width side byte) composer (`18EF`/`06C3`, 8-px partial rows by Y parity); cursor/unit
   markers are placed relative to the centre cell (26,12) via `0800:0E4B`. There is **no** visible
   12×24 tactical grid; the old "12×24" was the per-slot path array size (`40B4`: 24 bytes/slot).
   `183B:1774` fills/inverts a 3×3-cell block for mech slots 0–3/12–15 (width 3 at x=25,

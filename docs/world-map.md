@@ -160,7 +160,8 @@ Tile index = Y * 64 + X         -> offset within 4096-byte buffer
 
 ### Display Viewport
 
-The world map is composed as a **13×12 grid of 16×16 tiles** (216×200 px) by `fn207F_18EF`; see
+The world map is composed by `fn207F_18EF` as **13 tile rows × 13 full 16×16 tiles + one
+half-width side byte** (8-px partial rows by cursor Y parity; 216×200 px map region, cols 13..39); see
 [`engine/viewport.md`](engine/viewport.md). `fn0800_2A93` is **not** the base-map renderer: it is
 the **64-entry dynamic marker/object overlay** (combat/story markers) drawn from four arrays in
 the game-state segment `[0x538Ah] = 0x2A0F` (live):

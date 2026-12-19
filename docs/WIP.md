@@ -931,8 +931,8 @@ FIXTURE OK).
   0x424/0x664 population, left EGA panel, cursor/unit/marker overlays, movement/scroll,
   palette loader 0525 OPEN. Gates clean 0 warnings/36 OK data+no-data/ASan+UBSan clean/209/
   ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
-  viewport/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W1a ICN/0260, then
-  W2 CLI/phase_render hook.
+  viewport/WIP/README/PLAN/AGENTS/wiki synced. Next (at W0/W1): W3a capture-first + W1a
+  ICN/0260 (W1a then landed `ffc9157`), then W2 CLI/phase_render hook.
 - **Block-grid derivation audit (read-only, 2026-12-19):** verdict **byte-exact fresh MAP1
   frame NOT derivable from shipped data alone**; appended viewport section. B0B 768 B static
   (geometry OPEN; old 24×24 label inconsistent; block-corner stride 0x10). 104E reads 4×4

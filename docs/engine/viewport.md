@@ -43,7 +43,7 @@ a different aperture offset:
 | `A000` | `0x0000` | **Visible framebuffer** (4 planes, 320×200 4-bit, row stride 40 B, rows 0..199; live exact match). |
 | `A400` | `0x4000` | **Tile atlas**: 256 tiles × 16×16 px × 4 bpp, 32 B/tile/plane (`A400 + tile*32 + row*2 + byte`; decoded sheet `/mnt/data/opencode/viewport-live/tiles_A400_16x16.png`). Written by tile expanders, read by painters `1B71/1BDF/1C83` via `DS=0xA400`. |
 | `A800` | `0x8000` | **Staged 4-plane page**: `0260` expands 0x1F40 nibble-packed bytes from render staging `1DE9:244B` into it; `1F3D:0086` (adapter-2 path) blits it full-screen to `A000` via `245C`. Also read by `0313` (8×8 planar cell extractor). |
-| `AC00` | `0xC000` | **Map composition page** (4 planes): `207F:18EF` composes the 13×12 16×16-tile viewport into `ES=AC00`; `1F3D:06C3` → `245C` commits it to `A000`. Live plane dump shows the full-colour world map (`/mnt/data/opencode/viewport-live/page3_AC00.png`). |
+| `AC00` | `0xC000` | **Map composition page** (4 planes): `207F:18EF` composes the 13 rows × 13 full 16×16 tiles + half-width side byte viewport into `ES=AC00`; `1F3D:06C3` → `245C` commits it to `A000`. Live plane dump shows the full-colour world map (`/mnt/data/opencode/viewport-live/page3_AC00.png`). |
 | `B800` | — | CGA/Text-mode path only (invisible in EGA mode 0Dh; live `B800` zero). |
 
 **No per-plane `+0x2000` layout**: plane p is not stored at `offset + p*0x2000`
@@ -247,7 +247,7 @@ it is inert on EGA/VGA/Tandy.
 
 ## Rendering pipeline (3 passes)
 
-1. **Right panel tiles** — `fn207F_18EF` (13×12 grid centered on cursor)
+1. **Right panel tiles** — `fn207F_18EF` (13 tile rows × 13 full tiles + half-width side byte, centered on cursor)
 2. **Left panel border** — `fn1F3D_06C3`
 3. **Text overlay** — `fn1E56_03F5`
 
@@ -497,7 +497,7 @@ consumer is the C-code port, not further RE.
 
 ### Viewport content (Pass 1) — tile pipeline, composition buffer found (2026-12-11)
 
-`fn207F_18EF` (live entry `0x19FC:0x1B8AF`) paints the 13×12 tile grid. Per-tile
+`fn207F_18EF` (live entry `0x19FC:0x1B8AF`) paints 13 tile rows × 13 full tiles + half-width side byte (8-px partial rows by Y parity). Per-tile
 `fn207F_1AA8/1ACE/1AF4` take `DH=[BX]` (property); on this machine (`tB764==2`)
 they take the VGA painters (`1C83`/`1BDF`/`1B71`). Live trap at `1AA8` entry
 (`0x1BA68`): `DH=0xAC`, `BX=0x867`, `DI=0x167`.
@@ -623,7 +623,7 @@ via `18EF`, SPACE opens the action menu (`0800:2C50`).
 
 ### Screen Composition Pipeline (3 passes)
 
-1. **Pass 1 — Map composition** (`fn207F_18EF`): 13×12 grid of 16×16 tiles
+1. **Pass 1 — Map composition** (`fn207F_18EF`): 13 tile rows × 13 full 16×16 tiles + half-width side byte
    composed into the 4-plane `AC00` page using atlas `A400`
    (`fn207F_1AA8/1ACE/1AF4` → `1C83/1BDF/1B71`); tile property byte at
    render-seg `0x7AD[tile_index]`. Object/entity layer `0800:2A93` may paint

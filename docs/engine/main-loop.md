@@ -37,7 +37,7 @@ fn0800_0000(wArg04):
         fn0800_240B()                            // tile animation page swap (w5800 0→1→2)
         if (0x57FE wraps): fn0800_24C2()         // NPC animation frame (8 slots)
         if (w014A != 0):
-            fn207F_1314(tA44D, tA44B); fn207F_18EF()   // 13×12 tile grid refresh
+            fn207F_1314(tA44D, tA44B); fn207F_18EF()   // 13 rows × 13 tiles + half-width side byte
             fn1F3D_06C3()                              // border (adapter dispatch)
         // PHASE 6: BLD/BUILDING
         if (w014A == 0 || w01A8 != 0):
