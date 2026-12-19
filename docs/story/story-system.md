@@ -71,7 +71,7 @@ Opcodes 0xE4-0xFF are handled in a switch at `UNBTECH_0FDC.c:197-535`:
 | `0xEF` | `~0x10` | CHECK_CREDITS | 2 value + 2 LE target | 32-bit check `tD372:tD370`; affordable → jump, else skip target |
 | `0xF0` | `~0x0F` | SET_TEXT_CURSOR | 2 bytes | Signed bytes → text cursor X (`3748`), Y (`374E`); not margins |
 | `0xF1` | `~0x0E` | ADD_TO_STATE | 2 bytes | `D30C[index] += value` |
-| `0xF2` | `~0x0D` | WAIT_DELAY | 0 bytes | Call `fn1F3D_086A` (delay 0x32 ticks + key/display wait); no text render/flush |
+| `0xF2` | `~0x0D` | WAIT_DELAY | 0 bytes | Call `fn1F3D_086A` (50 display retraces `0006(0x32)` + `0800:2A2B` key drain; no text render/flush; C `BldLink` opt-in) |
 | `0xF3` | `~0x0C` | SHOP_INTERACTION | 1 byte | Index into `D30C` state array, indirect dispatch |
 | `0xF4` | `~0x0B` | SET_STATE_VALUE | 2 bytes | `D30C[index] = value` |
 | `0xF5` | `~0x0A` | SHOP_DISPATCH | 1 byte | Synchronous `fn1CD3_0004(case)` call |

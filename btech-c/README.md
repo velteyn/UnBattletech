@@ -33,10 +33,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — real menu-input/F5 dispatcher still open.
+      is a no-op — interactive menu/Yes-No and F5 slice A dispatcher implemented; slices B-F open.
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (14 OK groups). **Render event bridge**
+      with BARRACKS yield integration selftest (15 OK groups; BldLink/F2/FB added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -56,9 +56,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `bld_dispatch_state` pure-state cases `0E/10/11/16/19/1A/1C/1D/1F/25/2F`,
       `BldRoomState` staging, FF outer `1CD3:0004(0x0E)` once via dispatch
       (`loop_bld_set_dispatcher`, `loop_bld_post_ff_dispatches`); default NULL
-      keeps legacy pins. Open: F5 slices B-F (text/shop/party/room), E4 sound
-      (deferred), F2 50-frame tick/drain + FB wait nuance, shared RNG `BldLink`
-      bridge, rest of outer 0FDC:0008 cleanup.
+      keeps legacy pins. **BldLink + F2/FB waits (`a4b4f57`):** opt-in shared
+      RNG/frame/key callbacks (`BldLink`, `BldState.link`, `loop_bld_set_link`/
+      `loop_bld_link_game_rng`/`loop_bld_wait_ticks`, `bld_rng_seed_new_game` =
+      25 13 90); F2 counts 50 retraces + drains keys, FB implements 0x48/0x50/
+      pending discard/timeout; NULL keeps 26 pins. Open: F5 slices B-F
+      (text/shop/party/room), E4 sound (deferred), FB [458C] demo-recorder +
+      0x48↔F10 mapping, wait `[32AC]` phase, rest of outer 0FDC:0008 cleanup.
 - [x] Ring 5 — combat DG wired into the main loop (`phase_combat`, harness-gated).
       `battle_fire_shot` implements the verified v3 per-shot model:
       dispatch is by **target** slot class (mech 0-3/12-15 → Path B,

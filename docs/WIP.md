@@ -406,16 +406,16 @@ FIXTURE OK).
   (nonzero return yields BLD_YIELD_DISPATCH in resumable walks; one-shot treats as continue).
   `loop_bld_set_dispatcher`, `loop_bld_post_ff_dispatches`; loop runs outer 0FDC:0008
   `1CD3:0004(0x0E)` once after BLD_HALT_FF and mirrors w014A to GameState.w014A.
-  New selftest group → **14 OK groups**.
+  New selftest group → **14 OK groups** (15 after BldLink below).
 - **BLD audit (read-only):** all 47 `1CD3:0004` cases classified (pure state/text/shop/party/
   room/renderer/combat); slices B-F proposed (text/decimals; shop+numeric editor 1543:0CDE;
   unit/party heal helpers 13DE/15E6/1431; building/room state 17B9/1B9B/1A26/position saves/
   1467; renderer/room/0629). F2 = 50 vertical-retrace frames (`1F3D:086A` → `0006(0x32)` →
-  `0800:2A2B` drains pending keys); FB = `1F3D:0259` key + tick waits; fix spec: loop
-  wait_ticks counter, F2 drains queue, FB configurable timeout/no-hang. Shared RNG: original
-  BLD E8 uses same `207F:0BC0` state at 3858:4FC0 as battle/map/economy; new-game title path
-  `0800:522C` re-seeds `25 13 90` (`0x1325/0x0090`); opt-in `BldLink` accessors proposed to
-  keep 26 pins unchanged. E4 sound remains WONT_DO/deferred (audit event only).
+  `0800:2A2B` drains pending keys); FB = `1F3D:0259` key + tick waits; implemented in `BldLink`
+  (`a4b4f57`, below). Shared RNG: original BLD E8 uses same `207F:0BC0` state at 3858:4FC0 as
+  battle/map/economy; new-game title path `0800:522C` re-seeds `25 13 90` (`0x1325/0x0090`);
+  implemented via opt-in `BldLink` keeping 26 pins unchanged. E4 sound remains
+  WONT_DO/deferred (audit event only).
 - **Post-shot 48B7 draw landed (`af2a38d` cherry-pick `d1acfad`):** `battle_present_anm_index()`
   decodes `[BP-0x24]` (widx `0x0F..0x12`: party firer `<0xC` → 4, or 7 if `D55E[firer]!=0`;
   enemy firer → 3 only when target slot 0 and `D55E[firer]!=0`; widx `0x0A/0x0B` → 1 for
@@ -441,6 +441,24 @@ FIXTURE OK).
   which 1AE8 48B7 site fired live (1AD6 now implemented; 0D39/0D6E call-conditional not drawn;
   stale-vs-fresh 42F6 cache open), tail scratch gate, room-mode block, degenerate 193B/no-target,
   111 hitloc records lacking defender staging, corpus metadata.
+- **BLD F2/FB wait semantics + opt-in shared RNG `BldLink` landed (`be79d6c` cherry-pick
+  `a4b4f57`):** verified E8 body 0FDC:04E2 calls `207F:0BC0` exactly once (shared state
+  runtime 3858:4FC0, image default 04 03 02 file 0x3F170); new-game seed file 0x862C
+  `0800:522C..5238` writes `[4FC0]=0x1325/[4FC2]=0x0090` → `25 13 90`. `BldLink` (caller-owned
+  `BldState.link`, bld.h): optional callbacks `rng_next`/`wait_frames`/`key_ready`/`key_read`/
+  `key_buffer_read`/`key_pending` + `scripted` flag + counters `rng_draws`, `frames_waited`,
+  `keys_read`, `buffer_keys_read`, `keys_drained`, `key_timeouts`, `drain_overflows`, `last_key`;
+  NULL link = legacy exact pins. `bld_rng_seed_new_game()` writes 25 13 90; `loop_bld_set_link`,
+  `loop_bld_link_game_rng(on)` (draws from shared `g.rng_s0..2` via `rng_draw`),
+  `loop_bld_wait_ticks`; `loop_seen` bypasses HALT_LOOP when linked RNG is attached (external
+  state not snapshotted; step cap still guards). F2 link: 50 frames counted/callback + 0800:2A2B
+  drains pending keys (scripted `[3938]` skips; cap 4096 + overflow count). FB link: scripted
+  0x48 marker → 0x1E retraces then next byte, pending key discard → `[0152]=1`, 1 retrace,
+  0x50 → `[0152]=1`; interactive `key_read` returns <0 as no-key timeout; legacy FB pause skipped
+  when link has key_read. New selftest group `selftest_bld_link` (19 checks) → **15 OK groups**.
+  Remaining OPEN: `[56F2]:458C` demo key-recorder branch of FB and `0x48`↔F10 mapping; wait_frames
+  counts full frames only (`[32AC]` phase word omitted); counters caller-owned cumulative
+  (bld_state_reset clears link, never seeds shared RNG).
 - **0FAE:0C63 trailing C614 loop ported (`9185b80` cherry-pick `44c06cb`):** verified runtime
   label link segment 0E31, function file 0x12373, trailing loop 0EA5 file 0x125B5 bytes match
   listing; loop i=0..15, processes only C614 record byte0==0xFF (record ES:[i*0x11+0xC614]),
@@ -514,8 +532,9 @@ FIXTURE OK).
   `1465:12C7` conditional 1 raw draw `1AD6→48B7` now implemented (`d1acfad`); outer
   `0D39`/`0D6E` at most one per shot stay call-conditional not drawn; (e) 0C63 trailing C614
   loop implemented v36 (`44c06cb`, `battle_clear_empty_c614` + `v36_empty_c614`);
-  presentation 240B/06C3/324C/327C audited presentation-only. Next: BLD slices B+,
-  shared RNG/F2-FB wait.
+  presentation 240B/06C3/324C/327C audited presentation-only; (f) BLD F2/FB wait + shared RNG
+  `BldLink` implemented (`a4b4f57`, 15 OK groups). Next: BLD dispatch slices B+ (spec audit in
+  flight).
 - B5 viewport struct / `w4FBC` push–pop — **resolved 2026-12-17**: no viewport struct,
   set-clip or push-pop exists; scatter-global render state in `1DE9` (Reko `246C`) +
   per-call blitter rect `B78A..B79C`; `w4FBC` read only in `1F3D:049D`'s CGA decode tail
