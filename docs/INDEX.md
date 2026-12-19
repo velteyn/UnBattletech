@@ -37,6 +37,7 @@ should summarise and link here rather than restate.
 | Story system (state, BLD arc, NPC movement) | [`story/story-system.md`](story/story-system.md) |
 | Economy & stock market (ComStar, live-verified) | [`economy.md`](economy.md) |
 | Story arc (narrative summary) | [`story/story-arc.md`](story/story-arc.md) |
+| Secrets, easter eggs & the authors' own bench (`$VERIFY.EXE`, `DEMOFILE`) | [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) |
 | Full extracted narrative text | [`story/STORY_TEXT.txt`](story/STORY_TEXT.txt) |
 | Rebuild roadmap (Godot track, frozen; active C track: `btech-c/PLAN.md`) | [`rebuild/roadmap.md`](rebuild/roadmap.md) |
 | Rebuild progress / status (Godot track, 2026-09-28 baseline; active: `btech-c/README.md` + `docs/WIP.md`) | [`rebuild/progress.md`](rebuild/progress.md) |
@@ -45,6 +46,7 @@ should summarise and link here rather than restate.
 | Spice86 MCP runtime tools (23 `bt_*`) | [`tools/spice86-mcp.md`](tools/spice86-mcp.md) |
 | Analysis tooling (Reko/Spice86/Ghidra/InceptionTools/Python) | [`tools/analysis-tools.md`](tools/analysis-tools.md) |
 | Playtest harness (drive the original via MCP) | [`../tools/playtest/bt.py`](../tools/playtest/bt.py) |
+| Staging triggers / author bench (DEMOFILE, `$VERIFY.EXE`, startup selectors) | [`tools/staging-triggers.md`](tools/staging-triggers.md) |
 | Open theories / unverified discoveries | [`UNVERIFIED_DISCOVERIES.md`](UNVERIFIED_DISCOVERIES.md) |
 | Gameplay walkthroughs (reference) | [`walkthrough/`](walkthrough/) |
 

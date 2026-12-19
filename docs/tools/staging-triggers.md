@@ -127,12 +127,26 @@ harness wants.
 
 ### 2. `$VERIFY.EXE` — the disk-integrity QA tool
 
-16 KB Microsoft C 5.0 program, dated **1988-10-25**, shipped but never referenced by
-the game. Strings show its job: it enumerates `BTECH.EXE`, `O0–O21.ANM`, `MAP1–15.MTP`,
-every `*.CMP`/`*.ICN`, `WWOODBT.SIF`, `DEMOFILE`, and all 26 `*.BLD`, printing a
-`%d%%` progress and **`GOOD` / `NO GOOD`** per file, with `Please insert the
-BattleTech Game Disk 2 in the drive.` prompts. It is a floppy-verification harness —
-directly reusable as an **asset regression check** for our extracted/repacked data.
+16 KB (16,281 B) Microsoft C 5.0 program, dated **1988-10-25**, SHA-256
+`b410e7135dc48523452dfd14f2288a1374f9d26f6774337a554190811e1a856d` (currently in
+`/home/velteyn/projects/Reversing/BATTLETECH_CHI/$VERIFY.EXE`; not tracked under
+`original/other/`), shipped but never referenced by the game. It checks a fixed manifest of
+**91 entries over 78 distinct filenames** in two disk passes (44 + 47; 12 names shared
+between passes plus `INFOCOM.CMP` listed twice in the disk-2 list): `BTECH.EXE`,
+`O0–O21.ANM`, `MAP1–15.MTP`, every `*.CMP`/`*.ICN`, `WWOODBT.SIF`, `DEMOFILE`, and all
+26 `*.BLD`. For each entry it prints only a `%d%%` progress line, sums every unsigned byte
+into one shared 32-bit accumulator, and prints a **single** final `GOOD` / `NO GOOD`
+(sum compared to `0x0440E075`; compare at file `0x5ae`). If a sentinel file
+(`BTECH.EXE` disk 1 / `INFOCOM.CMP` disk 2) cannot be opened it prompts
+`Please insert the BattleTech [Game Disk | Disk 2] in the drive.` and waits for a key
+before retrying. There is **no per-file checksum table**, so it cannot localise a mismatch.
+
+**First run (2026-12-19, DOSBox-X):** all 91 entries present; final `NO GOOD`, byte-sum
+`0x0440E0EC` vs expected `0x0440E075` (delta `+119`); synthetic −119 on one scratch byte
+of `O3.ANM` prints `GOOD`. Full spec/run record: [`../secrets-and-easter-eggs.md`](../secrets-and-easter-eggs.md)
+§2. Host replica: `tools/analysis/verify_disk_qa.py` (same tables parsed from
+`$VERIFY.EXE`, reports missing files/delta, exit 0/1). The earlier wording "GOOD / NO GOOD
+per file" was wrong.
 
 Note it also names assets the *game* never loads: **`O16–O21.ANM`** and
 `STARLEAG.ICN` (all present on disk). So `O17–O21` are shipped-but-unused/extra

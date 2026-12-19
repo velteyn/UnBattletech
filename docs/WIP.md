@@ -457,6 +457,22 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **Secrets chapter + `$VERIFY.EXE` first run (2026-12-19):** new canonical
+  [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) inventories in-game secrets/gags
+  (Phoenix Hawk LAM, Star League cache + orphan `D30C[0x35]`, double agents, Tellhim/Frob/tetanus
+  knife/mayor mop/`boogie.` EXE string 0x3E67F, unused O17–O21/STARLEAG) and author artifacts.
+  `$VERIFY.EXE` (16,281 B, sha256 b410e713…, 1988-10-25) had only been statically noted before
+  (commit 777ffa8), never run. Now run in DOSBox-X + statically decoded: 2 disk passes of 44+47
+  entries = 91 checks over 78 distinct names (12 shared names + INFOCOM.CMP twice in disk 2),
+  only `%d%%` progress lines, ONE global 32-bit unsigned byte-sum compared with `0x0440E075` at
+  file 0x5ae, final GOOD/NO GOOD; sentinel probe BTECH.EXE/INFOCOM.CMP triggers disk prompt.
+  Result on `BATTLETECH_CHI` asset set: all names present, byte-sum 0x0440E0EC, delta +119
+  (`GOOD` after synthetic -119 on scratch O3.ANM byte 51: 253→134). Cannot localise; suspect
+  BTECH.EXE only non-1980s/1988 timestamp (1998-02-20, 152,429 B packed; `game/BTECH.EXE` is
+  actually UNBTECH.exe 260,528 B) — 🟡 inferred/OPEN pending pristine 1988 disk copy; do not
+  patch assets to fit. Host replica `tools/analysis/verify_disk_qa.py` parses tables from
+  `$VERIFY.EXE` (or embedded manifest), reports missing/delta/GOOD with exit 0/1. Corrected
+  staging-triggers' wrong "GOOD/NO GOOD per file" wording; wiki+megamemory synced.
 - **BLD runtime F1 implemented (`bce6461` cherry-pick `c5e6c77`):** `loop_bld_state_mut()`
   (mutable staged BldState accessor; loop-owned callbacks/resumable fields remain loop-owned),
   `loop_bld_set_number_cb(cb,ctx)` (1543:0CDE numeric source for 0x07/0x08; fresh stage NULL

@@ -94,6 +94,7 @@ A C# console application (`.NET Core 3.1`) at `InceptionTools/` provides:
 - **Asset extraction**: `extract_assets.py` (RLE decompression + EGA planar rendering to PPM)
 - **Format testing**: `debug_rle.py`, `render_cmp.py`, `test_planar.py` (experimental RLE/planar decoding)
 - **Utilities**: `check_dims.py`, `inspect_headers.py`
+- **Disk QA replica**: `verify_disk_qa.py` — host-side replica of the shipped 1988 `$VERIFY.EXE` (91-entry/78-file two-disk manifest, aggregate byte-sum vs `0x0440e075`, missing-file/delta report; sees §2 of `../secrets-and-easter-eggs.md`)
 
 ### Output Files
 - `STORY_TEXT.txt`: 90,451 characters, 2,319 lines, 797 dialogue lines across all 26 BLD files — complete game narrative in readable English.
