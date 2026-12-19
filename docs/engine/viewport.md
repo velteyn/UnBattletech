@@ -1259,13 +1259,15 @@ Small items that were condensed during the move; kept here so nothing is lost:
 - **Verified per-frame pipeline (EGA `tB764=2`):** main loop Phase 5 runs `207F:1314`
   (9× `13D9` rebuilds the 24×24 property window at `1DE9:7AD`, grid1 `0x424`/grid2 `0x664`,
   template `0xC1D+grid1*64`, tables `0x211D`/`0x213D`, block `0x209D`) → `207F:18EF`
-  (13×12 16×16 tiles from atlas `A400` into `AC00`; 182 painter calls; mode-2 mapping
-  `1C83=13` always, `1BDF=13` iff Y odd else 0, `1B71=156 (+13 iff Y even)`; tile=`prop>>3`,
-  `A400+tile*32`, dest stride `0x28`) → `1F3D:06C3`→`207F:245C`→`24D7` commits `AC00`
+  (13 tile rows × 13 full tiles + one half-width side byte, with 8-px partial rows by Y
+  parity; 182 painter calls; mode-2 mapping `1C83=13` always, `1BDF=13` iff Y odd else 0,
+  `1B71=156 (+13 iff Y even)`; **tile = property byte** (`A400+prop*32`; ASM `prop<<8`
+  then three `shr dx,1`; **earlier `tile=prop>>3` audit note was wrong**), dest stride
+  `0x28`) → `1F3D:06C3`→`207F:245C`→`24D7` commits `AC00`
   cols 13..39 to `A000` (27 B/row × 200; 4-plane write mode 1). `1DF8` writes
   `[09ED]/[09EF]/[09F1]`; no RNG in this chain. `0800:051B` paints the marker/unit layer
   into `AC00` separately; the EGA left-panel writer is OPEN.
-- **C inventory / gaps:** exact `battle_map_13d9` / `battle_map_rebuild_1314` /
+- **C inventory / gaps (at audit time; W0/W1 landed below):** exact `battle_map_13d9` / `battle_map_rebuild_1314` /
   `battle_map_update_base` exist but require `raw_len >= 0x3000`; world-map `grid1` values
   `0x90..0x9F` reach template offsets `0x301D..0x33DD`, so the current cap is too small for
   world rendering (needs 64K segment model). Missing: `18EF` composer, `A400` atlas
@@ -1291,6 +1293,21 @@ Small items that were condensed during the move; kept here so nothing is lost:
   (`AC00` vs `A000` differ 15877/21600) and must not be paired.
 - **HARNESS boundaries:** staged `1DE9` segment and `A400` atlas, black left panel, no
   cursor/unit/marker sprites or animation, adapter 2 only; all decode links above OPEN.
+- **W0/W1 landed (`aa362d1`, 2026-12-19):** new `map_window.c/.h` 64K core
+  (`map_window_13d9`/`rebuild_1314`/`base_1df8`/`base_calc`; 16-bit offset wrap,
+  bounds-guarded; battle wrappers delegate, `battle_map_13d9` public; `battle.c` embeds
+  private `MAP_WINDOW_EMBEDDED` copy for playtest helpers linking battle.c+combat.c only).
+  `render.c/.h` implements `render_world_compose`/`render_world_compose_stats` (exact
+  182-call `18EF` walk: wrappers push/pop DI, `1C83=13`, `1BDF=13` iff Y odd else 0,
+  `1B71=156/169`, GC[5]=2/GC[8]=0 latch 4-plane byte copy, `tile=prop` (`A400+prop*32`;
+  **earlier `tile=prop>>3` audit note wrong**), only cols 13..39/rows 0..199 written),
+  `render_world_commit` (24D7 mode-2 clamp + 4-plane 27 B/row×200 copy), and
+  `render_planar_to_chunky`. Live A400/AC00 capture at X odd/Y odd: 155/156 body blocks
+  exact A400 tile copies (tile ids 15..249; observed not gate). New `selftest_world_compose`
+  group **36** (36 OK data/no-data; 35 prior/26 BLD pins unchanged): W0 64K grid1
+  0x90/0x9F, 0x3000 cap guard, edge coords, wrapper parity, byte-guarded 1DF8; W1 five
+  cursor parities vs literal reference walk, census, exact map-region coverage/no strays,
+  commit, chunky. `phase_render` remains heartbeat; W1a ICN/0260, W2 hook, W3 capture OPEN.
 
 
 ### World-map render deep audit — A400 atlas, block grids, W2/W3 fixture plan (2026-12-19)
@@ -1336,7 +1353,7 @@ Small items that were condensed during the move; kept here so nothing is lost:
   as a parameter (all parities) or capture known cursor frames. Reference hashes: full
   chunky A000 `0xfa1baa06`, map region `0x3622a872`, left panel `0xa50bcf3d`; `0x97f0ee3e`
   (AC strip) was **not reproducible** from any artifact → OPEN/re-derive before gating.
-- **Recommended order:** W0 64K map-window core (running) → W3a capture-first fresh MAP1
-  frame → W1a `render_icn_load` + `expand_0260` gated on BTTLTECH vs live A400 (diff must
-  be only animated tiles) → W1b `18EF` composer/commit/chunky → W2 CLI/world hook → later
-  `104E/0BFB` block-grid population from static `0xB0B`.
+- **Recommended order (updated):** W0 64K map-window core DONE + W1b `18EF` composer/commit/
+  chunky DONE (`aa362d1`) → W3a capture-first fresh MAP1 frame → W1a `render_icn_load` +
+  `expand_0260` gated on BTTLTECH vs live A400 (diff must be only animated tiles) → W2
+  CLI/world hook → later `104E/0BFB` block-grid population from static `0xB0B`.

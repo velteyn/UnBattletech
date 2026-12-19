@@ -838,8 +838,9 @@ FIXTURE OK).
   `TABLE_1DE9_211D` file `0x21BDD` len32 sha `513e0371…`, `TABLE_1DE9_213D` file `0x21BFD`
   len32 sha `d81bed15…` (byte-identical to both tracked runtime map segments; fixture
   anchors added). Pipeline: `207F:1314` (9× `13D9` 24×24 prop window) → `207F:18EF`
-  (13×12 tiles from `A400` into `AC00`; 182 calls; mode2 `1C83=13`, `1BDF=13 if Y odd else
-  0`, `1B71=156/169`; tile=prop>>3, dest stride 0x28) → `1F3D:06C3`/`245C`/`24D7` commit
+  (13 tile rows × 13 full + side byte from `A400` into `AC00`; 182 calls; mode2 `1C83=13`,
+  `1BDF=13 if Y odd else 0`, `1B71=156/169`; **tile=prop** (A400+prop*32; old audit
+  prop>>3 wrong), dest stride 0x28) → `1F3D:06C3`/`245C`/`24D7` commit
   cols 13..39 to `A000`; no RNG; `0800:051B` marker/unit layer separate; EGA left-panel
   writer OPEN. C gaps: exact `13D9/1314/1DF8` in battle.c but 0x3000 cap too small for world
   grid1 0x90..0x9F (needs 64K segment); no `18EF` composer/A400 atlas builder/0260/planar→
@@ -906,6 +907,31 @@ FIXTURE OK).
   Some audit routine file offsets were off by a few bytes; pin future anchors by bytes/
   routine labels; only verified new fixture anchor is `TABLE_1DE9_B0B_TILE_TYPES`.
   No code changed; docs viewport/file-formats/WIP/wiki/memory synced.
+- **World render W0/W1 landed (`2f1b00d` cherry-pick `aa362d1`):** new map_window.c/.h,
+  render.c/.h, battle.c/.h, main.c, Makefile/CMakeLists (+1051/-161). **W0:** 64K segment
+  core `map_window_13d9`/`rebuild_1314`/`base_1df8`/`base_calc` (16-bit offset wrap,
+  bounds-guarded; reads past seg_len 0, writes dropped, word stores byte-guarded);
+  `battle_map_13d9` public, wrappers delegate; `battle_map_update_base` does not write
+  `[09ED]` into raw (props mirror overlap at raw+0x7AD); `battle.c` embeds private
+  `MAP_WINDOW_EMBEDDED` copy for playtest helpers linking battle.c+combat.c only. Tests
+  grid1 0x90->template 0x301D, 0x9F->0x33DD, 0x3000 cap guard, edge coords, wrapper parity,
+  byte-guarded 1DF8; one-off 20000 random 64K differential (not gate). **W1:**
+  `render_world_compose`/`compose_stats`/`commit`/`planar_to_chunky`; exact 18EF walk
+  (wrappers push/pop DI; GC[5]=2/GC[8]=0 latch 4-plane byte copy; **tile=prop**
+  (`A400+prop*32`; corrects earlier audit prop>>3); 13 tile rows × 13 full + half-width
+  side byte, 8-px partial rows by Y parity; census 182 = side13 + top(13 if Y odd else0) +
+  body(156 if Y odd else169); bytes 5400; only cols13..39/rows0..199 written exactly once);
+  commit 24D7 mode2 clamp/no-op 06C3 args = 4-plane 27 B/row×200 copy; planar->chunky.
+  Live A400/AC00 capture X odd/Y odd: 155/156 body blocks exact A400 copies tile ids
+  15..249 (observed not gate). New `selftest_world_compose` group **36** (36 OK data+no-data;
+  35 prior groups/26 BLD pins unchanged): W0/W1 tests incl 5 cursor parities vs independent
+  literal reference walk, census, exact coverage/no strays, commit, chunky. HARNESS/OPEN:
+  phase_render remains heartbeat/no loop wiring; caller-owned A400+prop; A400/0260,
+  0x424/0x664 population, left EGA panel, cursor/unit/marker overlays, movement/scroll,
+  palette loader 0525 OPEN. Gates clean 0 warnings/36 OK data+no-data/ASan+UBSan clean/209/
+  ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs
+  viewport/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W1a ICN/0260, then
+  W2 CLI/phase_render hook.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
