@@ -1527,8 +1527,16 @@ static u8 s_combat_story[8 * BATTLE_STORY_STRIDE];
 static int s_combat_has_story;
 static BattleOrder s_combat_orders[BATTLE_UNITS];
 static int s_combat_has_orders;
+static u8 s_combat_records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+static int s_combat_has_records;
+static LoopCombatPos s_combat_party_pos[4];
+static LoopCombatPos s_combat_enemy_pos[4];
+static int s_combat_has_positions;
+static LoopCombatPlan s_combat_plan = LOOP_COMBAT_PLAN_SCRIPTED;
+static BattleState s_combat_start;
 static BattleState s_combat_last;
 static int s_combat_rounds;
+static int s_combat_shots;
 
 void loop_stage_combat_story(const u8 *story, size_t stride)
 {
@@ -1558,14 +1566,57 @@ void loop_stage_combat_orders(const BattleOrder orders[BATTLE_UNITS])
     s_combat_has_orders = 1;
 }
 
+void loop_stage_combat_records(
+    const u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE])
+{
+    if (!records) {
+        s_combat_has_records = 0;
+        return;
+    }
+    memcpy(s_combat_records, records, sizeof s_combat_records);
+    s_combat_has_records = 1;
+}
+
+void loop_stage_combat_positions(const LoopCombatPos party[4],
+                                 const LoopCombatPos enemy[4])
+{
+    if (!party || !enemy) {
+        s_combat_has_positions = 0;
+        return;
+    }
+    memcpy(s_combat_party_pos, party, sizeof s_combat_party_pos);
+    memcpy(s_combat_enemy_pos, enemy, sizeof s_combat_enemy_pos);
+    s_combat_has_positions = 1;
+}
+
+void loop_set_combat_plan(LoopCombatPlan plan)
+{
+    s_combat_plan = plan;
+}
+
+LoopCombatPlan loop_combat_plan(void)
+{
+    return s_combat_plan;
+}
+
 const BattleState *loop_combat_last(void)
 {
     return &s_combat_last;
 }
 
+const BattleState *loop_combat_start(void)
+{
+    return &s_combat_start;
+}
+
 int loop_combat_rounds(void)
 {
     return s_combat_rounds;
+}
+
+int loop_combat_shots(void)
+{
+    return s_combat_shots;
 }
 
 /* Count alive non-fled units on a side (harness loop predicate). */
@@ -1580,6 +1631,64 @@ static int combat_side_up(const BattleState *b, BattleSide side)
     return n;
 }
 
+/* 183B:000A formation deltas, read as signed bytes at DS:0x3A16/0x3A1E
+ * (party, 8 entries) and DS:0x3A26/0x3A2A (enemy, 4 entries); file
+ * 0x3DBC6 in the frozen UNBTECH.exe (unique byte signature). Each delta is
+ * applied to the saved cursor through 0800:191B packed stepping
+ * (battle_coord_step), exactly like the init loop, and the cursor is
+ * restored for the next unit. The 8-party / 4-enemy loop shape matches
+ * 183B:000A; the identity of the original per-slot position arrays behind
+ * the selectors (0x55D2/0x55D6/0x55E0) is OPEN, so the index->slot
+ * mapping below is a documented HARNESS assumption. */
+static const s8 FORMATION_PARTY_DX[8] = { 0, 0, 0, 1, -1, 1, -1, 1 };
+static const s8 FORMATION_PARTY_DY[8] = { 0, -1, 1, 0, 0, -1, 1, 1 };
+static const s8 FORMATION_ENEMY_DX[4] = { 0, 0, 3, -3 };
+static const s8 FORMATION_ENEMY_DY[4] = { -2, 4, 1, 1 };
+
+/* AI plan positions (HARNESS staging; the AI path never starts units all at
+ * 0). Explicit staged positions win; otherwise the verified formation
+ * deltas are applied around the saved game cursor (A44B/A44D). */
+static void combat_stage_positions(BattleState *b)
+{
+    int i, k;
+    u16 cx, cy;
+    if (s_combat_has_positions) {
+        for (i = 0; i < 4; i++) {
+            if (b->units[i].alive) {
+                b->units[i].x = (int)s_combat_party_pos[i].x;
+                b->units[i].y = (int)s_combat_party_pos[i].y;
+            }
+            if (b->units[12 + i].alive) {
+                b->units[12 + i].x = (int)s_combat_enemy_pos[i].x;
+                b->units[12 + i].y = (int)s_combat_enemy_pos[i].y;
+            }
+        }
+        return;
+    }
+    cx = g.cursor_x;
+    cy = g.cursor_y;
+    k = 0;
+    for (i = 0; i < 8 && k < 8; i++) {
+        u16 x = cx, y = cy;
+        if (!b->units[i].alive)
+            continue;
+        battle_coord_step(&x, &y, FORMATION_PARTY_DX[k], FORMATION_PARTY_DY[k]);
+        b->units[i].x = (int)x;
+        b->units[i].y = (int)y;
+        k++;
+    }
+    k = 0;
+    for (i = 0; i < 4; i++) {
+        u16 x = cx, y = cy;
+        if (!b->units[12 + i].alive)
+            continue;
+        battle_coord_step(&x, &y, FORMATION_ENEMY_DX[k], FORMATION_ENEMY_DY[k]);
+        b->units[12 + i].x = (int)x;
+        b->units[12 + i].y = (int)y;
+        k++;
+    }
+}
+
 /* Combat phase (harness-gated on g.encounter_pending).
  * Original: fn183B_000A (combat init) + 1000:458C (combat loop shape);
  * trigger latch 0800:0287..02B5. */
@@ -1588,41 +1697,72 @@ void phase_combat(void)
     BattleState b;
     BattleOrder orders[BATTLE_UNITS];
     u8 rng[3];
-    int i, rounds = 0;
+    int i, rounds = 0, shots = 0;
     if (!g.encounter_pending)
         return;
     battle_init(&b);
     if (s_combat_has_story)
         battle_setup_story(&b, s_combat_story, BATTLE_STORY_STRIDE);
     /* Else: empty battle (no alive units) — terminates immediately. */
-    if (s_combat_has_orders) {
-        memcpy(orders, s_combat_orders, sizeof orders);
-    } else {
-        memset(orders, 0, sizeof orders);
-        for (i = 0; i < BATTLE_UNITS; i++)
-            orders[i].kind = ORDER_HOLD; /* default: hold (OPEN: AI
-                                          * targeting is a separate
-                                          * work order) */
-    }
+    if (s_combat_has_records)
+        memcpy(b.infantry_records, s_combat_records,
+               sizeof b.infantry_records);
+    /* D370:D372 is one 32-bit word shared by the fight and the game state;
+     * battle_wrap_up's A7 scrap adds to b->credits. */
+    b.credits = g.credits;
     rng[0] = g.rng_s0;
     rng[1] = g.rng_s1;
     rng[2] = g.rng_s2;
-    /* Harness round cap 64. battle_run_round is the legacy single-stage
-     * wrapper over battle_run_round_staged's 12-pass engine (commands are
-     * placed at stage 0); the original 0x3800 target/weapon producer and
-     * first-pass movement unit loop are still open, and the cap only guarantees
-     * termination for order sets that never strip, e.g. all HOLD. */
-    while (rounds < 64 && !b.fled && combat_side_up(&b, SIDE_PARTY) > 0 &&
-           combat_side_up(&b, SIDE_ENEMY) > 0) {
-        battle_run_round(&b, orders, rng, combat_weapons);
-        rounds++;
+    if (s_combat_plan == LOOP_COMBAT_PLAN_AI) {
+        combat_stage_positions(&b);
+        s_combat_start = b;
+        /* 183B:000A round loop shape: plan -> paths -> 1AE8:000C executor,
+         * then the [014A] guard and 0CDB..0ED2 remainder-rout. The original
+         * outer loop also walks presentation/story branches; the C loop
+         * stops on combat_active, a wiped side, rout or the harness cap. */
+        while (rounds < 64 && b.combat_active &&
+               combat_side_up(&b, SIDE_PARTY) > 0 &&
+               combat_side_up(&b, SIDE_ENEMY) > 0) {
+            shots += battle_run_round_ai(&b, rng, combat_weapons);
+            rounds++;
+            if (battle_post_round_rout(&b, rng))
+                break;
+        }
+    } else {
+        if (s_combat_has_orders) {
+            memcpy(orders, s_combat_orders, sizeof orders);
+        } else {
+            memset(orders, 0, sizeof orders);
+            for (i = 0; i < BATTLE_UNITS; i++)
+                orders[i].kind = ORDER_HOLD; /* default: hold (scripted
+                                              * plan is caller-staged) */
+        }
+        s_combat_start = b;
+        /* Harness round cap 64. battle_run_round is the legacy single-stage
+         * wrapper over battle_run_round_staged's 12-pass engine (commands are
+         * placed at stage 0); the original 0x3800 target/weapon producer and
+         * first-pass movement unit loop are still open, and the cap only
+         * guarantees termination for order sets that never strip, e.g. all
+         * HOLD. */
+        while (rounds < 64 && !b.fled &&
+               combat_side_up(&b, SIDE_PARTY) > 0 &&
+               combat_side_up(&b, SIDE_ENEMY) > 0) {
+            shots += battle_run_round(&b, orders, rng, combat_weapons);
+            rounds++;
+        }
     }
+    /* Outcome: fled -> ELUDE (skips wrap-up). Party-wipe game-over and story
+     * writeback are OPEN (L-AI-3); the original wrap-up call (0DAB:0002 at
+     * 183B:1169, inside the 114A..117C unit-record loop) is gated on unit
+     * records and is not modeled here. */
     battle_wrap_up(&b, b.fled ? OUTCOME_ELUDE : OUTCOME_VICTORY, rng);
     g.rng_s0 = rng[0];
     g.rng_s1 = rng[1];
     g.rng_s2 = rng[2];
+    g.credits = b.credits;
     s_combat_last = b;
     s_combat_rounds = rounds;
+    s_combat_shots = shots;
     g.encounter_pending = false;
 }
 
@@ -1638,9 +1778,9 @@ void loop_run(void)
         if (g.quit) break;
         phase_dispatch();
         phase_timer();
+        phase_combat(); /* 0800:0287..02B5 calls 183B:000A(0) synchronously
+                         * before the economy body 0800:02FE..0448 */
         phase_economy();
-        phase_combat(); /* harness-gated: no-op unless the encounter
-                         * roll latched encounter_pending */
         phase_render();
         phase_bld();
         plat_present(g_fb);

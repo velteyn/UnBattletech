@@ -472,6 +472,10 @@ int battle_dir8(u16 x1, u16 y1, u16 x2, u16 y2);
  * Y = (hi)*0x80+lo; raw words are packed 0x4004/0x4036 values. */
 int battle_unpack_x(u16 w);
 int battle_unpack_y(u16 w);
+/* 0800:191B packed cursor delta step used by movement and by 183B:000A
+ * formation positioning: applies dx/dy one unit at a time with the base-128
+ * carry fixes (X clear 0F80/add 0080, Y clear 0F80/add 0F80 on low bit 7). */
+void battle_coord_step(u16 *x, u16 *y, int dx, int dy);
 /* Staged tile map lookup: props[base+idx] bounds-guarded; out-of-range 0xFF. */
 u8 battle_map_prop(const BattleState *b, int idx);
 /* 1631:1BFE LoS ray march: returns 1 clear / 0 blocked. Origin = cursor_x/y;

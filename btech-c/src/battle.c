@@ -817,8 +817,10 @@ u8 battle_map_prop(const BattleState *b, int idx)
     return b->map.props[idx];
 }
 
-/* 0800:191B cursor delta step: dx/dy loop counts with packed carry fixes. */
-static void battle_coord_step(u16 *x, u16 *y, int dx, int dy)
+/* 0800:191B cursor delta step: dx/dy loop counts with packed carry fixes
+ * (X: clear 0x0F80 / add 0x0080, Y: clear 0x0F80 / add 0x0F80 on low-byte
+ * bit 7). Used by the executor and by 183B:000A formation positioning. */
+void battle_coord_step(u16 *x, u16 *y, int dx, int dy)
 {
     while (dx < 0) {
         *x = (u16)(*x - 1);

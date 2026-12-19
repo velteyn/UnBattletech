@@ -74,6 +74,7 @@ static int selftest_xlat(void);   /* HARNESS: defined below selftest */
 static int selftest_font(void);   /* HARNESS: defined below selftest */
 static int selftest_scene(void);  /* HARNESS: defined below selftest */
 static int selftest_loop_latch(void); /* HARNESS: defined below selftest */
+static int selftest_loop_combat_ai(void); /* HARNESS: defined below selftest */
 static int selftest_bld(void);  /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch(void); /* HARNESS: defined below selftest */
 static int selftest_bld_dispatch_b(void); /* HARNESS: defined below selftest */
@@ -268,6 +269,8 @@ static int selftest(void)
     printf("selftest: OK (ring5b: battle scaffold green)\n");
     if (selftest_loop_latch() != 0) return 1;
     printf("selftest: OK (ring5: combat phase latch green)\n");
+    if (selftest_loop_combat_ai() != 0) return 1;
+    printf("selftest: OK (ring5: L-AI-1 phase_combat AI plan/positions/credits/rout-call green)\n");
     if (selftest_font() != 0) return 1;
     printf("selftest: OK (phaseB: 03F5 font dispatch/blitters/expansion green)\n");
     if (selftest_bld() != 0) return 1;
@@ -427,6 +430,192 @@ static int selftest_loop_latch(void)
                      BATTLE_LOCS) == 0, "v6: hold pristine")) return 1;
     loop_stage_combat_story(NULL, 0);
     loop_stage_combat_orders(NULL);
+    return 0;
+}
+
+/* --- L-AI-1: phase_combat optional AI plan (HARNESS round driver) ---
+ * Covers the loop-owned plan switch, explicit/formation positions, D370
+ * credit sync through wrap-up scrap, deterministic RNG writeback and the
+ * scripted fallback. The AI round body itself is battle.c's verified
+ * executor; this group only pins the loop wiring. Audit probe values from
+ * the 2026-12-19 audit (1 round/7 shots/f88978, seed 9 2 rounds/9 shots/
+ * fafa06) did not reproduce with this staging; the derived deterministic
+ * values are pinned below and reported instead (never fitted). Rout
+ * termination is covered at battle level (v31); the loop branch is
+ * unreachable without the enemy-infantry spawner (C1 OPEN). */
+static int selftest_loop_combat_ai(void)
+{
+    static u8 story[8 * BATTLE_STORY_STRIDE];
+    static u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+    LoopCombatPos party[4], enemy[4];
+    BattleOrder orders[BATTLE_UNITS];
+    const BattleState *last;
+    u8 rng_a[3];
+    int rounds_a, shots_a, i;
+    u32 credits_a;
+
+    /* (A) Default plan is SCRIPTED; positions are an AI-mode input only and
+     * the scripted all-HOLD run keeps its legacy cap/no-draw behavior. */
+    if (check(loop_combat_plan() == LOOP_COMBAT_PLAN_SCRIPTED,
+              "v41: default plan SCRIPTED")) return 1;
+    memset(story, 0, sizeof story);
+    story[0] = 'W';
+    story[4 * BATTLE_STORY_STRIDE] = 'L';
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
+    story[0x31] = 4;   /* walk MP */
+    story[0x24] = 0x07; story[0x25] = 0x07; /* legs ok, no kick bit */
+    story[0x26] = 0x07; story[0x27] = 0x07;
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 200,
+           BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 200,
+           BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 100,
+           BATTLE_STRUCT);
+    story[4 * BATTLE_STORY_STRIDE + 0x10] = 20;
+    story[4 * BATTLE_STORY_STRIDE + 0x31] = 4;
+    story[4 * BATTLE_STORY_STRIDE + 0x24] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x25] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x26] = 0x07;
+    story[4 * BATTLE_STORY_STRIDE + 0x27] = 0x07;
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    for (i = 0; i < 4; i++) {
+        party[i].x = party[i].y = 0;
+        enemy[i].x = enemy[i].y = 0;
+    }
+    party[0].x = 0x0215; party[0].y = 0xC035;
+    enemy[0].x = 0x0215; enemy[0].y = 0xC03B;
+    loop_stage_combat_positions(party, enemy);
+    memset(orders, 0, sizeof orders);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        orders[i].kind = ORDER_HOLD;
+    loop_stage_combat_orders(orders);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_plan() == LOOP_COMBAT_PLAN_SCRIPTED,
+              "v41: scripted plan kept")) return 1;
+    if (check(loop_combat_rounds() == 64, "v41: scripted cap")) return 1;
+    if (check(g.rng_s0 == 8 && g.rng_s1 == 198 && g.rng_s2 == 28,
+              "v41: scripted no draws")) return 1;
+    last = loop_combat_last();
+    if (check(loop_combat_start()->units[0].x == 0 &&
+              loop_combat_start()->units[0].y == 0,
+              "v41: scripted ignores positions")) return 1;
+    if (check(g.credits == 500 && last->credits == 500,
+              "v41: scripted credit sync no-op")) return 1;
+
+    /* (B) AI plan, explicit positions, weak enemy (armor/structure 1) vs
+     * strong party; record 1 with Tech 5 is the wrap-up holder so the A7
+     * scrap adds to b->credits and must flow back to g.credits. */
+    memset(records, 0, sizeof records);
+    records[1][0] = 0;    /* occupied */
+    records[1][9] = 5;    /* Tech -> wrap-up holder 1 */
+    loop_stage_combat_records(records);
+    story[0x33] = 0x18;   /* one crit weapon (-> stats idx 0x17) */
+    story[0x27] = 0xFF;   /* never depletes */
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 1, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 1, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 1, BATTLE_STRUCT);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x61, 1, BATTLE_STRUCT);
+    story[(size_t)4 * BATTLE_STORY_STRIDE + 0x33] = 0x18;
+    story[(size_t)4 * BATTLE_STORY_STRIDE + 0x27] = 0xFF;
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_AI);
+    loop_stage_combat_orders(NULL);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(!g.encounter_pending, "v41: AI latch cleared")) return 1;
+    last = loop_combat_last();
+    if (check(loop_combat_start()->units[0].x == 0x0215 &&
+              loop_combat_start()->units[0].y == 0xC035 &&
+              loop_combat_start()->units[12].x == 0x0215 &&
+              loop_combat_start()->units[12].y == 0xC03B,
+              "v41: staged positions applied")) return 1;
+    if (check(loop_combat_rounds() > 0 && loop_combat_rounds() < 64,
+              "v41: AI ends by sides")) return 1;
+    if (check(loop_combat_shots() > 0, "v41: AI fired")) return 1;
+    if (check(!last->units[12].alive, "v41: AI enemy wiped")) return 1;
+    if (check(g.rng_s0 != 8 || g.rng_s1 != 198 || g.rng_s2 != 28,
+              "v41: AI RNG written back")) return 1;
+    if (check(g.credits > 500 && g.credits == last->credits,
+              "v41: AI scrap to g.credits")) return 1;
+    /* Derived deterministic pins for this staging (see the group comment):
+     * seed 08 C6 1C -> 6 rounds / 6 shots / RNG 472F07 / credits 694. */
+    if (check(loop_combat_rounds() == 6 && loop_combat_shots() == 6,
+              "v41: AI derived rounds/shots")) return 1;
+    if (check(g.rng_s0 == 0x47 && g.rng_s1 == 0x2F && g.rng_s2 == 0x07,
+              "v41: AI derived RNG")) return 1;
+    if (check(g.credits == 694, "v41: AI derived credits")) return 1;
+    rounds_a = loop_combat_rounds();
+    shots_a = loop_combat_shots();
+    credits_a = g.credits;
+    rng_a[0] = g.rng_s0; rng_a[1] = g.rng_s1; rng_a[2] = g.rng_s2;
+
+    /* (C) Twin: identical staging -> identical rounds/shots/RNG/credits. */
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_rounds() == rounds_a && loop_combat_shots() == shots_a &&
+              g.rng_s0 == rng_a[0] && g.rng_s1 == rng_a[1] &&
+              g.rng_s2 == rng_a[2] && g.credits == credits_a,
+              "v41: AI twin deterministic")) return 1;
+
+    /* (D) Different seed -> different stream (derived: 5 rounds / 5 shots /
+     * RNG D7E421 / credits 641 for seed 09 C6 1C). */
+    g.credits = 500;
+    g.rng_s0 = 9; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_rounds() == 5 && loop_combat_shots() == 5,
+              "v41: seed9 derived rounds/shots")) return 1;
+    if (check(g.rng_s0 == 0xD7 && g.rng_s1 == 0xE4 && g.rng_s2 == 0x21,
+              "v41: seed9 derived RNG")) return 1;
+    if (check(g.credits == 641, "v41: seed9 derived credits")) return 1;
+
+    /* (E) Formation defaults: no explicit positions -> DS:3A16/3A1E and
+     * DS:3A26/3A2A deltas around g.cursor (A44B/A44D): party slot0 at the
+     * cursor, enemy slot12 at cursor+(0,-2) = Y-2 here. */
+    loop_stage_combat_positions(NULL, NULL);
+    g.cursor_x = 0x0215;
+    g.cursor_y = 0xC035;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_start()->units[0].x == 0x0215 &&
+              loop_combat_start()->units[0].y == 0xC035,
+              "v41: formation party slot0 cursor")) return 1;
+    if (check(loop_combat_start()->units[12].x == 0x0215 &&
+              loop_combat_start()->units[12].y == 0xC033,
+              "v41: formation enemy slot12 y-2")) return 1;
+
+    /* (F) AI round cap with a durable enemy (both sides survive). */
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x11, 200, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x56, 200, BATTLE_LOCS);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x1C, 100, BATTLE_STRUCT);
+    memset(story + (size_t)4 * BATTLE_STORY_STRIDE + 0x61, 100, BATTLE_STRUCT);
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_rounds() == 64, "v41: AI cap")) return 1;
+
+    /* Back to the default scripted plan and unstaged inputs. */
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_records(NULL);
+    loop_stage_combat_story(NULL, 0);
+    g.cursor_x = 0;
+    g.cursor_y = 0;
+    g.credits = 0;
     return 0;
 }
 

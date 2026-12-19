@@ -396,18 +396,55 @@ int loop_world_bld_active(void);
  * (HARNESS key injection for tests; no platform needed). */
 void loop_dispatch_key(int key);
 
+/* Combat plan selector (L-AI-1; HARNESS staging, not ported behavior).
+ * phase_combat defaults to LOOP_COMBAT_PLAN_SCRIPTED: the legacy staged
+ * BattleOrder plan through battle_run_round, so every existing caller and
+ * pin is byte-identical. LOOP_COMBAT_PLAN_AI selects the verified
+ * 183B:000A autonomous shape: formation/slot positions, then per round
+ * battle_run_round_ai (1631:03AB plan -> 193B paths -> 1AE8:000C executor)
+ * followed by the 183B:0CDB..0ED2 remainder-rout check, terminating on
+ * combat_active [014A], a wiped side, rout, or the harness 64-round cap. */
+typedef enum {
+    LOOP_COMBAT_PLAN_SCRIPTED = 0, /* default: staged BattleOrder script */
+    LOOP_COMBAT_PLAN_AI = 1        /* 03AB/193B/1AE8 autonomous plan */
+} LoopCombatPlan;
+
+void loop_set_combat_plan(LoopCombatPlan plan);
+LoopCombatPlan loop_combat_plan(void);
+
+/* Packed 0800 coordinate word pair (base-128 X/Y, e.g. 0x0215/0xC035
+ * from a GAME5 save cursor). */
+typedef struct {
+    u16 x;
+    u16 y;
+} LoopCombatPos;
+
+/* HARNESS staging (not ported behavior): explicit packed start positions
+ * for the four party mechs (units 0-3) and four enemy mechs (units 12-15).
+ * Read by AI plan mode only; entries for unoccupied slots are ignored.
+ * NULL clears back to the formation defaults. */
+void loop_stage_combat_positions(const LoopCombatPos party[4],
+                                 const LoopCombatPos enemy[4]);
+
+/* HARNESS staging (not ported behavior): 16 Path A unit/pilot records in
+ * the C614 layout (stride BATTLE_INFANTRY_STRIDE) copied into the battle
+ * state after setup; the wrap-up Tech holder and Path A damage read them.
+ * NULL clears. */
+void loop_stage_combat_records(
+    const u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE]);
+
 /* Combat phase (harness-gated: returns immediately unless
  * g.encounter_pending is set, the latch the timer-block encounter roll
- * 0800:0287..02B5 raises). When set: builds a BattleState via
- * battle_setup_story from the staged story bytes, runs the staged
- * scripted orders (default all HOLD when unstaged) round by round until
- * one side is stripped or has fled (harness cap 64 rounds; AI targeting
- * is a separate open work order — orders are caller-staged, never
- * invented here), battle_wrap_up by outcome (fled -> ELUDE which skips,
- * else VICTORY A7 pool/min-need repair + Tech salvage; both live-verified), then
- * clears the latch. Deterministic: consumes the g RNG bytes as the
- * battle roller and writes them back. The last battle + round count are
- * kept for HARNESS audit (loop_combat_last/loop_combat_rounds).
+ * 0800:0287..02B5 raises; loop_run runs it BEFORE phase_economy to match
+ * that synchronous 183B:000A(0) call site). When set: builds a
+ * BattleState via battle_setup_story from the staged story bytes, copies
+ * g.credits into b.credits (D370 shared memory) and runs either the
+ * staged scripted orders (default all HOLD; legacy) or the AI plan
+ * (LoopCombatPlan), then battle_wrap_up by outcome (fled -> ELUDE which
+ * skips, else VICTORY A7 pool/min-need repair + Tech salvage; both
+ * live-verified) and writes RNG + credits back to the game state.
+ * Clears the latch. The last battle, its start state, rounds and shots
+ * are kept for HARNESS audit.
  * Original: fn183B_000A (combat init) + 1000:458C (combat loop shape);
  * trigger latch 0800:0287..02B5. */
 void phase_combat(void);
@@ -421,10 +458,13 @@ void loop_stage_combat_story(const u8 *story, size_t stride);
 void loop_stage_combat_orders(const BattleOrder orders[BATTLE_UNITS]);
 
 /* HARNESS audit of the last phase_combat run (not ported behavior):
- * the final battle state + rounds executed (0 when the latch was
- * clear). */
+ * the final battle state, the battle state at loop start (after
+ * setup/positions, before the first round), rounds executed and shots
+ * fired (0 when no run happened yet). */
 const BattleState *loop_combat_last(void);
+const BattleState *loop_combat_start(void);
 int loop_combat_rounds(void);
+int loop_combat_shots(void);
 
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */
