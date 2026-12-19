@@ -453,6 +453,28 @@ FIXTURE OK).
   static LOCUST template bytes file 0x2B570; cases 0x21/0x22 no RNG; ARENA.BLD only
   (0x22 payload 0x199; 0x21 0x6A0 before 0x23). OPEN: D324 meaning, template runtime
   mutability, cur_story bounds (original 8 slots unchecked), game intent.
+- **BLD runtime F1 implemented (`bce6461` cherry-pick `c5e6c77`):** `loop_bld_state_mut()`
+  (mutable staged BldState accessor; loop-owned callbacks/resumable fields remain loop-owned),
+  `loop_bld_set_number_cb(cb,ctx)` (1543:0CDE numeric source for 0x07/0x08; fresh stage NULL
+  headless 0, survives interactive toggle); `bld_loop_menu_cb`/`bld_loop_yesno_cb` now drive
+  synchronous verified text_menu/text_yesno engines from the staged key queue when interactive
+  ON and no pause answer ready, updating same audit fields/counters; empty queue returns
+  current menu selection/default Yes and never blocks; top-level F9/F6 pause path + interactive
+  OFF defaults unchanged (HARNESS sync model of blocking 0B5E/1A13). `phase_bld` mirrors
+  GameState.w4FBC<->BldState.w4fbc (0x2D observable); scripted FB double-handling fixed (skip
+  bridge pause when link->scripted && link->key_buffer_read). Selftest `selftest_bld_loop_runtime`
+  (group 25): mutable staging/number_cb lifecycle; synthetic F5 chain 0D menu0x17->slot5, 07
+  buy5 (holding state[0x68+4]=5, credits 100->95), 20 yesno N declines (default-Yes repairs
+  in empty-queue control, credits70/armor25), 19 flag, F2 50 ticks, post-FF 0E recount=2,
+  exact event counts (PRINT26/WINDOW_FG3/WAIT1/FE1/FC1/FD2/FA0/DISPATCH4/HALT1/UI1), menu/yesno
+  audit pins; w4FBC mirror; scripted FB; real WEAPON.BLD Enter/Enter replay: terminal HALT_FF,
+  trace `OP 00E0 F9 menu=1E idx=0 ->00E8`, `OP 026B F9 menu=0F idx=0 ->16D5`, FE1 FC4 FD2 FA1
+  PRINT2 WINDOW_FG1 DISPATCH1 HALT1 UI0, **WAIT0** (bytes show menu0x0F target 0x16D5 is EXIT
+  so F2/FB at 0x16D3/D4 not executed; brief expectation WAIT2 was wrong), post-FF1,
+  state[0x0E]=0; legacy pin 0x18ff79ad/0xf860e723 preserved. OPEN: static TextWindowTable
+  menu0x17 rows not synced from BldState.menu17_rows (wrap uses static rows in pause+nested
+  paths). Gates clean/25 OK/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
+  fixture/bld_tools all green.
 - **Combat outer post-shot 0D39/0D6E + E48E room branch implemented (`9e00983` cherry-pick `dc9f9a2`):**
   `battle_present_post_shot` (1AE8:0D09..0D76): flag_3986!=0→clear flag_4586, then if 2E3A!=0
   (combat_graphics) and not(target 0x0D && room_active) raw 48B7 draw; then flag_4586!=0 &&

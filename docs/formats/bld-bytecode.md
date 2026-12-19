@@ -257,7 +257,14 @@ Works as:
 > branch story0=backup + story[i][0]=stored[i]; UI 207F:104E(0x89), 3x3 arena_grid→2DA8
 > requests, UI 207F:1DA8, UI 1543:0C72(0), clear stored/79/7A, C620=8), E48E=0; new fields
 > arena_render_10/y_4036/y_403e/sel_406a/grid[3][3] + UI ids 11B8_137F/1441, 207F_104E,
-> 0800_2DA8, 207F_1DA8, 1543_0C72; 24 OK selftest groups. OPEN: delegated UI bodies and
+> 0800_2DA8, 207F_1DA8, 1543_0C72; 24 OK selftest groups. BLD runtime F1 (`c5e6c77`):
+> `loop_bld_state_mut` (mutable staged state), `loop_bld_set_number_cb` (1543:0CDE host
+> callback), synchronous nested interactive menu/YesNo completion from staged key queue
+> (uses text_menu/text_yesno engines; pause path/legacy OFF unchanged), w4FBC mirror,
+> scripted FB double-handling skip; real WEAPON.BLD replay pins (Enter/Enter: menus 1E/0F,
+> trace 00E0->00E8 and 026B->16D5, FE1 FC4 FD2 FA1 PRINT2 WINDOW_FG1 DISPATCH1 HALT1 UI0
+> WAIT0 [menu 0F target 0x16D5 is EXIT so F2/FB not executed], post-FF 1, state[0x0E]=0;
+> legacy pin 0x18ff79ad/0xf860e723 preserved) → 25 OK selftest groups. OPEN: delegated UI bodies and
 > variable RNG (0629(8) 12/13+183B:000A, 1441 0/5/10/7, 2DA8 per sprite) need live arena
 > fixture; all 47 cases now have implemented bodies (`docs/WIP.md` 2026-12-19 notes).
 >
@@ -266,7 +273,7 @@ Works as:
 > `0800:522C` writes `25 13 90` (`0x1325`/`0x0090`). C opt-in `BldLink` (`BldState.link`,
 > `rng_next` callback + counters, `loop_bld_set_link`/`loop_bld_link_game_rng`/`loop_bld_wait_ticks`,
 > `bld_rng_seed_new_game` helper; first draw 0xB5, state 92 27 20); default NULL link keeps
-> private `BldState.rng` and all 26 pins unchanged; 24 OK selftest groups (all 47 F5 cases have bodies). Remaining OPEN:
+> private `BldState.rng` and all 26 pins unchanged; 25 OK selftest groups (all 47 F5 cases have bodies + runtime F1). Remaining OPEN:
 > `[56F2]:458C` demo key-recorder branch of FB and `0x48`↔F10 mapping; wait_frames models
 > full frames only (`[32AC]` phase omitted).
 

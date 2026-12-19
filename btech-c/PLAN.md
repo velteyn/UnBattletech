@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`): clean `make`, `--selftest` 24 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`): clean `make`, `--selftest` 25 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -115,7 +115,8 @@ live runs where stateful, corpus records always):
   push/pop `a6cb2f2`, hospital 0x18 `b5ddf57`, heavy 01/29+1B41 `6a18183`, heavy2
   0C/1E/2D `d9b48da`, arena 0x23 `8da6daf`; all 47 F5 cases have bodies), E4 sound, FF
   outer dispatch (0x0E landed). F2/FB wait semantics + shared RNG `BldLink` landed
-  (`a4b4f57`, 24 OK groups). Unlocks scripted everything (menus, shops, story).
+  (`a4b4f57`); BLD runtime F1 (`c5e6c77`: mutable staging, number_cb, nested sync callbacks,
+  w4FBC, WEAPON.BLD replay) landed (25 OK groups). Unlocks scripted everything (menus, shops, story).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.
