@@ -153,7 +153,7 @@ storage quirk — the meaningful name is the trailing full form):
   `loop_enter_bld_slot(map,slot)` / `loop_enter_bld_name(name)` + `LoopBldEnterStatus`/
   `loop_bld_enter_str` resolve/load/decrypt and stage a BLD; CLI `--bld NAME` and
   `--map MAP1 [--enter SLOT]`. Real TRAINING entry through `loop_enter_bld_slot`:
-  `HALT_FF`, text FNV `ec9bc5ab`, trace FNV `3a8baee2`, events `8 4 6 2 0 2 4 2 1 0 0 0 0 0`
+  `HALT_FF`, text FNV `ec9bc5ab`, trace FNV `3a8baee2`, events `8 4 6 2 0 4 2 1 0 0 0 0 0`
   (pinned in new selftest group `selftest_bld_world` → **26 OK groups**; all 26 BLD replay
   pins unchanged). OPEN: full world movement/key dispatch, unit formation, tile
   passability, save loading, interior art/ANM wiring, MTP header byte semantics, original

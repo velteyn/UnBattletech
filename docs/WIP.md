@@ -603,7 +603,7 @@ FIXTURE OK).
   exact/±1 around tentative unit pos first wins (original no active gate); WorldTrigger
   latch [0x5386]:D55C; WorldUnit gate 0x406A; loop_enter_bld_slot/name + LoopBldEnterStatus/
   loop_bld_enter_str; CLI --bld NAME and --map MAP1 [--enter SLOT]. TRAINING via loader:
-  HALT_FF text FNV ec9bc5ab trace FNV 3a8baee2 events 8 4 6 2 0 2 4 2 1 0 0 0 0 0; new
+  HALT_FF text FNV ec9bc5ab trace FNV 3a8baee2 events 8 4 6 2 0 4 2 1 0 0 0 0 0; new
   selftest_bld_world → 26 OK groups (data; no-data green 21 skips), 26 BLD pins unchanged.
   Gates clean/26 OK/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
   bld_tools all green. OPEN full world movement/key dispatch/formation/passability/save

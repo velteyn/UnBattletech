@@ -573,7 +573,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   resolve 0x12/>=0x16 bypass; building trigger Y exact X exact/±1 scan 0..0xB; D55C latch;
   WorldUnit gate; loop_enter_bld_slot/name + LoopBldEnterStatus; CLI --bld/--map --enter).
   TRAINING via loader pin HALT_FF text FNV `ec9bc5ab` trace FNV `3a8baee2` events
-  `8 4 6 2 0 2 4 2 1 0 0 0 0 0`; `selftest_bld_world` → **26 OK groups** (data and no-data
+  `8 4 6 2 0 4 2 1 0 0 0 0 0`; `selftest_bld_world` → **26 OK groups** (data and no-data
   green; 21 skips without data). All 26 BLD replay pins unchanged.
 - Remaining OPEN: strict dispatch pause API, `menu_sel→table` reverse sync, full world
   movement/key dispatch/formation/passability/save loading/interior art, MTP header byte
