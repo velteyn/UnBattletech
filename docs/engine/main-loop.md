@@ -45,6 +45,11 @@ fn0800_0000(wArg04):
             fn0800_1A13(1); if (continue) fn0800_4DC7(); else w0152 = 1
 ```
 
+**Death prompt/restart C subset (L-AI-3b1 `41e85fc`):** `loop_death_prompt` (gate
+`w014A==0 || menu_sel[0x11]!=0`, callback HARNESS UI, Yes->restart, No->w0152=1) and
+`loop_restart_new_game` (`0800:4DC7` vector + 8 raw RNG draws) in loop.c/.h; not wired into
+`loop_run` yet (see combat-system.md §20.3f).
+
 ## What each phase is verified to do (live, 2026-12)
 
 - **Input/dispatch:** arrows reach `fn0800_218F` (cursor move + scroll repaint via `18EF` tile path; cursor label appends to the left panel per press). Space opens the action menu (`0800:2C50`); Enter closes it and repaints. Scancodes: Up `0x48`, Down `0x50`, Left `0x4B`, Right `0x4D`, Space `0x20`, Enter `0x0D`.

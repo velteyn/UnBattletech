@@ -999,12 +999,33 @@ FIXTURE OK).
   render_capture.py cannot do it; headless Spice86 feasible but binary stale (2026-11-07
   dll vs newer MCP source) and audit did not run it. Proposed fixture `/mnt/data/opencode/
   w3a-world-map1/` (seg_1de9/seg_2a0f/plane0..3 64K/meta/explain) or tracked JSON; verify_
-  fixture structural checks + C group 38 `selftest_world_capture` G1 1314 (v2 satisfiable),
+  fixture structural checks + C future-group `selftest_world_capture` G1 1314 (v2 satisfiable),
   G2 18EF vs captured AC00 except pinned explain cells, G3 commit 21600/21600, G4 chunky
   FNV per capture, future G5 grids from B0B+dither. OPEN 0DF8 ring, 9F9 past FF, B0B geom,
   101D overlap, marker-overlay geometry 0800:051B, renders ac00 identity. Owner decisions
   fresh MAP1 vs GAME5, 64K vs 0x3000, stage dither vs boot replay, tracked vs local,
   cursor parity. No code changed; docs viewport/WIP/wiki/memory synced.
+- **L-AI-3b1 death prompt + `0800:4DC7` restart state subset landed (`78a8bd9` cherry-pick
+  `41e85fc`, 2026-12-21):** loop.c/.h, state.h, bld.h, main.c (+528/-8). APIs: `LoopDeathPromptCb`
+  (`party_wipe`, name, user; nonzero=Yes), `LoopDeathPromptResult` SKIP/CONTINUE/EXIT,
+  `loop_death_prompt(GameState*,BldState*,cb,user)` exact gate `014A==0 || 01A8!=0`,
+  `C614[0]==FF ? "Jason":"Rex"`, death text/prompt, Yes->restart, No->w0152=1, continue iff
+  w0152==0; `loop_restart_new_game(GameState*,BldState*)` exact 4DC7 vector + exactly 8 raw
+  draws from shared roller (`rng_draw_from` exposed; `rng_draw` wraps &g). `[01A8]` is
+  existing `menu_sel[0x11]` (`BLD_MENU_SEL_01A8`); `D562=D55E+4` -> d55e[4]; new BldState
+  fields d517[64], d557, cache_45de[33], d138[6], pos_396c/3978/409a/40a6[12],
+  ui_53d0_64/fc, ui_53b0_398e, ui_53ec_374a and GameState.b4621. Restart maps D452..455 to
+  room.stored, story/units/state[0..0x63], credits/holdings/cursor/thresholds, slot arrays;
+  0152 untouched. loop_run deliberately unchanged (inline gate would alter BLD/world pins).
+  HARNESS: callback UI + presentation calls; OPEN: mirror segment identity, 12-slot vs
+  24-slot mirrors, 45DE/D138/[53D0]/[53B0]/[53EC]/[4621]/D557-hi roles, second 0152 writer.
+  New selftest group 38 selftest_loop_restart (38 OK data+no-data; 37 prior groups/26 BLD
+  pins unchanged): gate truth table, Jason/Rex, Yes/No, NULL=Yes, sentinel-filled vector,
+  8 draws from actual roller/end state, explicit-GameState by-value isolation, twin
+  determinism, 0152 untouched. Gates clean make 0 warnings/38 OK data+no-data/ASan+UBSan
+  clean/combat_diff 209/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
+  fixture/bld_tools green. Docs combat-system §20.3f/main-loop/WIP/README/PLAN/AGENTS/wiki
+  synced. Next: L-AI-3b2 04F9+swap, C1a integration, loop wiring decision.
 - **L-AI-3b post-combat audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3f.
   Death prompt `0800:0467..051B` inline: gate `[014A]==0 || [01A8]!=0`; `[014A]==0` prints
   `C614[0]==FF ? DS:F1 "Jason" : DS:F7 "Rex"` + DS:FB death text; always prints DS:12F
@@ -1024,8 +1045,9 @@ FIXTURE OK).
   C6EB=rec12+0xB, 395C=393C+0x20; 094B weapons flag checks `C6EB+0x11*slot` (slot4..11 ->
   records16..23 = story0..7 +0xB; GAME5 20 00 FF 22 22 02 FF 4E) address quirk semantics
   OPEN; C625!=FF -> 15E6(C6A7[slot]); C625==FF interactive C61F=C6A7[slot] with Yes.
-  Traitor turn text writes/open. Recommended: L-AI-3b1 death prompt+restart subset,
-  L-AI-3b2 04F9+swap (full story staging/owner decisions). No code changed; docs/WIP/wiki/
+  Traitor turn text writes/open. Recommended: L-AI-3b1 death prompt+restart subset (landed
+  above 41e85fc/group 38), L-AI-3b2 04F9+swap (full story staging/owner decisions) OPEN.
+  No code changed by audit; docs/WIP/wiki/
   memory synced.
 - **C1 enemy spawner audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3e +
   §20.1 corrected. `0DAB:0D3D` file 0x9BED len0x725, only caller 183B:02E4 normal encounter

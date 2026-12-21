@@ -1459,7 +1459,7 @@ disjoint and from different game states:
   seg_2a0f 64K, plane0..3 64K, meta.json, explain.json) or tracked JSON with 64K segment +
   4×0x2000 pages. Gate: `verify_fixture.py` sizes/shas + structural checks (`meta.cursor` ==
   seg[0xA44B..], `tB764`==seg[0xB764], `w5800`==seg[0x5800], AC strip==A000 strip 21600/
-  21600, per-capture chunky FNV, dither 256 B). C selftest group 38 `selftest_world_capture`
+  21600, per-capture chunky FNV, dither 256 B). C future-group `selftest_world_capture`
   (loud skip if absent): G1 `1314` prop/blocks/regs exact (already satisfiable from v2);
   G2 `18EF` compose vs captured AC00 except pinned explain cells (party marker at (208,88)
   observed, 155/156 body blocks); G3 `24D7` commit == captured A000 strip (11:55 satisfies

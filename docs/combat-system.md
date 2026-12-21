@@ -2811,10 +2811,9 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   `loop_stage_combat_records`; audit `loop_combat_start/last/rounds/shots`; `phase_combat`
   syncs `b.credits = g.credits` before and `g.credits = b.credits` after `battle_wrap_up`
   (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
-  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: death prompt/
-  restart `0800:0496`/`0800:4DC7` + `04F9`/weapon swap (L-AI-3a state subset landed;
-  audit §20.3d), enemy spawner `0DAB:0D3D` (C1), loop rout reachability without enemy
-  infantry.
+  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: `04F9`/weapon
+  swap (L-AI-3b2); death prompt/restart state subset landed below (UI wiring open);
+  enemy spawner `0DAB:0D3D` (C1a/C1b), loop rout reachability without enemy infantry.
 - **Selftest group `selftest_loop_combat_ai` (30 OK groups at L-AI-1; 32 after L-AI-2):** deterministic derived pins with
   explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
   LargeLaser crit, record 1 Tech 5, seed `08 C6 1C`: 6 rounds / 6 shots / RNG `472F07` /
@@ -2917,6 +2916,7 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   heal callback (no BLD hospital cross-call), round-loop cap. OPEN: `04F9` wreck grant,
   weapon swap `C6A7/C61F/395C`, `C6EB`, death prompt/restart `0800:0496`/`4DC7`, turn
   texts, presentation branches, C1 spawner, `[014A]` dual role, canonical story store.
+  (L-AI-3b1 death/restart state subset landed `41e85fc`; see §20.3f below.)
 
 
 ### 20.3e C1 enemy spawner audit (`0DAB:0D3D`, read-only 2026-12-19)
@@ -3059,9 +3059,33 @@ meanings remain OPEN.
 **Turn texts/open:** traitor block `183B:08A0..0CDB` state writes (interrogation `08FF`,
 links `09AD/0B40/0BD4`, cleanup `0CA1` implemented) and victory/elude presentation strings
 verified but OPEN as a slice. Recommended slices: **L-AI-3b1** death prompt + `4DC7` restart
-state/RNG subset with prompt callback; **L-AI-3b2** `04F9` salvage grant + `094B` weapons
-flag/swap (needs full story staging, HARNESS menus/text, owner decisions on `C6EB` literal
-model and story capacity).
+state/RNG subset with prompt callback (**landed `41e85fc`**); **L-AI-3b2** `04F9` salvage
+grant + `094B` weapons flag/swap (needs full story staging, HARNESS menus/text, owner
+decisions on `C6EB` literal model and story capacity) remains OPEN.
+
+**L-AI-3b1 implemented (`78a8bd9` cherry-pick `41e85fc`, 2026-12-21, group 38):**
+loop.c/.h/state.h/bld.h/main.c (+528/-8). APIs: `LoopDeathPromptCb` (HARNESS text/key UI;
+`party_wipe`, name, user; nonzero=Yes); `LoopDeathPromptResult` `SKIP/CONTINUE/EXIT`;
+`loop_death_prompt(GameState*, BldState*, cb, user)` implementing exact gate
+`[014A]==0 || [01A8]!=0`, name `C614[0]==FF ? "Jason":"Rex"`, death/prompt flow, Yes ->
+restart, No -> `w0152=1`, continue iff `w0152==0`; `loop_restart_new_game(GameState*,
+BldState*)` implementing `0800:4DC7` vector + exactly 8 raw draws from shared roller
+(`rng_draw_from(GameState*)` exposed; `rng_draw()` wraps `&g`). `[01A8]` identified as
+existing `BldState.menu_sel[0x11]` (`BLD_MENU_SEL_01A8`); `D562=D55E+4` modeled as
+`d55e[4]`; new `BldState` fields `d517[64]`, `d557`, `cache_45de[33]`, `d138[6]`,
+`pos_396c/3978/409a/40a6[12]`, `ui_53d0_64/ui_53d0_fc/ui_53b0_398e/ui_53ec_374a`, and
+`GameState.b4621`. Restart maps D452..455 to room.stored, story/units/state[0..0x63],
+credits/holdings/cursor/thresholds, slot byte arrays, `[0152]` untouched. `loop_run`
+deliberately unchanged (original inline block gate would change existing BLD/world pins);
+callable API. HARNESS/OPEN: blocking text/key UI callback; presentation calls
+`2FDC(6)/1FBE/4CAC(1)/0388/104E(0xCC)/2DA8(4,1)/1DA8/1314/18EF/051B/17C6/17EA`;
+segment identity of GameState vs BldState mirrors; 12-slot decode of 24-slot mirrors;
+roles of 45DE/D138/[53D0]/[53B0]/[53EC]/[4621]/D557 high byte; second `[0152]` writer.
+New `selftest_loop_restart` group **38** (38 OK data/no-data; 37 prior groups/26 BLD pins
+unchanged): gate truth table, Jason/Rex, Yes/No, NULL=Yes, full sentinel-filled restart
+vector, 8 draws from actual roller/end state, explicit-GameState by-value isolation, twin
+determinism, `[0152]` untouched. Gates: clean make 0 warnings/38 OK data+no-data/ASan+UBSan
+clean/combat_diff 209/209/ai/full-loop strict/ledger/live_shots/fixture/bld_tools green.
 
 ### 20.4 Encounter flow summary (combat branch)
 
@@ -3741,7 +3765,8 @@ Reko's flat-sum rendering is wrong):
 → free `1431:000A(0)`, else price → `1431:000A(D326)`); SPACE-menu field heal
 (`0800:2D72` → `1431:000A(0)`, free); encounter flow (`183B:1251` calls `0DAB:094B` and
 sets `D335=0` at `125A`, sums missing HP, heals via `1431:000A(0)` at `12B4` if >0 —
-post-combat state subset landed `6f74ce4`; death prompt/BLD-hospital cross-call OPEN). End: `D335=0x3F`
+post-combat state subset landed `6f74ce4`; L-AI-3b1 death/restart state subset landed
+`41e85fc`; UI wiring/BLD-hospital cross-call OPEN). End: `D335=0x3F`
 (healed), panel refresh. Attending physician named is the best-Medical party member
 (`50708` name table); strings `0x252D/0x2538/0x2543/0x2553/0x256F/0x2587`.
 
@@ -3927,8 +3952,9 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > `battle_dissipate_heat`; `battle_run_round` is a legacy wrapper placing each per-unit order at
 > stage 0 so single-shot scripted vectors are unchanged. **Later slices closed the runner gaps**
 > (`battle_run_round_ai`/`manual`/`exec` in §3.9/§3.11; L-AI-1 loop wiring in §20.3b).
-> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases, L-AI-3b
-> death prompt/restart/`04F9`/weapon swap, C1 spawner, map gate provenance/unit4..11 model.
+> **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases,
+> L-AI-3b2 `04F9`/weapon swap (L-AI-3b1 death/restart state subset landed `41e85fc`, UI
+> callback/HARNESS and loop wiring open), C1 spawner, map gate provenance/unit4..11 model.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.
