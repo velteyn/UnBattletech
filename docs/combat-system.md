@@ -2813,7 +2813,8 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
   `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: `04F9`/weapon
   swap (L-AI-3b2); death prompt/restart state subset landed below (UI wiring open);
-  enemy spawner `0DAB:0D3D` (C1a/C1b), loop rout reachability without enemy infantry.
+  enemy spawner C1b integration/28DB (C1a library landed §20.3e), loop rout reachability
+  without enemy infantry.
 - **Selftest group `selftest_loop_combat_ai` (30 OK groups at L-AI-1; 32 after L-AI-2):** deterministic derived pins with
   explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
   LargeLaser crit, record 1 Tech 5, seed `08 C6 1C`: 6 rounds / 6 shots / RNG `472F07` /
@@ -2915,7 +2916,8 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   level0, J story_out/result/twin. HARNESS: setup callback markers/infantry/owned status,
   heal callback (no BLD hospital cross-call), round-loop cap. OPEN: `04F9` wreck grant,
   weapon swap `C6A7/C61F/395C`, `C6EB`, death prompt/restart `0800:0496`/`4DC7`, turn
-  texts, presentation branches, C1 spawner, `[014A]` dual role, canonical story store.
+  texts, presentation branches, C1b spawner integration/`28DB` (C1a landed `a12fb6d`),
+  `[014A]` dual role, canonical story store.
   (L-AI-3b1 death/restart state subset landed `41e85fc`; see §20.3f below.)
 
 
@@ -2973,22 +2975,44 @@ fixture `DS_2CF4_equip_index`); gate `t0150=0x55` DS:0x0150 file `0x3A300` (fixt
 party story 0..3, record0 `+0xC` and active flags; it scans slots 12..23 and is behavior-
 equivalent to the active-slot gate (path trace presentation OPEN).
 
-**Derived deterministic pin (🟡 from exact decode, confirm on first test; NOT fitted):**
-seed `04 03 02`, cursor `0x0215/0xC035`, party story 0..3 occupied, synthetic property map
-all `0x20` → dx=-14, dy=+10, origin `(12,22)`, `[09ED]=0x64`, `[09EF]=4`, `[09F1]=0x60`;
-infantry gates `176,40,245,126,40,187,182,203` → records 10,13,15 populated (C615 9/4/4,
-C623 90/40/40, C616 2/4/10, C621 0/1/2, C622 16/12/18); story gates `232,96,24,93` →
-only story 7 populated, selector 13 → WASP, `D55E[15]=0x92`; **92 raw draws**, end RNG
-`[0xDB,0xD6,0x35]`; all-passable placement active `{15,18,21,23}` with slot15
-`(0x020B,0xC03F)`, slot18 `(0x0207,0xC03F)`, slot21 `(0x0208,0xC03F)`, slot23
-`(0x0209,0xC03F)`; variation party story 0 empty → 91 draws (gate kept, selector skipped);
-all-blocked map → HARNESS cap, no active units, records marked 0xFF. Fixture anchors added:
+**Deterministic pin (confirmed 2026-12-21 by C1a test and matched by an independent literal
+ASM-state reference walk; NOT fitted):** seed `04 03 02`, cursor `0x0215/0xC035`, party story
+0..3 occupied, synthetic property map all `0x20` → dx=-14, dy=+10, origin `(12,22)`,
+`[09ED]=0x64`, `[09EF]=4`, `[09F1]=0x60`; infantry gates `176,40,245,126,40,187,182,203`
+→ records 10,13,15 populated (C615 9/4/4, C623 90/40/40, C616 2/4/10, C621 0/1/2, C622
+16/12/18); story gates `232,96,24,93` → only story 7 populated, selector 13 → WASP,
+`D55E[15]=0x92`; **92 raw draws**, 6 rejection re-rolls, end RNG `[0xDB,0xD6,0x35]`;
+all-passable placement active `{15,18,21,23}` with slot15 `(0x020B,0xC03F)`, slot18
+`(0x0207,0xC03F)`, slot21 `(0x0208,0xC03F)`, slot23 `(0x0209,0xC03F)`. **Variation
+correction (C1a test E):** emptying party story **3** skips the selector draw → **91
+draws** (story slot 7's guard is `story[i-4]=story[3]`); emptying party story 0 still yields
+92 draws because story 4's gate was even (earlier audit said party story 0 → 91, wrong).
+All-blocked map → HARNESS cap, no active units, records marked 0xFF. Fixture anchors added:
 `SPAWNER_0DAB_0D3D`, `MECH_TEMPLATES_27E8`, `DS_2DF8_enemy_template_ptrs`,
 `DS_2CF4_equip_index`, `DS_0150_terrain_gate`, `RNG_SEED_4FC0` (`verify_fixture.py` OK).
 **OPEN:** `40A2` consumer, `C620` band semantics, D55E semantics, pathological search
-termination, sprite/ANM link, slots 4..11 alive/targeting model. Recommended next slice C1a:
-`battle_spawn_enemies` + static template/equipment data + exact placement with staged map,
-draw ledger sites, HARNESS cap; C1b full spawner integration/`28DB` later.
+termination, sprite/ANM link, slots 4..11 alive/targeting model.
+
+**C1a implemented (`5dc860b` cherry-pick `a12fb6d`, 2026-12-21, group 39):** new
+`spawner.c/.h` + `battle.h/.c` story/40A2 mirrors + `main.c` + Makefile/CMakeLists. API
+`int battle_spawn_enemies(BattleState*, u8 rng[3], BattleSpawnResult*)`; result fields
+`draws`, `rejections`, `rng_end[3]`, `record_mask`, `story_mask`, `active_mask`, `x/y[24]`,
+`selector[4]`, `cap_hit`, `candidates`; static `battle_spawn_templates[3][0x7D]`,
+`battle_spawn_equip_index[22]`, `BATTLE_SPAWN_TERRAIN_GATE 0x55`,
+`BATTLE_SPAWN_CANDIDATE_CAP 0x10000`. BattleState new `story[8][0x7D]` (battle_setup_story
+fills) and `unit_40a2[16]`; placement mirrors `units[12..23]` (`x/y/alive/side/kind/d55e`).
+Implements all 7 stages exact per ASM including shared 17-column infantry scan, mech 11F5
+extra `x++/counter++`, 9-column `x+=3/counter+=3` advance, second-cell `(x ^ A44B)&1` check,
+packed transforms, exact failures and party guard. Stage 0 note: calls 1314 when
+`map.raw_len >= 0x9ED` (full-segment guard inside rebuild) + 1DF8 always. HARNESS: 0x10000
+candidate cap with deterministic remaining failure writes; props-mirror fallback if no raw
+segment. OPEN as above + 28DB path trace + C1b integration into 183B/loop (not wired).
+New `selftest_combat_spawner` group **39** (39 OK data/no-data; 38 prior groups/26 BLD pins
+unchanged): static table FNVs/EXE anchors, pin + independent reference walk, twin, 8
+reference scenarios, blocked-map cap, gate boundary, second-cell perturbation, party-guard
+variants (story3→91, story0→92). Gates clean make/CMake 0 warnings, 39 OK data/no-data,
+ASan+UBSan clean, combat_diff 209/209, ai/full-loop strict/ledger/live_shots/fixture/
+bld_tools green. C1b full spawner integration/`28DB` remains OPEN.
 
 ### 20.3f L-AI-3b post-combat audit (death/restart, `04F9` salvage, weapon swap, read-only 2026-12-19)
 
@@ -3954,7 +3978,8 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > (`battle_run_round_ai`/`manual`/`exec` in §3.9/§3.11; L-AI-1 loop wiring in §20.3b).
 > **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases,
 > L-AI-3b2 `04F9`/weapon swap (L-AI-3b1 death/restart state subset landed `41e85fc`, UI
-> callback/HARNESS and loop wiring open), C1 spawner, map gate provenance/unit4..11 model.
+> callback/HARNESS and loop wiring open), C1b spawner integration/`28DB` (C1a library landed
+> `a12fb6d`), map gate provenance/unit4..11 model.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.

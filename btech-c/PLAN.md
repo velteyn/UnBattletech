@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`, `7234fbc`, `558a5ad`, `2722d41`, `1b08411`, `6f74ce4`, `aa362d1`, `ffc9157`, `41e85fc`): clean `make`, `--selftest` 38 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`, `7234fbc`, `558a5ad`, `2722d41`, `1b08411`, `6f74ce4`, `aa362d1`, `ffc9157`, `41e85fc`, `a12fb6d`): clean `make`, `--selftest` 39 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -151,7 +151,9 @@ live runs where stateful, corpus records always):
   `decode_col_major_2368`; BTTLTECH vs live A400 diff 0/9/4/2; `selftest_world_icn` →
   **37 OK groups**; W2 CLI/hook/W3 capture OPEN). L-AI-3b1 death prompt + 0800:4DC7 restart
   state/RNG subset landed (`41e85fc`: loop_death_prompt/loop_restart_new_game/rng_draw_from,
-  group 38; loop_run wiring/HARNESS UI OPEN). BLD roster W1 capacity/active split landed (`2722d41`: cap 16/8/24 vs
+  group 38; loop_run wiring/HARNESS UI OPEN). C1a enemy spawner library landed (`a12fb6d`:
+  spawner.c/.h battle_spawn_enemies stages/placement, static templates, group 39; C1b
+  integration/28DB OPEN). BLD roster W1 capacity/active split landed (`2722d41`: cap 16/8/24 vs
   active 8/4/4, active-only stored/saved/backup/3248 preserved, BldSnap field-wise, new
   `selftest_bld_roster_w1` → **33 OK groups**). 11B8:104E prefix+party generation landed
   (`1b08411`: record1/D456, COMMANDO template 0x2B6E7, slot4 alias, 24-slot arrays, RNG
@@ -161,7 +163,7 @@ live runs where stateful, corpus records always):
   outer ledger/runs, `selftest_bld_outer` → **31 OK groups**; 135D graphics rest/4CAC
   body/D118/3248 identities OPEN). Unlocks scripted everything (menus, shops, story).
   Next: world render W3a capture/W2 CLI+phase_render hook, L-AI-3b2 04F9/weapon swap,
-  C1a integration/C1 spawner 0DAB:0D3D, 11B8:104E tail
+  C1b spawner integration/28DB, 11B8:104E tail
   `183B:000A(0xFFFF)` (prefix landed `1b08411`), BLD outer 135D graphics/4CAC body/D118/3248 identities, exact world step/scroll/wrap/formation/
   passability/deep-water, save loading into loop, world tile rendering/interior art,
   strict dispatch pause.

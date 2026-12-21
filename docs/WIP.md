@@ -672,7 +672,7 @@ FIXTURE OK).
   consulted by AI (twin identical; derived pins not fitted). **Follow-ups:** L-AI-3 party-wipe/
   game-over + story/unit writeback (`183B:0CA1` traitor cleanup C614[sel]=FF/4072=0/D333=0/D330=0x7F,
   `183B:1251` 0DAB:094B+D335=0; party-wipe reset decode OPEN); C1 spawner `0DAB:0D3D` decoded
-  structure but template table contents/selector identities/exact draw sequence OPEN. Docs
+  structure; templates static exact, C1a library landed above a12fb6d/group 39; C1b/28DB OPEN. Docs
   combat-system §20.3b/§20.3c/WIP/wiki synced; implemented `f8204a3`/`558a5ad` (see above).
 - **BLD outer `0FDC:0008` cleanup landed (`645efcf` cherry-pick `7234fbc`):** bld.c/.h,
   loop.c/.h, main.c (+489/-2). Verified bytes: epilogue `0FDC:015D..01BB` (file `0xB31D`):
@@ -1025,7 +1025,7 @@ FIXTURE OK).
   determinism, 0152 untouched. Gates clean make 0 warnings/38 OK data+no-data/ASan+UBSan
   clean/combat_diff 209/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
   fixture/bld_tools green. Docs combat-system §20.3f/main-loop/WIP/README/PLAN/AGENTS/wiki
-  synced. Next: L-AI-3b2 04F9+swap, C1a integration, loop wiring decision.
+  synced. Next: L-AI-3b2 04F9+swap, C1b/28DB integration, loop wiring decision.
 - **L-AI-3b post-combat audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3f.
   Death prompt `0800:0467..051B` inline: gate `[014A]==0 || [01A8]!=0`; `[014A]==0` prints
   `C614[0]==FF ? DS:F1 "Jason" : DS:F7 "Rex"` + DS:FB death text; always prints DS:12F
@@ -1049,6 +1049,25 @@ FIXTURE OK).
   above 41e85fc/group 38), L-AI-3b2 04F9+swap (full story staging/owner decisions) OPEN.
   No code changed by audit; docs/WIP/wiki/
   memory synced.
+- **C1a enemy spawner `0DAB:0D3D` stage/placement subset landed (`5dc860b` cherry-pick
+  `a12fb6d`, 2026-12-21, group 39):** new spawner.c/.h, battle.h/c (+ story[8][0x7D] and
+  unit_40a2[16] mirrors), main.c, Makefile/CMakeLists. API `battle_spawn_enemies` +
+  `BattleSpawnResult` (draws/rejections/rng_end/masks/x/y/selector/cap_hit/candidates);
+  static `battle_spawn_templates[3][0x7D]` LOCUST/WASP/STINGER FNV 74BF06D6/1059981C/CAC424B6,
+  equip table 22B, t0150=0x55, cap 0x10000. Implements stages exact per ASM incl shared
+  17-col infantry scan, mech 11F5 extra x++/counter++, 9-col x+=3 advance, second-cell
+  (x^A44B)&1 check, packed transforms, failures/party guard; Stage 0 calls 1314 when
+  raw_len>=0x9ED + 1DF8 always. Pin confirmed with independent literal reference walk:
+  seed 04 03 02/cursor 0x0215/0xC035/party 0..3/synthetic prop 0x20 -> 92 draws, 6
+  rejections, end RNG DB D6 35, records10/13/15 values, story7 WASP, D55E[15]=0x92,
+  active{15,18,21,23} positions. **Audit correction:** emptying party story 3 (guard of
+  story slot 7) yields 91 draws; party story 0 empty still 92 draws (story4 gate even).
+  HARNESS: cap deterministic remaining failure writes; props mirror fallback. OPEN: 40A2
+  consumer/C620 band/D55E/pathological termination/sprite link/slots4..11, 28DB trace,
+  C1b integration into 183B/loop. New selftest_combat_spawner group 39 (39 OK data+no-data;
+  38 prior groups/26 BLD pins unchanged). Gates clean make/CMake 0 warnings/39 OK/ASan+UBSan
+  clean/combat_diff 209/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
+  bld_tools green. Docs combat-system §20.3e/WIP/README/PLAN/AGENTS/wiki synced.
 - **C1 enemy spawner audit (read-only, 2026-12-19):** canonical `combat-system.md` §20.3e +
   §20.1 corrected. `0DAB:0D3D` file 0x9BED len0x725, only caller 183B:02E4 normal encounter
   arg0; stage order: 1314/1DF8, 4 position draws `(RNG&7)+0xA` + sign draw each, clear
@@ -1067,11 +1086,12 @@ FIXTURE OK).
   DS_0150_terrain_gate, RNG_SEED_4FC0 (verify_fixture OK). Derived pin seed 04 03 02 /
   cursor 0x0215/0xC035 / party occupied / synthetic map 0x20: origin (12,22), 92 draws,
   end RNG DB D6 35, populated records 10,13,15 + story7 WASP, active {15,18,21,23} with
-  positions ... (confirm first test, not fitted). Writes only C614[8..15], C724[4..7],
+  positions ... (confirmed by C1a reference walk; party story 3 empty -> 91, story 0 empty
+  -> still 92 — earlier text said story 0). Writes only C614[8..15], C724[4..7],
   D55E[8..15], 406A/4004/4036[12..23], 4014/4046[12..23], 40A2[8..15] (consumer OPEN).
   OPEN 40A2, C620 band, D55E, pathological termination, sprite link, slots4..11 alive.
-  Recommended C1a `battle_spawn_enemies` + static data + exact placement/staged map; C1b
-  integration/28DB. No code changed; docs/WIP/wiki/memory synced.
+  Recommended C1a `battle_spawn_enemies` + static data + exact placement/staged map (landed
+  above a12fb6d/group 39); C1b integration/28DB OPEN. No code changed by audit; docs/WIP/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
