@@ -40,6 +40,7 @@ add_executable(btech-c
     src/blit.c
     src/combat.c
     src/battle.c
+    src/spawner.c
     src/font.c
     src/scene.c
     src/bld.c

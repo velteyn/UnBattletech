@@ -11,6 +11,7 @@
 #include "blit.h"
 #include "combat.h"
 #include "battle.h"
+#include "spawner.h"
 #include "font.h"
 #include "scene.h"
 #include "bld.h"
@@ -104,6 +105,7 @@ static int selftest_savegame(void); /* HARNESS: defined below selftest */
 static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
+static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -340,6 +342,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: world W1a ICN load 063B/049D + 0260 nibble->4-plane expander green)\n");
     if (selftest_loop_restart() != 0) return 1;
     printf("selftest: OK (ring5: L-AI-3b1 death prompt gate + 0800:4DC7 restart vector/8 RNG draws green)\n");
+    if (selftest_combat_spawner() != 0) return 1;
+    printf("selftest: OK (ring5: C1a enemy spawner 0DAB:0D3D stages + placement green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13632,4 +13636,684 @@ int main(int argc, char **argv)
     fprintf(stderr, "btech-c: exit after %u frames\n", g.frames);
     plat_quit();
     return rc;
+}
+
+/* --- C1a: enemy spawner 0DAB:0D3D subset (v44) --------------------------
+ * Static EXE data + exact stage/placement pins + an independent literal
+ * reference walk of the ASM (plain arrays only: it shares just the verified
+ * 0BC0 roller, never a spawner.c helper) compared on every staged scenario. */
+
+typedef struct {
+    u32 draws;
+    u8 rng_end[3];
+    u16 record_mask;
+    u16 story_mask;
+    u32 active_mask;
+    u16 x[BATTLE_UNITS];
+    u16 y[BATTLE_UNITS];
+    u8 alive[BATTLE_UNITS];
+    u8 d55e[BATTLE_UNITS];
+    u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+    u8 story[BATTLE_STORY_SLOTS][BATTLE_STORY_STRIDE];
+    u8 unit40a2[BATTLE_INFANTRY_RECORDS];
+    int cap_hit;
+    u32 candidates;
+} SpawnRef;
+
+static int sref_s16(int v)
+{
+    v &= 0xFFFF;
+    return (v >= 0x8000) ? v - 0x10000 : v;
+}
+
+static u8 sref_raw(u8 rng[3], u32 *draws)
+{
+    (*draws)++;
+    return combat_rng_next(rng);
+}
+
+static u8 sref_die(u8 rng[3], u32 *draws)
+{
+    for (;;) {
+        u8 v = (u8)(sref_raw(rng, draws) & 7);
+        if (v <= 5)
+            return (u8)(v + 1);
+    }
+}
+
+static u8 sref_2d6(u8 rng[3], u32 *draws)
+{
+    u8 a = sref_die(rng, draws);
+    u8 b = sref_die(rng, draws);
+    return (u8)(a + b);
+}
+
+static u8 sref_prop(const u8 *props, int idx)
+{
+    return (idx >= 0 && idx < BATTLE_MAP_WINDOW) ? props[idx] : 0;
+}
+
+static void sref_cell(u16 cx, u16 cy, u16 base, u16 xt, u16 yt,
+                      int x, int y, int *idx_out, int *col_out, int *row_out)
+{
+    int sx = sref_s16((u16)x - 0x0D);
+    int idx = (sref_s16(y) >> 1) * 0x18 + (sx >> 1) + base;
+    int col = (sx >> 1) + xt;
+    int row = (sref_s16(y) >> 1) * 0x18 + yt;
+    if (!(x & 1) && (cx & 1)) { idx++; col++; }
+    if ((y & 1) && (cy & 1)) { idx += 0x18; row += 0x18; }
+    *idx_out = sref_s16(idx);
+    *col_out = sref_s16(col);
+    *row_out = sref_s16(row);
+}
+
+static u16 sref_pack_x(u16 cx, int x)
+{
+    u16 v = (u16)((u16)x + cx - 0x1A);
+    if (v & 0x80) {
+        if (sref_s16(x) < 0x1A)
+            v &= 0x0F7F;
+        else
+            v = (u16)(v + 0x80);
+    }
+    return v;
+}
+
+static u16 sref_pack_y(u16 cy, int y)
+{
+    u16 v = (u16)((u16)y + cy - 0x0C);
+    if (v & 0x80) {
+        if (sref_s16(y) < 0x0C)
+            v &= 0xF07F;
+        else
+            v = (u16)(v + 0xF80);
+    }
+    return v;
+}
+
+static void sref_advance_17(int *x, int *y, int *counter, int ox)
+{
+    (*x)++;
+    (*counter)++;
+    if (*counter > 0x10) {
+        *counter = 0;
+        *x = ox;
+        (*y)++;
+    }
+}
+
+/* Literal reference walk of 0DAB:0D3D over the staged props window. */
+static void spawn_ref_walk(const BattleState *in, u8 rng[3], SpawnRef *o,
+                           u32 cap)
+{
+    int x, y, ox, counter = 0;
+    int i, k, cap_hit = 0;
+    u32 draws = 0, cand = 0;
+    const u8 *props = in->map.props;
+    u16 cx = in->cursor_x, cy = in->cursor_y;
+    u16 base = in->map.base, xt = in->map.col, yt = in->map.row_off;
+    u8 gate = in->map.gate;
+    int dx, dy;
+
+    memset(o, 0, sizeof *o);
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        o->x[i] = (u16)in->units[i].x;
+        o->y[i] = (u16)in->units[i].y;
+        o->alive[i] = (u8)in->units[i].alive;
+        o->d55e[i] = in->units[i].d55e;
+    }
+    memcpy(o->records, in->infantry_records, sizeof o->records);
+    memcpy(o->story, in->story, sizeof o->story);
+    memcpy(o->unit40a2, in->unit_40a2, sizeof o->unit40a2);
+
+    /* 0D4E..0DA6: origin. */
+    dx = (sref_raw(rng, &draws) & 7) + 0x0A;
+    if (sref_raw(rng, &draws) & 1)
+        dx = -dx;
+    dy = (sref_raw(rng, &draws) & 7) + 0x0A;
+    if (sref_raw(rng, &draws) & 1)
+        dy = -dy;
+    x = (u16)(26 + dx);
+    y = (u16)(12 + dy);
+    ox = x;
+
+    /* 0DC3..0DE9: clear slots 12..23. */
+    for (i = 12; i < BATTLE_UNITS; i++) {
+        o->alive[i] = 0;
+        o->y[i] = 0xFFFF;
+        o->x[i] = 0xFFFF;
+    }
+
+    /* 0DF1..0F08: records 8..15. */
+    for (i = 8; i < 16; i++) {
+        u8 *rec = o->records[i];
+        int wsum = 0;
+        rec[0] = 0xFF;
+        if (!(sref_raw(rng, &draws) & 1))
+            continue;
+        rec[0] = 1;
+        rec[0x0C] = 8;
+        for (k = 0; k < 7; k++)
+            wsum += sref_raw(rng, &draws) & 3;
+        rec[0x0B] = battle_spawn_equip_index[wsum];
+        rec[0x01] = sref_2d6(rng, &draws);
+        rec[0x0F] = (u8)(10 * rec[0x01]);
+        rec[0x02] = sref_2d6(rng, &draws);
+        for (k = 0; k < 7; k++)
+            rec[0x04 + k] = sref_raw(rng, &draws) & 3;
+        rec[0x0D] = sref_raw(rng, &draws) & 3;
+        {
+            u8 first = sref_2d6(rng, &draws);
+            u8 second = sref_2d6(rng, &draws);
+            rec[0x0E] = (u8)(first + second);
+        }
+    }
+
+    /* 0F0B..0FBF: story 4..7 (C530 guard = party story i-4 byte0). */
+    for (i = 4; i < 8; i++) {
+        u8 *sl = o->story[i];
+        sl[0] = 0xFF;
+        if (!(sref_raw(rng, &draws) & 1))
+            continue;
+        if (o->story[i - 4][0] == 0xFF)
+            continue;
+        {
+            int sel = sref_raw(rng, &draws) % BATTLE_SPAWN_TEMPLATE_COUNT;
+            memcpy(sl, battle_spawn_templates[sel], BATTLE_STORY_STRIDE);
+            o->d55e[8 + i] = (u8)((sel == 0) ? 0 : 0x92);
+        }
+    }
+
+    /* 0FBF..11F5: infantry placement, records 8..15. */
+    for (i = 8; i < 16; i++) {
+        if (o->records[i][0] == 0xFF)
+            continue;
+        if (cap_hit) {
+            o->x[i + 8] = 0xFFFF;
+            o->y[i + 8] = 0xFFFF;
+            o->records[i][0] = 0xFF;
+            o->alive[i + 8] = 0;
+            continue;
+        }
+        for (;;) {
+            int col, row, idx, prop;
+            if (cand >= cap) {
+                cap_hit = 1;
+                break;
+            }
+            cand++;
+            sref_cell(cx, cy, base, xt, yt, x, y, &idx, &col, &row);
+            if (col < 0 || col >= 0x18 || row < 0 || row >= 0x240) {
+                sref_advance_17(&x, &y, &counter, ox);
+                continue;
+            }
+            prop = sref_prop(props, idx);
+            if (prop <= 0x0F || gate <= prop || idx < 0) {
+                sref_advance_17(&x, &y, &counter, ox);
+                continue;
+            }
+            o->x[i + 8] = sref_pack_x(cx, x);
+            o->y[i + 8] = sref_pack_y(cy, y);
+            o->unit40a2[i] = 0x10;
+            o->alive[i + 8] = 1;
+            break;
+        }
+        if (cap_hit) {
+            o->x[i + 8] = 0xFFFF;
+            o->y[i + 8] = 0xFFFF;
+            o->records[i][0] = 0xFF;
+            o->alive[i + 8] = 0;
+            continue;
+        }
+        sref_advance_17(&x, &y, &counter, ox);
+    }
+
+    /* 11F5..1462: mech placement, story 4..7. */
+    x = (u16)(x + 1);
+    counter++;
+    for (i = 4; i < 8; i++) {
+        if (o->story[i][0] == 0xFF)
+            continue;
+        if (cap_hit) {
+            o->x[i + 8] = 0xFFFF;
+            o->y[i + 8] = 0xFFFF;
+            o->story[i][0] = 0xFF;
+            o->alive[i + 8] = 0;
+            continue;
+        }
+        for (;;) {
+            int col, row, idx, second, p1, p2;
+            if (cand >= cap) {
+                cap_hit = 1;
+                break;
+            }
+            cand++;
+            sref_cell(cx, cy, base, xt, yt, x, y, &idx, &col, &row);
+            second = ((x ^ cx) & 1) ? sref_s16(idx - 1) : sref_s16(idx + 1);
+            p1 = sref_prop(props, idx);
+            p2 = sref_prop(props, (u16)second);
+            if (p1 > 0x0F && gate > p1 && idx >= 0 && p2 > 0x0F && gate > p2 &&
+                second >= 0)
+                break;
+            x = (u16)(x + 1);
+            counter++;
+            if (counter > 0x10) {
+                counter = 0;
+                x = ox;
+                y = (u16)(y + 1);
+            }
+        }
+        if (cap_hit) {
+            o->x[i + 8] = 0xFFFF;
+            o->y[i + 8] = 0xFFFF;
+            o->story[i][0] = 0xFF;
+            o->alive[i + 8] = 0;
+            continue;
+        }
+        o->x[i + 8] = sref_pack_x(cx, x);
+        o->y[i + 8] = sref_pack_y(cy, y);
+        o->unit40a2[i] = 0;
+        o->alive[i + 8] = 1;
+        x = (u16)(x + 3);
+        counter += 3;
+        if (counter > 8) {
+            counter = 0;
+            x = ox;
+            y = (u16)(y + 1);
+        }
+    }
+
+    for (i = 8; i < 16; i++)
+        if (o->records[i][0] != 0xFF)
+            o->record_mask |= (u16)(1u << (i - 8));
+    for (i = 4; i < 8; i++)
+        if (o->story[i][0] != 0xFF)
+            o->story_mask |= (u16)(1u << (i - 4));
+    for (i = 12; i < BATTLE_UNITS; i++)
+        if (o->alive[i])
+            o->active_mask |= 1u << i;
+    o->draws = draws;
+    memcpy(o->rng_end, rng, 3);
+    o->cap_hit = cap_hit;
+    o->candidates = cand;
+}
+
+typedef enum {
+    SPAWN_MAP_BLOCK = 0,
+    SPAWN_MAP_PASS,
+    SPAWN_MAP_GATE,
+    SPAWN_MAP_MIXED
+} SpawnMapMode;
+
+/* Stage a BattleState for a spawner run: cursor pin, party story guard,
+ * observable clear-stage junk in slots 12..23 and a props-window mode. */
+static void spawn_stage(BattleState *b, SpawnMapMode mode, const u8 party[4])
+{
+    int i;
+    battle_init(b);
+    b->cursor_x = 0x0215;
+    b->cursor_y = 0xC035;
+    b->map.len = BATTLE_MAP_MAX;
+    b->map.gate = BATTLE_SPAWN_TERRAIN_GATE;
+    for (i = 0; i < 24; i++) {
+        b->units[i].x = (int)(u16)(0x1111 + i);
+        b->units[i].y = (int)(u16)(0x2222 + i);
+        b->units[i].alive = 1;
+        b->units[i].d55e = 0xAA;
+    }
+    for (i = 0; i < 4; i++)
+        b->story[i][0] = party[i];
+    switch (mode) {
+    case SPAWN_MAP_PASS:
+        for (i = 0; i < BATTLE_MAP_WINDOW; i++)
+            b->map.props[i] = 0x20;
+        break;
+    case SPAWN_MAP_GATE:
+        /* Same passable window but the gate equals the property: the
+         * 0x0150 > prop test must block everything. */
+        for (i = 0; i < BATTLE_MAP_WINDOW; i++)
+            b->map.props[i] = 0x20;
+        b->map.gate = 0x20;
+        break;
+    case SPAWN_MAP_MIXED:
+        /* Deterministic mixed window: long scans, blocked and passable
+         * runs, both parity branches. */
+        for (i = 0; i < BATTLE_MAP_WINDOW; i++)
+            b->map.props[i] = (u8)((i * 7 + 3) & 0x3F);
+        break;
+    case SPAWN_MAP_BLOCK:
+    default:
+        break;
+    }
+    battle_map_update_base(b);
+}
+
+static int spawn_ref_compare(const BattleState *b, const BattleSpawnResult *res,
+                             const SpawnRef *ref)
+{
+    int i;
+    if (check(res->draws == ref->draws, "v44 ref draws")) return 1;
+    if (check(memcmp(res->rng_end, ref->rng_end, 3) == 0,
+              "v44 ref end RNG")) return 1;
+    if (res->record_mask != ref->record_mask) {
+        fprintf(stderr, "v44 ref mismatch record_mask actual=%04X ref=%04X "
+                "story actual=%04X ref=%04X active actual=%08X ref=%08X "
+                "draws %u/%u cap %d/%d cand %u/%u\n",
+                res->record_mask, ref->record_mask, res->story_mask,
+                ref->story_mask, res->active_mask, ref->active_mask,
+                res->draws, ref->draws, res->cap_hit, ref->cap_hit,
+                res->candidates, ref->candidates);
+        return 1;
+    }
+    if (check(res->story_mask == ref->story_mask,
+              "v44 ref story mask")) return 1;
+    if (check(res->active_mask == ref->active_mask,
+              "v44 ref active mask")) return 1;
+    if (check(res->cap_hit == ref->cap_hit, "v44 ref cap")) return 1;
+    if (check(res->candidates == ref->candidates,
+              "v44 ref candidates")) return 1;
+    if (check(res->x[12] == ref->x[12] && res->x[23] == ref->x[23] &&
+              res->y[12] == ref->y[12] && res->y[23] == ref->y[23] &&
+              memcmp(res->x, ref->x, sizeof ref->x) == 0 &&
+              memcmp(res->y, ref->y, sizeof ref->y) == 0,
+              "v44 ref positions")) return 1;
+    if (check(memcmp(b->infantry_records, ref->records,
+                     sizeof ref->records) == 0,
+              "v44 ref C614 records")) return 1;
+    if (check(memcmp(b->story, ref->story, sizeof ref->story) == 0,
+              "v44 ref story slots")) return 1;
+    if (check(memcmp(b->unit_40a2, ref->unit40a2,
+                     sizeof ref->unit40a2) == 0,
+              "v44 ref 40A2")) return 1;
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        if (check((u16)b->units[i].x == ref->x[i] &&
+                  (u16)b->units[i].y == ref->y[i],
+                  "v44 ref unit X/Y")) return 1;
+        if (check((u8)b->units[i].alive == ref->alive[i],
+                  "v44 ref unit 406A")) return 1;
+        if (check(b->units[i].d55e == ref->d55e[i],
+                  "v44 ref unit D55E")) return 1;
+    }
+    return 0;
+}
+
+/* One scenario: stage, run the reference on the staged state, run the
+ * spawner, compare every modeled output. */
+static int spawn_scenario(SpawnMapMode mode, const u8 party[4],
+                          const u8 seed[3])
+{
+    BattleState b;
+    BattleSpawnResult res;
+    SpawnRef ref;
+    u8 rng[3], rng_ref[3];
+
+    memcpy(rng, seed, 3);
+    memcpy(rng_ref, seed, 3);
+    spawn_stage(&b, mode, party);
+    spawn_ref_walk(&b, rng_ref, &ref, BATTLE_SPAWN_CANDIDATE_CAP);
+    if (battle_spawn_enemies(&b, rng, &res) != 0) {
+        fprintf(stderr, "selftest: v44 spawn call failed\n");
+        return 1;
+    }
+    if (spawn_ref_compare(&b, &res, &ref)) {
+        fprintf(stderr, "v44 scenario mode=%d party=%02X%02X%02X%02X "
+                "seed=%02X%02X%02X\n",
+                (int)mode, party[0], party[1], party[2], party[3],
+                seed[0], seed[1], seed[2]);
+        return 1;
+    }
+    return 0;
+}
+
+static int selftest_combat_spawner(void)
+{
+    static BattleState b, b2;
+    BattleSpawnResult res, res2;
+    SpawnRef ref;
+    u8 rng[3], rng_ref[3];
+    static const u8 PARTY_FULL[4] = { 0x4C, 0x4C, 0x4C, 0x4C };
+    static const u8 PARTY_0_EMPTY[4] = { 0xFF, 0x4C, 0x4C, 0x4C };
+    static const u8 PARTY_3_EMPTY[4] = { 0x4C, 0x4C, 0x4C, 0xFF };
+    static const u8 SEED[3] = { 0x04, 0x03, 0x02 };
+    static const u8 SEED_B[3] = { 0x00, 0x00, 0x01 };
+    static const u8 SEED_C[3] = { 0x11, 0x22, 0x33 };
+    int i, k;
+
+    /* --- (A) static data: in-code FNV + shape --- */
+    if (check(s_fnv(battle_spawn_templates[0], BATTLE_STORY_STRIDE) ==
+              0x74BF06D6u, "v44 A LOCUST FNV")) return 1;
+    if (check(s_fnv(battle_spawn_templates[1], BATTLE_STORY_STRIDE) ==
+              0x1059981Cu, "v44 A WASP FNV")) return 1;
+    if (check(s_fnv(battle_spawn_templates[2], BATTLE_STORY_STRIDE) ==
+              0xCAC424B6u, "v44 A STINGER FNV")) return 1;
+    for (i = 0; i < BATTLE_SPAWN_TEMPLATE_COUNT; i++) {
+        if (check(battle_spawn_templates[i][0x7B] == i &&
+                  battle_spawn_templates[i][0x10] == 20,
+                  "v44 A template mech id/tonnage")) return 1;
+    }
+    if (check(battle_spawn_templates[0][0] == 'L' &&
+              battle_spawn_templates[1][0] == 'W' &&
+              battle_spawn_templates[2][0] == 'S',
+              "v44 A template names")) return 1;
+    if (check(battle_spawn_equip_index[0] == 0x0A &&
+              battle_spawn_equip_index[9] == 0x07 &&
+              battle_spawn_equip_index[21] == 0x0B,
+              "v44 A equipment table")) return 1;
+
+    /* --- (A2) file-backed: exact EXE bytes when original/ is present --- */
+    {
+        u8 *exe = (u8 *)malloc(0x40000);
+        size_t exe_len = 0;
+        if (!exe || !world_read_file("original/exe/UNBTECH.exe", exe,
+                                     0x40000, &exe_len)) {
+            free(exe);
+            selftest_skip("C1a spawner EXE anchors",
+                          "original/exe/UNBTECH.exe");
+        } else {
+            if (check(exe_len >= 0x3F9B0u, "v44 A2 EXE size")) {
+                free(exe);
+                return 1;
+            }
+            if (check(memcmp(exe + 0x2B570, battle_spawn_templates,
+                             BATTLE_SPAWN_TEMPLATE_COUNT *
+                                 BATTLE_STORY_STRIDE) == 0,
+                      "v44 A2 templates at 0x2B570")) {
+                free(exe);
+                return 1;
+            }
+            if (check(memcmp(exe + 0x3CEA4, battle_spawn_equip_index,
+                             BATTLE_SPAWN_EQUIP_COUNT) == 0,
+                      "v44 A2 equipment at 0x3CEA4")) {
+                free(exe);
+                return 1;
+            }
+            if (check(exe[0x3A300] == 0x55 && exe[0x3A301] == 0x00,
+                      "v44 A2 t0150 0x55")) {
+                free(exe);
+                return 1;
+            }
+            if (check(exe[0x3F170] == 0x04 && exe[0x3F171] == 0x03 &&
+                      exe[0x3F172] == 0x02,
+                      "v44 A2 RNG image seed")) {
+                free(exe);
+                return 1;
+            }
+            for (k = 0; k < BATTLE_SPAWN_TEMPLATE_COUNT; k++) {
+                const u8 *p = exe + 0x3CFA8 + (size_t)k * 4;
+                unsigned off = (unsigned)p[0] | ((unsigned)p[1] << 8);
+                unsigned seg = (unsigned)p[2] | ((unsigned)p[3] << 8);
+                size_t fo = (size_t)seg * 16u + off + 0x3400u;
+                if (check(seg == 0x27E8u &&
+                          fo == 0x2B570u + (size_t)k * BATTLE_STORY_STRIDE,
+                          "v44 A2 2DF8 template pointers")) {
+                    free(exe);
+                    return 1;
+                }
+            }
+            free(exe);
+        }
+    }
+
+    /* --- (B) audit pin on a raw 0x3000 map: 1314 rebuilds an all-0x20
+     * property window (block grids 0x424=0, 0x664 sources=0x30, template
+     * 0xC1D=0 -> every byte (0 & 0xF)+0x20). Seed 04 03 02, cursor
+     * 0x0215/0xC035, party story 0..3 occupied. Expected values are the
+     * documented derived pin (combat-system.md 20.3e) reproduced by the
+     * independent reference walk below - not fitted. --- */
+    battle_init(&b);
+    b.cursor_x = 0x0215;
+    b.cursor_y = 0xC035;
+    b.map.len = BATTLE_MAP_MAX;
+    b.map.gate = BATTLE_SPAWN_TERRAIN_GATE;
+    b.map.raw_len = BATTLE_MAP_RAW_MAX;
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 3; k++)
+            b.map.raw[0x674 + i * 8 + k] = 0x30;
+    for (i = 0; i < 4; i++)
+        b.story[i][0] = PARTY_FULL[i];
+    for (i = 12; i < 24; i++) {
+        b.units[i].x = (int)(u16)(0x1111 + i);
+        b.units[i].y = (int)(u16)(0x2222 + i);
+        b.units[i].alive = 1;
+        b.units[i].d55e = 0xAA;
+    }
+    /* Stage 0 once by hand so the reference sees the rebuilt window; the
+     * spawner's own 1314 call is idempotent on the same block grids. */
+    battle_map_rebuild_1314(&b);
+    battle_map_update_base(&b);
+    for (i = 0; i < BATTLE_MAP_WINDOW; i++)
+        if (b.map.raw[0x7AD + i] != 0x20)
+            break;
+    if (check(i == BATTLE_MAP_WINDOW, "v44 B crafted window 0x20")) return 1;
+    memcpy(&b2, &b, sizeof b2); /* same staged state for the twin run */
+    memcpy(rng, SEED, 3);
+    memcpy(rng_ref, SEED, 3);
+    spawn_ref_walk(&b, rng_ref, &ref, BATTLE_SPAWN_CANDIDATE_CAP);
+    if (check(battle_spawn_enemies(&b, rng, &res) == 0,
+              "v44 B spawn call")) return 1;
+    if (spawn_ref_compare(&b, &res, &ref)) return 1;
+
+    if (check(res.draws == 92 && res.rejections == 6,
+              "v44 B 92 draws / 6 rejection re-rolls")) return 1;
+    if (check(rng[0] == 0xDB && rng[1] == 0xD6 && rng[2] == 0x35,
+              "v44 B end RNG DB D6 35")) return 1;
+    if (check(res.record_mask == 0x00A4, "v44 B records 10/13/15")) return 1;
+    if (check(res.story_mask == 0x08, "v44 B story 7 only")) return 1;
+    if (check(res.active_mask == 0xA48000u,
+              "v44 B active slots {15,18,21,23}")) return 1;
+    if (check(res.x[15] == 0x020B && res.y[15] == 0xC03F &&
+              res.x[18] == 0x0207 && res.y[18] == 0xC03F &&
+              res.x[21] == 0x0208 && res.y[21] == 0xC03F &&
+              res.x[23] == 0x0209 && res.y[23] == 0xC03F,
+              "v44 B pinned positions")) return 1;
+    if (check(b.map.base == 0x64 && b.map.col == 4 && b.map.row_off == 0x60,
+              "v44 B 1DF8 base/col/row_off")) return 1;
+    /* records 10/13/15: C615/C616/C621/C622/C623 */
+    if (check(b.infantry_records[10][0x01] == 9 &&
+              b.infantry_records[10][0x02] == 2 &&
+              b.infantry_records[10][0x0D] == 0 &&
+              b.infantry_records[10][0x0E] == 16 &&
+              b.infantry_records[10][0x0F] == 90 &&
+              b.infantry_records[13][0x01] == 4 &&
+              b.infantry_records[13][0x02] == 4 &&
+              b.infantry_records[13][0x0D] == 1 &&
+              b.infantry_records[13][0x0E] == 12 &&
+              b.infantry_records[13][0x0F] == 40 &&
+              b.infantry_records[15][0x01] == 4 &&
+              b.infantry_records[15][0x02] == 10 &&
+              b.infantry_records[15][0x0D] == 2 &&
+              b.infantry_records[15][0x0E] == 18 &&
+              b.infantry_records[15][0x0F] == 40,
+              "v44 B record stats")) return 1;
+    if (check(memcmp(b.story[7], battle_spawn_templates[1],
+                     BATTLE_STORY_STRIDE) == 0 &&
+              b.story[7][0x7B] == 1 && b.units[15].d55e == 0x92 &&
+              res.selector[3] == 1,
+              "v44 B story7 WASP selector 1")) return 1;
+    if (check(b.story[4][0] == 0xFF && b.story[5][0] == 0xFF &&
+              b.story[6][0] == 0xFF, "v44 B story 4..6 cleared")) return 1;
+
+    /* --- (C) twin determinism on the identical staged state --- */
+    memcpy(rng, SEED, 3);
+    if (check(battle_spawn_enemies(&b2, rng, &res2) == 0,
+              "v44 C twin call")) return 1;
+    if (check(res2.draws == res.draws &&
+              memcmp(res2.rng_end, res.rng_end, 3) == 0 &&
+              res2.record_mask == res.record_mask &&
+              res2.story_mask == res.story_mask &&
+              res2.active_mask == res.active_mask &&
+              memcmp(res2.x, res.x, sizeof res.x) == 0 &&
+              memcmp(res2.y, res.y, sizeof res.y) == 0,
+              "v44 C twin deterministic")) return 1;
+
+    /* --- (D) independent reference walk over staged scenarios --- */
+    if (spawn_scenario(SPAWN_MAP_PASS, PARTY_FULL, SEED)) return 1;
+    if (spawn_scenario(SPAWN_MAP_PASS, PARTY_FULL, SEED_B)) return 1;
+    if (spawn_scenario(SPAWN_MAP_PASS, PARTY_0_EMPTY, SEED)) return 1;
+    if (spawn_scenario(SPAWN_MAP_PASS, PARTY_3_EMPTY, SEED)) return 1;
+    if (spawn_scenario(SPAWN_MAP_BLOCK, PARTY_FULL, SEED)) return 1;
+    if (spawn_scenario(SPAWN_MAP_GATE, PARTY_FULL, SEED)) return 1;
+    if (spawn_scenario(SPAWN_MAP_MIXED, PARTY_FULL, SEED)) return 1;
+    if (spawn_scenario(SPAWN_MAP_MIXED, PARTY_0_EMPTY, SEED_C)) return 1;
+
+    /* --- (E) party guard variation: only the party slot guarding a
+     * populated enemy slot changes the draw count. The pin's story gates are
+     * 0,0,0,1, so party story 3 controls the selector: emptying it skips
+     * that draw (91). Emptying party story 0 changes nothing (92) because
+     * story 4's gate was even. (The audit note said "party story 0 empty ->
+     * 91"; the exact walk shows it is the slot-3 guard. Reported, not
+     * fitted.) --- */
+    spawn_stage(&b, SPAWN_MAP_PASS, PARTY_3_EMPTY);
+    memcpy(rng, SEED, 3);
+    if (check(battle_spawn_enemies(&b, rng, &res) == 0,
+              "v44 E party3 empty call")) return 1;
+    if (check(res.draws == 91 && res.story_mask == 0 &&
+              b.story[7][0] == 0xFF && b.units[15].alive == 0,
+              "v44 E party3 empty -> 91 draws, no story spawn")) return 1;
+    spawn_stage(&b, SPAWN_MAP_PASS, PARTY_0_EMPTY);
+    memcpy(rng, SEED, 3);
+    if (check(battle_spawn_enemies(&b, rng, &res) == 0,
+              "v44 E party0 empty call")) return 1;
+    if (check(res.draws == 92, "v44 E party0 empty -> still 92 draws"))
+        return 1;
+
+    /* --- (F) all-blocked map -> HARNESS candidate cap, no active units,
+     * gated records/story marked 0xFF, RNG unchanged by placement. --- */
+    spawn_stage(&b, SPAWN_MAP_BLOCK, PARTY_FULL);
+    memcpy(rng, SEED, 3);
+    if (check(battle_spawn_enemies(&b, rng, &res) == 0,
+              "v44 F blocked call")) return 1;
+    if (check(res.cap_hit && res.candidates == BATTLE_SPAWN_CANDIDATE_CAP,
+              "v44 F HARNESS cap hit")) return 1;
+    if (check(res.active_mask == 0 && res.record_mask == 0 &&
+              res.story_mask == 0,
+              "v44 F no active/records/story")) return 1;
+    if (check(res.draws == 92 && rng[0] == 0xDB && rng[1] == 0xD6 &&
+              rng[2] == 0x35,
+              "v44 F placement consumes no RNG")) return 1;
+    if (check(b.infantry_records[10][0] == 0xFF &&
+              b.infantry_records[13][0] == 0xFF &&
+              b.infantry_records[15][0] == 0xFF &&
+              b.story[7][0] == 0xFF && b.units[15].alive == 0 &&
+              b.units[18].alive == 0 && b.units[21].alive == 0 &&
+              b.units[23].alive == 0,
+              "v44 F failures marked FF/inactive")) return 1;
+    /* Every non-gated slot stays cleared (406A=0, 4036/4004=FFFF). */
+    if (check(b.units[12].alive == 0 && b.units[12].x == 0xFFFF &&
+              b.units[12].y == 0xFFFF && b.units[16].alive == 0,
+              "v44 F clear-stage leftovers")) return 1;
+
+    /* --- (G) second-cell check: blocking the pinned second cell changes the
+     * placed positions while keeping the draw count. --- */
+    spawn_stage(&b, SPAWN_MAP_PASS, PARTY_FULL);
+    b.map.props[0x16D] = 0;
+    memcpy(rng, SEED, 3);
+    if (check(battle_spawn_enemies(&b, rng, &res) == 0,
+              "v44 G second-cell call")) return 1;
+    if (check(res.draws == 92 && res.story_mask == 0x08 &&
+              res.x[15] == 0x020D && res.y[15] == 0xC03F &&
+              res.x[23] == 0x020B && res.y[23] == 0xC03F,
+              "v44 G second-cell rejected -> derived positions")) return 1;
+
+    return 0;
 }

@@ -33,6 +33,7 @@
 #define BATTLE_INFANTRY_STRIDE 0x11
 #define BATTLE_PATH_ROW 24 /* 12 signed (dx,dy) pairs; 0x02 sentinel */
 #define BATTLE_STORY_STRIDE 0x7D /* 125 B story slots (Eq_107947) */
+#define BATTLE_STORY_SLOTS 8    /* C724 story slots 0..7 (C530 = C724-4*0x7D) */
 #define BATTLE_NO_TARGET 0xFF    /* FIRE order: pick nearest enemy */
 #define BATTLE_CRIT_LOG 16       /* HARNESS: max crit-flagger 2D6 rolls kept */
 #define BATTLE_DEFAULT_STRUCTURE 10 /* staged default structure per location */
@@ -337,6 +338,15 @@ typedef struct {
      * combat slots 4-11 -> records 0-7; slots >=16 -> records 8-15
      * (B28-8; memory-map gap 11). Staged by caller/tests. */
     u8 infantry_records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+    /* Story-slot mirror at C724 (8 slots x 0x7D). The C530 alias
+     * (C724 - 4*0x7D) is the party guard the spawner reads at 0DAB:0F2E;
+     * spawner 0DAB:0D3D writes slots 4..7 (enemy mechs) and D55E via
+     * BattleUnit.d55e. battle_setup_story fills all 8 from its input. */
+    u8 story[BATTLE_STORY_SLOTS][BATTLE_STORY_STRIDE];
+    /* [0x40A2] per-record byte (16 records): 0DAB:0D3D writes 0x10 on
+     * infantry-placement success (records 8..15) and 0 on mech success
+     * (story 4..7). Last consumer UNKNOWN/OPEN (docs 20.3e). */
+    u8 unit_40a2[BATTLE_INFANTRY_RECORDS];
     BattlePhase phase;
     int current_unit;
     u8 kills;

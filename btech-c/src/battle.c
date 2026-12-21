@@ -274,6 +274,9 @@ void battle_setup_story(BattleState *b, const u8 *story, size_t stride)
         const u8 *sl = story + (size_t)i * stride;
         int unit = (i < 4) ? i : 12 + (i - 4);
         BattleUnit *u = &b->units[unit];
+        /* Story mirror: keeps the full 125-byte records (spawner reads the
+         * party guard byte0 and writes enemy slots 4..7). */
+        memcpy(b->story[i], sl, BATTLE_STORY_STRIDE);
         if (sl[0] == 0x00 || sl[0] == 0xFF)
             continue; /* empty slot (status-byte offset assumed 0) */
         u->slot = unit;
