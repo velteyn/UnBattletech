@@ -56,6 +56,8 @@ typedef struct {
     u8  rng_s0;         /* RNG state byte 0 (seg 0x3858:0x4FC0; image 04 03 02) */
     u8  rng_s1;         /* RNG state byte 1 */
     u8  rng_s2;         /* RNG state byte 2 */
+    u8  b4621;          /* +0x4621: global byte cleared by the 0800:4DC7
+                           new-game restart (role OPEN) */
     /* Port-internal latches (no DS counterpart; mirror branch edges): */
     bool economy_due;   /* set by phase_timer on econ_cycle wrap, cleared by phase_economy */
     bool region_event;  /* timer_b hit zero inside the map window (0800:024F..0285) */

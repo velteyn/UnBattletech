@@ -75,9 +75,9 @@ static u32 allowance_threshold(void)
  * seg 0x3858:0x4FC0); cf. BattleTechCHI/Scripts/Combat/CombatRng.cs
  * (live-verified E1; identical algorithm, verified line-for-line).
  * Non-static for HARNESS selftest access (see loop.h). */
-u16 rng_draw(void)
+u16 rng_draw_from(GameState *st)
 {
-    u8 s0 = g.rng_s0, s1 = g.rng_s1, s2 = g.rng_s2;
+    u8 s0 = st->rng_s0, s1 = st->rng_s1, s2 = st->rng_s2;
     int carry = (s0 >> 1) & 1;
     int al = s0 >> 2;
     int nc = (s2 >> 7) & 1;          /* rcl s2,1 */
@@ -89,8 +89,170 @@ u16 rng_draw(void)
     int c = al & 1;
     al >>= 1;
     s0 = (u8)((s0 >> 1) | (u8)(c << 7)); /* rcr s0,1 */
-    g.rng_s0 = s0; g.rng_s1 = s1; g.rng_s2 = s2;
+    st->rng_s0 = s0; st->rng_s1 = s1; st->rng_s2 = s2;
     return (u16)(s0 ^ s1);
+}
+
+u16 rng_draw(void)
+{
+    return rng_draw_from(&g);
+}
+
+/* 0800:4DC7 new-game restart, state/RNG subset (exact vector in §20.3f).
+ * Every write below was re-checked against reko/segments/UNBTECH_0800.asm
+ * (4DC7..5094); UI calls are HARNESS/presentation and skipped. bs may be
+ * NULL: only the BldState-backed stores are skipped, the shared RNG still
+ * advances by exactly 8 raw draws. [0152] is never touched. */
+void loop_restart_new_game(GameState *gs, BldState *bs)
+{
+    int i, k;
+
+    if (gs == NULL)
+        return;
+
+    if (bs != NULL) {
+        /* D455..D452 = FF (0800:4DD0, written 455 down to 452). */
+        for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+            bs->room.stored[i] = 0xFF;
+        /* Story slots 0..7 byte0 = FF (0800:4DDC..4E0A, slots 7..0). */
+        for (i = 0; i < (int)BLD_STORY_CAP; i++)
+            bs->room.story[i][0] = 0xFF;
+        /* Unit records 1..7 byte0 = FF (0800:4E0D). */
+        for (i = 1; i < (int)BLD_ACTIVE_UNITS; i++)
+            bs->units[(size_t)i * BLD_UNIT_STRIDE] = 0xFF;
+        /* C618[0..5] = 0; C618 = C614+4 (0800:4E2D). */
+        for (i = 0; i < 6; i++)
+            bs->units[4 + i] = 0;
+        /* D30C..D36F = 0 (0800:4E48, 0x64 bytes). */
+        memset(bs->state, 0, 0x64);
+        /* [53EA]:45DE[0..0x20] = 0 (0800:4E63, 0x21 bytes). */
+        memset(bs->cache_45de, 0, sizeof bs->cache_45de);
+        /* C614[0] = 0; C620[0] = 8 (0800:4E79). */
+        bs->units[0x00] = 0;
+        bs->units[0x0C] = 8;
+        /* D138 + i*0x10 |= 0x1F, i = 0..5 (0800:4EC5; OR, not store). */
+        for (i = 0; i < 6; i++)
+            bs->d138[i] |= 0x1F;
+        /* C615/C623/C616/C617/C61F/C624/C622 (0800:4EDF..4F0B). */
+        bs->units[0x01] = 8;    /* C615 */
+        bs->units[0x0F] = 0x50; /* C623 */
+        bs->units[0x02] = 9;    /* C616 */
+        bs->units[0x03] = 7;    /* C617 */
+        bs->units[0x0B] = 0;    /* C61F */
+        bs->units[0x10] = 0;    /* C624 */
+        bs->units[0x0E] = 0;    /* C622 */
+        /* D562 = 0x96: [539C]:D562 is the same segment as D55E (0800:068F
+         * and 0946 read both via es:[si+...]), so this is D55E+4. */
+        bs->d55e[4] = 0x96;
+        /* D55E[0x10..0x17] = FE (0800:4F1A). */
+        for (i = 0x10; i < 0x18; i++)
+            bs->d55e[i] = 0xFE;
+    }
+
+    /* 8 raw draws (0800:4F37..4F65): i = 0..3, k = 0 then 0xC. */
+    for (i = 0; i < 4; i++) {
+        for (k = 0; k <= 0xC; k += 0xC) {
+            u16 draw = rng_draw_from(gs);
+            if (bs != NULL && (draw & 1))
+                bs->d55e[i + k] = 0x92;
+        }
+    }
+
+    /* D33F = 0x32, D340 = 0 (0800:4F6C). */
+    gs->allow_thr_lo = 0x32;
+    gs->allow_thr_hi = 0;
+
+    if (bs != NULL) {
+        /* D451/D450/D557 = 0 (0800:4F71..4F84). */
+        bs->milestone = 0;
+        bs->training_complete = 0;
+        bs->d557 = 0;
+        /* D517/D4D7/D497[0..0x3F] = 0 (0800:4F8F). */
+        memset(bs->d517, 0, sizeof bs->d517);
+        memset(bs->d4d7, 0, sizeof bs->d4d7);
+        memset(bs->d497, 0, sizeof bs->d497);
+    }
+
+    /* Cursor A44B = 0xC45, A44D = 0xC019 (0800:4FBF, via [538C]/[538E]). */
+    gs->cursor_x = 0xC45;
+    gs->cursor_y = 0xC019;
+
+    if (bs != NULL) {
+        /* BldState.cursor_x/y stage the same named A44B/A44D words used by
+         * the interpreter opcodes; segment identity vs [538C]/[538E] is
+         * OPEN, so both C mirrors are kept consistent. */
+        bs->cursor_x = 0xC45;
+        bs->cursor_y = 0xC019;
+        /* Slots 0..3: 40A6/409A = 0, 3978/396C = FF (0800:5025).
+         * Slots 4..11: 40A6/409A = 0x10, 3978/396C = FF (0800:505F). */
+        for (i = 0; i < 4; i++) {
+            bs->pos_40a6[i] = 0;
+            bs->pos_409a[i] = 0;
+            bs->pos_3978[i] = 0xFF;
+            bs->pos_396c[i] = 0xFF;
+        }
+        for (i = 4; i < (int)BLD_RESTART_SLOTS; i++) {
+            bs->pos_40a6[i] = 0x10;
+            bs->pos_409a[i] = 0x10;
+            bs->pos_3978[i] = 0xFF;
+            bs->pos_396c[i] = 0xFF;
+        }
+        /* [53D0]:0x64 = 0, :0xFC = 1; [53B0]:398E = 0; [53EC]:374A = 0
+         * (0800:5094). */
+        bs->ui_53d0_64 = 0;
+        bs->ui_53d0_fc = 1;
+        bs->ui_53b0_398e = 0;
+        bs->ui_53ec_374a = 0;
+        /* [01A8] = 0 ([56B6]:01A8 = menu_sel[0x11]) and [014A] = 1. */
+        bs->menu_sel[BLD_MENU_SEL_01A8] = 0;
+        bs->w014a = 1;
+    }
+
+    /* D370/D372 = 0x14/0; D374/D378/D37C = 0; D456 = 1 (0800:4E79..4EBC). */
+    gs->credits = 0x14;
+    gs->holdings[0] = 0;
+    gs->holdings[1] = 0;
+    gs->holdings[2] = 0;
+    if (bs != NULL) {
+        bs->credits = 0x14;          /* same tD370 word as gs->credits */
+        bs->unit_id_counter = 1;     /* D456 */
+    }
+    gs->b4621 = 0;                  /* [0x4621] */
+    gs->w014A = 1;                  /* [014A] = 1 */
+}
+
+/* 0800:0467..051B death prompt (see loop.h). The blocking text/key UI is the
+ * callback; the gate, name choice, Yes/No consequence and [0152] exit are
+ * exact. */
+LoopDeathPromptResult loop_death_prompt(GameState *gs, BldState *bs,
+                                        LoopDeathPromptCb cb, void *user)
+{
+    int party_wipe;
+    const char *name = NULL;
+    int yes;
+
+    if (gs == NULL)
+        return LOOP_DEATH_SKIP;
+    /* 0800:0496 gate: [014A]==0 || [01A8]!=0. */
+    if (!(gs->w014A == 0 || (bs != NULL && bs->menu_sel[BLD_MENU_SEL_01A8] != 0)))
+        return LOOP_DEATH_SKIP;
+
+    party_wipe = (gs->w014A == 0);
+    if (party_wipe) {
+        /* 0800:04B0: C614[0]==FF -> DS:F1 "Jason", else DS:F7 "Rex",
+         * followed by the DS:FB death text. NULL bs behaves like a fresh
+         * (empty-slot) state. */
+        name = (bs == NULL || bs->units[0] == 0xFF) ? "Jason" : "Rex";
+    }
+    /* 0800:04E5: DS:12F prompt + 0800:1A13(1); NULL cb = entry default Yes. */
+    yes = cb != NULL ? cb(party_wipe, name, user) : 1;
+    if (yes)
+        loop_restart_new_game(gs, bs);
+    else
+        gs->w0152 = 1;
+
+    /* 0800:050D: continue iff [0152]==0. */
+    return gs->w0152 != 0 ? LOOP_DEATH_EXIT : LOOP_DEATH_CONTINUE;
 }
 
 /* Format credits as left-justified width-10 decimal (trailing spaces + NUL).
@@ -1983,7 +2145,8 @@ void phase_combat(void)
     }
     /* Outcome (183B finish conditions): fled -> ELUDE; [014A]==0 ->
      * PARTY_WIPE; else VICTORY. The 0800:0496 death prompt/0800:4DC7
-     * restart is not modeled (OPEN); g.w014A (world-render gate) is not
+     * restart subset lives in loop_death_prompt/loop_restart_new_game
+     * (not wired into loop_run); g.w014A (world-render gate) is not
      * touched by combat. */
     if (b.fled) {
         battle_wrap_up(&b, OUTCOME_ELUDE, rng);

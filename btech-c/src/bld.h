@@ -127,6 +127,9 @@
  * (D390-D30C = 0x84; record 7 ends at 0x16B), so it is modelled as
  * dedicated fields instead of extending state[]. */
 #define BLD_POS_RECS 8u
+/* Per-slot bytes written by the 0800:4DC7 restart vector for unit slots
+ * 0..11 (the original arrays are wider; only this prefix is decoded). */
+#define BLD_RESTART_SLOTS 12u
 /* 11B8:104E staging arrays: word (or byte) arrays behind the runtime segment
  * selectors [54D8]..[54E8], indexed by unit slot. 104E clears entries 0..23
  * (`cmp word ptr [bp-6h],18h` in the 11B8:11CB loop) and writes generated
@@ -174,6 +177,10 @@
  * 0x0B, and 0x17 (record 0x200: +2 top row, +6 row count, +8 selection) in
  * case 0x0D. */
 #define BLD_MENU_SEL_N 0x29u
+/* menu_sel index of [56B6]:01A8: the third weapon-shop submenu selection
+ * (1CD3 case 0x0B) and the [01A8] word of the 0800 death-prompt gate
+ * ([014A]==0 || [01A8]!=0, 0800:0496). */
+#define BLD_MENU_SEL_01A8 0x11u
 
 /* D30C state-block offsets read/written by the F5 dispatcher cases
  * (bD31A..bD32B; D31A - D30C = 0x0E etc.). D450/D451 are OUTSIDE the 256-byte
@@ -811,9 +818,18 @@ struct BldState {
     u8 d457[BLD_MARK_N];    /* aD457 [569E] marker array (case 0x03) */
     u8 d497[BLD_MARK_N];    /* aD497 [569E] marker array (case 0x03) */
     u8 d4d7[BLD_MARK_N];    /* aD4D7 [569E] marker array (case 0x03) */
+    /* 0800:4DC7 (new-game restart) clears these three 64-byte marker
+     * arrays and the marker word index. D517 was previously unmodelled;
+     * the save container calls it marker Y low 7 bits. D557 is only the
+     * low byte of the word (the high byte D558 is not written by 4DC7). */
+    u8 d517[BLD_MARK_N];    /* aD517 [569E] marker array */
+    u8 d557;                /* D557 marker word index low byte */
     u8 d55e[BLD_D55E_CAP];  /* aD55E [569C] STORAGE 24 party bytes (cases
                              * 0x1B/0x2E write 0 or 0x92 to the active
-                             * first 4; 11B8:104E and combat reach beyond) */
+                             * first 4; 11B8:104E and combat reach beyond).
+                             * 0800:4DC7 writes D562 = D55E+4 (same [539C]
+                             * segment, proven by 0800:068F/0946 reading
+                             * both via es:[si+...]) and D55E[0x10..0x17]. */
     u8 d118[BLD_D118_N][BLD_D118_STRIDE]; /* [545C]:D118 records; the outer
                              * 0FDC:0008 cleanup clears [i][0] for i<8 when
                              * entry_index == 0x14 && state[0x36] != 0 */
@@ -854,6 +870,27 @@ struct BldState {
     u16 pos_src_y;          /* [56CC]:45A4 entry 0 (case 0x2B source) */
     u16 pos_src_w4;         /* [56CA]:4564 entry 0 (case 0x2B -> D394) */
     u16 pos_src_w6;         /* [56CC]:4596 entry 0 (case 0x2B -> D396) */
+    /* 0800:4DC7 (new-game restart) subset fields not otherwise modelled.
+     * Addresses are DS-relative; each is written only by the verified
+     * restart vector (roles OPEN unless a consumer is already mapped):
+     *   cache_45de [53EA]:45DE 33 cache flags
+     *   d138       D138 + 0x10*i block flags (4DC7 ORs 0x1F)
+     *   pos_396c/3978/409a/40a6 per-slot bytes for slots 0..11 (the original
+     *              arrays are wider; BattleState mirrors 396C as weapon_map
+     *              and 409A as display_409a with 24 slots during combat)
+     *   ui_53d0_64/ui_53d0_fc [53D0]:0x64 / :0xFC
+     *   ui_53b0_398e [53B0]:398E
+     *   ui_53ec_374a [53EC]:374A (also BattleState.w374a traitor gate) */
+    u8 cache_45de[33];
+    u8 d138[6];
+    u8 pos_396c[BLD_RESTART_SLOTS];
+    u8 pos_3978[BLD_RESTART_SLOTS];
+    u8 pos_409a[BLD_RESTART_SLOTS];
+    u8 pos_40a6[BLD_RESTART_SLOTS];
+    u8 ui_53d0_64;
+    u8 ui_53d0_fc;
+    u8 ui_53b0_398e;
+    u16 ui_53ec_374a;
     u16 menu_sel[BLD_MENU_SEL_N]; /* [56B6] descriptor menu selection
                              * words (+8 of record 0x90 + id*16). Cases
                              * 0x09/0x0B read them and case 0x0D writes id

@@ -103,6 +103,7 @@ static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static int selftest_savegame(void); /* HARNESS: defined below selftest */
 static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
+static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -337,6 +338,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: world W0 64K map window + W1 18EF composer/commit/chunky green)\n");
     if (selftest_world_icn() != 0) return 1;
     printf("selftest: OK (phaseB: world W1a ICN load 063B/049D + 0260 nibble->4-plane expander green)\n");
+    if (selftest_loop_restart() != 0) return 1;
+    printf("selftest: OK (ring5: L-AI-3b1 death prompt gate + 0800:4DC7 restart vector/8 RNG draws green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13262,6 +13265,279 @@ static int selftest_world_icn(void)
                   s_fnv(nib, ASSET_FULL) == 0xb83e5cdcu,
                   "w1a: STARLEAG 22F8 decode fnv")) return 1;
     }
+    return 0;
+}
+
+/* --- L-AI-3b1 death prompt + 0800:4DC7 restart (HARNESS) ---
+ * The blocking text/key UI of 0800:0467..051B is a callback; the gate
+ * ([014A]==0 || [01A8]!=0, [01A8] = BldState.menu_sel[0x11]), the
+ * Jason/Rex choice (C614[0]==FF), Yes -> 4DC7, No -> [0152]=1 and the
+ * [0152] loop exit are exact. The 4DC7 vector is checked field by field;
+ * its 8 raw RNG draws are derived from the shared roller (never fitted):
+ * the same seed is rolled 8 times on the side with the ASM-verified index
+ * map i+k (i=0..3, k in {0,0xC}) and compared with the restart result. */
+static int s_death_calls;
+static int s_death_yes;
+static int s_death_wipe;
+static const char *s_death_name;
+
+static int death_cb(int party_wipe, const char *name, void *user)
+{
+    (void)user;
+    s_death_calls++;
+    s_death_wipe = party_wipe;
+    s_death_name = name;
+    return s_death_yes;
+}
+
+#define RESTART_SEED0 0x04u
+#define RESTART_SEED1 0x03u
+#define RESTART_SEED2 0x02u
+#define RESTART_SENTINEL 0x5Au
+
+/* Fill every modelled field with a distinctive value so the restart's exact
+ * writes (and the fields it must NOT touch) are observable. */
+static void restart_sentinel(GameState *gs, BldState *bs)
+{
+    int i;
+    memset(gs, 0, sizeof *gs);
+    memset(bs, 0, sizeof *bs);
+    gs->w014A = 1;
+    gs->w0152 = 0x1234;
+    gs->credits = 0xDEADBEEFu;
+    gs->holdings[0] = 0x11111111u;
+    gs->holdings[1] = 0x22222222u;
+    gs->holdings[2] = 0x33333333u;
+    gs->allow_thr_lo = 0xA5;
+    gs->allow_thr_hi = 0xA6;
+    gs->cursor_x = 0x1111;
+    gs->cursor_y = 0x2222;
+    gs->b4621 = 0xA5;
+    gs->cooldown_a = 0xA5;
+    gs->rng_s0 = RESTART_SEED0;
+    gs->rng_s1 = RESTART_SEED1;
+    gs->rng_s2 = RESTART_SEED2;
+    for (i = 0; i < (int)(BLD_UNIT_CAP * BLD_UNIT_STRIDE); i++)
+        bs->units[i] = RESTART_SENTINEL;
+    memset(bs->state, RESTART_SENTINEL, sizeof bs->state);
+    memset(bs->room.story, RESTART_SENTINEL, sizeof bs->room.story);
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+        bs->room.stored[i] = RESTART_SENTINEL;
+    memset(bs->d457, RESTART_SENTINEL, sizeof bs->d457);
+    memset(bs->d497, RESTART_SENTINEL, sizeof bs->d497);
+    memset(bs->d4d7, RESTART_SENTINEL, sizeof bs->d4d7);
+    memset(bs->d517, RESTART_SENTINEL, sizeof bs->d517);
+    memset(bs->d55e, RESTART_SENTINEL, sizeof bs->d55e);
+    memset(bs->cache_45de, RESTART_SENTINEL, sizeof bs->cache_45de);
+    for (i = 0; i < 6; i++)
+        bs->d138[i] = (u8)(0x80 + i);
+    for (i = 0; i < (int)BLD_RESTART_SLOTS; i++) {
+        bs->pos_396c[i] = RESTART_SENTINEL;
+        bs->pos_3978[i] = RESTART_SENTINEL;
+        bs->pos_409a[i] = RESTART_SENTINEL;
+        bs->pos_40a6[i] = RESTART_SENTINEL;
+    }
+    bs->menu_sel[0x10] = 0x7777;
+    bs->menu_sel[0x11] = 0x7777;   /* [01A8] */
+    bs->training_complete = 1;
+    bs->milestone = 1;
+    bs->d557 = 0x77;
+    bs->unit_id_counter = 0x77;
+    bs->w014a = 0;
+    bs->credits = 0xDEADBEEFu;
+    bs->cursor_x = 0x1111;
+    bs->cursor_y = 0x2222;
+    bs->ui_53d0_64 = 0x77;
+    bs->ui_53d0_fc = 0x77;
+    bs->ui_53b0_398e = 0x77;
+    bs->ui_53ec_374a = 0x7777;
+    bs->pos_rec[0].x = 0x1234;
+}
+
+static int restart_check_vector(const GameState *gs, const BldState *bs,
+                                const u8 exp_d55e[BLD_D55E_CAP],
+                                const u8 exp_rng[3])
+{
+    int i, bad = 0;
+    bad |= check(gs->credits == 0x14, "restart: credits = 0x14");
+    bad |= check(gs->holdings[0] == 0 && gs->holdings[1] == 0 &&
+                 gs->holdings[2] == 0, "restart: holdings cleared");
+    bad |= check(gs->allow_thr_lo == 0x32 && gs->allow_thr_hi == 0,
+                 "restart: D33F/D340");
+    bad |= check(gs->cursor_x == 0xC45 && gs->cursor_y == 0xC019,
+                 "restart: cursor A44B/A44D");
+    bad |= check(gs->b4621 == 0, "restart: [0x4621]");
+    bad |= check(gs->w014A == 1, "restart: [014A] = 1");
+    bad |= check(gs->w0152 == 0x1234, "restart: [0152] untouched");
+    bad |= check(gs->cooldown_a == 0xA5, "restart: unrelated GameState kept");
+    bad |= check(gs->rng_s0 == exp_rng[0] && gs->rng_s1 == exp_rng[1] &&
+                 gs->rng_s2 == exp_rng[2], "restart: exactly 8 RNG draws");
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+        bad |= check(bs->room.stored[i] == 0xFF, "restart: D452..D455 = FF");
+    for (i = 0; i < (int)BLD_STORY_CAP; i++) {
+        bad |= check(bs->room.story[i][0] == 0xFF,
+                     "restart: story slots 0..7 byte0 = FF");
+        bad |= check(bs->room.story[i][1] == RESTART_SENTINEL,
+                     "restart: story tail untouched");
+    }
+    for (i = 1; i < (int)BLD_ACTIVE_UNITS; i++)
+        bad |= check(bs->units[(size_t)i * BLD_UNIT_STRIDE] == 0xFF,
+                     "restart: unit records 1..7 byte0 = FF");
+    bad |= check(bs->units[(size_t)BLD_ACTIVE_UNITS * BLD_UNIT_STRIDE] ==
+                 RESTART_SENTINEL, "restart: unit record 8 untouched");
+    bad |= check(bs->units[0x00] == 0, "restart: C614[0] = 0");
+    bad |= check(bs->units[0x01] == 8, "restart: C615 = 8");
+    bad |= check(bs->units[0x02] == 9, "restart: C616 = 9");
+    bad |= check(bs->units[0x03] == 7, "restart: C617 = 7");
+    for (i = 4; i < 10; i++)
+        bad |= check(bs->units[i] == 0, "restart: C618[0..5] = 0");
+    bad |= check(bs->units[0x0A] == RESTART_SENTINEL,
+                 "restart: C61E not in vector");
+    bad |= check(bs->units[0x0B] == 0, "restart: C61F = 0");
+    bad |= check(bs->units[0x0C] == 8, "restart: C620[0] = 8");
+    bad |= check(bs->units[0x0D] == RESTART_SENTINEL,
+                 "restart: C621 not in vector");
+    bad |= check(bs->units[0x0E] == 0, "restart: C622 = 0");
+    bad |= check(bs->units[0x0F] == 0x50, "restart: C623 = 0x50");
+    bad |= check(bs->units[0x10] == 0, "restart: C624 = 0");
+    for (i = 0; i < 0x64; i++)
+        bad |= check(bs->state[i] == 0, "restart: D30C..D36F = 0");
+    bad |= check(bs->state[0x64] == RESTART_SENTINEL,
+                 "restart: D370.. state tail untouched");
+    for (i = 0; i < (int)sizeof bs->cache_45de; i++)
+        bad |= check(bs->cache_45de[i] == 0, "restart: 45DE[0..0x20] = 0");
+    for (i = 0; i < 6; i++)
+        bad |= check(bs->d138[i] == (u8)((0x80 + i) | 0x1F),
+                     "restart: D138 + i*0x10 |= 0x1F");
+    bad |= check(memcmp(bs->d55e, exp_d55e, BLD_D55E_CAP) == 0,
+                 "restart: D55E (D562, [10..17]=FE, 8 draws)");
+    for (i = 0; i < (int)BLD_MARK_N; i++)
+        bad |= check(bs->d497[i] == 0 && bs->d4d7[i] == 0 &&
+                     bs->d517[i] == 0, "restart: marker arrays cleared");
+    bad |= check(bs->d457[0] == RESTART_SENTINEL,
+                 "restart: D457 untouched");
+    bad |= check(bs->d557 == 0, "restart: D557 = 0");
+    bad |= check(bs->training_complete == 0 && bs->milestone == 0,
+                 "restart: D450/D451 = 0");
+    for (i = 0; i < 4; i++) {
+        bad |= check(bs->pos_40a6[i] == 0 && bs->pos_409a[i] == 0,
+                     "restart: 40A6/409A slots 0..3 = 0");
+        bad |= check(bs->pos_3978[i] == 0xFF && bs->pos_396c[i] == 0xFF,
+                     "restart: 3978/396C slots 0..3 = FF");
+    }
+    for (i = 4; i < (int)BLD_RESTART_SLOTS; i++) {
+        bad |= check(bs->pos_40a6[i] == 0x10 && bs->pos_409a[i] == 0x10,
+                     "restart: 40A6/409A slots 4..11 = 0x10");
+        bad |= check(bs->pos_3978[i] == 0xFF && bs->pos_396c[i] == 0xFF,
+                     "restart: 3978/396C slots 4..11 = FF");
+    }
+    bad |= check(bs->ui_53d0_64 == 0 && bs->ui_53d0_fc == 1,
+                 "restart: [53D0]:64=0 :FC=1");
+    bad |= check(bs->ui_53b0_398e == 0 && bs->ui_53ec_374a == 0,
+                 "restart: [53B0]:398E / [53EC]:374A = 0");
+    bad |= check(bs->menu_sel[0x11] == 0, "restart: [01A8] = 0");
+    bad |= check(bs->menu_sel[0x10] == 0x7777,
+                 "restart: menu_sel[0x10] untouched");
+    bad |= check(bs->w014a == 1, "restart: BldState.w014a = 1");
+    bad |= check(bs->cursor_x == 0xC45 && bs->cursor_y == 0xC019,
+                 "restart: BldState cursor mirrors");
+    bad |= check(bs->unit_id_counter == 1, "restart: D456 = 1");
+    bad |= check(bs->credits == 0x14, "restart: BldState.credits mirror");
+    bad |= check(bs->pos_rec[0].x == 0x1234, "restart: pos_rec untouched");
+    return bad;
+}
+
+static int selftest_loop_restart(void)
+{
+    static GameState ga, gb;
+    static BldState ba, bb;
+    static u8 exp_d55e[BLD_D55E_CAP];
+    u8 exp_rng[3];
+    GameState roll;
+    u8 g_rng_before[3];
+    int i, k;
+
+    /* --- Gate truth table (0800:0496) --- */
+    memset(&ga, 0, sizeof ga);
+    memset(&ba, 0, sizeof ba);
+    s_death_calls = 0;
+    s_death_yes = 0;
+    ga.w014A = 1;
+    if (check(loop_death_prompt(&ga, &ba, death_cb, NULL) == LOOP_DEATH_SKIP,
+              "death: [014A]!=0 && [01A8]==0 skips")) return 1;
+    if (check(s_death_calls == 0, "death: closed gate never prompts"))
+        return 1;
+    /* [01A8]!=0 opens the gate even with [014A]!=0 (no death text). */
+    ba.menu_sel[0x11] = 7;
+    if (check(loop_death_prompt(&ga, &ba, death_cb, NULL) == LOOP_DEATH_EXIT,
+              "death: [01A8]!=0 opens gate; No exits")) return 1;
+    if (check(s_death_calls == 1 && s_death_wipe == 0 && s_death_name == NULL,
+              "death: no death text when [014A]!=0")) return 1;
+    if (check(ga.w0152 == 1, "death: No sets [0152] = 1")) return 1;
+    if (check(ba.menu_sel[0x11] == 7, "death: No does not restart"))
+        return 1;
+    /* [014A]==0 opens the gate and shows the death text. */
+    ga.w0152 = 0;
+    ba.menu_sel[0x11] = 0;
+    ga.w014A = 0;
+    ba.units[0] = 0xFF;
+    if (check(loop_death_prompt(&ga, &ba, death_cb, NULL) == LOOP_DEATH_EXIT,
+              "death: [014A]==0 opens gate")) return 1;
+    if (check(s_death_wipe == 1 && s_death_name != NULL &&
+              strcmp(s_death_name, "Jason") == 0,
+              "death: empty C614[0] prints Jason")) return 1;
+    /* Occupied slot -> Rex; Yes restarts and leaves [0152] untouched. */
+    ba.units[0] = 0x12;
+    ga.w0152 = 0;
+    s_death_yes = 1;
+    if (check(loop_death_prompt(&ga, &ba, death_cb, NULL) ==
+              LOOP_DEATH_CONTINUE, "death: Yes continues")) return 1;
+    if (check(s_death_name != NULL && strcmp(s_death_name, "Rex") == 0,
+              "death: occupied C614[0] prints Rex")) return 1;
+    if (check(ga.w0152 == 0, "death: Yes leaves [0152] untouched")) return 1;
+    if (check(ba.units[0] == 0, "death: Yes ran the 4DC7 restart")) return 1;
+    if (check(ga.w014A == 1, "death: restart sets [014A] = 1")) return 1;
+    /* NULL callback = 1A13(1) entry default Yes. */
+    ga.w014A = 0;
+    ga.w0152 = 0;
+    if (check(loop_death_prompt(&ga, &ba, NULL, NULL) ==
+              LOOP_DEATH_CONTINUE, "death: NULL callback defaults to Yes"))
+        return 1;
+
+    /* --- Full 4DC7 vector --- */
+    restart_sentinel(&ga, &ba);
+    /* Expected D55E/RNG from the actual roller with the ASM index map:
+     * j = 2*i + (k?1:0) -> D55E[i + (k?12:0)]. */
+    roll = ga;
+    memset(exp_d55e, RESTART_SENTINEL, sizeof exp_d55e);
+    exp_d55e[4] = 0x96;                       /* D562 = D55E+4 */
+    for (i = 0x10; i < 0x18; i++)
+        exp_d55e[i] = 0xFE;
+    for (i = 0; i < 4; i++) {
+        for (k = 0; k <= 0xC; k += 0xC) {
+            u16 draw = rng_draw_from(&roll);
+            if (draw & 1)
+                exp_d55e[i + k] = 0x92;
+        }
+    }
+    exp_rng[0] = roll.rng_s0;
+    exp_rng[1] = roll.rng_s1;
+    exp_rng[2] = roll.rng_s2;
+    g_rng_before[0] = g.rng_s0;
+    g_rng_before[1] = g.rng_s1;
+    g_rng_before[2] = g.rng_s2;
+    loop_restart_new_game(&ga, &ba);
+    if (restart_check_vector(&ga, &ba, exp_d55e, exp_rng)) return 1;
+    if (check(g.rng_s0 == g_rng_before[0] && g.rng_s1 == g_rng_before[1] &&
+              g.rng_s2 == g_rng_before[2],
+              "restart: explicit GameState, global RNG untouched")) return 1;
+    /* The same seed must produce the same writes twice (by-value twin). */
+    restart_sentinel(&gb, &bb);
+    loop_restart_new_game(&gb, &bb);
+    if (check(memcmp(&ga, &gb, sizeof ga) == 0,
+              "restart: twin GameState identical")) return 1;
+    if (check(memcmp(&ba, &bb, sizeof ba) == 0,
+              "restart: twin BldState identical")) return 1;
     return 0;
 }
 

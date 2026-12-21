@@ -5,6 +5,7 @@
 #define BTECH_LOOP_H
 
 #include "types.h"
+#include "state.h"
 #include "battle.h"
 #include "bld.h"
 #include "font.h"
@@ -542,8 +543,8 @@ void loop_stage_combat_heal_cb(BattleHealCb cb, void *user);
  * Then the outcome:
  *   fled -> ELUDE (wrap-up no-op, no tail; live E4);
  *   combat_active == 0 -> PARTY_WIPE ([014A]==0 finish): no wrap-up, no
- *     victory tail, party_wipe latched (death prompt 0800:0496/restart
- *     0800:4DC7 OPEN);
+ *     victory tail, party_wipe latched (death prompt/restart subset is
+ *     loop_death_prompt / loop_restart_new_game; not wired into loop_run);
  *   else VICTORY -> battle_wrap_up (A7 pool/min-need repair + Tech
  *     salvage; live-verified), then the verified 183B:1251 tail subset:
  *     0DAB:094B pocket loot, D335=0, missing-HP sum and its 1431:000A(0)
@@ -610,11 +611,52 @@ const LoopCombatResult *loop_combat_result(void);
  * first min(stride, BATTLE_STORY_STRIDE) bytes of each slot are written. */
 void loop_combat_story_out(u8 *story, size_t stride);
 
+/* --- Death prompt + new-game restart (L-AI-3b1; HARNESS text/key UI) ---
+ * Original: the inline block in fn0800_0000 at 0800:0467..051B and
+ * fn0800_4DC7 (0800:4DC7).
+ *
+ * Gate (0800:0496): [014A]==0 || [01A8]!=0. [014A] is GameState.w014A;
+ * [01A8] is the UI descriptor word [56B6]:01A8 = BldState.menu_sel[0x11]
+ * (also written by 1CD3 case 0x0B and 135D:0515), not a separate field.
+ * When [014A]==0 the original first prints C614[0]==0xFF ? DS:0xF1
+ * "Jason" : DS:0xF7 "Rex", then DS:0xFB " has died.  You cannot finish
+ * the game without him.", then always prints DS:0x12F "Do you want to
+ * play again?" and calls 0800:1A13(1) (Yes/No, entry default Yes).
+ * Yes -> 0800:4DC7 restart; No -> [0152]=1. The outer loop continues iff
+ * [0152]==0.
+ *
+ * The callback models the blocking text/key UI (HARNESS): it receives
+ * party_wipe ([014A]==0, i.e. the death text was shown), name ("Jason" /
+ * "Rex", NULL when party_wipe==0) and user, and returns nonzero for Yes.
+ * NULL callback = default Yes (the 1A13(1) entry default). */
+typedef int (*LoopDeathPromptCb)(int party_wipe, const char *name, void *user);
+
+typedef enum {
+    LOOP_DEATH_SKIP = 0,     /* gate closed: [014A]!=0 && [01A8]==0 */
+    LOOP_DEATH_CONTINUE = 1, /* answered Yes (restart ran) or [0152]==0 */
+    LOOP_DEATH_EXIT = 2      /* answered No or [0152] already set: loop exits */
+} LoopDeathPromptResult;
+
+LoopDeathPromptResult loop_death_prompt(GameState *gs, BldState *bs,
+                                        LoopDeathPromptCb cb, void *user);
+
+/* 0800:4DC7 new-game restart state/RNG subset (bs may be NULL: the
+ * BldState-backed writes are skipped, while the GameState writes and the
+ * 8 RNG draws always run). [0152] is NOT touched. The 8 draws use the
+ * shared 207F:0BC0 roller from gs->rng_s0..2: for i=0..3, k in {0,0xC}:
+ * draw; if (draw & 1) D55E[i+k] = 0x92 (exactly 8 draws). UI calls
+ * (2FDC(6)/1FBE/4CAC(1)/0388/104E(0xCC)/2DA8(4,1)/1DA8/1314/18EF/051B)
+ * are HARNESS/presentation and not modeled. */
+void loop_restart_new_game(GameState *gs, BldState *bs);
+
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */
 void loop_run(void);
 
-/* HARNESS: single RNG draw for --selftest (the timer/economy roller body). */
+/* HARNESS: single RNG draw for --selftest (the timer/economy roller body).
+ * rng_draw_from draws from an explicit GameState's 207F:0BC0 state (the
+ * restart subset uses it); rng_draw is the &g convenience the game uses. */
+u16 rng_draw_from(GameState *st);
 u16 rng_draw(void);
 
 #endif /* BTECH_LOOP_H */
