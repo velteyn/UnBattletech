@@ -1272,8 +1272,8 @@ Small items that were condensed during the move; kept here so nothing is lost:
   `0x90..0x9F` reach template offsets `0x301D..0x33DD`, so the current cap is too small for
   world rendering (needs 64K segment model). Missing: `18EF` composer, `A400` atlas
   builder/`0260` planar expander, planar→chunky conversion, per-plane `24D7` wrapper, and
-  the `phase_render` world call (`phase_render` remains heartbeat). `world.c` discards raw
-  MTP tile bytes after parsing. **OPEN decode links:** `A400` atlas source chain (which
+  the `phase_render` world call (at audit time heartbeat). `world.c` originally discarded raw
+  MTP tile bytes after parsing (now retains `WorldMap.raw_tiles`; M2.1/M2.2 landed 2026-12-22). **OPEN decode links:** `A400` atlas source chain (which
   writer / `MAP.ICN` vs `MAP.MTP`; naive 16-tile layout matched 0/240), `0x424`/`0x664`
   population (`0800:2EF0` ramp `0x90++` per 8×8 block; `0x10` grid source unmapped),
   left-panel EGA writer, cursor/unit/marker overlay, movement/scroll, palette loader
@@ -1317,7 +1317,8 @@ Small items that were condensed during the move; kept here so nothing is lost:
   is NOT exact vs `2368` (BTTITLE.CMP exact FNV `0x5e04241e` vs legacy pin `0x0ab25950`);
   old ring-2 fmt2 pins preserved untouched. fmt2 exact by ASM but no shipped fmt2 ICN live
   gate. New group **37** `selftest_world_icn` (36 prior + 26 BLD pins unchanged).
-  `phase_render` remains heartbeat; W2 CLI/hook, W3 capture, A400 block grids/left panel OPEN.
+  `phase_render` remained heartbeat at W1a time; M2.1/M2.2 landed 2026-12-22 (see below), W3
+  capture/left panel/sprites OPEN.
 
 
 ### World-map render deep audit — A400 atlas, block grids, W2/W3 fixture plan (2026-12-19)
@@ -1471,3 +1472,30 @@ disjoint and from different game states:
   animation phase observed-only; marker-overlay geometry (`0800:051B`) OPEN for expected-diff
   mask; `renders/*/ac00.bin` true identity OPEN. Owner decisions: fresh MAP1 vs GAME5, full
   64K vs 0x3000, stage dither vs boot replay, track vs local optional, fixed cursor parity.
+
+### M2.1/M2.2 block grids + phase_render MAP1 paint — landed 2026-12-22 (`465cf0a`, CLI fix `b95f11f`)
+
+- **Code:** `map_window.c/.h` adds explicit-segment `map_window_stage_dither`,
+  `map_window_104e_corners`, `map_window_0bfb` (0D07/0D79/0DF8), `map_window_104e` (9 cells +
+  1886), `map_window_1886`, `map_window_11bb`, `map_window_block_ramp`; constants 0x2D3/0x324/
+  0x564/0x9F9/0x9FB/B0B/0x424/0x664. `render_world_paint` = 1314→18EF→06C3/245C/24D7→
+  planar→chunky. `loop_world_render_init/paint/paint_frames/render_world_cli`; `phase_render`
+  paints when `w014A!=0`, world loaded and no quiz/BLD/prompt owns `g_fb`. World segment staging:
+  static EXE image, raw MTP at 0x101D (`WorldMap.raw_tiles`), 50C8 dither from runtime, 2DA8
+  ramp 0x664, 1886 shadow, 104E on cursor-window change; A400 cached from BTTLTECH.ICN.
+  CLI `--render-world MAP1 --out FILE.ppm` (now seeds 50C8 dither from 04 03 02; PPM md5
+  `688fcf0a154e33fee391133f71b5dd95`, pixel FNV `85a1485e` matching fresh paint; earlier
+  b417… CLI omitted dither and was garbage — fixed b95f11f).
+- **Verified:** 104E subdivision-list region matches v2 capture byte-exactly; B0B/dither stay
+  pristine; 1314 reproduces v2 prop window 576/576; dither seed FNV C4701A84; fresh MAP1 frame
+  FNV `85A1485E` deterministic and cursor-sensitive (HARNESS regression pin); live 11:55 coherent
+  plane hashes reproduced by commit/chunky paths (A400 65552D71 diff 15 animated bytes; chunky
+  FA1BAA06 / map 3622A872 / left A50BCF3D / AC strip 97F0EE3E; 24D7 AC strip==A000 strip 0 rows
+  differ). Real SDL: INFOCOM→title→prompt Yes→O15→**visible MAP1 terrain**; Right scrolls and
+  repaints changed frame.
+- **OPEN/HARNESS:** exact fresh MAP1 frame differential vs coherent capture (W3a); `0x9F9`
+  dither-index high byte/fill values, B0B 2-D geometry, party-marker bounds / `[53D0]:0x30+si`
+  marker table, left EGA panel cols 0..12 (black placeholder), cursor/unit/marker sprites,
+  tile/NPC animation, palette loader 0525, 0x101D overlap state; A400 cache per session;
+  static template from EXE image. New selftest group **46** `selftest_world_paint` (46 OK
+  data/no-data, 34 skips no-data).

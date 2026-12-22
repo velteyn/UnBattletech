@@ -1068,6 +1068,21 @@ FIXTURE OK).
   wait, planar path (chunky exact indices), live save load (callback stub; menu stays open
   without fake load), MAP1 left-panel background at prompt cleared black until M2. New
   selftest group 44; 44 OK data/no-data (26 skips no-data); gates all green.
+- **M2.1/M2.2 block grids + phase_render MAP1 paint landed (`465cf0a`, CLI fix `b95f11f`,
+  2026-12-22, group 46):** `map_window.c/.h` explicit-segment dither/104E/0BFB(0D07/0D79/
+  0DF8)/1886/11BB/ramp; `render_world_paint` 1314→18EF→06C3/245C/24D7→chunky; loop
+  world_render_init/paint/CLI; phase_render paints MAP1 when w014A!=0 and UI not owning g_fb;
+  `WorldMap.raw_tiles` retained for 0x101D; A400 cached BTTLTECH.ICN; static EXE segment
+  template. Verified 104E list vs v2 byte-exact; 1314 prop 576/576; dither C4701A84; fresh
+  MAP1 frame FNV 85A1485E deterministic/cursor-sensitive; coherent 11:55 plane hashes
+  reproducible (A400 65552D71/animated 15B, chunky FA1BAA06, map 3622A872, left A50BCF3D, AC
+  strip 97F0EE3E, 24D7 identity); real Xvfb/SDL default title→prompt Yes→O15→visible MAP1
+  terrain, Right scrolls/paints; left panel black. CLI `--render-world` fixed to seed 256-draw
+  dither (PPM md5 688fcf0a…, pixel FNV 85a1485e; prior b417… garbage). OPEN/HARNESS: exact
+  fresh-frame differential vs coherent W3a capture; 0x9F9 index high byte/fill values; B0B
+  2-D geometry; party-marker bounds/[53D0]:30+si table; left panel cols0..12; cursor/unit/
+  marker sprites; tile/NPC animation; palette 0525; 0x101D overlap; A400 cache/session;
+  static template from EXE. Group 46; 46 OK data/no-data (34 skips no-data); gates green.
 - **M1.4 live GAME1-6 save load + capture/write subset landed (`b51a305`, 2026-12-22, group
   45):** new `saveload.c/.h`; `saveload_load_slot/path`, `saveload_apply/capture/
   capture_base/write_path`, `saveload_candidate/find_slot`; main `startup_load_slot_cb` wired
