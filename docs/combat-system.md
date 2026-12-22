@@ -3038,8 +3038,11 @@ bld_tools green. C1b full spawner integration/`28DB` remains OPEN.
 `3978/396C=0xFF`; slots 4..11 `40A6/409A=0x10`, `3978/396C=0xFF`; cursor
 `A44B=0xC45`, `A44D=0xC019`; `[53D0]:0x64=0`, `[53D0]:0xFC=1`; `[53B0]:0x398E=0`;
 `[53EC]:0x374A=0`; `[01A8]=0`; `[014A]=1`. `[0152]` is **not** touched. UI calls
-`2FDC(6)`, `1FBE`, `4CAC(1)`, `0388`, `104E(0xCC)`, `2DA8(4,1)`, `1DA8`, `1314`, `18EF`,
-`051B` are presentation/HARNESS; state+RNG subset is implementable.
+`2FDC(6)`, `1FBE`, `4CAC(1)`, `0388`, `104E(0xCC)`, `1DA8`, `1314`, `18EF` are
+presentation/HARNESS; the `2DA8(4,1)` MAP1 runtime tail (8 draws, [0150]=0x55, D346=0,
+block ramp 1DE9:664 0x90..0xCF, stock rows, D398) and `051B` unit0 projection are
+implemented in C (`loop_new_game_state`, slice 1A `2bb1041`). `2DA8` entry EXE file
+`0x61A8`; `4DC7` `0x81C7`; `50C8` `0x84C8`; `051B` `0x391B`; `48B7` `0x7CB7`.
 
 **`183B:117C..124C` `04F9` gate (file `0x1492C..`):** all four must hold:
 (1) ∃i∈0..3 with `393C[i]!=0 || 3954[i]!=0` (word marker array `393C[0..15]`, `3954` is

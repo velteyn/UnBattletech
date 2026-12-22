@@ -206,7 +206,9 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
   (slot 0 at `(23,57)`, X `0x0C2E`, Y `0xC072`). On the step into the walkable trigger
   tile: `[D55C]=1`, prompt `Will you enter the Training Center?` Yes/No (`Y/Enter` or
   `N`); **Yes** calls `fn0FDC_0008(0)` (TRAINING.BLD). It is never auto-entered and
-  SPACE does not enter the building by itself.
+  SPACE does not enter the building by itself. C slice 1A (`2bb1041`) implements this
+  exact MAP1 new-game state/cursor/dither/runtime seeding; quiz/opening is slice 1B
+  (O15.ANM presentation and world-map viewport still OPEN).
 - Entering TRAINING with `index 0`, `D320==0` and `(3938|458C)==0` first runs the written
   anatomy quiz `1467:08A8` (3 dedup'd `RNG%10` questions, menu `0x25`); in this cracked
   working EXE (`0x104DE=0xEB`) any answer passes; pristine wrong answers set `D320=0xFF`

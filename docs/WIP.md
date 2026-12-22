@@ -1002,6 +1002,30 @@ FIXTURE OK).
   so C takes fail branch. **C gaps:** normal SDL app never loads `testdata/font_live.bin`
   (text invisible); quiz absent; new-game staging/font/startup not wired. No code changed
   by audit; docs story/combat/bld/WIP/wiki/memory synced.
+- **Slice 1A exact new-game startup landed (`2bb1041`, 2026-12-22, group 41):**
+  loop.c/.h/main.c (+505/-7). `loop_new_game_state(GameState*, BldState*, const WorldMap*,
+  LoopWorldRuntime*)` cold-boots explicit state (global RNG untouched), `loop_new_game()` /
+  `loop_new_game_active()` / `loop_new_game_bld()` / `loop_world_runtime()`; `LoopWorldRuntime`
+  holds dither[256], block_grid[64]+base/len, 051B icon offsets, unit count, per-phase RNG
+  snapshots/draw tally. `--new-game`; no-argument SDL startup now starts the same new game;
+  normal SDL path installs live font `testdata/font_live.bin` before `loop_run` (missing font
+  loud warning). Exact boot sequence verified: seed `04 03 02`, dither 256 (FNV C4701A84,
+  first16 04 8d 58 90 b0 28 f5 b8 d9 e7 65 9f 15 3e f7 ab), 4DC7 8 (state 2A D1 C0), 2DA8
+  8 (state 54 C0 A8), 48B7(0F) 1 (state AA 81 50) = **273 draws**. 2DA8 tail: [0150]=55,
+  D346=0, block ramp 1DE9:664 0x90..0xCF row*8+col, stock rows Price {C20,C45,C0F}/PC
+  {C02C,C014,C06D}/Trend {63,51,35} indexed by tail; 051B record0 arms 400C/403E/4072=cursor
+  (exact-cursor mode; no story slots -> 406A[0..3]=0); 4DC7 cursor A44B=C45/A44D=C019 (MAP1
+  tile 34,12, opposite Citadel 34,10), credits 20/holdings 0/threshold 50/D30C..D36F zero.
+  Byte anchors: 2DA8 EXE file 0x61A8, 4DC7 0x81C7, 50C8 0x84C8, 051B 0x391B, 48B7 0x7CB7
+  (file = 0800 offset +0x3400). Trigger at start: none. HARNESS/OPEN: O15.ANM presentation
+  omitted (its draw consumed), adapter/drive/title/first-time/load prompts skipped, w4FBC
+  unstaged, one-unit world model, formation beyond unit0/passability/scroll/8-unit party
+  array OPEN, 051B icon offsets are screen coords (unit0 D0/60), stock-row persistence into
+  staged BLD session on entry OPEN, no map viewport renderer yet. New `selftest_new_game`
+  group 41 (41 OK data/no-data; 36 skips no-data; 40 prior groups/26 BLD pins unchanged).
+  Gates clean make/CMake 0 warnings, 41 OK data+no-data, ASan+UBSan clean, combat_diff
+  209/209, ai OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141 (4 notes,7 controls),
+  fixture OK, bld_tools ALL CHECKS PASSED.
 - **W3a capture feasibility audit (read-only, 2026-12-19):** appended `engine/viewport.md`.
   No existing artifact is a complete W3a capture; partial sets disjoint/different states:
   outputs only = 11:55 `viewport-live/map_plane{0..3}.bin` (coherent 4×64K; FNV f9e43459/

@@ -14,7 +14,7 @@ Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 
 Live ring status, gates and open items are owned by [`README.md`](README.md) (ring table) and
 [`../docs/WIP.md`](../docs/WIP.md) (deduplicated open items). Last verified gates (2026-12-18,
-`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`, `7234fbc`, `558a5ad`, `2722d41`, `1b08411`, `6f74ce4`, `aa362d1`, `ffc9157`, `41e85fc`, `a12fb6d`, `bbcb104`): clean `make`, `--selftest` 40 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
+`4179684`; updated `198262e`, `a4b4f57`, `df69133`, `9fdb216`, `4eba3c9`, `32fb18a`, `a6cb2f2`, `b5ddf57`, `6a18183`, `d9b48da`, `8da6daf`, `c5e6c77`, `7c51815`, `fc5e45a`, `c0e1faa`, `46d0488`, `8216daa`, `cb0b264`, `42681e1`, `7234fbc`, `558a5ad`, `2722d41`, `1b08411`, `6f74ce4`, `aa362d1`, `ffc9157`, `41e85fc`, `a12fb6d`, `bbcb104`, `2bb1041`): clean `make`, `--selftest` 41 OK, `combat_diff.py` 209/209 (`D1 0, D2 0, D3 0`);
 `replay_corpus.py check` 209/209 needs the Unicorn venv. Do not duplicate the status table here.
 
 ## 1. Strategy: slices, not systems
@@ -156,6 +156,10 @@ live runs where stateful, corpus records always):
   integration/28DB OPEN). L-AI-3b2 salvage/swap subset landed (`bbcb104`: battle_salvage_gate/
   battle_salvage_wrecks 04F9, BattleLootResult weapons_flag, battle_loot_apply_swaps/
   battle_weapon_swap_15e6, literal C6EB walk correction; group 40; UI/loop wiring OPEN).
+  Slice 1A exact new-game startup landed (`2bb1041`: `loop_new_game_state`/`loop_new_game`,
+  seed 04 03 02 + 256 dither + 4DC7 8 + 2DA8 8 + 48B7 1 = 273 draws, cursor C45/C019,
+  LoopWorldRuntime dither/block_grid/stock rows, default SDL startup + live font; group 41;
+  O15.ANM presentation/map viewport OPEN).
   BLD roster W1 capacity/active split landed (`2722d41`: cap 16/8/24 vs
   active 8/4/4, active-only stored/saved/backup/3248 preserved, BldSnap field-wise, new
   `selftest_bld_roster_w1` → **33 OK groups**). 11B8:104E prefix+party generation landed
