@@ -45,6 +45,10 @@ fn0800_0000(wArg04):
             fn0800_1A13(1); if (continue) fn0800_4DC7(); else w0152 = 1
 ```
 
+**`48B7(0x0F)` at 0000 entry (2026-12-22 audit):** plays `O15.ANM` and consumes exactly
+one raw RNG draw (`43` from map-load state `54 C0 A8` → `AA 81 50`); presentation HARNESS.
+Normal new-game seed is image default `04 03 02` (attract demo reseeds `25 13 90`).
+
 **Death prompt/restart C subset (L-AI-3b1 `41e85fc`):** `loop_death_prompt` (gate
 `w014A==0 || menu_sel[0x11]!=0`, callback HARNESS UI, Yes->restart, No->w0152=1) and
 `loop_restart_new_game` (`0800:4DC7` vector + 8 raw RNG draws) in loop.c/.h; not wired into

@@ -186,19 +186,31 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 - **Call**: `fn0800_4DC7` (direct code path — **not** `fn1CD3_0004` case `0x23`;
   the old attribution was wrong: case `0x23` is arena/room combat setup,
   `1CD3:1062`. No F5 case performs new-game init.)
-- **Code**: `UNBTECH_1CD3.c:156-259`
-- Clears all game state, loads character templates from template table
-- Sets initial party (Jason Youngblood in slot 0, potentially 0-3 others)
-- Positions player at Training Center: `A44B=0x0C3C`, `A44D=0xC04F` (MAP1: Training Center/Citadel)
-- `b0057 = 0` (training mode)
+- **Code**: `0800:4DC7` (file `0x81C7`; **not** `1CD3`; corrected 2026-12-22)
+- Clears state: `D452..D455=FF`; story slots 0..7 byte0=FF; unit records 1..7 byte0=FF;
+  `C614[0]=0`, `C620[0]=8`, `D30C..D36F=0`, credits 20, holdings 0, `D456=1`; exact
+  vector in `docs/combat-system.md` §20.3f. It does **not** load story/mech templates or
+  populate story slots; unit0 (`C614[0]=0`) is active and 051B projects it into the world.
+- **Cursor:** `A44B=0x0C45`, `A44D=0xC019` → MAP1 tile `(34,12)`, opposite the Citadel
+  entrance `(34,10)` (corrected: old `0x0C3C/0xC04F` values are `1CD3:0027` building-entry
+  staging, not new-game init).
+- `b0057 = 0` (training mode) is the documented cold-boot BSS premise; `4DC7` itself
+  writes only byte0=FF of each story slot, so it does not initialize `b0057` on a restart.
 - `bD330 = 0` (mask value only — training has no random encounters because the
   main-loop encounter roll never runs there (own loop, `D323` frozen; `bD310`
   gate), NOT because of the mask: `RNG & 0 == 0` always matches, so a zero mask
   would mean an encounter every frame — live-confirmed 2026-12-15)
 
 #### Phase 2: Training (TRAINING.BLD / MAP1)
-- Player on MAP1, enters TRAINING.BLD by pressing SPACE at designated tile
-- `fn0FDC_0008(0)` called with BLD index 0 (TRAINING.BLD)
+- Player starts on the MAP1 exterior and walks to the Training Center entrance tile
+  (slot 0 at `(23,57)`, X `0x0C2E`, Y `0xC072`). On the step into the walkable trigger
+  tile: `[D55C]=1`, prompt `Will you enter the Training Center?` Yes/No (`Y/Enter` or
+  `N`); **Yes** calls `fn0FDC_0008(0)` (TRAINING.BLD). It is never auto-entered and
+  SPACE does not enter the building by itself.
+- Entering TRAINING with `index 0`, `D320==0` and `(3938|458C)==0` first runs the written
+  anatomy quiz `1467:08A8` (3 dedup'd `RNG%10` questions, menu `0x25`); in this cracked
+  working EXE (`0x104DE=0xEB`) any answer passes; pristine wrong answers set `D320=0xFF`
+  and abort entry. Then `TRAINING.BLD` starts at `_ip=0` with window 6 greeting.
 - 8 training missions via dialogue choices and combat encounters:
   1. Familiarization — basic movement
   2. Rubble pickup — object interaction

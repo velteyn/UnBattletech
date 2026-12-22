@@ -4622,16 +4622,20 @@ write-only.)
 The original game gates building entry on a written copy-protection quiz; our
 binary has it neutered with a **one-byte patch**.
 
-- **Gate:** `fn0FDC_0008` (the BLD loader itself, `0FDC:0077`) — when building
-  index ≠ 0, `D320==0`, and `[0x5462]:0x3938 | [0x5464]:0x458C ≠ 0`, it calls
-  `fn1467_08A8` *before* loading the BLD; nonzero return aborts the entry
-  (`[BP-8]=0 → jmp 01BC`, BLD never loads).
+- **Gate (verified `0FDC:0041..0085`, corrected 2026-12-22):** `fn0FDC_0008` (the BLD
+  loader itself) runs the quiz when building **index == 0** (TRAINING), `D320==0`, and
+  `[0x5462]:0x3938 | [0x5464]:0x458C == 0`; it calls `fn1467_08A8` *before* loading the
+  BLD. Nonzero return aborts entry (`[BP-8]=0 → jmp 01BC`, BLD never loads). The old
+  "index ≠ 0" wording was inverted; asm is authoritative.
 - **Quiz** (`fn1467_08A8`, strings `DS:0x27F2/0x286C/0x2886`): *"Before you can go
   on a training mission, you will have to pass the written quiz…"* → 3 questions
-  (loop `[BP-0xE]=0..2`), each a `RNG%10` pick from **10 mech parts** (deduped
-  against previous picks), part image blitted from coord tables `DS:0x28C4/0x28D8`
-  via `1F3D:031C`, answer via menu `0x25`, checked against the correct-answer
-  table `DS:0x28EC` = `[2,4,5,7,8,10,18,15,0,16]`.
+  (loop `[BP-0x0E]=0..2`), each a `RNG%10` pick from **10 mech parts** (deduped
+  against previous picks). The "part image" is a 16×16 colored silhouette drawn by
+  four `1F3D:031C` filled rectangles (fg 15, from coord tables `DS:0x28C4/0x28D8`),
+  plus a `1F3D:01FB` mask strip; no separate image asset is loaded. Answer via menu
+  `0x25` (20 rows, `DS:0x4DE2` names), checked against `DS:0x28EC` =
+  `[2,4,5,7,8,10,18,15,0,16]`. Quiz runs before the TRAINING greeting; `D30C[1]` is
+  not set by quiz pass (mission grading sets it later).
 - **Fail path (dead in this binary):** *"That was miserable. Study up before
   coming back here again."* (`0x2886`), `D320=0xFF` (entry cooldown — the main
   loop DECs it back to 0, re-arming the quiz), return nonzero → entry denied.

@@ -977,6 +977,31 @@ FIXTURE OK).
   panel OPEN. Gates clean 0 warnings/37 OK data+no-data/ASan+UBSan clean/209/ai/full-loop
   strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green. Docs viewport/
   file-formats/WIP/README/PLAN/AGENTS/wiki synced. Next: W3a capture-first + W2 CLI/hook.
+- **New-game startup → MAP1 → Training Center audits (read-only, 2026-12-22):** canonical
+  `story-system.md` §17.6 + `combat-system.md` §25.6.12 corrected. **Original new game starts
+  on MAP1 exterior**, cursor `A44B=0xC45/A44D=0xC019` (tile `(34,12)`, opposite Citadel
+  `(34,10)`), not inside TRAINING.BLD; `0C3C/C04F` are `1CD3:0027` building-entry staging.
+  Boot `0D27`: adapter key 1-4 + drive 1-3 prompts; title InfoCom/BTTITLE/O15/logo; `50C8`
+  dither fill 256 raw draws from seed `04 03 02` (FNV c4701a84, first16 04 8d 58 90 b0 28
+  f5 b8 d9 e7 65 9f 15 3e f7 ab); title first-time/load questions; normal new-game branch
+  calls `4DC7` (8 draws 96 AA 16 0D 0A 1C 3C FB → state 2A D1 C0, D55E[D/F]=92). `2DA8(4,1)`
+  loads MAP1/runtime: 8 draws B6 4D 0B 5E 99 20 48 94 → state 54 C0 A8 (272 total), stock
+  rows Price {C20,C45,C0F}/PC {C02C,C014,C06D}/Trend {63,51,35} matching live, block ramp
+  90..CF, tile(34,12)=46. `48B7(0x0F)`=O15.ANM + 1 raw draw 43 (state AA 81 50). **Seed
+  correction:** 25 13 90 at 522C is attract/DEMOFILE replay seed, not normal new game;
+  normal uses image 04 03 02 (old docs mislabeled). 051B arms unit records with C614!=FF &&
+  C620>=8 (record0 C614=0/C620=8) into 4072/400C/403E; story slots stay byte0 FF; exact
+  unit0 formation offsets from 051B remain to verify in C. Entry into TRAINING: step
+  trigger tile slot0 (23,57) + prompt `Will you enter the Training Center?` Yes → `0FDC:0008(0)`
+  → written quiz `1467:08A8` (gate index==0, D320==0, (3938|458C)==0; 3 dedup RNG%10
+  questions, 16×16 silhouette via 4×031C fg15 rects, 20-row menu 0x25 answers DS:4DE2,
+  correct table DS:28EC; cracked 104DE=EB always passes, pristine fail sets D320=FF/aborts).
+  Then TRAINING.BLD opening: window6 clear/frame0 "Greetings, cadet Youngblood... Are you
+  ready to accept your first training mission?" Yes→briefing→menu7 Locust/Wasp/Chameleon→
+  `F5 01` (1 raw RNG+48B7); No→decline→talk/exit; `0FDC:0629` mission engine still stub
+  so C takes fail branch. **C gaps:** normal SDL app never loads `testdata/font_live.bin`
+  (text invisible); quiz absent; new-game staging/font/startup not wired. No code changed
+  by audit; docs story/combat/bld/WIP/wiki/memory synced.
 - **W3a capture feasibility audit (read-only, 2026-12-19):** appended `engine/viewport.md`.
   No existing artifact is a complete W3a capture; partial sets disjoint/different states:
   outputs only = 11:55 `viewport-live/map_plane{0..3}.bin` (coherent 4×64K; FNV f9e43459/
@@ -1624,11 +1649,13 @@ FIXTURE OK).
 - **BLD F2/FB wait semantics + opt-in shared RNG `BldLink` landed (`be79d6c` cherry-pick
   `a4b4f57`):** verified E8 body 0FDC:04E2 calls `207F:0BC0` exactly once (shared state
   runtime 3858:4FC0, image default 04 03 02 file 0x3F170); new-game seed file 0x862C
-  `0800:522C..5238` writes `[4FC0]=0x1325/[4FC2]=0x0090` → `25 13 90`. `BldLink` (caller-owned
+  attract/demo `0800:522C..5238` writes `[4FC0]=0x1325/[4FC2]=0x0090` → `25 13 90` (normal
+  new game uses 04 03 02; corrected 2026-12-22). `BldLink` (caller-owned
   `BldState.link`, bld.h): optional callbacks `rng_next`/`wait_frames`/`key_ready`/`key_read`/
   `key_buffer_read`/`key_pending` + `scripted` flag + counters `rng_draws`, `frames_waited`,
   `keys_read`, `buffer_keys_read`, `keys_drained`, `key_timeouts`, `drain_overflows`, `last_key`;
-  NULL link = legacy exact pins. `bld_rng_seed_new_game()` writes 25 13 90; `loop_bld_set_link`,
+  NULL link = legacy exact pins. `bld_rng_seed_new_game()` (legacy name) writes demo seed
+  25 13 90; `loop_bld_set_link`,
   `loop_bld_link_game_rng(on)` (draws from shared `g.rng_s0..2` via `rng_draw`),
   `loop_bld_wait_ticks`; `loop_seen` bypasses HALT_LOOP when linked RNG is attached (external
   state not snapshotted; step cap still guards). F2 link: 50 frames counted/callback + 0800:2A2B

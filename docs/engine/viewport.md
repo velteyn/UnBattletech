@@ -1410,8 +1410,11 @@ Small items that were condensed during the move; kept here so nothing is lost:
   are derivable and checkable. Implementation needs `map_window` `104E/0BFB/0D07/0D79/0DF8/
   1886/11BB` + 2DA8 marker helper with dither as explicit 256-byte parameter, and `world.c`
   retaining raw MTP tile bytes for the 0x101D overlap; fixture manifest/tests as above.
-  Owner decisions: "fresh MAP1" cursor (`0x0C3C/0xC04F` vs post-training), staged dither
-  vs replaying boot RNG, capture 0x3000 vs full 64K.
+  **Correction (2026-12-22):** real fresh new-game cursor is `0x0C45/0xC019` on MAP1; the
+  old `0x0C3C/0xC04F` is building-entry staging. Normal new-game dither is deterministic
+  from EXE seed `04 03 02` + 256 draws (`50C8`), and 0x664/0x424/0x564 grids derive from
+  MAP1 load + static B0B; capture-first remains recommended for a byte-exact iris gate
+  until `104E/0BFB/0DF8` are implemented. Capture 0x3000 vs full 64K applies only to W3a.
 
 ### W3a capture feasibility audit (read-only 2026-12-19)
 

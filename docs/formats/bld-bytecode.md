@@ -285,10 +285,13 @@ Works as:
 > (135D presentation rest/4CAC body/D118/3248 identities OPEN).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
-> `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy; new-game title path
-> `0800:522C` writes `25 13 90` (`0x1325`/`0x0090`). C opt-in `BldLink` (`BldState.link`,
+> `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy. The **attract/demo
+> branch** (`0800:522C`, triggered from `50C8` when no key is pending) writes `25 13 90`
+> (`0x1325`/`0x0090`) before its `4DC7` replay; normal title/new-game uses the EXE image
+> default `04 03 02` and does not take that branch (corrected 2026-12-22). C opt-in `BldLink` (`BldState.link`,
 > `rng_next` callback + counters, `loop_bld_set_link`/`loop_bld_link_game_rng`/`loop_bld_wait_ticks`,
-> `bld_rng_seed_new_game` helper; first draw 0xB5, state 92 27 20); default NULL link keeps
+> legacy-named `bld_rng_seed_new_game` helper (attract/demo seed; first draw 0xB5, state
+> 92 27 20)); default NULL link keeps
 > private `BldState.rng` and all 26 pins unchanged; 25 OK selftest groups (all 47 F5 cases have bodies + runtime F1/F2). Remaining OPEN:
 > `[56F2]:458C` demo key-recorder branch of FB and `0x48`↔F10 mapping; wait_frames models
 > full frames only (`[32AC]` phase omitted).
