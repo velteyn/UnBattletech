@@ -27,6 +27,8 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
         "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
+        "       [--quiz-cracked]       (model the patched local UNBTECH.exe:\n"
+        "                                wrong quiz answers never fail)\n"
         "       %s --new-game          (start the exact MAP1 new game; the\n"
         "                                default with no other mode)\n"
         "       %s --bld NAME           (HARNESS: load/stage a shipped BLD and\n"
@@ -108,6 +110,7 @@ static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
+static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
@@ -352,6 +355,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: L-AI-3b2 04F9 salvage grant + 094B weapons flag/swap subset green)\n");
     if (selftest_new_game() != 0) return 1;
     printf("selftest: OK (phaseC: slice 1A exact new-game startup on MAP1 + dither/2DA8/051B runtime green)\n");
+    if (selftest_new_game_training() != 0) return 1;
+    printf("selftest: OK (phaseC: slice 1B Training quiz 1467:08A8 + TRAINING opening through F5 01 user path green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13785,6 +13790,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_name = argv[++i];
         else if (!strcmp(argv[i], "--world") && i + 1 < argc) world_name = argv[++i];
         else if (!strcmp(argv[i], "--new-game")) new_game = 1;
+        else if (!strcmp(argv[i], "--quiz-cracked")) loop_set_quiz_cracked(1);
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
             enter_slot = atoi(argv[++i]);
             has_enter = 1;
@@ -13853,6 +13859,9 @@ int main(int argc, char **argv)
     if (!load_live_font())
         fprintf(stderr, "btech-c: WARNING: btech-c/testdata/font_live.bin "
                 "not found; text will not render\n");
+    /* Real player: FB wait-key pauses block until a key instead of the
+     * headless one-phase auto-ack. */
+    loop_bld_set_wait_hold(1);
     g.max_frames = frames;
     loop_run();
 
@@ -13864,6 +13873,625 @@ int main(int argc, char **argv)
     fprintf(stderr, "btech-c: exit after %u frames\n", g.frames);
     plat_quit();
     return rc;
+}
+
+/* --- Slice 1B: Training Center written quiz + TRAINING opening ----------
+ * Part A pins the pure 1467:08A8 logic (RNG picks/dedup, menu 0x25, the
+ * silhouette pixels, pristine fail vs cracked pass). Part B plays the real
+ * new-game user path through loop.c: walk MAP1 to the Training Center
+ * trigger, answer Yes, take the quiz, then drive TRAINING.BLD's opening
+ * (window 6 Yes/No, briefing, menu 7) to F5 01 and back to the map.
+ * File-backed checks skip loud without original/ data. */
+
+typedef struct {
+    char buf[16384];
+    size_t len;
+} T42TextCap;
+
+static void t42_text_hook(void *ctx, const BldEvent *ev)
+{
+    T42TextCap *c = (T42TextCap *)ctx;
+    if (!c || !ev || !ev->str || ev->str_len == 0)
+        return;
+    if (ev->kind != BLD_EV_TEXT && ev->kind != BLD_EV_PRINT)
+        return;
+    if (c->len + ev->str_len + 1u >= sizeof c->buf)
+        return;
+    memcpy(c->buf + c->len, ev->str, ev->str_len);
+    c->len += ev->str_len;
+    c->buf[c->len] = '\0';
+}
+
+static int t42_rng_is(const GameState *st, u8 a, u8 b, u8 c)
+{
+    return st->rng_s0 == a && st->rng_s1 == b && st->rng_s2 == c;
+}
+
+/* Feed a menu answer through the quiz: Down to `row`, then Enter. */
+static int t42_quiz_answer(TrainingQuiz *q, int row)
+{
+    int cur = (int)q->menu.selection;
+    int n = (row - cur + TRAINING_QUIZ_ANSWERS) % TRAINING_QUIZ_ANSWERS;
+    int i, r = 0;
+    for (i = 0; i < n; i++)
+        (void)training_quiz_key(q, KEY_DOWN);
+    r = training_quiz_key(q, KEY_ENTER);
+    return r;
+}
+
+static void t42_quiz_skip_intro(TrainingQuiz *q)
+{
+    int i;
+    for (i = 0; i < TRAINING_QUIZ_DELAY_FRAMES; i++)
+        training_quiz_tick(q);
+    (void)training_quiz_key(q, KEY_ENTER);   /* any key at 1F3D:0259 */
+}
+
+/* Part A: pure quiz vectors on explicit GameState/BldState. */
+static int t42_quiz_vectors(void)
+{
+    static GameState ga;
+    static BldState ba;
+    static TrainingQuiz q;
+    static u8 raw[0x8000];
+    static u8 nib[ASSET_FULL];
+    static u8 bg[SCREEN_N];
+    static u8 exp[SCREEN_N];
+    size_t len = 0;
+    int i, x, y, bad = 0;
+    int pick, x0, y0, mism = 0;
+
+    /* --- Intro: 50-frame delay drains keys, then any key starts Q0. --- */
+    memset(&ga, 0, sizeof ga);
+    ga.w4FBA = 2;
+    ga.rng_s0 = 0xAA; ga.rng_s1 = 0x81; ga.rng_s2 = 0x50;
+    memset(&ba, 0, sizeof ba);
+    bld_state_reset(&ba);
+    if (check(training_quiz_begin(&q, &ga, &ba, 0) == 1,
+              "training: quiz begin")) return 1;
+    bad |= check(q.phase == TRAINING_QUIZ_INTRO_DELAY &&
+                 q.delay == TRAINING_QUIZ_DELAY_FRAMES,
+                 "training: intro delay armed");
+    bad |= check(training_quiz_key(&q, KEY_ENTER) == 0 &&
+                 q.phase == TRAINING_QUIZ_INTRO_DELAY,
+                 "training: key drained during delay");
+    for (i = 0; i < TRAINING_QUIZ_DELAY_FRAMES; i++)
+        training_quiz_tick(&q);
+    bad |= check(q.phase == TRAINING_QUIZ_INTRO_KEY,
+                 "training: delay expires to key wait");
+    bad |= check(training_quiz_key(&q, KEY_ENTER) == 0 &&
+                 q.phase == TRAINING_QUIZ_QUESTION,
+                 "training: key starts Q0");
+
+    /* Seeded AA 81 50: picks 7, 5, 3 (three draws, no duplicates). */
+    bad |= check(training_quiz_pick(&q, 0) == 7 && q.draws == 1,
+                 "training: Q0 pick 7, one draw");
+    bad |= check(q.menu.rec.y_off == 4 && q.menu.rec.width == 0x10 &&
+                 q.menu.rec.rows == 0x14 && q.menu.rec.colour == 0x0E &&
+                 q.menu.selection == 0,
+                 "training: menu 0x25 record yoff4 width16 rows20 sel0 col0E");
+    bad |= check(q.window.left_x == 0 && q.window.top_y == 0 &&
+                 q.window.width == 16 && q.window.height == 25,
+                 "training: window 8 geometry");
+
+    /* --- Silhouette pixel check against an independent BTSTATS decode. --- */
+    if (!world_read_file("original/cmp/BTSTATS.CMP", raw, sizeof raw, &len)) {
+        selftest_skip("training quiz background", "original/cmp/BTSTATS.CMP");
+    } else if (check(render_icn_load(raw, len, nib) == 1,
+                     "training: BTSTATS 063B/049D decode")) {
+        return 1;
+    } else {
+        scene_unpack(nib, bg);
+        /* Exact 207F:2368 walk (not the non-robust Python format-02 walker):
+         * the C decode of the shipped BTSTATS stream pins here. */
+        bad |= check(s_fnv(bg, sizeof bg) == 0xC88B673Cu,
+                     "training: BTSTATS chunky FNV c88b673c");
+        pick = training_quiz_pick(&q, 0);
+        x0 = (int)training_quiz_part_x[pick] - 3;
+        y0 = (int)training_quiz_part_y[pick] - 3;
+        memcpy(exp, bg, sizeof exp);
+        for (y = 0; y <= 0xC0; y++)
+            exp[(size_t)y * SCREEN_W + 0x80] = 9;   /* adapter 2 -> colour 9 */
+        for (y = y0 + 2; y <= y0 + 6; y++)
+            for (x = 0x80; x <= x0; x++)
+                exp[(size_t)y * SCREEN_W + (size_t)x] = 15;
+        for (x = x0; x <= x0 + 8; x++) {
+            exp[(size_t)y0 * SCREEN_W + (size_t)x] = 15;
+            exp[(size_t)(y0 + 8) * SCREEN_W + (size_t)x] = 15;
+        }
+        for (y = y0; y <= y0 + 8; y++) {
+            exp[(size_t)y * SCREEN_W + (size_t)x0] = 15;
+            exp[(size_t)y * SCREEN_W + (size_t)(x0 + 8)] = 15;
+        }
+        for (y = 0; y < SCREEN_H; y++)
+            for (x = 0x80; x < SCREEN_W; x++)
+                if (g_fb[(size_t)y * SCREEN_W + (size_t)x] !=
+                    exp[(size_t)y * SCREEN_W + (size_t)x])
+                    mism++;
+        bad |= check(mism == 0, "training: silhouette/mask/divider pixels exact");
+    }
+
+    /* --- Three correct answers pass; RNG end D5 0A 85. --- */
+    bad |= check(t42_quiz_answer(&q, training_quiz_answer_for(7)) == 0,
+                 "training: Q0 correct continues");
+    bad |= check(training_quiz_pick(&q, 1) == 5 && q.draws == 2,
+                 "training: Q1 pick 5");
+    bad |= check(t42_quiz_answer(&q, training_quiz_answer_for(5)) == 0,
+                 "training: Q1 correct continues");
+    bad |= check(training_quiz_pick(&q, 2) == 3 && q.draws == 3,
+                 "training: Q2 pick 3");
+    bad |= check(t42_quiz_answer(&q, training_quiz_answer_for(3)) == 1,
+                 "training: Q2 correct passes");
+    bad |= check(training_quiz_result(&q) == 1 &&
+                 q.phase == TRAINING_QUIZ_PASSED,
+                 "training: passed result");
+    bad |= check(ba.state[0x14] == 0 && ba.state[1] == 0,
+                 "training: pass leaves D320/D30C[1]");
+    bad |= check(ba.menu_sel[TRAINING_QUIZ_MENU_ID] == 7,
+                 "training: menu 0x25 selection mirror");
+    bad |= check(t42_rng_is(&ga, 0xD5, 0x0A, 0x85),
+                 "training: quiz RNG end D5 0A 85");
+
+    /* --- Pristine wrong answers fail: D320=FF + failure message. --- */
+    memset(&ga, 0, sizeof ga);
+    ga.w4FBA = 2;
+    ga.rng_s0 = 0xAA; ga.rng_s1 = 0x81; ga.rng_s2 = 0x50;
+    bld_state_reset(&ba);
+    (void)training_quiz_begin(&q, &ga, &ba, 0);
+    t42_quiz_skip_intro(&q);
+    for (i = 0; i < TRAINING_QUIZ_QUESTIONS; i++) {
+        int p = training_quiz_pick(&q, i);
+        int wrong = (training_quiz_answer_for(p) + 1) %
+                    TRAINING_QUIZ_ANSWERS;
+        (void)t42_quiz_answer(&q, wrong);
+    }
+    bad |= check(q.phase == TRAINING_QUIZ_FAIL_MESSAGE && q.failed == 1 &&
+                 ba.state[0x14] == 0xFF,
+                 "training: wrong answer marks fail + D320=FF");
+    bad |= check(training_quiz_key(&q, KEY_ENTER) == -1 &&
+                 training_quiz_result(&q) == -1,
+                 "training: failure key wait returns nonzero");
+    bad |= check(ba.state[1] == 0, "training: fail leaves D30C[1]");
+
+    /* --- Cracked working copy: the same wrong answers pass. --- */
+    memset(&ga, 0, sizeof ga);
+    ga.w4FBA = 2;
+    ga.rng_s0 = 0xAA; ga.rng_s1 = 0x81; ga.rng_s2 = 0x50;
+    bld_state_reset(&ba);
+    (void)training_quiz_begin(&q, &ga, &ba, 1);
+    t42_quiz_skip_intro(&q);
+    for (i = 0; i < TRAINING_QUIZ_QUESTIONS; i++) {
+        int p = training_quiz_pick(&q, i);
+        int wrong = (training_quiz_answer_for(p) + 1) %
+                    TRAINING_QUIZ_ANSWERS;
+        (void)t42_quiz_answer(&q, wrong);
+    }
+    bad |= check(training_quiz_result(&q) == 1 && ba.state[0x14] == 0,
+                 "training: cracked toggle passes wrong answers");
+
+    /* --- Duplicate redraw: seed 0F 00 00 -> 5, 5(dup), 7, 8. --- */
+    memset(&ga, 0, sizeof ga);
+    ga.w4FBA = 2;
+    ga.rng_s0 = 0x0F; ga.rng_s1 = 0; ga.rng_s2 = 0;
+    bld_state_reset(&ba);
+    (void)training_quiz_begin(&q, &ga, &ba, 0);
+    t42_quiz_skip_intro(&q);
+    bad |= check(training_quiz_pick(&q, 0) == 5 && q.draws == 1,
+                 "training: dedup Q0 5");
+    (void)t42_quiz_answer(&q, 0);
+    bad |= check(training_quiz_pick(&q, 1) == 7 && q.draws == 3,
+                 "training: dedup redraws 5 then 7");
+    (void)t42_quiz_answer(&q, 0);
+    bad |= check(training_quiz_pick(&q, 2) == 8 && q.draws == 4,
+                 "training: dedup Q2 8, four draws");
+    return bad;
+}
+
+/* Exact opening bytes of the decrypted TRAINING.BLD payload. */
+static int t42_bld_opening(void)
+{
+    static u8 raw[0x4000];
+    static u8 img[BLD_BASE + 0x2400];
+    size_t raw_len = 0, len;
+    const u8 *p;
+    int bad = 0;
+
+    if (!world_read_file("original/bld/TRAINING.BLD", raw, sizeof raw,
+                         &raw_len)) {
+        selftest_skip("training opening bytes", "original/bld/TRAINING.BLD");
+        return 0;
+    }
+    len = bld_load_raw(img, sizeof img, raw, raw_len);
+    if (check(len > BLD_BASE + 0x1BEB, "training: BLD load")) return 1;
+    p = img + BLD_BASE;
+    bad |= check(p[0] == 0xFE && p[1] == 0x06 && p[2] == 0xFD &&
+                 p[3] == 0xFA && p[4] == 0x00 && p[5] == 0xFC,
+                 "training: opening FE 06 FD FA 00 FC");
+    bad |= check(memcmp(p + 0x06, "Greetings, cadet Youngblood.", 28) == 0,
+                 "training: opening greeting bytes");
+    bad |= check(p[0x1C5] == 0xF6 && p[0x1C6] == 0x16 && p[0x1C7] == 0x02,
+                 "training: Yes/No F6 target 0x0216");
+    bad |= check(p[0x1BE6] == 0xF4 && p[0x1BE7] == 0x0D &&
+                 p[0x1BE8] == 0x00 && p[0x1BE9] == 0xF5 &&
+                 p[0x1BEA] == 0x0C && p[0x1BEB] == 0xFF,
+                 "training: No tail F4 0D 00 F5 0C FF");
+    bad |= check(p[0xA87] == 0xF5 && p[0xA88] == 0x01 &&
+                 p[0xA89] == 0xF4 && p[0xA8A] == 0x14 &&
+                 p[0xA8B] == 0xFF,
+                 "training: F5 01 then F4 14 FF");
+    bad |= check(p[0xA42] == 0xFC &&
+                 memcmp(p + 0xA43,
+                        "Select a 'Mech to use:\rLocust\rWasp\rChameleon",
+                        sizeof "Select a 'Mech to use:\rLocust\rWasp\rChameleon"
+                        - 1u) == 0,
+                 "training: mech menu text bytes");
+    bad |= check(p[0xA70] == 0xF9 && p[0xA71] == 0x07 &&
+                 p[0xA72] == 0x78 && p[0xA73] == 0x0A &&
+                 p[0xA74] == 0x7E && p[0xA75] == 0x0A &&
+                 p[0xA76] == 0x84 && p[0xA77] == 0x0A,
+                 "training: menu 7 jump table 0A78/0A7E/0A84");
+    return bad;
+}
+
+/* Part B: real new-game path from MAP1 to the TRAINING opening and back. */
+static int t42_quiz_playthrough(void)
+{
+    static T42TextCap cap;
+    static u8 raw[0x8000];
+    const TrainingQuiz *z;
+    const BldState *ps;
+    const TextWindow *w;
+    GameState *gs = &g;
+    size_t len = 0;
+    int i, k, reached, bad = 0;
+
+    loop_set_quiz_cracked(0);
+    loop_set_quiz_ui_flags(0, 0);
+    if (!loop_new_game()) {
+        selftest_skip("training playthrough", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    if (!world_read_file("original/bld/TRAINING.BLD", raw, sizeof raw,
+                         &len)) {
+        selftest_skip("training playthrough", "original/bld/TRAINING.BLD");
+        return 0;
+    }
+    if (!world_read_file("original/cmp/BTSTATS.CMP", raw, sizeof raw,
+                         &len)) {
+        selftest_skip("training playthrough", "original/cmp/BTSTATS.CMP");
+        return 0;
+    }
+
+    /* 23 Left + 89 Down packed-word steps from C45/C019: the 89th Down
+     * tentatively reaches Y C072 and fires the slot-0 prompt (the unit is
+     * not committed on the prompt step). */
+    for (i = 0; i < 23; i++)
+        loop_dispatch_key(KEY_LEFT);
+    for (i = 0; i < 89; i++)
+        loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_world_prompt_pending() &&
+                 loop_world_prompt_slot() == 0,
+                 "training: 112 arrow steps reach the Training prompt");
+    bad |= check(loop_world_unit().x == 0xC2E &&
+                 loop_world_unit().y == 0xC071,
+                 "training: unit one word short of the trigger");
+
+    loop_dispatch_key(KEY_YES);
+    bad |= check(loop_quiz_active() && !loop_bld_active(),
+                 "training: Yes starts the quiz before BLD staging");
+
+    /* First quiz: pass with correct answers. */
+    for (i = 0; i < TRAINING_QUIZ_DELAY_FRAMES; i++)
+        loop_quiz_tick();
+    loop_dispatch_key(KEY_ENTER);
+    for (i = 0; i < TRAINING_QUIZ_QUESTIONS; i++) {
+        z = loop_quiz_state();
+        if (!z) { bad |= check(0, "training: quiz vanished"); return 1; }
+        k = training_quiz_answer_for(training_quiz_pick(z, z->question));
+        k = (k - (int)z->menu.selection + TRAINING_QUIZ_ANSWERS) %
+            TRAINING_QUIZ_ANSWERS;
+        while (k-- > 0)
+            loop_dispatch_key(KEY_DOWN);
+        loop_dispatch_key(KEY_ENTER);
+    }
+    bad |= check(!loop_quiz_active() && loop_bld_active() &&
+                 loop_world_bld_active(),
+                 "training: quiz pass stages TRAINING");
+    ps = loop_bld_state();
+    bad |= check(ps && ps->state[0] == 0 && ps->units[0] == 0 &&
+                 ps->room.story[0][0] == 0xFF && ps->credits == 20 &&
+                 ps->state[0x14] == 0,
+                 "training: persistent new-game state carried into session");
+
+    /* Opening Yes/No prompt: window 6, frame 0, default Yes, exact text. */
+    memset(&cap, 0, sizeof cap);
+    loop_bld_set_event_hook(t42_text_hook, &cap);
+    reached = 0;
+    for (i = 0; i < 600 && loop_bld_active(); i++) {
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_YESNO) {
+            reached = 1;
+            break;
+        }
+        phase_bld();
+    }
+    bad |= check(reached, "training: opening reaches the Yes/No prompt");
+    w = loop_bld_window();
+    bad |= check(w && w->left_x == 14 && w->top_y == 1 &&
+                 w->width == 25 && w->height == 23,
+                 "training: first pause window 6 (14,1,25,23)");
+    bad |= check(loop_bld_last_frame_id() == 0, "training: frame 0");
+    bad |= check(loop_bld_last_yesno_default() == 1,
+                 "training: Yes/No default is Yes");
+    bad |= check(strstr(cap.buf, "Greetings, cadet Youngblood.") != NULL,
+                 "training: greeting text");
+    bad |= check(strstr(cap.buf,
+                 "You look like you're ready to begin your MechWarrior "
+                 "training.") != NULL,
+                 "training: ready text");
+    bad |= check(strstr(cap.buf,
+                 "Are you ready to accept your first training mission?") !=
+                 NULL,
+                 "training: offer text");
+
+    /* No branch: decline, wait key, F4 0D 00, F5 0C, FF; back to MAP1. */
+    loop_dispatch_key(KEY_NO);
+    phase_bld();
+    for (i = 0; i < 200 && loop_bld_active(); i++) {
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY)
+            loop_bld_input_push(KEY_ENTER);
+        phase_bld();
+    }
+    bad |= check(!loop_bld_active() && loop_bld_status() == BLD_HALT_FF,
+                 "training: No branch terminal FF");
+    bad |= check(strstr(cap.buf,
+                 "Well, you'll never graduate if you don't go on the "
+                 "training missions.") != NULL,
+                 "training: decline text");
+    phase_bld();   /* deferred outer epilogue + world restore */
+    bad |= check(!loop_world_bld_active() &&
+                 loop_world_trigger()->latch_d55c == 0 && g.w014A == 1,
+                 "training: world restored after No");
+
+    /* Re-enter: D320 is still 0, so the quiz runs again. */
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_world_prompt_pending(),
+                 "training: re-entry prompt");
+    loop_dispatch_key(KEY_YES);
+    bad |= check(loop_quiz_active(), "training: second quiz starts");
+    for (i = 0; i < TRAINING_QUIZ_DELAY_FRAMES; i++)
+        loop_quiz_tick();
+    loop_dispatch_key(KEY_ENTER);
+    for (i = 0; i < TRAINING_QUIZ_QUESTIONS; i++) {
+        z = loop_quiz_state();
+        if (!z) { bad |= check(0, "training: second quiz vanished"); return 1; }
+        k = training_quiz_answer_for(training_quiz_pick(z, z->question));
+        k = (k - (int)z->menu.selection + TRAINING_QUIZ_ANSWERS) %
+            TRAINING_QUIZ_ANSWERS;
+        while (k-- > 0)
+            loop_dispatch_key(KEY_DOWN);
+        loop_dispatch_key(KEY_ENTER);
+    }
+    bad |= check(loop_bld_active(), "training: second quiz pass stages BLD");
+
+    /* Yes path: Yes at the prompt, key at the briefing, menu 7 Down+Enter. */
+    memset(&cap, 0, sizeof cap);
+    loop_bld_set_event_hook(t42_text_hook, &cap);
+    reached = 0;
+    for (i = 0; i < 600 && loop_bld_active(); i++) {
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_YESNO) {
+            reached = 1;
+            break;
+        }
+        phase_bld();
+    }
+    bad |= check(reached, "training: second opening Yes/No");
+    loop_dispatch_key(KEY_YES);
+    phase_bld();
+    reached = 0;
+    for (i = 0; i < 600 && loop_bld_active(); i++) {
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY) {
+            reached = 1;
+            break;
+        }
+        phase_bld();
+    }
+    bad |= check(reached, "training: briefing key wait");
+    loop_dispatch_key(KEY_ENTER);
+    phase_bld();
+    reached = 0;
+    for (i = 0; i < 600 && loop_bld_active(); i++) {
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU) {
+            reached = 1;
+            break;
+        }
+        phase_bld();
+    }
+    bad |= check(reached, "training: mech menu pause");
+    bad |= check(loop_bld_last_menu_id() == 7 &&
+                 loop_bld_current_selection() == 0,
+                 "training: menu 7 default Locust");
+    {
+        const TextMenuState *mst = loop_bld_menu_state();
+        bad |= check(mst && mst->rec.rows == 3, "training: menu 7 rows 3");
+    }
+    loop_dispatch_key(KEY_DOWN);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 1,
+                 "training: Down selects Wasp");
+    loop_dispatch_key(KEY_ENTER);
+    phase_bld();
+    ps = loop_bld_state();
+    bad |= check(ps && ps->state[2] == 1 && ps->state[0x14] == 0xFF &&
+                 ps->room.story[0][0] == 'W',
+                 "training: F5 01 dispatches the WASP template + D320=FF");
+    /* Startup AA 81 50 -> first quiz D5 0A 85 -> second quiz FA 54 2A ->
+     * F5 01 48B7 one more raw draw FD A8 55 (no other draws). */
+    bad |= check(t42_rng_is(gs, 0xFD, 0xA8, 0x55),
+                 "training: one 48B7 raw draw after the quizzes");
+
+    /* Finish the fail path: FB key wait, F5 03, FF, outer epilogue. */
+    for (i = 0; i < 400 && loop_bld_active(); i++) {
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY)
+            loop_bld_input_push(KEY_ENTER);
+        else if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            loop_bld_input_push(KEY_ENTER);
+        else if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_YESNO)
+            loop_bld_input_push(KEY_YES);
+        phase_bld();
+    }
+    bad |= check(!loop_bld_active() && loop_bld_status() == BLD_HALT_FF,
+                 "training: mission-select fail path terminal FF");
+    phase_bld();
+    {
+        const BldState *ng = loop_new_game_bld();
+        /* Fail epilogue jumps to 0x1C69 (F2 FB F5 03 FF) and skips the
+         * mission-index increment at 0x1C66: state[0] stays 0. Case 0x03
+         * clears story slot 0 and restores C620. */
+        bad |= check(ng && ng->state[2] == 1 && ng->state[0x14] == 0xFF &&
+                     ng->room.story[0][0] == 0xFF && ng->units[0xC] == 8 &&
+                     ng->menu_sel[7] == 1 && ng->state[0] == 0 &&
+                     ng->state[3] == 1,
+                     "training: session state synced back to new game");
+        bad |= check(g.timer_d == 0xFF, "training: D320 timer alias");
+    }
+
+    /* Fail abort on a fresh game: three wrong answers keep TRAINING
+     * unstaged, write D320=0xFF and re-arm the world trigger. */
+    loop_world_unload();
+    if (!loop_new_game()) {
+        selftest_skip("training fail abort", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    {
+        WorldUnit u;
+        u.x = 0x0C2E; u.y = 0xC071; u.active = 1;
+        loop_world_set_unit(&u);
+        loop_dispatch_key(KEY_DOWN);
+        bad |= check(loop_world_prompt_pending(),
+                     "training: fail-abort prompt");
+        loop_dispatch_key(KEY_YES);
+        bad |= check(loop_quiz_active(), "training: fail-abort quiz starts");
+        for (i = 0; i < TRAINING_QUIZ_DELAY_FRAMES; i++)
+            loop_quiz_tick();
+        loop_dispatch_key(KEY_ENTER);
+        for (i = 0; i < TRAINING_QUIZ_QUESTIONS; i++) {
+            z = loop_quiz_state();
+            if (!z) { bad |= check(0, "training: fail-abort quiz gone"); return 1; }
+            k = (training_quiz_answer_for(training_quiz_pick(z, z->question))
+                 + 1) % TRAINING_QUIZ_ANSWERS;
+            k = (k - (int)z->menu.selection + TRAINING_QUIZ_ANSWERS) %
+                TRAINING_QUIZ_ANSWERS;
+            while (k-- > 0)
+                loop_dispatch_key(KEY_DOWN);
+            loop_dispatch_key(KEY_ENTER);
+        }
+        bad |= check(loop_quiz_active() &&
+                     loop_quiz_state()->phase == TRAINING_QUIZ_FAIL_MESSAGE,
+                     "training: fail-abort message shown");
+        loop_dispatch_key(KEY_ENTER);
+        bad |= check(!loop_quiz_active() && !loop_bld_active() &&
+                     loop_world_trigger()->latch_d55c == 0,
+                     "training: failed quiz aborts entry and re-arms");
+        bad |= check(loop_new_game_bld() &&
+                     loop_new_game_bld()->state[0x14] == 0xFF,
+                     "training: failed quiz writes D320=FF");
+    }
+    loop_world_unload();
+
+    /* The (3938|458C) UI flags skip the quiz (0FDC:0064..006C). */
+    if (!loop_new_game()) {
+        selftest_skip("training UI-flag gate", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    {
+        WorldUnit u;
+        loop_set_quiz_ui_flags(1, 0);
+        u.x = 0x0C2E; u.y = 0xC071; u.active = 1;
+        loop_world_set_unit(&u);
+        loop_dispatch_key(KEY_DOWN);
+        loop_dispatch_key(KEY_YES);
+        bad |= check(!loop_quiz_active() && loop_bld_active(),
+                     "training: 3938 gate skips the quiz");
+        loop_set_quiz_ui_flags(0, 0);
+    }
+    loop_world_unload();
+    return bad;
+}
+
+static int selftest_new_game_training(void)
+{
+    static u8 exe[0x40000];
+    FILE *f;
+    size_t n = 0;
+    const size_t ds = 0x3A1B0;
+    const size_t tab = 0x2B9B0;
+    int i, bad = 0;
+
+    /* Embedded quiz data against the EXE image (never fit). */
+    f = open_repo_file("original/exe/UNBTECH.exe");
+    if (!f) {
+        selftest_skip("training quiz EXE data", "original/exe/UNBTECH.exe");
+    } else {
+        n = fread(exe, 1, sizeof exe, f);
+        fclose(f);
+        if (check(n > ds + 0x5000 && n > tab + TEXT_DESC_TABLE_LEN,
+                  "training: EXE image size")) return 1;
+        bad |= check(strcmp((const char *)exe + ds + 0x27F2,
+                            training_quiz_intro) == 0,
+                     "training: intro bytes match DS:27F2");
+        bad |= check(strcmp((const char *)exe + ds + 0x286C,
+                            training_quiz_question) == 0,
+                     "training: question bytes match DS:286C");
+        bad |= check(strcmp((const char *)exe + ds + 0x2886,
+                            training_quiz_fail) == 0,
+                     "training: failure bytes match DS:2886");
+        for (i = 0; i < TRAINING_QUIZ_PARTS; i++) {
+            u16 vx = (u16)(exe[ds + 0x28C4 + 2 * i] |
+                           (exe[ds + 0x28C5 + 2 * i] << 8));
+            u16 vy = (u16)(exe[ds + 0x28D8 + 2 * i] |
+                           (exe[ds + 0x28D9 + 2 * i] << 8));
+            bad |= check(vx == training_quiz_part_x[i] &&
+                         vy == training_quiz_part_y[i],
+                         "training: silhouette coord tables");
+            bad |= check((u16)(exe[ds + 0x28EC + 2 * i] |
+                               (exe[ds + 0x28ED + 2 * i] << 8)) ==
+                         (u16)training_quiz_correct[i],
+                         "training: correct answer table");
+        }
+        for (i = 0; i < TRAINING_QUIZ_ANSWERS; i++) {
+            u16 off = (u16)(exe[ds + 0x4DE2 + 4 * i] |
+                           (exe[ds + 0x4DE3 + 4 * i] << 8));
+            u16 seg = (u16)(exe[ds + 0x4DE4 + 4 * i] |
+                           (exe[ds + 0x4DE5 + 4 * i] << 8));
+            bad |= check(seg == 0x36DB && /* link segment of DS 0x3858 */
+                         strcmp((const char *)exe + ds + off,
+                                training_quiz_answers[i]) == 0,
+                         "training: answer name table 4DE2");
+        }
+        /* Window 6 record and menu 0x25 record in the static 1E56 table. */
+        bad |= check((exe[tab + 6 * 16] | (exe[tab + 6 * 16 + 1] << 8)) == 14 &&
+                     (exe[tab + 6 * 16 + 2] | (exe[tab + 6 * 16 + 3] << 8)) == 1 &&
+                     (exe[tab + 6 * 16 + 4] | (exe[tab + 6 * 16 + 5] << 8)) == 25 &&
+                     (exe[tab + 6 * 16 + 6] | (exe[tab + 6 * 16 + 7] << 8)) == 23,
+                     "training: window 6 record 14,1,25,23");
+        {
+            const u8 *r = exe + tab + 0x90 + TRAINING_QUIZ_MENU_ID * 16;
+            bad |= check((r[2] | (r[3] << 8)) == 4 &&
+                         (r[4] | (r[5] << 8)) == 0x10 &&
+                         (r[6] | (r[7] << 8)) == 0x14 &&
+                         (r[8] | (r[9] << 8)) == 0 &&
+                         (r[0x0C] | (r[0x0D] << 8)) == 0x0E,
+                         "training: menu 0x25 record 4/10/14/0/0E");
+        }
+    }
+
+    if (t42_quiz_vectors() != 0)
+        return 1;
+    if (t42_bld_opening() != 0)
+        return 1;
+    if (t42_quiz_playthrough() != 0)
+        return 1;
+    return bad;
 }
 
 /* --- C1a: enemy spawner 0DAB:0D3D subset (v44) --------------------------

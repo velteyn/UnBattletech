@@ -10,6 +10,7 @@
 #include "bld.h"
 #include "font.h"
 #include "world.h"
+#include "training.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -294,6 +295,12 @@ int loop_bld_set_number_cb(BldNumberCb cb, void *ctx);
  * reset both queue and audit state. */
 void loop_bld_set_interactive(int on);
 int loop_bld_interactive(void);
+/* Headless default (0): an FB wait-key pause with no queued key auto-
+ * acknowledges after one phase so bounded callers never hang. The SDL app
+ * sets 1 so the wait really blocks until the user presses a key (the
+ * original 1F3D:0259 behavior). Tests keep the default. */
+void loop_bld_set_wait_hold(int on);
+int loop_bld_wait_hold(void);
 int loop_bld_input_push(int key);
 size_t loop_bld_input_keys(const int *keys, size_t n);
 void loop_bld_input_clear(void);
@@ -360,6 +367,31 @@ int loop_enter_bld_slot(const WorldMap *map, int slot);
 int loop_enter_bld_name(const char *name);
 const char *loop_bld_enter_str(int status);
 
+/* --- Training Center written quiz (slice 1B) ---
+ * In a running new game, answering Yes to the world building prompt for
+ * BLD index 0 (TRAINING) runs fn1467_08A8 before TRAINING.BLD is staged:
+ * the gate is index == 0 && D320 (D30C[0x14]) == 0 && (3938|458C) == 0
+ * (0FDC:0041..0085).  A nonzero quiz result aborts the entry; a failed
+ * quiz has already written D320 = 0xFF (the main-loop timer decrements it
+ * back to 0, re-arming the quiz).  While the quiz runs, keys go to it
+ * instead of the world.  The F4/--world HARNESS session (no new game)
+ * keeps staging BLDs directly (documented OPEN for the full chain).
+ *
+ * loop_set_quiz_cracked(1) models the one-byte patch in the local working
+ * UNBTECH.exe (unpacked 0x104DE = 0xEB; pristine 0x74), where a wrong
+ * answer never marks the quiz failed.  Default 0 = pristine semantics.
+ * loop_set_quiz_ui_flags stages the two UI words the gate tests
+ * ([56E8]:3938 / [56EA]:458C, demo/replay flags); default 0.  Only the gate
+ * is modelled - their downstream demo key-buffer behavior is OPEN. */
+void loop_set_quiz_cracked(int on);
+int loop_quiz_cracked(void);
+void loop_set_quiz_ui_flags(int ui_3938, int ui_458c);
+int loop_quiz_active(void);
+const TrainingQuiz *loop_quiz_state(void);
+/* One display retrace for the intro delay; loop_run calls this each frame,
+ * tests/callers that do not run loop_run must call it themselves. */
+void loop_quiz_tick(void);
+
 /* --- World session -> main loop (F4 HARNESS staging) ---
  * Stages a parsed .MTP for the running 0800 loop and models the verified
  * world-entry chain (unit position -> fn0800_1C12 trigger -> [D55C] latch ->
@@ -425,7 +457,10 @@ typedef enum {
     LOOP_WORLD_ANSWER_NONE = 0,      /* no prompt pending */
     LOOP_WORLD_ANSWER_NO,           /* answered No; trigger re-armed */
     LOOP_WORLD_ANSWER_YES,          /* answered Yes; BLD staged */
-    LOOP_WORLD_ANSWER_YES_FAILED    /* Yes but slot/file did not enter */
+    LOOP_WORLD_ANSWER_YES_FAILED,   /* Yes but slot/file did not enter */
+    LOOP_WORLD_ANSWER_QUIZ         /* Yes into TRAINING: written quiz started
+                                    * (fn1467_08A8); the BLD is staged only
+                                    * after the quiz passes */
 } LoopWorldAnswer;
 
 int loop_world_load(const char *name_or_path);

@@ -18,7 +18,11 @@ static GameKey s_key = KEY_NONE;
 
 /* F4 key routing helpers (defined with their subsystems below). */
 static int bld_dispatch_key(int key);
+static int quiz_dispatch_key(int key);
 static int world_dispatch_key(int key);
+/* D320 (D30C[0x14]) is shared by the main-loop timer and the quiz gate;
+ * the alias helper lives with the new-game state below. */
+static void d320_alias_from_timer(void);
 
 /* Poll wall-clock/keys: timer tick or scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -41,6 +45,8 @@ void phase_dispatch(void)
     if (key == KEY_NONE)
         return;
     if (bld_dispatch_key(key))
+        return;
+    if (quiz_dispatch_key(key))
         return;
     if (world_dispatch_key(key))
         return;
@@ -261,6 +267,16 @@ int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
         return 0;
     memset(gs, 0, sizeof *gs);
     bld_state_reset(bs);
+    /* Menu 0x17's row count is live memory shared with 1E56:0B5E; a fresh
+     * game starts from the static record value (loop_stage_bld seeds the
+     * staged session the same way). */
+    {
+        TextWindowTable t;
+        TextMenuRecord rec;
+        text_descriptors_defaults(&t);
+        if (text_menu_read(&t, 0x17u, &rec))
+            bs->menu17_rows = rec.rows;
+    }
     memset(rt, 0, sizeof *rt);
     /* The shared roller's DS image seed (EXE file 0x3F170: 04 03 02). */
     gs->rng_s0 = 0x04;
@@ -320,6 +336,14 @@ int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
         }
     }
     newgame_rng_snap(rt->rng_after_map, gs);
+
+    /* MTP-derived tables the BLD talk flow reads: 246C:A461 NPC names
+     * (MTP 0x05), 246C:A561 building names (0x85), [5460]:4602 slot map
+     * (0x205). The original world loader stages them; the persistent
+     * new-game state carries them into the BLD session. */
+    memcpy(bs->npc_name, m->npc_names, sizeof bs->npc_name);
+    memcpy(bs->bldg_name, m->building_names, sizeof bs->bldg_name);
+    memcpy(bs->map4602, m->slot_map, sizeof bs->map4602);
 
     /* 0800:051B state projection. Party records occupy the 400C/403E/4072
      * words (= pos_4004/4036/406a indices 4..11), story slots 0..3 use
@@ -438,6 +462,7 @@ void phase_timer(void)
         g.timer_c--;
     if (g.timer_d != 0)               /* 0800:02C7: bD320 */
         g.timer_d--;
+    d320_alias_from_timer();
     if (g.timer_e != 0)               /* 0800:02D4: bD321 */
         g.timer_e--;
     if (g.timer_f != 0)               /* 0800:02E1: bD322 */
@@ -531,8 +556,14 @@ void phase_economy(void)
 void phase_render(void)
 {
     if (g.w014A != 0) {
-        g_fb[(g.frames / 30) % SCREEN_N] =
-            (u8)(((g.frames / 30) % 16));   /* TEMPORARY heartbeat, replaced ring 2+ */
+        /* TEMPORARY heartbeat (replaced ring 2+). It must not paint over a
+         * real text/UI screen already composed into g_fb (world prompt,
+         * Training quiz, staged BLD), which would corrupt one pixel per
+         * frame while the user reads it. */
+        if (!loop_quiz_active() && loop_bld_state() == NULL &&
+            !loop_world_prompt_pending())
+            g_fb[(g.frames / 30) % SCREEN_N] =
+                (u8)(((g.frames / 30) % 16));
     }
 }
 
@@ -584,6 +615,7 @@ static unsigned s_bld_ev_counts[BLD_EV_KIND_COUNT];
  * 0800:1A13, 1F3D:0259 wait behavior; see loop.h). */
 #define LOOP_BLD_INPUT_CAP 256u
 static int s_bld_interactive;
+static int s_bld_wait_hold;   /* 1 = FB wait-key blocks for a real key */
 static LoopBldPauseKind s_bld_pause;
 static int s_bld_in_keys[LOOP_BLD_INPUT_CAP];
 static unsigned s_bld_in_head;
@@ -1058,6 +1090,89 @@ static int s_game_bld_valid;
  * position (unit == cursor) instead. */
 static int s_world_cursor_exact;
 
+/* Slice 1B Training Center written quiz (contract in loop.h). The quiz runs
+ * between the world Yes prompt and BLD staging; while active it owns keys. */
+static TrainingQuiz s_quiz;
+static int s_quiz_active;
+static int s_quiz_slot = -1;
+static int s_quiz_cracked;
+/* [56E8]:3938 / [56EA]:458C staged UI words tested by the quiz gate. The
+ * real writers are unported; 0 is the normal in-game value (both are
+ * demo/replay flags in 1E56 paths). */
+static int s_quiz_ui_3938;
+static int s_quiz_ui_458c;
+
+/* --- Persistent new-game state <-> staged BLD session ---
+ * The original interpreter runs directly on the global game memory, so the
+ * new-game BldState and the BLD session state are one. This recreation keeps
+ * the persistent game state (s_game_bld) separate from the staged session
+ * (s_bld_state), so a new-game entry copies the shared game fields in and the
+ * terminal return copies them back. Session-runtime fields (callbacks, link,
+ * ip/yield, text/trace buffers) and per-entry fields (entry index, outer
+ * cleanup) stay session-owned; w014a/w4fbc/adapter are mirrored by phase_bld
+ * from GameState. */
+static void new_game_carry_fields(BldState *d, const BldState *s)
+{
+#define CP(f)  (d->f = s->f)
+#define CPM(f) (memcpy(&d->f, &s->f, sizeof d->f))
+    CPM(state); CPM(units); CP(credits); CP(cursor_x); CP(cursor_y);
+    CP(stream_01f6); CP(stream_01f8); CP(render_3ff4);
+    CP(margin_l); CP(margin_r); CP(training_complete); CP(milestone);
+    CPM(room); CP(w014c); CP(w0150); CP(arena_render_10);
+    CPM(pos_4036); CP(arena_y_403e); CPM(pos_406a); CPM(arena_grid);
+    CPM(pos_393c); CPM(pos_4004); CPM(pos_407a); CPM(pos_4014);
+    CPM(pos_4046); CPM(stream_0216); CPM(pos_40a2); CPM(pos_3928);
+    CPM(pos_3974); CP(pos_4074); CP(pos_4072); CP(pos_3999); CP(pos_3998);
+    CP(unit_id_counter); CPM(d457); CPM(d497); CPM(d4d7); CPM(d517);
+    CP(d557); CPM(d55e); CPM(d118); CPM(story_saved_3248);
+    CPM(pos_rec); CPM(map4602); CPM(npc_name); CPM(bldg_name);
+    CPM(pos_save_x); CPM(pos_save_y); CPM(pos_397c); CPM(pos_40aa);
+    CPM(pos_cell_lookup); CPM(pos_x_table); CPM(pos_y_table);
+    CP(pos_src_x); CP(pos_src_y); CP(pos_src_w4); CP(pos_src_w6);
+    CPM(cache_45de); CPM(d138); CPM(pos_396c); CPM(pos_3978);
+    CPM(pos_409a); CPM(pos_40a6); CP(ui_53d0_64); CP(ui_53d0_fc);
+    CP(ui_53b0_398e); CP(ui_53ec_374a); CPM(menu_sel); CP(menu17_top);
+    CP(menu17_rows); CP(menu14_rows); CP(text_x); CP(text_y);
+    CP(draw_col); CP(stock_count);
+#undef CP
+#undef CPM
+}
+
+/* The main-loop timer decrements the shared D320 byte; mirror it into the
+ * persistent new-game state while no BLD session owns the state. A staged
+ * session keeps its own copy until new_game_session_out (the alias across
+ * an active session is OPEN). */
+static void d320_alias_from_timer(void)
+{
+    if (s_game_bld_valid && !s_bld_active)
+        s_game_bld.state[0x14] = (u8)g.timer_d;
+}
+
+static void new_game_session_in(void)
+{
+    if (!s_game_bld_valid || !s_bld_active)
+        return;
+    /* The live world cursor and credits are the same memory in the original
+     * (A44B/A44D, D370); refresh the persistent copy from the running world
+     * before carrying it into the session. */
+    s_game_bld.cursor_x = g.cursor_x;
+    s_game_bld.cursor_y = g.cursor_y;
+    s_game_bld.credits = g.credits;
+    s_game_bld.state[0x14] = (u8)g.timer_d;   /* D320 alias */
+    new_game_carry_fields(&s_bld_state, &s_game_bld);
+}
+
+static void new_game_session_out(void)
+{
+    if (!s_game_bld_valid || !s_bld_active)
+        return;
+    new_game_carry_fields(&s_game_bld, &s_bld_state);
+    g.credits = s_game_bld.credits;           /* shared D370 */
+    g.cursor_x = s_game_bld.cursor_x;         /* shared A44B/A44D */
+    g.cursor_y = s_game_bld.cursor_y;
+    g.timer_d = s_game_bld.state[0x14];       /* shared D320 */
+}
+
 /* "MAP1"/"MAP1.MTP" -> "original/mtp/MAP1.MTP"; anything with a '/' is used
  * as given (HARNESS file access, world_read_file rules). */
 static int world_rel_path(const char *name, char *rel, size_t cap)
@@ -1093,6 +1208,8 @@ static int world_rel_path(const char *name, char *rel, size_t cap)
 
 void loop_world_unload(void)
 {
+    s_quiz_active = 0;   /* a pending quiz belongs to the world session */
+    s_quiz_slot = -1;
     if (s_world_bld) {
         /* Only a session entered from the world is torn down here; a
          * directly staged BLD session is left alone (loop.h). */
@@ -1226,6 +1343,23 @@ static void world_prompt_begin(int slot)
     (void)text_yesno_begin(&s_world_window, 1, &s_world_yesno);
 }
 
+/* 0FDC:0041..0085 gate for the written quiz: BLD index 0 (TRAINING),
+ * D320 (D30C[0x14]) == 0 and (3938|458C) == 0. Only a running new game
+ * models the shared persistent state; the F4/--world HARNESS session keeps
+ * its direct staging. */
+static int training_quiz_gate(int slot)
+{
+    if (!s_game_bld_valid || s_quiz_active || !s_world_loaded)
+        return 0;
+    if (world_bld_index_for_slot(&s_world_map, slot) != 0)
+        return 0;
+    if (s_game_bld.state[0x14] != 0u)
+        return 0;
+    if ((s_quiz_ui_3938 | s_quiz_ui_458c) != 0)
+        return 0;
+    return 1;
+}
+
 int loop_world_prompt_answer(int yes)
 {
     int slot;
@@ -1235,6 +1369,16 @@ int loop_world_prompt_answer(int yes)
     s_world_prompt = 0;
     s_world_prompt_slot = -1;
     if (yes) {
+        /* fn0FDC_0008 runs the quiz before loading TRAINING.BLD; a nonzero
+         * result aborts the entry ([bp-8]=0 -> jmp 01BC). */
+        if (training_quiz_gate(slot)) {
+            if (!training_quiz_begin(&s_quiz, &g, &s_game_bld,
+                                     s_quiz_cracked))
+                return LOOP_WORLD_ANSWER_YES_FAILED;
+            s_quiz_slot = slot;
+            s_quiz_active = 1;
+            return LOOP_WORLD_ANSWER_QUIZ;
+        }
         if (loop_world_enter_slot(slot) != LOOP_BLD_ENTER_OK) {
             /* Nothing was entered: re-arm so the player can retry. */
             world_trigger_reset(&s_world_trig);
@@ -1303,12 +1447,85 @@ int loop_world_enter_name(const char *name)
     if (st != LOOP_BLD_ENTER_OK)
         return st;
     world_configure_bld();
+    /* A running new game: the staged session sees the persistent game
+     * state (the original shares one memory image). */
+    new_game_session_in();
     return LOOP_BLD_ENTER_OK;
+}
+
+/* --- Slice 1B: Training Center quiz routing/API (contract in loop.h) --- */
+
+void loop_set_quiz_cracked(int on)
+{
+    s_quiz_cracked = on ? 1 : 0;
+}
+
+int loop_quiz_cracked(void)
+{
+    return s_quiz_cracked;
+}
+
+void loop_set_quiz_ui_flags(int ui_3938, int ui_458c)
+{
+    s_quiz_ui_3938 = ui_3938;
+    s_quiz_ui_458c = ui_458c;
+}
+
+int loop_quiz_active(void)
+{
+    return s_quiz_active;
+}
+
+const TrainingQuiz *loop_quiz_state(void)
+{
+    return s_quiz_active ? &s_quiz : NULL;
+}
+
+/* One display retrace of the quiz (the 50-frame intro delay). */
+static void quiz_tick(void)
+{
+    if (!s_quiz_active)
+        return;
+    training_quiz_tick(&s_quiz);
+    if (s_game_bld.state[0x14] != (u8)g.timer_d)
+        g.timer_d = s_game_bld.state[0x14];
+}
+
+void loop_quiz_tick(void)
+{
+    quiz_tick();
+}
+
+/* Route one key to the running quiz. On pass the pending building entry runs
+ * (training_quiz_key confirms the last menu row); on fail the world trigger
+ * is re-armed and the player stays on the map. Returns 1 when the key was
+ * consumed. */
+static int quiz_dispatch_key(int key)
+{
+    int r;
+    if (!s_quiz_active)
+        return 0;
+    r = training_quiz_key(&s_quiz, key);
+    if (s_game_bld.state[0x14] != (u8)g.timer_d)
+        g.timer_d = s_game_bld.state[0x14];   /* D320 alias */
+    if (r > 0) {
+        int slot = s_quiz_slot;
+        s_quiz_active = 0;
+        s_quiz_slot = -1;
+        if (loop_world_enter_slot(slot) != LOOP_BLD_ENTER_OK)
+            world_trigger_reset(&s_world_trig);
+    } else if (r < 0) {
+        s_quiz_active = 0;
+        s_quiz_slot = -1;
+        world_trigger_reset(&s_world_trig);
+    }
+    return 1;
 }
 
 /* Deferred world restore after a world-entered BLD terminal (phase_bld). */
 static void world_bld_return(void)
 {
+    new_game_session_out();   /* sync the session back into the new game */
     loop_unstage_bld();
     s_world_bld = 0;
     /* HARNESS re-arm: the latch stays set after entry and the game clears
@@ -1562,6 +1779,16 @@ int loop_bld_interactive(void)
     return s_bld_interactive;
 }
 
+void loop_bld_set_wait_hold(int on)
+{
+    s_bld_wait_hold = on ? 1 : 0;
+}
+
+int loop_bld_wait_hold(void)
+{
+    return s_bld_wait_hold;
+}
+
 int loop_bld_input_push(int key)
 {
     int k;
@@ -1718,10 +1945,13 @@ static int bld_bridge_process_pause(void)
 {
     if (s_bld_pause == LOOP_BLD_PAUSE_WAIT_KEY) {
         int key;
-        if (bld_input_pop(&key))
+        if (bld_input_pop(&key)) {
             bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED);
-        else
+        } else if (s_bld_wait_hold) {
+            return 0;   /* SDL app: 1F3D:0259 blocks until a real key */
+        } else {
             bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO);
+        }
         s_bld_pause = LOOP_BLD_PAUSE_NONE;
         return 1;
     }
@@ -2402,6 +2632,7 @@ void loop_run(void)
                          * before the economy body 0800:02FE..0448 */
         phase_economy();
         phase_render();
+        quiz_tick();
         phase_bld();
         plat_present(g_fb);
         g.frames++;
