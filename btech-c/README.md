@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (43 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing added). **Render event bridge**
+      with BARRACKS yield integration selftest (44 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -190,8 +190,16 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       decoder `207F:23EC` (big-endian extended counts), `anm_play_frames` header-stop
       rule, O15 placement (8,8) 88×88/6 frames/146 retraces, `48B7/1AFD` timing/gate/
       player state machine, `--render-anm`; `selftest_anm` → **43 OK groups**; frame table
-      corrected (complete/playable frames; old hdr-run+1 counts removed); title wiring M1.2
-      next. **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
+      corrected (complete/playable frames; old hdr-run+1 counts removed). **M1.2/M1.3
+      (`1d3178c`, palette/clear fix `c8f183d`):** new `startup.c/.h` state machine; default
+      no-arg SDL runs INFOCOM (format 0x02 exact 2368, 700 retraces/key skip) → BTTITLE/
+      decorations/atlas/dither 256 draws → WWOODBT.SIF parsed 4352 PC events + rudimentary
+      SDL2 square-wave audio wait (silent-safe/`--mute`) → key → clear + 4DC7/MAP1 staging
+      → window6 exact copyright/first-time prompt → No → load question (2 scrolls) → window3
+      Load Game menu (menu 0x28, One..Six/Cancel) → O15 → MAP1; `--new-game` direct path
+      unchanged; live save-slot callback stub (M1.4 next); INFOCOM/title EGA palette source
+      `2FE8:0` via `1F3D:0525` (0x130/230 are `00D1` CGA tables; DAC RGB HARNESS/OPEN);
+      `selftest_startup_title` → **44 OK groups**; real Xvfb/SDL verified. **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/
       greeting/briefing/mech-menu/mission-fail paths.
@@ -286,9 +294,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;
       presentation/flag side effects and live scratch confirmation remain
       optional.)
-- [ ] Ring 6 — sound: rudimentary SDL2 square-wave playback of original `WWOODBT.SIF`
-      title stream and decoded `DS:0x5008` cue table/`E4` (decided 2026-12-22; exact
-      PIT/Tandy timing HARNESS; silent-safe; see `PLAN.md` M6.2).
+- [ ] Ring 6 — sound: **title `WWOODBT.SIF` PC-speaker stream + rudimentary SDL2
+      square-wave backend landed (M1.2, silent-safe/`--mute`)**; decoded `DS:0x5008` cue
+      table/`E4` hooks pending M6.2 (decided 2026-12-22; exact PIT/Tandy timing HARNESS;
+      see `PLAN.md` M6.2 / Decided audio policy).
 
 ## Build & run
 

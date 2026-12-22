@@ -1042,6 +1042,29 @@ FIXTURE OK).
   (old counts = header run+1 / trailing partial) — corrected 2026-12-22, docs/combat
   and PLAN/README counts updated, selftest pinned to complete frames. OPEN: title/boot
   wiring M1.2, exact planar draw path (`207F:0572/1E37`), RNG/mask source detail.
+- **M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu landed
+  (`1d3178c`, palette/clear fix `c8f183d`, 2026-12-22, group 44):** new `startup.c/.h`,
+  loop split new-game phases, platform palette/SDL2 rudimentary square-wave audio/ASCII
+  keys. Default no-arg SDL now runs INFOCOM.CMP (format 0x02 exact 2368; nibble FNV
+  c19e71d3/chunky 251046ce; 700 retraces or key) → BTTITLE/decorations/MECHSHAP
+  metadata/ANIMATE/BTTLTECH + 256-draw dither (FNV C4701A84) → WWOODBT.SIF 4352 PC events
+  (FNV bf4a0e9f ~956.1s) played via SDL2 square-wave, wait key/end → key: 5126 + 4DC7 8
+  draws (2A D1 C0) + 2DA8 8 (54 C0 A8) → window6 exact copyright + first-time prompt
+  (Yes default; white text/yellow highlight) → No → DS:0C39 exact with leading CRCR,
+  2 scrolls → window3 Load Game menu (menu 0x28, no frame, XOR bar) → O15 1 draw (AA 81
+  50) → MAP1; `--new-game` direct path unchanged. **Palette correction:** 2FE8:0x130/230
+  are `00D1` CGA mapping tables (no-op EGA tB764!=0), not palettes; INFOCOM/title both use
+  `2FE8:0` through 1F3D:0525 (map 0→0,1→0,2→2,3→3,4→4,5→9,6→6,7→7,8→8,9→1,10..15);
+  builder's initial 0x130/0x230 palette left prompt cyan/Yes invisible — fixed c8f183d.
+  Title 50C8 stages w4FBC=1. MECHSHAP header format 0x00 routes 049D to 2368 (strict
+  render_icn_load rejects; separate decode). RNG proof exact 256+8+8+1=273 end AA 81 50/
+  cursor C45/C019. **Real Xvfb/SDL user play verified** (INFOCOM/BTTITLE/prompt/load
+  question/load menu highlight+Cancel/O15/MAP1; 23L+89D reaches Training prompt).
+  HARNESS/OPEN: attract DEMOFILE replay (redraws title/restarts music, counted), MECHSHAP
+  pixel extraction (metadata only), DAC RGB fold/OPEN, exact PIT/Tandy timing, 35AD sound/
+  wait, planar path (chunky exact indices), live save load (callback stub; menu stays open
+  without fake load), MAP1 left-panel background at prompt cleared black until M2. New
+  selftest group 44; 44 OK data/no-data (26 skips no-data); gates all green.
 - **Audio policy (decided 2026-12-22, user-directed):** audio is a small part of the game
   and will be reproduced in **rudimentary SDL2 square-wave form** from original data:
   `WWOODBT.SIF` title stream (`204B:0298` PC tick path) and the already-decoded

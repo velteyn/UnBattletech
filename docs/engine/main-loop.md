@@ -89,9 +89,31 @@ after the skipped adapter/drive prompts, `0D27` runs:
 Attract/demo path (`51F9`, music ended without key): `28CC(2)`; `1F3D:0814` `DEMOFILE`
 (0x3FF bytes); `39F8=0x2710`; RNG reseed `25 13 90`; `3988=0xFFFF`; `3938=1` (scripted
 input); `4DC7`; `0000(1)` → O15 → demo replay. **Normal new-game seed is the EXE default
-`04 03 02`; `25 13 90` belongs to the attract/demo path only.** C slice 1A jumps straight
-to step 5 (no title/prompt yet); the upcoming startup slice implements steps 1–4 + live
-save loading ahead of it.
+`04 03 02`; `25 13 90` belongs to the attract/demo path only.**
+
+**C implementation status (2026-12-22):** slices 1A/1B initially jumped to step 5; **M1.2/
+M1.3 landed (`1d3178c`, palette/clear fix `c8f183d`, 44 OK)** implement steps 1–4 + O15 →
+MAP1 in default no-arg SDL startup via new `startup.c/.h` (`startup_init/key/tick/present`,
+`startup_phase`, `startup_set_load_cb`, `startup_set_music_cb`, palette helpers). Verified
+assets: `INFOCOM.CMP` format 0x02 exact `2368` column-major (nibble FNV `c19e71d3`, chunky
+FNV `251046ce`); `BTTITLE.CMP` chunky FNV `38464be9`; `BTBORDER` cells `014f3f93`;
+`TINYLAND` 0x42 cells `b0e2bb09`; `ANIMATE.ICN` `e5423b21`; `BTTLTECH.ICN` nibble
+`c3537ad1`; MECHSHAP header byte is `0x00` so `1F3D:049D` routes it to `2368` (strict
+`render_icn_load` rejects; separate decode path used); 17 descriptor ranges = 376 ids
+(metadata only; pixel extraction OPEN). Title path stages `w4FBC=1` (50C8: `[4FBC]=0`
+then 1); `--new-game` keeps the direct slice-1A path. Exact RNG order from seed `04 03
+02`: dither 256 → 4DC7 8 (`2A D1 C0`) → 2DA8 8 (`54 C0 A8`) → O15 entry 1 (`AA 81 50`) =
+273 draws; full GameState/BldState/Runtime matches `loop_new_game_state`. Audio: SIF
+parsed to 4352 PC-speaker events (FNV `bf4a0e9f`, ≈956.1 s at 4 IRQ ticks/event); SDL2
+square-wave backend plays title music, silent-safe on no device/`--mute`/dummy; exact
+PIT/Tandy timing + DAC RGB HARNESS/OPEN. Load-menu slot callback (`StartupLoadCb`) is a
+stub: no callback leaves menu open (no fake load); `Cancel` row6 → `35AD` → new game;
+**live save loading is M1.4**. Attract `DEMOFILE` replay (`51F9`) currently redraws title/
+restarts music (HARNESS/OPEN). MAP1 left-panel/world background at prompt is cleared black
+placeholder until M2; real Xvfb/SDL play verified INFOCOM (key skip) → BTTITLE title →
+key → window6 exact prompt (`Yes` yellow default) → No → load question (2 scrolls) → load
+menu (One..Six/Cancel) → Cancel → O15 frames → MAP1; 23L+89D from title-started game
+reaches the Training Center prompt.
 
 **Startup prompt / load-menu exact layout (2026-12-22 audit):**
 - **Window 6:** descriptor `0x2BA10` = `x14,y1,w25,h23,fg15,bg0`; clear rect x112..311,
@@ -129,7 +151,13 @@ save loading ahead of it.
   adapter2 writes EGA attribute palette registers 0..15 via `207F:022A`, adding 8 when a
   value >7: `0:00 1:00 2:02 3:03 4:04 5:11 6:06 7:07 8:10 9:01 A:0A B:0B C:0C D:0D
   E:0E F:0F`; DAC RGB never written (BIOS/default; exact RGB OPEN, only live capture
-  settles). Call sites: `0D27:01BB` and title `0800:46A7`.
+  settles). Call sites: `0D27:01BB` (INFOCOM) and title `0800:46A7/46C8` both pass source
+  `2FE8:0` on adapter 2 (0x10 only adapter 3). **Correction (2026-12-22):** the
+  `207F:00D1(0x130/0x170/0x190/0x210/0x230, 2FE8)` calls are 32-byte 2bpp→4bpp mapping
+  table loads (no-op on EGA `tB764!=0`), **not palette loads**; using `2FE8:0x130/0x230`
+  as palettes turned prompt text cyan/hid the selected Yes. Correct palette map (0525
+  attrs folded to standard EGA colors) is `0→0,1→0,2→2,3→3,4→4,5→9,6→6,7→7,8→8,9→1,
+  10..15→10..15`.
 
 **`48B7(0x0F)` at 0000 entry (2026-12-22 audit):** plays `O15.ANM` and consumes exactly
 one raw RNG draw (`43` from map-load state `54 C0 A8` → `AA 81 50`); presentation HARNESS.

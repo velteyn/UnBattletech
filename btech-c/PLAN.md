@@ -136,12 +136,22 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **43 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **44 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
   O15 6 shown frames / 146 retraces / 88×88 at (8,8), `48B7/1AFD` timing/gate/state
   machine, `--render-anm`; independent Python reference hashes; title wiring M1.2 next.
+  **M1.2/M1.3 title + prompts landed (`1d3178c`, palette/clear fix `c8f183d`, group 44):**
+  new `startup.c/.h`; default no-arg SDL runs INFOCOM (exact 2368 decode, 700 retraces/
+  key skip) → BTTITLE/decorations/atlas/dither (256 draws) → WWOODBT.SIF parsed 4352
+  PC events + rudimentary SDL2 square-wave music wait (silent-safe/`--mute`) → key →
+  clear + 4DC7/MAP1 staging (exact 4DC7 8 + 2DA8 8 draws) → window6 exact copyright +
+  first-time prompt → No → exact load question with 2 scrolls → window3 Load Game menu
+  (menu 0x28, One..Six/Cancel, no frame) → new game/Cancel → O15 (1 draw, AA 81 50) →
+  MAP1; load-slot callback stub (no fake load, M1.4 next); palette correction both
+  INFOCOM/title use `2FE8:0` via `1F3D:0525` (`00D1(130/230)` CGA tables no-op on EGA);
+  title stages `w4FBC=1`; real Xvfb/SDL user play verified screenshots/keys.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -160,7 +170,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   mapping are not wired.
 - **Startup audit:** exact boot/title/prompt/animation/music order and assets
   decoded (see [`../docs/engine/main-loop.md`](../docs/engine/main-loop.md)); presentation
-  implementation is the next slice.
+  implementation landed in M1.2/M1.3 (`1d3178c`/`c8f183d`); M1.4 live save loading remains OPEN.
 - **Economy/story content:** story text fully extracted; placements/triggers/
   tables largely mapped; economy/story/system unknowns listed in §4/§5 and
   canonical docs.
