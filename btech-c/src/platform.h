@@ -15,6 +15,11 @@ bool plat_pump(GameKey *out_key);
 void plat_present(const u8 *fb);
 /* milliseconds since init (timer source). */
 u32  plat_ticks(void);
+/* Wait one vertical retrace (~70.09 Hz): original fn1F3D_0006(1) polled
+ * VGA port 0x3DA bit 3 (207F:0B40), pacing the 0800 main loop so per-
+ * iteration timers (D320/D329/etc.) and one RNG encounter roll advance
+ * once per retrace. */
+void plat_wait_retrace(void);
 void plat_quit(void);
 
 #endif /* BTECH_PLATFORM_H */

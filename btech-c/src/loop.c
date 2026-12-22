@@ -1368,6 +1368,10 @@ int loop_world_prompt_answer(int yes)
     slot = s_world_prompt_slot;
     s_world_prompt = 0;
     s_world_prompt_slot = -1;
+    /* The original repaints the world map over the prompt/previous UI each
+     * retrace. With W2/W3 world rendering still OPEN, clear to the black map
+     * placeholder so stale prompt/quiz/BLD pixels do not overlap the next UI. */
+    render_clear(0);
     if (yes) {
         /* fn0FDC_0008 runs the quiz before loading TRAINING.BLD; a nonzero
          * result aborts the entry ([bp-8]=0 -> jmp 01BC). */
@@ -1518,6 +1522,7 @@ static int quiz_dispatch_key(int key)
         s_quiz_active = 0;
         s_quiz_slot = -1;
         world_trigger_reset(&s_world_trig);
+        render_clear(0);   /* W2/W3 map renderer OPEN: map placeholder */
     }
     return 1;
 }
@@ -1528,6 +1533,7 @@ static void world_bld_return(void)
     new_game_session_out();   /* sync the session back into the new game */
     loop_unstage_bld();
     s_world_bld = 0;
+    render_clear(0);          /* W2/W3 map renderer OPEN: map placeholder */
     /* HARNESS re-arm: the latch stays set after entry and the game clears
      * it before each new attempt; the exact clear site on exit is OPEN. */
     world_trigger_reset(&s_world_trig);
@@ -2637,5 +2643,10 @@ void loop_run(void)
         plat_present(g_fb);
         g.frames++;
         if (g.max_frames && g.frames >= g.max_frames) break;
+        /* Original 0800 main-loop idle path calls fn1F3D_0006(1), one
+         * vertical retrace, before each iteration's timer/economy/render
+         * phases. Pace the SDL loop so per-iteration state (D320 timer,
+         * encounter roll, tickers) does not race at uncapped CPU speed. */
+        plat_wait_retrace();
     }
 }

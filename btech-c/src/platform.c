@@ -77,6 +77,22 @@ u32 plat_ticks(void)
     return SDL_GetTicks() - s_t0;
 }
 
+/* One vertical retrace at 70.086 Hz (14.268 ms). SDL_Delay is in whole
+ * milliseconds, so pace on a 14 ms deadline with drift absorption. */
+static u32 s_next_retrace_ms;
+void plat_wait_retrace(void)
+{
+    u32 now = plat_ticks();
+    if (s_next_retrace_ms == 0u) {
+        s_next_retrace_ms = now + 14u;
+        return;
+    }
+    if (now < s_next_retrace_ms)
+        SDL_Delay(s_next_retrace_ms - now);
+    now = plat_ticks();
+    s_next_retrace_ms = now + 14u;
+}
+
 void plat_quit(void)
 {
     if (s_tex) SDL_DestroyTexture(s_tex);
