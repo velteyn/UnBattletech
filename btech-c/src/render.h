@@ -14,6 +14,7 @@
 
 #include "types.h"
 #include "assets.h"
+#include "map_window.h"
 
 extern u8 g_fb[SCREEN_N];
 
@@ -79,6 +80,21 @@ void render_world_commit(u8 a000[4][RENDER_PLANE_BYTES],
  * fb[y*320+x] = sum(((plane[p][y*40+x/8] >> (7-(x&7))) & 1) << p). */
 void render_planar_to_chunky(u8 fb[SCREEN_N],
                              const u8 a000[4][RENDER_PLANE_BYTES]);
+
+/* One complete world-map frame from the 64K map-window segment (1DE9):
+ *   207F:1314  rebuild the 24x24 tile-property window at 0x7AD
+ *   207F:18EF  compose the 13x13 tile grid from A400 into AC00
+ *   1F3D:06C3 -> 207F:245C/24D7  commit AC00 cols 13..39 to A000
+ *   planar -> chunky into fb
+ * The A000 page is cleared first, so everything outside the committed map
+ * region (the cols 0..12 left panel, rows 200+) is black - the EGA
+ * left-panel writer is still OPEN (docs/engine/viewport.md).  The caller
+ * owns the segment (dither/grids/template/MTP staged) and the A400 atlas
+ * (render_a400_from_icn).  No RNG. */
+void render_world_paint(u8 fb[SCREEN_N],
+                        u8 seg[MAP_WINDOW_SEG_BYTES], size_t seg_len,
+                        const u8 a400[4][RENDER_PLANE_BYTES],
+                        u16 cursor_x, u16 cursor_y);
 
 /* --- World render W1a: ICN load chain + 0260 nibble -> 4-plane expander --- */
 

@@ -349,3 +349,23 @@ int render_a400_from_icn(const u8 *raw, size_t raw_len,
     render_expand_0260(nibble, planes);
     return 1;
 }
+
+/* --- M2.2 whole world-map frame ---------------------------------------- */
+
+void render_world_paint(u8 fb[SCREEN_N],
+                        u8 seg[MAP_WINDOW_SEG_BYTES], size_t seg_len,
+                        const u8 a400[4][RENDER_PLANE_BYTES],
+                        u16 cursor_x, u16 cursor_y)
+{
+    static u8 ac00[4][RENDER_PLANE_BYTES];
+    static u8 a000[4][RENDER_PLANE_BYTES];
+
+    if (fb == NULL || seg == NULL || a400 == NULL)
+        return;
+    map_window_rebuild_1314(seg, seg_len, cursor_x, cursor_y);
+    render_world_compose(ac00, a400, seg + MAP_WINDOW_PROP_OFF,
+                         cursor_x, cursor_y);
+    memset(a000, 0, sizeof a000);
+    render_world_commit(a000, ac00);
+    render_planar_to_chunky(fb, a000);
+}

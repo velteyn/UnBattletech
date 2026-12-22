@@ -596,14 +596,18 @@ void phase_economy(void)
 void phase_render(void)
 {
     if (g.w014A != 0) {
-        /* TEMPORARY heartbeat (replaced ring 2+). It must not paint over a
-         * real text/UI screen already composed into g_fb (world prompt,
-         * Training quiz, staged BLD), which would corrupt one pixel per
-         * frame while the user reads it. */
+        /* Paint the world map when a world session is live and no text/UI
+         * screen owns g_fb (world prompt, Training quiz, staged BLD).
+         * Original: fn0800_240B/24C2/1314/18EF/06C3; the paint chain is
+         * HARNESS-wired here (left panel/overlays still OPEN). */
         if (!loop_quiz_active() && loop_bld_state() == NULL &&
-            !loop_world_prompt_pending())
+            !loop_world_prompt_pending()) {
+            if (loop_world_paint())
+                return;
+            /* Fallback heartbeat while no world session is renderable. */
             g_fb[(g.frames / 30) % SCREEN_N] =
                 (u8)(((g.frames / 30) % 16));
+        }
     }
 }
 
@@ -1497,8 +1501,127 @@ int loop_world_enter_name(const char *name)
     return LOOP_BLD_ENTER_OK;
 }
 
-/* --- Slice 1B: Training Center quiz routing/API (contract in loop.h) --- */
+/* --- M2.2 world paint (HARNESS wiring of the verified render chain) -----
+ * Original per-frame world path (docs/engine/viewport.md): 207F:1314 ->
+ * 207F:18EF -> 1F3D:06C3 -> 207F:245C/24D7 -> planar->chunky.  The 1DE9
+ * render segment is owned here as one 64K MapWindow; the A400 atlas is
+ * BTTLTECH.ICN through render_icn_load/0260 (cached per world session). */
+static u8 s_world_seg[MAP_WINDOW_SEG_BYTES];
+static u8 s_world_a400[4][RENDER_PLANE_BYTES];
+static int s_world_render_inited;
+static int s_world_render_ok;
+static int s_world_paint_w = -1;
+static u32 s_world_paint_frames;
 
+/* Original 1DE9 EXE image base in UNBTECH.exe (runtime_phys = file - 0x1C30). */
+#define WORLD_SEG_EXE_BASE 0x1FAC0u
+
+static void world_stage_render_segment(void)
+{
+    static u8 exe_buf[0x40000];
+    size_t exe_len = 0;
+    size_t i;
+    memset(s_world_seg, 0, sizeof s_world_seg);
+    if (world_read_file("original/exe/UNBTECH.exe", exe_buf, sizeof exe_buf,
+                        &exe_len) &&
+        exe_len >= (size_t)WORLD_SEG_EXE_BASE + MAP_WINDOW_SEG_BYTES)
+        memcpy(s_world_seg, exe_buf + WORLD_SEG_EXE_BASE,
+               MAP_WINDOW_SEG_BYTES);
+    /* Raw MTP tile bytes -> 0x101D (0800:2EF0's 207F:3580 file read of
+     * 0x1000 bytes; the buffer beyond the map's tile data keeps the static
+     * image, like the original's stale tail). */
+    if (s_world_map.raw_tiles != NULL) {
+        size_t n = s_world_map.tile_count;
+        if (n > 0x1000u)
+            n = 0x1000u;
+        for (i = 0; i < n; i++)
+            s_world_seg[0x101D + i] = s_world_map.raw_tiles[i];
+    }
+    /* 0800:50C8 dither table (from the new-game runtime; zero when no new
+     * game ran, e.g. the --world/--render-world HARNESS path). */
+    if (s_world_runtime.rng_draws != 0)
+        map_window_stage_dither(s_world_seg, sizeof s_world_seg,
+                                s_world_runtime.dither);
+    /* 0800:2DA8 block ramp into DS:0x170[arg6]; world arg6=4 -> 0x664.
+     * rows/cols = map height/8, width/8 (verified 2DA8 loop bounds). */
+    if (s_world_map.width != 0 && s_world_map.height != 0)
+        (void)map_window_block_ramp(s_world_seg, sizeof s_world_seg,
+                                   MAP_WINDOW_GRID2_OFF,
+                                   (unsigned)(s_world_map.height / 8u),
+                                   (unsigned)(s_world_map.width / 8u));
+    map_window_1886(s_world_seg, sizeof s_world_seg);
+}
+
+int loop_world_render_init(void)
+{
+    static u8 icn[0x20000];
+    size_t icn_len = 0;
+    u16 w;
+    s_world_render_inited = 1;
+    s_world_render_ok = 0;
+    s_world_paint_w = -1;
+    s_world_paint_frames = 0;
+    if (!s_world_loaded)
+        return 0;
+    world_stage_render_segment();
+    memset(s_world_a400, 0, sizeof s_world_a400);
+    if (world_read_file("original/icn/BTTLTECH.ICN", icn, sizeof icn,
+                        &icn_len))
+        (void)render_a400_from_icn(icn, icn_len, s_world_a400);
+    w = (u16)((g.cursor_x | g.cursor_y) >> 8);
+    map_window_104e(s_world_seg, sizeof s_world_seg, w);
+    s_world_paint_w = (int)w;
+    s_world_render_ok = 1;
+    return 1;
+}
+
+int loop_world_paint(void)
+{
+    int w;
+    if (!s_world_loaded)
+        return 0;
+    if (!s_world_render_inited && !loop_world_render_init())
+        return 0;
+    if (!s_world_render_ok)
+        return 0;
+    w = (int)((g.cursor_x | g.cursor_y) >> 8);
+    if (w != s_world_paint_w) {
+        /* 207F:104E re-derives the 3x3 block window when the cursor block
+         * window changes (0800:32B3 calls it after every move). */
+        map_window_104e(s_world_seg, sizeof s_world_seg, (u16)w);
+        s_world_paint_w = w;
+    }
+    render_world_paint(g_fb, s_world_seg, sizeof s_world_seg, s_world_a400,
+                       g.cursor_x, g.cursor_y);
+    s_world_paint_frames++;
+    return 1;
+}
+
+u32 loop_world_paint_frames(void)
+{
+    return s_world_paint_frames;
+}
+
+int loop_render_world_cli(const char *map_name, const char *out_path)
+{
+    int rc;
+    if (!map_name || !out_path || !loop_world_load(map_name))
+        return 1;
+    /* Deterministic diagnostic frame: the exact fresh new-game MAP1 cursor
+     * (A44B/A44D = 0xC45/0xC019, MAP1 tile 34,12). */
+    g.cursor_x = 0xC45;
+    g.cursor_y = 0xC019;
+    if (!loop_world_render_init()) {
+        loop_world_unload();
+        return 1;
+    }
+    (void)loop_world_paint();
+    rc = render_save_ppm(out_path) == 0 ? 0 : 1;
+    loop_world_unload();
+    return rc;
+}
+
+/* --- Slice 1B: Training Center quiz routing/API (contract in loop.h) --- */
 void loop_set_quiz_cracked(int on)
 {
     s_quiz_cracked = on ? 1 : 0;

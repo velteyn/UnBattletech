@@ -90,13 +90,20 @@ int world_map_parse(const u8 *data, size_t len, WorldMap *out)
     memcpy(out->slot_map, data + 0x205, WORLD_SLOT_MAP_BYTES);
     memcpy(out->tail8, data + 0x215, 8);
     out->tile_count = (size_t)out->width * (size_t)out->height;
+    out->raw_tiles = (u8 *)malloc(out->tile_count);
     out->tiles = (u8 *)malloc(out->tile_count);
-    if (!out->tiles) {
+    if (!out->tiles || !out->raw_tiles) {
+        free(out->tiles);
+        free(out->raw_tiles);
+        out->tiles = NULL;
+        out->raw_tiles = NULL;
         out->tile_count = 0;
         return 0;
     }
-    for (i = 0; i < out->tile_count; i++)
+    for (i = 0; i < out->tile_count; i++) {
+        out->raw_tiles[i] = data[WORLD_MTP_HEADER + i];
         out->tiles[i] = (u8)((data[WORLD_MTP_HEADER + i] & 0x7Fu) >> 1);
+    }
     return 1;
 }
 
@@ -105,6 +112,7 @@ void world_map_free(WorldMap *m)
     if (!m)
         return;
     free(m->tiles);
+    free(m->raw_tiles);
     memset(m, 0, sizeof *m);
 }
 

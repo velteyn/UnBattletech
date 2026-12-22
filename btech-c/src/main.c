@@ -57,10 +57,13 @@ static void usage(const char *argv0)
         "                              (HARNESS: decode ANM clip NAME (O15 or\n"
         "                                15) through frame N and write the\n"
         "                                320x200 screen with it at (8,8))\n"
+        "       %s --render-world MAP1 --out FILE.ppm\n"
+        "                              (HARNESS: paint one world-map frame at\n"
+        "                                the fresh new-game cursor and write it)\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
         argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0,
-        argv0);
+        argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -120,6 +123,7 @@ static int selftest_text_frame(void); /* HARNESS: defined below selftest */
 static int selftest_savegame(void); /* HARNESS: defined below selftest */
 static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
+static int selftest_world_paint(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
@@ -362,6 +366,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: world W0 64K map window + W1 18EF composer/commit/chunky green)\n");
     if (selftest_world_icn() != 0) return 1;
     printf("selftest: OK (phaseB: world W1a ICN load 063B/049D + 0260 nibble->4-plane expander green)\n");
+    if (selftest_world_paint() != 0) return 1;
+    printf("selftest: OK (phaseB: world M2.1 block grids 104E/0BFB/1886 + M2.2 MAP1 paint green)\n");
     if (selftest_loop_restart() != 0) return 1;
     printf("selftest: OK (ring5: L-AI-3b1 death prompt gate + 0800:4DC7 restart vector/8 RNG draws green)\n");
     if (selftest_combat_spawner() != 0) return 1;
@@ -13343,6 +13349,447 @@ static int selftest_world_icn(void)
     return 0;
 }
 
+/* --- M2.1/M2.2 world paint: block-grid derivation + full frame (HARNESS) ---
+ * Original: 207F:104E/0BFB/0D07/0D79/0DF8 (block grids), 207F:1886/11BB
+ * (shadow), 0800:2DA8 (ramp), 207F:1314 -> 18EF -> 1F3D:06C3/245C/24D7
+ * (paint).  See docs/engine/viewport.md.  The 104E list-region check uses
+ * the tracked runtime fixture (real artifact); the frame hash is a HARNESS
+ * regression pin because no coherent fresh MAP1 capture exists yet (W3a
+ * capture-first stays OPEN). */
+
+#define WORLD_LIVE_DIR "/mnt/data/opencode/viewport-live"
+#define WORLD_V2_FIXTURE "fixtures/runtime/ai_round_game5_v2.json"
+#define WORLD_SEG_EXE_BASE 0x1FAC0u
+
+/* Minimal JSON hex-field reader for the tracked v2 fixture (HARNESS). */
+static int world_fixture_hex_field(FILE *f, const char *field,
+                                   u8 *out, size_t cap, size_t *out_len)
+{
+    static char buf[70000];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    const char *p, *e;
+    size_t k = 0;
+    int hi = -1;
+    buf[n] = '\0';
+    p = strstr(buf, field);
+    if (!p) return 0;
+    p = strchr(p, ':');
+    if (!p) return 0;
+    p = strchr(p, '"');
+    if (!p) return 0;
+    p++;
+    e = strchr(p, '"');
+    if (!e) return 0;
+    while (p < e) {
+        int v;
+        char ch = *p++;
+        if (ch >= '0' && ch <= '9') v = ch - '0';
+        else if (ch >= 'a' && ch <= 'f') v = ch - 'a' + 10;
+        else if (ch >= 'A' && ch <= 'F') v = ch - 'A' + 10;
+        else return 0;
+        if (hi < 0) {
+            hi = v;
+        } else {
+            if (k >= cap) return 0;
+            out[k++] = (u8)((hi << 4) | v);
+            hi = -1;
+        }
+    }
+    if (hi >= 0) return 0;
+    *out_len = k;
+    return 1;
+}
+
+static int selftest_world_paint(void)
+{
+    static u8 seg[MAP_WINDOW_SEG_BYTES];
+    static u8 seg2[MAP_WINDOW_SEG_BYTES];
+    static u8 v2seg[0x3000];
+    static u8 v2props[0x800];
+    static u8 a400[4][RENDER_PLANE_BYTES];
+    static u8 ac00[4][RENDER_PLANE_BYTES];
+    static u8 a000[4][RENDER_PLANE_BYTES];
+    static u8 live[4][0x10000];
+    static u8 exe[0x40000];
+    static u8 dither[256];
+    static u8 strip[21600];
+    static u8 region[216 * 200];
+    static u8 fb[SCREEN_N];
+    u8 corners[16];
+    size_t i, exe_len;
+    int r, c, p, k, ok;
+    u32 h1, h2;
+    FILE *f;
+
+    /* --- (A) 104E corner window: 4x4, row stride 0x10, bx = w-0x11 --- */
+    memset(seg, 0, sizeof seg);
+    for (i = 0; i < MAP_WINDOW_TILE_TYPES_BYTES; i++)
+        seg[MAP_WINDOW_TILE_TYPES + i] = (u8)i;
+    map_window_104e_corners(seg, sizeof seg, 0x21, corners);
+    for (r = 0; r < 4; r++)
+        for (c = 0; c < 4; c++)
+            if (check(corners[r * 4 + c] == (u8)(0x10 + r * 0x10 + c),
+                      "wp: 104E corner window stride 0x10")) return 1;
+    map_window_104e_corners(seg, sizeof seg, 0x11, corners);
+    if (check(corners[0] == seg[MAP_WINDOW_TILE_TYPES] &&
+              corners[5] == seg[MAP_WINDOW_TILE_TYPES + 0x11],
+              "wp: 104E corner base w-0x11")) return 1;
+    map_window_104e_corners(seg, 0x10, 0x21, corners);
+    if (check(corners[0] == 0,
+              "wp: 104E corner short-segment guard")) return 1;
+
+    /* --- (B) 0BFB: clear/restore, nibble mask, bounded scratch ---------- */
+    memset(seg, 0, sizeof seg);
+    seg[MAP_WINDOW_CORNER_OFF + 0] = 0x10;
+    seg[MAP_WINDOW_CORNER_OFF + 8] = 0x20;
+    seg[MAP_WINDOW_CORNER_OFF + 0x48] = 0x30;
+    seg[MAP_WINDOW_CORNER_OFF + 0x50] = 0x40;
+    for (i = 0; i < 256; i++)
+        seg[MAP_WINDOW_DITHER_OFF + i] = (u8)(i * 7 + 1);
+    memcpy(seg2, seg, sizeof seg);
+    map_window_0bfb(seg, sizeof seg, MAP_WINDOW_CELLS_OFF);
+    if (check(seg[MAP_WINDOW_CORNER_OFF + 0] == 0x10 &&
+              seg[MAP_WINDOW_CORNER_OFF + 8] == 0x20 &&
+              seg[MAP_WINDOW_CORNER_OFF + 0x48] == 0x30 &&
+              seg[MAP_WINDOW_CORNER_OFF + 0x50] == 0x40,
+              "wp: 0BFB corners restored")) return 1;
+    ok = 1;
+    for (i = 0; i < 0x48; i++)
+        if ((seg[MAP_WINDOW_CELLS_OFF + i] & 0x0F) != 0) ok = 0;
+    if (check(ok, "wp: 0BFB stores high nibbles only")) return 1;
+    if (check(seg[MAP_WINDOW_DITHER_IDX] != 0,
+              "wp: 0BFB consumes dither offsets")) return 1;
+    ok = 1;
+    for (i = 0; i < MAP_WINDOW_DITHER_BYTES; i++)
+        if (seg[MAP_WINDOW_DITHER_OFF + i] != seg2[MAP_WINDOW_DITHER_OFF + i])
+            ok = 0;
+    if (check(ok, "wp: 0BFB leaves the dither table")) return 1;
+    /* The subdivision list converges back to its base (root pair dist 1);
+     * the bounded walk never reaches the static tables. */
+    if (check((u8)(seg[0x27A] - seg[0x279]) == 1,
+              "wp: 0BFB root pair converged")) return 1;
+
+    /* --- (C) 104E: 9 cells keep corner high nibbles, B0B/dither intact --
+     * B0B[r*0x10+c] = 9r + c + 0x3C makes every 4x4 window satisfy the edge
+     * limits (top/bottom distance 1, left/right 9), so the edge walks pop
+     * immediately and the staging corners survive the interior walk. */
+    memset(seg, 0, sizeof seg);
+    for (r = 0; r < 0x30; r++)
+        for (c = 0; c < 0x10; c++)
+            seg[MAP_WINDOW_TILE_TYPES + r * 0x10 + c] = (u8)(9 * r + c + 0x3C);
+    for (i = 0; i < 256; i++)
+        seg[MAP_WINDOW_DITHER_OFF + i] = (u8)(255 - i);
+    memcpy(seg2, seg, sizeof seg);
+    map_window_104e(seg, sizeof seg, 0x31);
+    ok = 1;
+    for (k = 0; k < 9; k++) {
+        u16 cell = (u16)(MAP_WINDOW_CELLS_OFF + 0x40 * k);
+        for (i = 0; i < 0x40; i++)
+            if (seg[cell + i] == 0xEE) ok = 0;   /* never a sentinel write */
+    }
+    if (check(ok, "wp: 104E cell writes in range")) return 1;
+    if (check(memcmp(seg + MAP_WINDOW_TILE_TYPES, seg2 + MAP_WINDOW_TILE_TYPES,
+                     MAP_WINDOW_TILE_TYPES_BYTES) == 0,
+              "wp: 104E leaves B0B")) return 1;
+    if (check(memcmp(seg + MAP_WINDOW_DITHER_OFF, seg2 + MAP_WINDOW_DITHER_OFF,
+                     MAP_WINDOW_DITHER_BYTES) == 0,
+              "wp: 104E leaves the dither table")) return 1;
+
+    /* --- (D) 0800:2DA8 ramp: 0x90++ row-major, 8-wide, into 0x664 ---- */
+    memset(seg, 0, sizeof seg);
+    if (check(map_window_block_ramp(seg, sizeof seg, MAP_WINDOW_GRID2_OFF,
+                                   8, 8) == 0xD0,
+              "wp: ramp returns 0xD0")) return 1;
+    ok = 1;
+    for (i = 0; i < 64; i++)
+        if (seg[MAP_WINDOW_GRID2_OFF + i] != (u8)(0x90 + i)) ok = 0;
+    if (check(ok, "wp: ramp 0x90..0xCF at 0x664")) return 1;
+    memset(seg, 0, sizeof seg);
+    (void)map_window_block_ramp(seg, sizeof seg, 0x700, 2, 3);
+    if (check(seg[0x700] == 0x90 && seg[0x702] == 0x92 &&
+              seg[0x708] == 0x93 && seg[0x70A] == 0x95 &&
+              seg[0x70B] == 0x00,
+              "wp: ramp row stride 8")) return 1;
+
+    /* --- (E) 11BB shadow transform: hand cases ------------------------- */
+    memset(seg, 0x10, sizeof seg);
+    map_window_1886(seg, sizeof seg);
+    if (check(seg[MAP_WINDOW_SHADOW_OFF + 0] == 0x0F &&
+              seg[MAP_WINDOW_SHADOW_OFF + 9] == 0x0F &&
+              seg[MAP_WINDOW_SHADOW_OFF + 0x3F] == 0x0F,
+              "wp: 11BB all-equal = N/E/S/W")) return 1;
+    memset(seg, 0x10, sizeof seg);
+    seg[MAP_WINDOW_CELLS_OFF + 0] = 0x11;   /* NW corner differs */
+    map_window_1886(seg, sizeof seg);
+    if (check(seg[MAP_WINDOW_SHADOW_OFF + 0] == 0x00 &&
+              seg[MAP_WINDOW_SHADOW_OFF + 1] == 0x07 &&
+              seg[MAP_WINDOW_SHADOW_OFF + 8] == 0x0E &&
+              seg[MAP_WINDOW_SHADOW_OFF + 9] == 0x0F,
+              "wp: 11BB neighbour equality bits")) return 1;
+    memset(seg, 0x10, sizeof seg);
+    seg[MAP_WINDOW_CELLS_OFF + 0] = 0x90;   /* solid marker */
+    map_window_1886(seg, sizeof seg);
+    if (check(seg[MAP_WINDOW_SHADOW_OFF + 0] == 0x10,
+              "wp: 11BB value >= 0x80 -> value-0x80")) return 1;
+    memset(seg, 0x10, sizeof seg);
+    seg[MAP_WINDOW_CELLS_OFF + 0] = 0x80;
+    map_window_1886(seg, sizeof seg);
+    if (check(seg[MAP_WINDOW_SHADOW_OFF + 0] == 0x00,
+              "wp: 11BB 0x80 -> 0")) return 1;
+
+    /* --- (F) render round trip: compose -> commit -> chunky ------------ */
+    memset(a400, 0, sizeof a400);
+    for (i = 0; i < 32; i++) {
+        a400[0][0x0F * 32 + i] = 0xFF;
+        a400[1][0x0F * 32 + i] = 0xFF;
+    }
+    memset(seg, 0, sizeof seg);
+    memset(&seg[MAP_WINDOW_PROP_OFF], 0x0F, RENDER_PROP_WINDOW);
+    render_world_compose(ac00, a400, seg + MAP_WINDOW_PROP_OFF, 0, 0);
+    memset(a000, 0, sizeof a000);
+    render_world_commit(a000, ac00);
+    render_planar_to_chunky(fb, a000);
+    if (check(fb[(size_t)0 * SCREEN_W + RENDER_MAP_X * 8] == 3 &&
+              fb[(size_t)0 * SCREEN_W + RENDER_MAP_X * 8 + 1] == 3 &&
+              fb[(size_t)0 * SCREEN_W + RENDER_MAP_X * 8 - 1] == 0,
+              "wp: compose/commit/chunky round trip")) return 1;
+
+    /* --- (G) Data: MAP1 + EXE + tracked v2 fixture --------------------- */
+    f = open_repo_file("original/mtp/MAP1.MTP");
+    if (!f) {
+        selftest_skip("wp MAP1 block-grid derivation", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    fclose(f);
+    f = open_repo_file("original/exe/UNBTECH.exe");
+    if (!f) {
+        selftest_skip("wp MAP1 block-grid derivation", "original/exe/UNBTECH.exe");
+        return 0;
+    }
+    exe_len = fread(exe, 1, sizeof exe, f);
+    fclose(f);
+    if (check(exe_len == 260528u &&
+              exe_len >= (size_t)WORLD_SEG_EXE_BASE + MAP_WINDOW_SEG_BYTES,
+              "wp: EXE size")) return 1;
+
+    /* Fresh new-game dither: 0800:50C8 = 256 raw draws from seed 04 03 02. */
+    {
+        GameState gs;
+        memset(&gs, 0, sizeof gs);
+        gs.rng_s0 = 0x04; gs.rng_s1 = 0x03; gs.rng_s2 = 0x02;
+        for (i = 0; i < 256; i++)
+            dither[i] = (u8)rng_draw_from(&gs);
+    }
+    if (check(s_fnv(dither, 256) == 0xC4701A84u,
+              "wp: new-game dither fnv C4701A84")) return 1;
+    {
+        static const u8 FIRST16[16] = {
+            0x04, 0x8D, 0x58, 0x90, 0xB0, 0x28, 0xF5, 0xB8,
+            0xD9, 0xE7, 0x65, 0x9F, 0x15, 0x3E, 0xF7, 0xAB
+        };
+        if (check(memcmp(dither, FIRST16, 16) == 0,
+                  "wp: dither first16")) return 1;
+    }
+
+    /* Assemble the 1DE9 segment like the world load: static EXE image,
+     * raw MTP tiles at 0x101D, dither, ramp, shadow. */
+    memcpy(seg, exe + WORLD_SEG_EXE_BASE, MAP_WINDOW_SEG_BYTES);
+    {
+        WorldMap wm;
+        if (!world_map_load("original/mtp/MAP1.MTP", &wm)) {
+            selftest_skip("wp MAP1 block-grid derivation", "original/mtp/MAP1.MTP");
+            return 0;
+        }
+        if (check(wm.width == 64 && wm.height == 64 && wm.tile_count == 4096 &&
+                  wm.raw_tiles != NULL,
+                  "wp: MAP1 dims + raw tiles retained")) return 1;
+        memcpy(seg + 0x101D, wm.raw_tiles, 0x1000);
+        world_map_free(&wm);
+    }
+    map_window_stage_dither(seg, sizeof seg, dither);
+    (void)map_window_block_ramp(seg, sizeof seg, MAP_WINDOW_GRID2_OFF, 8, 8);
+    map_window_1886(seg, sizeof seg);
+    if (check(seg[MAP_WINDOW_GRID2_OFF] == 0x90 &&
+              seg[MAP_WINDOW_GRID2_OFF + 63] == 0xCF,
+              "wp: MAP1 ramp 0x90..0xCF")) return 1;
+    if (check((seg[MAP_WINDOW_GRID1_OFF] & 0x80) == 0,
+              "wp: shadow has no high bit")) return 1;
+
+    /* 1314 reproduces the captured 24x24 property window (real artifact;
+     * cursor from the v2 fixture: A44B/A44D = 0x0215/0xC033). */
+    f = open_repo_file(WORLD_V2_FIXTURE);
+    if (!f) {
+        selftest_skip("wp v2 property window", WORLD_V2_FIXTURE);
+    } else {
+        size_t sn = 0, pn = 0;
+        int got = world_fixture_hex_field(f, "\"segment_hex\"", v2seg,
+                                          sizeof v2seg, &sn);
+        rewind(f);
+        got = got && world_fixture_hex_field(f, "\"props_hex\"", v2props,
+                                            sizeof v2props, &pn);
+        fclose(f);
+        if (check(got && sn == 0x3000 && pn == 0x800,
+                  "wp: v2 fixture fields")) return 1;
+        memcpy(seg2, v2seg, 0x3000);
+        memcpy(seg2 + 0x3000, exe + WORLD_SEG_EXE_BASE + 0x3000, 0xD000);
+        map_window_rebuild_1314(seg2, MAP_WINDOW_SEG_BYTES, 0x0215, 0xC033);
+        if (check(memcmp(seg2 + MAP_WINDOW_PROP_OFF, v2props,
+                         MAP_WINDOW_PROP_BYTES) == 0,
+                  "wp: v2 1314 prop window 576/576")) return 1;
+        /* 104E LIFO list region matches the captured one byte-exactly and
+         * the walk leaves B0B intact. */
+        memcpy(seg2, v2seg, 0x3000);
+        memcpy(seg2 + 0x3000, exe + WORLD_SEG_EXE_BASE + 0x3000, 0xD000);
+        map_window_104e(seg2, MAP_WINDOW_SEG_BYTES,
+                        (u16)((0x0215 | 0xC033) >> 8));
+        if (check(memcmp(seg2 + 0x279, v2seg + 0x279, 0x50) == 0,
+                  "wp: v2 104E subdivision list")) return 1;
+        if (check(memcmp(seg2 + MAP_WINDOW_TILE_TYPES,
+                         v2seg + MAP_WINDOW_TILE_TYPES,
+                         MAP_WINDOW_TILE_TYPES_BYTES) == 0,
+                  "wp: v2 104E leaves B0B")) return 1;
+    }
+
+    /* Deterministic fresh MAP1 frame through the real new-game path
+     * (HARNESS pin; a coherent fresh capture is W3a/OPEN). */
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    if (check(loop_new_game(), "wp: new game on MAP1")) return 1;
+    if (check(g.cursor_x == 0xC45 && g.cursor_y == 0xC019,
+              "wp: new-game cursor C45/C019")) return 1;
+    if (check(loop_world_paint(), "wp: paint")) return 1;
+    h1 = s_fnv(g_fb, SCREEN_N);
+    /* HARNESS regression pin (fresh MAP1, seed-04-03-02 dither, cursor
+     * C45/C019).  A capture-first W3a differential is still OPEN. */
+    if (check(h1 == 0x85A1485Eu, "wp: fresh MAP1 frame pinned fnv"))
+        return 1;
+    if (check(loop_world_paint(), "wp: paint twice")) return 1;
+    h2 = s_fnv(g_fb, SCREEN_N);
+    if (check(h1 == h2, "wp: paint deterministic")) return 1;
+    {
+        unsigned nonzero = 0, map_nonzero = 0;
+        int colours[16] = { 0 };
+        int distinct = 0;
+        for (i = 0; i < SCREEN_N; i++) {
+            colours[g_fb[i] & 0x0F]++;
+            if (g_fb[i] != 0) nonzero++;
+            if ((i % SCREEN_W) >= 104 && g_fb[i] != 0) map_nonzero++;
+        }
+        for (k = 0; k < 16; k++)
+            if (colours[k]) distinct++;
+        if (check(nonzero > 1000 && map_nonzero > 1000,
+                  "wp: frame nontrivial")) return 1;
+        if (check(distinct > 1, "wp: frame has multiple colours")) return 1;
+    }
+    /* Cursor change repaints differently; returning restores the frame. */
+    g.cursor_x = 0x0215;
+    g.cursor_y = 0xC033;
+    if (check(loop_world_paint(), "wp: paint moved cursor")) return 1;
+    if (check(s_fnv(g_fb, SCREEN_N) != h1, "wp: cursor changes paint")) return 1;
+    g.cursor_x = 0xC45;
+    g.cursor_y = 0xC019;
+    if (check(loop_world_paint(), "wp: paint back")) return 1;
+    if (check(s_fnv(g_fb, SCREEN_N) == h1, "wp: paint back is identical")) return 1;
+    /* w014A gate: phase_render with the gate off must not repaint. */
+    g.w014A = 0;
+    render_clear(0x07);
+    phase_render();
+    if (check(g_fb[0] == 0x07 && g_fb[SCREEN_N - 1] == 0x07,
+              "wp: phase_render gated off")) return 1;
+    g.w014A = 1;
+    loop_world_unload();
+    fprintf(stderr, "selftest: world paint fresh MAP1 frame fnv %08X\n",
+            (unsigned)h1);
+
+    /* --- (H) Live 11:55 VRAM plane set (coherent; loud skip) ----------- */
+    {
+        int have = 1;
+        for (p = 0; p < 4; p++) {
+            char path[128];
+            snprintf(path, sizeof path, WORLD_LIVE_DIR "/map_plane%d.bin", p);
+            f = fopen(path, "rb");
+            if (!f) { have = 0; break; }
+            if (fread(live[p], 1, 0x10000, f) != 0x10000) have = 0;
+            fclose(f);
+            if (!have) break;
+        }
+        if (!have) {
+            selftest_skip("wp live 11:55 planes", WORLD_LIVE_DIR "/map_plane*.bin");
+        } else {
+            static u8 cat[4 * 0x2000];
+            static u8 icn[0x10000];
+            size_t il, q;
+            int y, x, diffs;
+            for (p = 0; p < 4; p++)
+                memcpy(cat + (size_t)p * 0x2000, live[p] + 0x4000, 0x2000);
+            if (check(r2_fnv(cat, sizeof cat) == 0x65552D71u,
+                      "wp: live A400 hash 65552D71")) return 1;
+            for (p = 0; p < 4; p++)
+                memcpy(a000[p], live[p], RENDER_PLANE_BYTES);
+            render_planar_to_chunky(fb, a000);
+            if (check(s_fnv(fb, SCREEN_N) == 0xFA1BAA06u,
+                      "wp: live chunky A000 hash FA1BAA06")) return 1;
+            q = 0;
+            for (y = 0; y < 200; y++)
+                for (x = 104; x < 320; x++)
+                    region[q++] = fb[(size_t)y * SCREEN_W + x];
+            if (check(s_fnv(region, q) == 0x3622A872u,
+                      "wp: live map region hash 3622A872")) return 1;
+            q = 0;
+            for (y = 0; y < 200; y++)
+                for (x = 0; x < 104; x++)
+                    region[q++] = fb[(size_t)y * SCREEN_W + x];
+            if (check(s_fnv(region, q) == 0xA50BCF3Du,
+                      "wp: live left panel hash A50BCF3D")) return 1;
+            {
+                static const u32 PLANE_FNV[4] = {
+                    0xF9E43459u, 0x3958C23Au, 0xB224948Fu, 0x81DDC098u
+                };
+                for (p = 0; p < 4; p++)
+                    if (check(r2_fnv(live[p], 0x10000) == PLANE_FNV[p],
+                              "wp: live 64K plane fnv")) return 1;
+            }
+            /* AC00 page = A0000+0xC000 in the per-plane dump. */
+            q = 0;
+            for (y = 0; y < 200; y++)
+                for (p = 0; p < 4; p++)
+                    for (k = 13; k < 40; k++)
+                        strip[q++] = live[p][0xC000 + y * 40 + k];
+            if (check(s_fnv(strip, q) == 0x97F0EE3Eu,
+                      "wp: live AC strip hash 97F0EE3E")) return 1;
+            ok = 1;
+            for (y = 0; y < 200 && ok; y++)
+                for (p = 0; p < 4; p++)
+                    for (k = 13; k < 40; k++)
+                        if (live[p][0xC000 + y * 40 + k] !=
+                            live[p][y * 40 + k])
+                            ok = 0;
+            if (check(ok, "wp: 24D7 commit identity AC==A000 strip")) return 1;
+            f = open_repo_file("original/icn/BTTLTECH.ICN");
+            if (!f) {
+                selftest_skip("wp live A400 compare", "original/icn/BTTLTECH.ICN");
+            } else {
+                il = fread(icn, 1, sizeof icn, f);
+                fclose(f);
+                memset(a400, 0, sizeof a400);
+                if (check(render_a400_from_icn(icn, il, a400),
+                          "wp: BTTLTECH A400")) return 1;
+                diffs = 0;
+                for (p = 0; p < 4; p++)
+                    for (i = 0; i < 0x1F40; i++)
+                        if (a400[p][i] != live[p][0x4000 + i])
+                            diffs++;
+                /* 0/9/4/2 plane diffs = 15 bytes, animated tiles only. */
+                if (check(diffs == 15,
+                          "wp: live A400 diff 15 animated bytes")) return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+
 /* --- L-AI-3b1 death prompt + 0800:4DC7 restart (HARNESS) ---
  * The blocking text/key UI of 0800:0467..051B is a callback; the gate
  * ([014A]==0 || [01A8]!=0, [01A8] = BldState.menu_sel[0x11]), the
@@ -13932,6 +14379,7 @@ int main(int argc, char **argv)
     const char *world_name = NULL;
     const char *anm_name = NULL;
     const char *anm_out = NULL;
+    const char *world_render = NULL;
     int anm_frame = 0;
     int enter_slot = -1;
     int has_enter = 0;
@@ -13958,6 +14406,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_name = argv[++i];
         else if (!strcmp(argv[i], "--world") && i + 1 < argc) world_name = argv[++i];
         else if (!strcmp(argv[i], "--render-anm") && i + 1 < argc) anm_name = argv[++i];
+        else if (!strcmp(argv[i], "--render-world") && i + 1 < argc) world_render = argv[++i];
         else if (!strcmp(argv[i], "--frame") && i + 1 < argc) anm_frame = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) anm_out = argv[++i];
         else if (!strcmp(argv[i], "--new-game")) new_game = 1;
@@ -13988,6 +14437,13 @@ int main(int argc, char **argv)
     }
     if (anm_name)
         return render_anm_cli(anm_name, anm_frame, anm_out);
+    if (world_render) {
+        if (!anm_out) {
+            usage(argv[0]);
+            return 2;
+        }
+        return loop_render_world_cli(world_render, anm_out);
+    }
     if (world_name && (bld_name || map_name)) {
         usage(argv[0]);
         return 2;

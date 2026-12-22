@@ -43,6 +43,41 @@
 #define MAP_WINDOW_COL_OFF     0x09EFu
 #define MAP_WINDOW_ROW_OFF     0x09F1u
 
+/* --- Block-grid derivation (207F:104E/0BFB/0D07/0D79/0DF8, 1886/11BB) ---
+ * Verified from UNBTECH_207F.asm (2026-12-22).  The original keeps all of
+ * this state inside the one 1DE9 render segment; this API takes that 64K
+ * segment explicitly and never hides a global.
+ *
+ * Layout (1DE9-relative, runtime segment; Reko labels the same routine
+ * 246C/207F pseudo-segments):
+ *   0x0272..0x0278  scratch bytes (parity, grid1/grid2, half distances)
+ *   0x0279..        LIFO subdivision list used by 0D07/0D79/0DF8
+ *   0x02D3..0x0323  9x9 corner/interpolation staging (0x51 bytes, stride 9)
+ *   0x0324..0x0563  shadow 3x3 block grid (0x424 is its centre)
+ *   0x0564..0x07A3  primary 3x3 block grid (0x664 is its centre)
+ *   0x07A4..0x07AC  9 block codes returned by 13D9
+ *   0x07AD..0x09EC  24x24 tile-property window (13D9 output)
+ *   0x09F9..0x09FA  dither index (word read, low byte incremented)
+ *   0x09FB..0x0AFA  256-byte dither table (0800:50C8 fills it from RNG)
+ *   0x0B0B..0x0E0A  static tile-type/region table (768 B; fixture
+ *                   TABLE_1DE9_B0B_TILE_TYPES, EXE file 0x205CB)
+ */
+#define MAP_WINDOW_CORNER_OFF   0x02D3u
+#define MAP_WINDOW_CORNER_LEN   0x0051u
+#define MAP_WINDOW_SHADOW_OFF   0x0324u
+#define MAP_WINDOW_CELLS_OFF    0x0564u
+#define MAP_WINDOW_CELL_BYTES   0x0040u
+#define MAP_WINDOW_CELL_COUNT   9u
+#define MAP_WINDOW_CODES_OFF    0x07A4u
+#define MAP_WINDOW_DITHER_IDX   0x09F9u
+#define MAP_WINDOW_DITHER_OFF   0x09FBu
+#define MAP_WINDOW_DITHER_BYTES 0x0100u
+#define MAP_WINDOW_TILE_TYPES   0x0B0Bu
+#define MAP_WINDOW_TILE_TYPES_BYTES 0x0300u
+/* Primary/shadow centres (3x3 index 4). */
+#define MAP_WINDOW_GRID1_OFF    0x0424u
+#define MAP_WINDOW_GRID2_OFF    0x0664u
+
 /* 1DF8 results (also mirrored into the segment by map_window_base_1df8):
  * xt = ((cursor_x>>1)&7)+2, yt = ((cursor_y>>1)&7)+2, row = yt*24,
  * base = xt + yt*24.  Only the low byte of each cursor word is used. */
@@ -74,6 +109,46 @@ MapWindowBase map_window_base_calc(u16 cursor_x, u16 cursor_y);
 /* 207F:1DF8 - write [09F1]=yt*24, [09EF]=xt, [09ED]=xt+yt*24 in that
  * original order. */
 void map_window_base_1df8(u8 *seg, size_t seg_len, u16 cursor_x, u16 cursor_y);
+
+/* --- M2.1 block-grid derivation (all 16-bit offsets wrap in the 64K seg) --- */
+
+/* Copy a 256-byte dither table into the segment at 0x9FB (the table the
+ * original fills with 0800:50C8).  NULL is a no-op.  The index word at
+ * 0x9F9 is left untouched (edge calls rewrite it; see map_window_104e). */
+void map_window_stage_dither(u8 *seg, size_t seg_len, const u8 dither[256]);
+
+/* 207F:104E corner window: bx = w_arg - 0x11 and the 16 corner bytes are
+ * seg[(0xB0B + bx + r*0x10 + c) & 0xFFFF] (r,c = 0..3).  w_arg is
+ * (A44B | A44D) >> 8 on the world path.  Fills out[16] row-major
+ * (out[r*4+c]) when out is non-NULL. */
+void map_window_104e_corners(u8 *seg, size_t seg_len, u16 w_arg, u8 out[16]);
+
+/* 207F:0BFB on one cell: corners are read from the staging buffer at
+ * 0x2D3 ([0], [8], [0x48], [0x50]), the 0x50-byte interior is cleared to
+ * 0xFF, edges/interior are subdivided with the dither table at 0x9FB, and
+ * 9 rows x 8 bytes are copied to cell_off with & 0xF0F0. */
+void map_window_0bfb(u8 *seg, size_t seg_len, u16 cell_off);
+
+/* 207F:104E whole derivation: 9 overlapping 4x4 corner windows from the
+ * static table at 0xB0B, one 0x40 cell each at 0x564+0x40*k (k = r*3+c
+ * row-major), then 207F:1886 to rebuild the 0x324 shadow 3x3. */
+void map_window_104e(u8 *seg, size_t seg_len, u16 w_arg);
+
+/* 207F:1886 - shadow grid: 11BB(src = 0x564+0x40*k, dst = 0x324+0x40*k)
+ * for k = 0..8. */
+void map_window_1886(u8 *seg, size_t seg_len);
+
+/* 207F:11BB - one 8x8 cell: values >= 0x80 become value-0x80, otherwise
+ * the byte becomes connection bits N=1, E=2, S=4, W=8 (bit set when the
+ * neighbour byte at [si-8]/[si+1]/[si+8]/[si-1] is equal). */
+void map_window_11bb(u8 *seg, size_t seg_len, u16 src_off, u16 dst_off);
+
+/* 0800:2DA8 block ramp: rows*cols bytes 0x90,0x91,... written row-major
+ * (row*8+col within the 8x8 cell) starting at dst_off (world arg6=4 ->
+ * 0x664).  The original indexes DS:0x170[arg6]; the caller passes the
+ * resolved destination offset explicitly.  Returns the next ramp value. */
+u8 map_window_block_ramp(u8 *seg, size_t seg_len, u16 dst_off,
+                         unsigned rows, unsigned cols);
 
 #endif /* MAP_WINDOW_EMBEDDED */
 

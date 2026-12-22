@@ -478,6 +478,24 @@ int loop_world_enter_slot(int slot);
 int loop_world_enter_name(const char *name);
 int loop_world_bld_active(void);
 
+/* --- M2.2 world paint (HARNESS wiring of the verified render chain) ---
+ * loop_world_render_init stages one 64K 1DE9 MapWindow for the loaded map:
+ * static EXE image when original/exe/UNBTECH.exe is readable, raw MTP tile
+ * bytes at 0x101D, the 0800:50C8 dither from the new-game runtime, the
+ * 0800:2DA8 ramp at 0x664 and the 1886 shadow; it also loads
+ * BTTLTECH.ICN into the A400 atlas.  Returns 1 when ready.
+ * loop_world_paint runs 1314 -> 18EF -> 06C3/245C/24D7 -> chunky into g_fb
+ * (re-running 104E when the cursor block window changes) and returns 1 when
+ * it painted.  The left EGA panel, cursor/marker sprites and palette
+ * loader remain OPEN. */
+int loop_world_render_init(void);
+int loop_world_paint(void);
+u32 loop_world_paint_frames(void);
+
+/* `--render-world MAP1 --out FILE.ppm`: load, stage, paint one deterministic
+ * frame at the fresh new-game cursor (0xC45/0xC019) and write it. */
+int loop_render_world_cli(const char *map_name, const char *out_path);
+
 /* Drive one key through phase_dispatch exactly like phase_input would
  * (HARNESS key injection for tests; no platform needed). */
 void loop_dispatch_key(int key);

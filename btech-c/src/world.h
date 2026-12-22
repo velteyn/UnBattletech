@@ -47,6 +47,9 @@ typedef struct {
     u16 alt_y[16];          /* file 0x1E5 -> 3092:39D4 */
     u8  slot_map[16];       /* file 0x205 -> [0x5460]:0x4602 */
     u8  tail8[8];           /* file 0x215 -> 3092:3768 */
+    u8 *raw_tiles;         /* file 0x21D..: raw MTP tile bytes as loaded into
+                            * 246C:101D (kept: 13D9 reads them back as A400
+                            * tile indices; 0FDC/135D mutate that buffer) */
     u8 *tiles;              /* file 0x21D..: decoded (raw & 0x7F) >> 1 */
     size_t tile_count;      /* width * height */
 } WorldMap;
