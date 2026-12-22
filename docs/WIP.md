@@ -1027,6 +1027,21 @@ FIXTURE OK).
   Gates clean make/CMake 0 warnings, 41 OK data+no-data, ASan+UBSan clean, combat_diff
   209/209, ai OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141 (4 notes,7 controls),
   fixture OK, bld_tools ALL CHECKS PASSED.
+- **M1.1 ANM decoder/player landed (`a95f551` cherry-pick, 2026-12-22, group 43):** new
+  `btech-c/src/anm.c/.h` (+main/Makefile/CMake). Exact `207F:23EC` XOR-delta RLE
+  (0xF20/ frame, literal/repeat/BIG-ENDIAN extended, running XOR, consumed byte count
+  incl. truncated run), `anm_stream_frames`, `anm_frame_delay` `((hdr[0x20+idx]*hdr[0x32])*3)>>2`,
+  `anm_play_frames` header-stop rule, `anm_play_gate` (`48B7/1AFD`, index rules, one raw RNG
+  draw, mask), `AnmPlayer` step/tick state machine (pre 50 retraces/post 60 mode0,
+  index8 7 passes), nibble→pixel expansion, `anm_draw_frame`, O15 window4 at (8,8),
+  CLI `--render-anm NAME --frame N --out FILE.ppm`. Verified O0..O21 complete frame
+  counts (18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1) against independent
+  Python reference; O15 6 frames, delays 6, 50+60 pre/post = 146 retraces, frame FNVs
+  EB75A3A3 3730B70F 9E1FD873 01713B2F B45117FF 9D81C397; header bytes are delay codes and
+  player stop at next zero; docs `anm-format.md` frame table was off by one
+  (old counts = header run+1 / trailing partial) — corrected 2026-12-22, docs/combat
+  and PLAN/README counts updated, selftest pinned to complete frames. OPEN: title/boot
+  wiring M1.2, exact planar draw path (`207F:0572/1E37`), RNG/mask source detail.
 - **Audio policy (decided 2026-12-22, user-directed):** audio is a small part of the game
   and will be reproduced in **rudimentary SDL2 square-wave form** from original data:
   `WWOODBT.SIF` title stream (`204B:0298` PC tick path) and the already-decoded

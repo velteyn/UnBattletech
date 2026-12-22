@@ -6,8 +6,12 @@
 using XOR-delta RLE compression. O0–O15 are the table-driven clips, O16 is the combat
 firing clip, and O17–O21 are scene-table cutscene clips. O15 has a fixed call site:
 `0800:0023` in `0800:0000` entry calls `0800:48B7(0x0F)` (the title/new-game door-opening
-animation in window 4 at pixel (8,8); 6 frames shown; corrected 2026-12-22). All counts
-below re-verified 2026-10-13 against the genuine files (O21 restored, md5 `ec8f73f3`).
+animation in window 4 at pixel (8,8); 6 frames shown; corrected 2026-12-22). **Frame counts
+corrected 2026-12-22:** header 0x00–0x1F bytes are the per-frame delay-code bytes; the
+player (`0800:4A4F`) decodes frame 0 and frame k≥1 only while `hdr[k] != 0`, and the
+complete stream frames equal that leading nonzero run (old table was run+1 because the
+trailing partial/attempted frame was counted). All counts below are complete frames =
+shown frames.
 
 ## Header Structure (0x00-0x32 = 51 bytes)
 
@@ -16,7 +20,7 @@ below re-verified 2026-10-13 against the genuine files (O21 restored, md5 `ec8f7
 | 0x00   | 1    | Type  | ASCII identifier byte (0x41='A' most common, also 0x42-0x47) |
 | 0x01-0x1F | 31 | Padding | Zeros for O17-O20, ASCII alphabet sequence for active files |
 | 0x20-0x31 | 18 | Filler | 0x01 bytes |
-| 0x32   | 1    | Flag  | **nonzero** = real clip (observed `0x07` O0, `0x0A` O5/O9, `0x08` O15/O16), **0x00** = placeholder (O17–O21 — still real 2-frame clips, see below). (Byte `0x20` is `0x01` in all files — possibly the real "active" flag, unconfirmed.) |
+| 0x32   | 1    | Flag  | **nonzero** = real clip (observed `0x07` O0, `0x0A` O5/O9, `0x08` O15/O16), **0x00** = placeholder flag value on O17–O21 (still real 1-frame clips; not a reject gate, see below). (Byte `0x20` is `0x01` in all files — possibly the real "active" flag, unconfirmed.) |
 
 Data always starts at offset 0x33 regardless of type.
 
@@ -27,25 +31,25 @@ frames until exhausted. (Earlier counts in `AGENTS.md` were unverified guesses.)
 
 | Index | File | Frames | Status |
 |-------|------|--------|--------|
-| 0 | O0.ANM | 19 | Active (empty-cockpit view) |
-| 1 | O1.ANM | 15 | Active |
-| 2 | O2.ANM | 30 | Active (pilot portrait) |
-| 3 | O3.ANM | 13 | Active |
-| 4 | O4.ANM | 14 | Active |
-| 5 | O5.ANM | 9 | Active (pilot portrait + walking figure) |
-| 6 | O6.ANM | 32 | Active |
-| 7 | O7.ANM | 7 | Active (infantry rifleman) |
-| 8 | O8.ANM | 4 | Active (tower/mast) |
-| 9 | O9.ANM | 13 | Active (**mech stomping a downed pilot/wreck**) |
-| 10 | O10.ANM | 6 | Active |
-| 11 | O11.ANM | 7 | Active (spacecraft / starfield) |
-| 12 | O12.ANM | 12 | Active (blonde-woman portrait) |
-| 13 | O13.ANM | 4 | Active (blue-haired pilot portrait) |
-| 14 | O14.ANM | 10 | Active (spacecraft / starfield) |
-| 15 | O15.ANM | 7 | Door opens to fist/lance emblem — played by `0800:0000` entry (`0800:0023` → `0800:48B7(0x0F)`) AFTER the first-time/load prompt; 6 frames 0..5 shown (header stops at first 0 byte), 88×88 at (8,8) window 4, ~146 retraces, not key-skippable; consumes 1 RNG draw |
-| 16 | O16.ANM | 8 | **Combat firing clip** (mech firing twin beams; post-fire `play_anm(0x10)`) |
-| 17-20 | O17-O20.ANM | 2 each | **Scene cutscene clips** (O17→scene 1, O18→scenes 5/8, O19→scene 11, O20→scene 10; via `DS:0x141A` table, file `0x3B5CA`) |
-| 21 | O21.ANM | 2 | **Scene cutscene clip** (scenes 3/4/15). Genuine 3328-byte 1988 file (md5 `ec8f73f3…`, restored 2026-10-13 — the old "corrupted" note described a bad 259-byte copy) |
+| 0 | O0.ANM | 18 | Active (empty-cockpit view) |
+| 1 | O1.ANM | 14 | Active |
+| 2 | O2.ANM | 29 | Active (pilot portrait) |
+| 3 | O3.ANM | 12 | Active |
+| 4 | O4.ANM | 13 | Active |
+| 5 | O5.ANM | 8 | Active (pilot portrait + walking figure) |
+| 6 | O6.ANM | 31 | Active |
+| 7 | O7.ANM | 6 | Active (infantry rifleman) |
+| 8 | O8.ANM | 3 | Active (tower/mast) |
+| 9 | O9.ANM | 12 | Active (**mech stomping a downed pilot/wreck**) |
+| 10 | O10.ANM | 5 | Active |
+| 11 | O11.ANM | 6 | Active (spacecraft / starfield) |
+| 12 | O12.ANM | 11 | Active (blonde-woman portrait) |
+| 13 | O13.ANM | 3 | Active (blue-haired pilot portrait) |
+| 14 | O14.ANM | 9 | Active (spacecraft / starfield) |
+| 15 | O15.ANM | 6 | Door opens to fist/lance emblem — played by `0800:0000` entry (`0800:0023` → `0800:48B7(0x0F)`) AFTER the first-time/load prompt; 6 frames 0..5 shown (header stops at first 0 byte), 88×88 at (8,8) window 4, ~146 retraces, not key-skippable; consumes 1 RNG draw |
+| 16 | O16.ANM | 7 | **Combat firing clip** (mech firing twin beams; post-fire `play_anm(0x10)`) |
+| 17-20 | O17-O20.ANM | 1 each | **Scene cutscene clips** (O17→scene 1, O18→scenes 5/8, O19→scene 11, O20→scene 10; via `DS:0x141A` table, file `0x3B5CA`) |
+| 21 | O21.ANM | 1 | **Scene cutscene clip** (scenes 3/4/15). Genuine 3328-byte 1988 file (md5 `ec8f73f3…`, restored 2026-10-13 — the old "corrupted" note described a bad 259-byte copy) |
 
 > **Rebuild bug (recorded 2026-10-13, not fixed):** `RleDecompressor.DecompressAnimation` uses a
 > **little-endian** extended count and refuses flag-`0x00` files — the original is **big-endian**
@@ -99,7 +103,8 @@ AC09: inc si ; mov ax,[si] ; xchg al,ah ; inc si ; jmp AC23   ; extended: BIG-EN
 ```
 
 A frame ends the instant `DX` reaches 0 (runs are frame-aligned). Verified decoder output matches the
-binary: **O0 = 19 frames**, etc.
+binary: **O0 = 18 complete frames** (the trailing bytes after the last complete frame are
+not a playable frame; the old run+1 count was corrected 2026-12-22).
 
 ### Pixel Conversion (Write2Mode)
 

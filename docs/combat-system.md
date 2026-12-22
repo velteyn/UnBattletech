@@ -5071,7 +5071,8 @@ truth for pixel details and the ad only as a pointer to which clips exist.
 
 Clip contents below are from a **verified ANM decoder** (2026-09-29): the decoder was reconstructed from
 the real routine at `1000:AC12` (`mov dx,0xF20`; big-endian extended run; `xor es:[di],al` delta —
-`r2`/Reko agree) and reproduces the file structure exactly (`O0 = 19` frames). See
+`r2`/Reko agree) and reproduces the file structure exactly (`O0 = 18` complete/playable
+frames, corrected 2026-12-22 from old 19=run+1). See
 [`formats/anm-format.md`](formats/anm-format.md).
 
 | Clip | Content (rendered from the actual file) |
