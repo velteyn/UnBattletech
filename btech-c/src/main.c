@@ -106,6 +106,7 @@ static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
+static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -344,6 +345,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: L-AI-3b1 death prompt gate + 0800:4DC7 restart vector/8 RNG draws green)\n");
     if (selftest_combat_spawner() != 0) return 1;
     printf("selftest: OK (ring5: C1a enemy spawner 0DAB:0D3D stages + placement green)\n");
+    if (selftest_battle_salvage() != 0) return 1;
+    printf("selftest: OK (ring5: L-AI-3b2 04F9 salvage grant + 094B weapons flag/swap subset green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -14314,6 +14317,974 @@ static int selftest_combat_spawner(void)
               res.x[15] == 0x020D && res.y[15] == 0xC03F &&
               res.x[23] == 0x020B && res.y[23] == 0xC03F,
               "v44 G second-cell rejected -> derived positions")) return 1;
+
+    return 0;
+}
+
+/* --- L-AI-3b2: 0DAB:04F9 salvage grant + 0DAB:094B weapons flag/swap
+ * (v45) -----------------------------------------------------------------
+ * Exact state pins plus an independent literal reference walk of the ASM
+ * (plain arrays only; it shares just the verified 19FC:0BC0 roller).
+ * Byte anchors (file offsets, verified against the ASM listings):
+ *   0DAB:04F9 -> 0x93A9  55 8b ec b8 14 00 9a dc 2f 7f 18 (0DAB base 0x8EB0)
+ *   0DAB:094B -> 0x97FB  55 8b ec b8 0e 00 9a dc 2f 7f 18
+ *   0DAB:09A1 C6EB cmp -> 0x9851  26 80 bf eb c6 00 74 05
+ *   0FDC:15E6 -> 0xC7A6  55 8b ec b8 1e 00 9a dc 2f 7f 18 (0FDC base 0xB1C0)
+ *   183B:117C -> 0x1492C c7 46 c6 00 00 c7 46 d4 00 00 (183B base 0x137B0)
+ * The C6EB instruction anchor is file 0x9851; the audit note said 0x9852
+ * (one byte off, the 0x80 byte instead of the 0x26 prefix). */
+
+typedef struct {
+    int gate;
+    int actor, max_tech;
+    int records_processed, yes_count, attempts, draws, refusals, grants;
+    int no_destination, marker_no_marker;
+    int prompt_n, prompt_rec[8];
+    int grant_n;
+    int gsrc[8], gdst[8], grec[8], gmark[8];
+    u8 rng_end[3];
+    u8 story[12][BATTLE_STORY_STRIDE];
+    u16 mark[16];
+    u8 rec[8][BATTLE_INFANTRY_STRIDE];
+    u8 d55e[24];
+} SalvRef;
+
+static int s45_fail(const char *what, const char *tag)
+{
+    fprintf(stderr, "selftest: v45 %s [%s]\n", what, tag);
+    return 1;
+}
+
+static int s45_gate_is(const BattleState *b, unsigned want, const char *tag)
+{
+    unsigned got = battle_salvage_gate(b);
+    if (got != want) {
+        fprintf(stderr, "v45 gate %s actual=%X want=%X\n", tag, got, want);
+        return 1;
+    }
+    return 0;
+}
+
+/* Literal reference walk of 0DAB:04F9 over a staged BattleState: story is
+ * modeled as the full 12-slot window (8 mirrored + 4 HARNESS staging),
+ * markers as 16 plain words, records as 8 x 0x11 bytes. */
+static void salvage_ref_walk(const BattleState *in, u8 rng[3],
+                             unsigned yes_mask, SalvRef *o)
+{
+    int i, j;
+    memset(o, 0, sizeof *o);
+    for (i = 0; i < 8; i++)
+        memcpy(o->rec[i], in->infantry_records[i], BATTLE_INFANTRY_STRIDE);
+    for (i = 0; i < 12; i++) {
+        if (i < BATTLE_STORY_SLOTS)
+            memcpy(o->story[i], in->story[i], BATTLE_STORY_STRIDE);
+        else
+            memcpy(o->story[i], in->story_hi[i - BATTLE_STORY_SLOTS],
+                   BATTLE_STORY_STRIDE);
+    }
+    for (i = 0; i < 16; i++)
+        o->mark[i] = in->units[i].marker_393c;
+    for (i = 0; i < BATTLE_UNITS; i++)
+        o->d55e[i] = in->units[i].d55e;
+
+    /* 183B:117C..124C gate. */
+    {
+        int g1 = 0, g2 = 0, g3 = 0, g4 = 1;
+        for (i = 0; i < 4; i++)
+            if (o->mark[i] != 0 || o->mark[i + 12] != 0)
+                g1 = 1;
+        for (i = 0; i < 8; i++)
+            if (o->rec[i][0] != 0xFF && o->rec[i][8] != 0 &&
+                (int)(s8)o->rec[i][0xC] >= 8)
+                g2 = 1;
+        for (i = 0; i < 4; i++)
+            if (o->story[i][0] == 0xFF)
+                g3 = 1;
+        for (i = 0; i < 9; i++) {
+            u8 w = (in->map.raw_len >= 0x7AD) ? in->map.raw[0x7A4 + i]
+                                             : in->block_window[i];
+            if (w & 0x80)
+                g4 = 0;
+        }
+        o->gate = g1 | (g2 << 1) | (g3 << 2) | (g4 << 3);
+    }
+    if (o->gate != 0xF) {
+        memcpy(o->rng_end, rng, 3);
+        return;
+    }
+
+    /* 0511..0544 actor. */
+    o->max_tech = 0;
+    o->actor = 0;
+    for (i = 0; i < 8; i++) {
+        int v;
+        if (o->rec[i][0] == 0xFF)
+            continue;
+        v = (s8)o->rec[i][9];
+        if (o->max_tech < v) {
+            o->max_tech = v;
+            o->actor = i;
+        }
+    }
+
+    i = 0;
+    while (i < 8) {
+        int remaining = 1;
+        if (o->rec[i][0] == 0xFF || o->rec[i][8] == 0 ||
+            (int)(s8)o->rec[i][0xC] < 8) {
+            i++;
+            continue;
+        }
+        o->records_processed++;
+        if (o->prompt_n < 8)
+            o->prompt_rec[o->prompt_n++] = i;
+        if (!((yes_mask >> i) & 1u)) {
+            i++;
+            continue;
+        }
+        o->yes_count++;
+        for (;;) {
+            int k, tries = 0, src, refuse, dst;
+            u8 d1, d2;
+            o->draws += 2;
+            o->attempts++;
+            d1 = combat_rng_next(rng);
+            d2 = combat_rng_next(rng);
+            k = (int)((d1 & 3) + 12 * (d2 & 1));
+            while (o->mark[k] == 0) {
+                k = (k + 1) & 15;
+                if (++tries >= 16) {
+                    o->marker_no_marker = 1;
+                    goto done;
+                }
+            }
+            o->mark[k] = 0;
+            remaining = 0;
+            for (j = 0; j < 16; j++)
+                if (o->mark[j] != 0)
+                    remaining++;
+            src = (k >= 12) ? k - 8 : k;
+            refuse = 0;
+            if ((o->story[src][0x75] == 3 || o->story[src][0x76] == 2 ||
+                 o->story[src][0x1F] == 0) && o->max_tech < 4)
+                refuse = 1;
+            if (refuse) {
+                o->refusals++;
+                if (remaining == 0)
+                    goto done;
+                continue;
+            }
+            dst = 4;
+            for (j = 0; j < 4; j++)
+                if (o->story[j][0] == 0xFF) {
+                    dst = j;
+                    break;
+                }
+            if (dst >= 4) {
+                o->no_destination++;
+                if (remaining == 0)
+                    goto done;
+                break;
+            }
+            for (j = 1; j < BATTLE_STORY_STRIDE; j++)
+                o->story[dst][j] = o->story[src][j];
+            o->story[dst][0] = in->wreck_type[src];
+            o->story[dst][0x79] = (u8)i;
+            o->rec[i][0xC] = (u8)dst;
+            o->d55e[dst] = (o->story[dst][0] == 0x4C) ? 0 : 0x92;
+            o->story[dst][0x76] = 1;
+            o->story[dst][0x75] = 1;
+            if (o->story[dst][0x20] == 0)
+                o->story[dst][0x20] = 1;
+            if (o->story[dst][0x1F] == 0)
+                o->story[dst][0x1F] = 1;
+            o->grants++;
+            if (o->grant_n < 8) {
+                o->gsrc[o->grant_n] = src;
+                o->gdst[o->grant_n] = dst;
+                o->grec[o->grant_n] = i;
+                o->gmark[o->grant_n] = k;
+                o->grant_n++;
+            }
+            if (remaining == 0)
+                goto done;
+            break;
+        }
+        i++;
+    }
+done:
+    memcpy(o->rng_end, rng, 3);
+}
+
+static int salvage_ref_compare(const BattleState *b,
+                               const BattleSalvageResult *r,
+                               const SalvRef *o, const char *tag)
+{
+    int i;
+    if (r->gate != o->gate)
+        return s45_fail("ref gate", tag);
+    if (r->actor != o->actor || r->max_tech != o->max_tech)
+        return s45_fail("ref actor/max tech", tag);
+    if (r->records_processed != o->records_processed)
+        return s45_fail("ref records", tag);
+    if (r->yes_count != o->yes_count)
+        return s45_fail("ref yes", tag);
+    if (r->attempts != o->attempts || r->draws != o->draws)
+        return s45_fail("ref attempts/draws", tag);
+    if (r->refusals != o->refusals || r->grants != o->grants)
+        return s45_fail("ref refusals/grants", tag);
+    if (r->no_destination != o->no_destination)
+        return s45_fail("ref no destination", tag);
+    if (r->marker_no_marker != o->marker_no_marker)
+        return s45_fail("ref no marker guard", tag);
+    if (memcmp(r->rng_end, o->rng_end, 3) != 0)
+        return s45_fail("ref rng end", tag);
+    if (r->grant_list_len != o->grant_n)
+        return s45_fail("ref grant count", tag);
+    for (i = 0; i < o->grant_n; i++) {
+        if (r->grant_list[i].src != o->gsrc[i] ||
+            r->grant_list[i].dst != o->gdst[i] ||
+            r->grant_list[i].record != o->grec[i] ||
+            r->grant_list[i].marker != o->gmark[i])
+            return s45_fail("ref grant detail", tag);
+    }
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++)
+        if (memcmp(b->story[i], o->story[i], BATTLE_STORY_STRIDE) != 0)
+            return s45_fail("ref story slot", tag);
+    for (i = 0; i < 16; i++)
+        if (b->units[i].marker_393c != o->mark[i])
+            return s45_fail("ref marker", tag);
+    for (i = 0; i < 8; i++)
+        if (memcmp(b->infantry_records[i], o->rec[i],
+                   BATTLE_INFANTRY_STRIDE) != 0)
+            return s45_fail("ref record", tag);
+    for (i = 0; i < 4; i++)
+        if (b->units[i].d55e != o->d55e[i])
+            return s45_fail("ref D55E", tag);
+    return 0;
+}
+
+/* Gate-open staging: one marker, one qualified record, one empty story slot,
+ * clear 3x3 window. */
+static void s45_open_gate(BattleState *b)
+{
+    b->units[0].marker_393c = 1;
+    memset(b->infantry_records[0], 0, BATTLE_INFANTRY_STRIDE);
+    b->infantry_records[0][8] = 1;
+    b->infantry_records[0][0xC] = 8;
+    b->story[0][0] = 0xFF;
+}
+
+typedef struct {
+    int calls;
+    int records[8];
+    int actors[8];
+    unsigned yes_mask;
+} SalvLog;
+
+static int s45_salvage_cb(void *user, int record, int actor, int attempt)
+{
+    SalvLog *l = user;
+    (void)attempt;
+    if (l->calls < 8) {
+        l->records[l->calls] = record;
+        l->actors[l->calls] = actor;
+    }
+    l->calls++;
+    return (int)((l->yes_mask >> record) & 1u);
+}
+
+/* Run the implementation and the literal reference on the same staged state
+ * and compare every modeled output. b is not modified. */
+static int salvage_run(BattleState *b, unsigned yes_mask, const u8 seed[3],
+                       const char *tag, BattleSalvageResult *res_out)
+{
+    BattleState bt;
+    BattleSalvageResult res;
+    SalvRef ref;
+    SalvLog log;
+    u8 rng[3], rng_ref[3];
+    int i;
+
+    memcpy(&bt, b, sizeof bt);
+    memcpy(rng, seed, 3);
+    memcpy(rng_ref, seed, 3);
+    salvage_ref_walk(b, rng_ref, yes_mask, &ref);
+    memset(&log, 0, sizeof log);
+    log.yes_mask = yes_mask;
+    if (battle_salvage_wrecks(&bt, rng, s45_salvage_cb, &log, &res) != 1)
+        return s45_fail("salvage call", tag);
+    if (salvage_ref_compare(&bt, &res, &ref, tag))
+        return 1;
+    if (log.calls != ref.prompt_n)
+        return s45_fail("callback count", tag);
+    for (i = 0; i < ref.prompt_n && i < 8; i++) {
+        if (log.records[i] != ref.prompt_rec[i] || log.actors[i] != ref.actor)
+            return s45_fail("callback record/actor", tag);
+    }
+    memcpy(b, &bt, sizeof bt); /* expose the post-run state to the caller */
+    if (res_out)
+        *res_out = res;
+    return 0;
+}
+
+typedef struct {
+    int asks, menus;
+    int ask_yes;
+    int sel_seq[8];
+    int menu_count[8];
+    int menu_arg[8];
+    int menu_occ[8][8];
+    int menu_weapons[8][8];
+} SwapLog;
+
+static int s45_swap_cb(void *user, const BattleSwapCtx *ctx)
+{
+    SwapLog *l = user;
+    int idx, j;
+    if (ctx->kind == BATTLE_SWAP_ASK) {
+        l->asks++;
+        return l->ask_yes;
+    }
+    idx = l->menus++;
+    if (idx < 8) {
+        l->menu_count[idx] = ctx->count;
+        l->menu_arg[idx] = ctx->arg;
+        for (j = 0; j < ctx->count && j < 8; j++) {
+            l->menu_occ[idx][j] = ctx->occupied[j];
+            l->menu_weapons[idx][j] = ctx->weapons[j];
+        }
+        return l->sel_seq[idx];
+    }
+    return 8; /* cancel */
+}
+
+static int selftest_battle_salvage(void)
+{
+    static BattleState b, b2;
+    BattleSalvageResult sres, sres2;
+    BattleLootResult loot;
+    BattleLootSwapResult lsw;
+    BattleWeaponSwapResult wsw;
+    SwapLog slog;
+    u8 rng[3];
+    static const u8 SEED[3] = { 0x04, 0x03, 0x02 };
+    static const u8 SEED_B[3] = { 0x00, 0x00, 0x01 };
+    int i, j;
+
+    /* ================= (A) 183B:117C..124C gate ================= */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < 4; i++)
+        b.story[i][0] = 0x4C;
+    /* base: cond1/2/3 false, cond4 true (window all zero) -> 0x8 */
+    if (s45_gate_is(&b, 0x8u, "base")) return 1;
+    b.units[0].marker_393c = 1;
+    if (s45_gate_is(&b, 0x9u, "marker slot0")) return 1;
+    b.units[0].marker_393c = 0;
+    b.units[3].marker_393c = 1;
+    if (s45_gate_is(&b, 0x9u, "marker slot3")) return 1;
+    b.units[3].marker_393c = 0;
+    b.units[12].marker_393c = 1;
+    if (s45_gate_is(&b, 0x9u, "3954 slot0")) return 1;
+    b.units[12].marker_393c = 0;
+    b.units[15].marker_393c = 1;
+    if (s45_gate_is(&b, 0x9u, "3954 slot3")) return 1;
+    b.units[15].marker_393c = 0;
+    b.units[4].marker_393c = 1; /* slots 4..11 are not in cond1 */
+    if (s45_gate_is(&b, 0x8u, "marker slot4 excluded")) return 1;
+    b.units[16].marker_393c = 0;
+    b.units[4].marker_393c = 0;
+    /* cond2: byte0 != FF, +8 != 0, signed +0xC >= 8 */
+    memset(b.infantry_records[0], 0, BATTLE_INFANTRY_STRIDE);
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    if (s45_gate_is(&b, 0xAu, "record byte0 0")) return 1;
+    b.infantry_records[0][0] = 0xFF;
+    if (s45_gate_is(&b, 0x8u, "record byte0 FF")) return 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 0;
+    if (s45_gate_is(&b, 0x8u, "record +8 zero")) return 1;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 7;
+    if (s45_gate_is(&b, 0x8u, "record C620 7")) return 1;
+    b.infantry_records[0][0xC] = 0x88; /* signed -120 < 8 */
+    if (s45_gate_is(&b, 0x8u, "record C620 0x88 signed")) return 1;
+    b.infantry_records[0][0xC] = 8;
+    if (s45_gate_is(&b, 0xAu, "record C620 8 boundary")) return 1;
+    b.infantry_records[0][0] = 0xFF;
+    b.infantry_records[8][0] = 0; /* record 8 not counted (0..7 only) */
+    b.infantry_records[8][8] = 1;
+    b.infantry_records[8][0xC] = 8;
+    if (s45_gate_is(&b, 0x8u, "record 8 excluded")) return 1;
+    b.infantry_records[8][0] = 0xFF;
+    /* cond3: story 0..3 byte0 FF */
+    b.story[0][0] = 0xFF;
+    if (s45_gate_is(&b, 0xCu, "story slot0")) return 1;
+    b.story[0][0] = 0x4C;
+    b.story[3][0] = 0xFF;
+    if (s45_gate_is(&b, 0xCu, "story slot3")) return 1;
+    b.story[3][0] = 0x4C;
+    b.story[4][0] = 0xFF;
+    if (s45_gate_is(&b, 0x8u, "story slot4 excluded")) return 1;
+    b.story[4][0] = 0x4C;
+    /* cond4: all 9 bytes bit7 clear; each position matters */
+    for (i = 0; i < 9; i++)
+        b.block_window[i] = 0x7F;
+    if (s45_gate_is(&b, 0x8u, "window 0x7F")) return 1;
+    for (i = 0; i < 9; i++) {
+        b.block_window[i] = 0x80;
+        if (s45_gate_is(&b, 0x0u, "window bit7")) return 1;
+        b.block_window[i] = 0x7F;
+    }
+    /* map.raw takes precedence when staged */
+    b.map.raw_len = 0x7AD;
+    b.map.raw[0x7A4 + 2] = 0x80;
+    if (s45_gate_is(&b, 0x0u, "raw window bit7")) return 1;
+    b.map.raw[0x7A4 + 2] = 0x7F;
+    if (s45_gate_is(&b, 0x8u, "raw window clear")) return 1;
+    b.map.raw_len = 0;
+    memset(b.block_window, 0, sizeof b.block_window);
+    /* combined: all four conditions set together */
+    b.units[1].marker_393c = 1;
+    memset(b.infantry_records[3], 0, BATTLE_INFANTRY_STRIDE);
+    b.infantry_records[3][8] = 1;
+    b.infantry_records[3][0xC] = 8;
+    b.story[2][0] = 0xFF;
+    b.block_window[4] = 0x7F;
+    if (s45_gate_is(&b, 0xFu, "combined all four")) return 1;
+
+    /* ================= (B) actor selection ================= */
+    /* No/No/No prompts: no draws and no writes; actor is exposed. */
+    {
+        static const struct { int tech[3]; u8 byte0[3]; int want_actor, want_max; } CASES[] = {
+            { { 5, 3, 5 }, { 0, 0, 0 }, 0, 5 },   /* tie keeps first */
+            { { 0, 2, 2 }, { 0xFF, 0, 0 }, 1, 2 },/* empty rec0 skipped */
+            { { -5, -1, 0 }, { 0, 0, 0xFF }, 0, 0 }, /* negatives < start 0 */
+            { { 0, 1, 0 }, { 0, 0, 0 }, 1, 1 },   /* strict > */
+            { { 0, 0, 0 }, { 0xFF, 0, 0xFF }, 0, 0 } /* only tech 0 -> default 0 */
+        };
+        for (i = 0; i < (int)(sizeof CASES / sizeof CASES[0]); i++) {
+            battle_init(&b);
+            memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+            for (j = 0; j < 4; j++)
+                b.story[j][0] = 0x4C;
+            s45_open_gate(&b); /* marker+rec0+story0 FF+window */
+            for (j = 0; j < 3; j++) {
+                memset(b.infantry_records[j], 0, BATTLE_INFANTRY_STRIDE);
+                b.infantry_records[j][0] = CASES[i].byte0[j];
+                b.infantry_records[j][8] = 1;
+                b.infantry_records[j][9] = (u8)CASES[i].tech[j];
+                b.infantry_records[j][0xC] = 8;
+            }
+            memcpy(rng, SEED, 3);
+            if (check(battle_salvage_wrecks(&b, rng, NULL, NULL, &sres) == 1,
+                      "v45 B salvage call")) return 1;
+            if (check(sres.actor == CASES[i].want_actor &&
+                      sres.max_tech == CASES[i].want_max,
+                      "v45 B actor/max tech")) return 1;
+            if (check(sres.draws == 0 && sres.attempts == 0 &&
+                      rng[0] == SEED[0] && rng[1] == SEED[1] &&
+                      rng[2] == SEED[2],
+                      "v45 B No draws none")) return 1;
+        }
+    }
+
+    /* ================= (C) 04F9 body ================= */
+    /* C1: No path: no draws, no writes, no marker consumed. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x11, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.units[12].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    {
+        BattleState before = b;
+        memcpy(rng, SEED, 3);
+        if (check(battle_salvage_wrecks(&b, rng, NULL, NULL, &sres) == 1,
+                  "v45 C1 call")) return 1;
+        if (check(sres.records_processed == 1 && sres.yes_count == 0 &&
+                  sres.draws == 0 && sres.grants == 0 &&
+                  rng[0] == SEED[0] && rng[1] == SEED[1] &&
+                  rng[2] == SEED[2], "v45 C1 No no draws")) return 1;
+        if (check(memcmp(&before, &b, sizeof b) == 0,
+                  "v45 C1 No no writes")) return 1;
+    }
+
+    /* C2: Yes -> exactly 2 draws, k=(d1&3)+12*(d2&1), marker cleared,
+     * grant copies story 1..0x7C and writes every field. Seed 04 03 02:
+     * first pair (4,141) -> k=12 -> src=4. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], (u8)(0x30 + i), BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.story[0][0x20] = 0; /* set-if-zero */
+    b.story[4][0x1F] = 5; /* copied, stays */
+    b.story[4][0x20] = 0; /* copied 0 -> set to 1 */
+    b.units[12].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    b.wreck_type[4] = 0x4C;
+    b.credits = 77;
+    if (salvage_run(&b, 1u << 0, SEED, "C2", &sres)) return 1;
+    if (check(sres.attempts == 1 && sres.draws == 2 && sres.grants == 1,
+              "v45 C2 draw/grant counts")) return 1;
+    if (check(sres.grant_list_len == 1 && sres.grant_list[0].marker == 12 &&
+              sres.grant_list[0].src == 4 && sres.grant_list[0].dst == 0 &&
+              sres.grant_list[0].record == 0, "v45 C2 grant detail")) return 1;
+    if (check(b.units[12].marker_393c == 0, "v45 C2 marker cleared")) return 1;
+    if (check(b.story[0][0] == 0x4C && b.story[0][0x79] == 0 &&
+              b.story[0][0x75] == 1 && b.story[0][0x76] == 1 &&
+              b.story[0][0x20] == 1 && b.story[0][0x1F] == 5,
+              "v45 C2 grant field writes")) return 1;
+    {
+        int okcopy = 1;
+        for (i = 1; i < BATTLE_STORY_STRIDE; i++) {
+            if (i == 0x1F || i == 0x20 || i == 0x75 || i == 0x76 || i == 0x79)
+                continue; /* overwritten after the copy */
+            if (b.story[0][i] != b.story[4][i]) {
+                okcopy = 0;
+                break;
+            }
+        }
+        if (check(okcopy, "v45 C2 story copy 1..7C")) return 1;
+    }    if (check(b.infantry_records[0][0xC] == 0 && b.units[0].d55e == 0,
+              "C620/D55E writes")) return 1;
+    if (check(b.credits == 77, "v45 C2 no credits")) return 1;
+    if (check(sres.rng_end[0] == 0x81 && sres.rng_end[1] == 0x0C &&
+              sres.rng_end[2] == 0x09,
+              "v45 C2 rng end after 2 draws")) return 1;
+
+    /* C3: non-L wreck type -> D55E 0x92; second seed marker formula. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x40, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 3;
+    }
+    b.story[0][0] = 0xFF;
+    b.units[0].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    b.wreck_type[0] = 0x57;
+    if (salvage_run(&b, 1u << 0, SEED_B, "C3", &sres)) return 1;
+    if (check(sres.grants == 1 && b.story[0][0] == 0x57 &&
+              b.units[0].d55e == 0x92, "v45 C3 D55E non-L")) return 1;
+    {
+        u8 shadow[3];
+        int d1, d2, k;
+        memcpy(shadow, SEED_B, 3);
+        d1 = combat_rng_next(shadow);
+        d2 = combat_rng_next(shadow);
+        k = (d1 & 3) + 12 * (d2 & 1);
+        if (check(sres.grant_list[0].marker == k,
+                  "v45 C3 marker formula from roller")) return 1;
+    }
+
+    /* C4: refusal (C799==3) with maxTech<4 retries in the same record.
+     * Gate marker 15 is the first scanned (k=12), src 7 refuses; the retry
+     * pair (k=0) finds marker 4 and grants. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x50, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.story[7][0x75] = 3; /* refusal on src 7 */
+    b.units[15].marker_393c = 1;
+    b.units[4].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    b.wreck_type[4] = 0x4C;
+    if (salvage_run(&b, 1u << 0, SEED, "C4", &sres)) return 1;
+    if (check(sres.refusals == 1 && sres.attempts == 2 && sres.draws == 4 &&
+              sres.grants == 1 && sres.grant_list[0].src == 4,
+              "v45 C4 refusal retry")) return 1;
+    /* maxTech >= 4 disables the refusal */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x50, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.story[7][0x75] = 3;
+    b.units[15].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][9] = 4;
+    b.infantry_records[0][0xC] = 8;
+    if (salvage_run(&b, 1u << 0, SEED, "C4b", &sres)) return 1;
+    if (check(sres.refusals == 0 && sres.attempts == 1 && sres.grants == 1,
+              "v45 C4 maxTech 4 no refusal")) return 1;
+
+    /* C5: refusal with no markers left exits (2 draws, no grant). */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x50, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.story[7][0x76] = 2;
+    b.units[15].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    if (salvage_run(&b, 1u << 0, SEED, "C5", &sres)) return 1;
+    if (check(sres.refusals == 1 && sres.grants == 0 && sres.draws == 2,
+              "v45 C5 refusal exit")) return 1;
+
+    /* C6: story[src][0x1F]==0 refuses (third clause) unless maxTech>=4. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x50, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.story[7][0x1F] = 0;
+    b.units[15].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    if (salvage_run(&b, 1u << 0, SEED, "C6", &sres)) return 1;
+    if (check(sres.refusals == 1 && sres.grants == 0,
+              "v45 C6 C743 zero refusal")) return 1;
+
+    /* C7: no destination after a grant fills the last empty slot; with one
+     * marker left the next record is prompted (080E [bp-12h]=1 path). */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x50, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.units[12].marker_393c = 1;
+    b.units[13].marker_393c = 1;
+    b.units[14].marker_393c = 1;
+    for (i = 0; i < 3; i++) {
+        b.infantry_records[i][0] = 0;
+        b.infantry_records[i][8] = 1;
+        b.infantry_records[i][0xC] = 8;
+    }
+    b.infantry_records[0][9] = 0;
+    if (salvage_run(&b, 0x3u, SEED, "C7", &sres)) return 1;
+    if (check(sres.grants == 1 && sres.no_destination == 1 &&
+              sres.draws == 4 && sres.records_processed == 3,
+              "v45 C7 no destination next record")) return 1;
+    /* C7b: no marker left -> exit immediately after the no-dst attempt. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x50, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.units[12].marker_393c = 1;
+    b.units[13].marker_393c = 1;
+    for (i = 0; i < 2; i++) {
+        b.infantry_records[i][0] = 0;
+        b.infantry_records[i][8] = 1;
+        b.infantry_records[i][0xC] = 8;
+    }
+    if (salvage_run(&b, 0x3u, SEED, "C7b", &sres)) return 1;
+    if (check(sres.grants == 1 && sres.no_destination == 1 &&
+              sres.draws == 4 && sres.records_processed == 2,
+              "v45 C7b no destination exit")) return 1;
+
+    /* C8 (no-marker scan guard) is NOT reachable through the gated entry:
+     * the gate requires a nonzero 393C/3954 marker and every scan is entered
+     * with at least one marker still set (a scan that clears the last one
+     * exits instead of retrying). The guard is defensive HARNESS only. */
+
+    /* C9: source 8..11 reads the HARNESS staging (story_hi[0] = CB0C
+     * visibility area). Gate marker 15, marker 8; seed [0,0,1] gives
+     * k=0 so the scan finds marker 8 first. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x60, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    memset(b.story_hi[0], 0x70, BATTLE_STORY_STRIDE);
+    b.story_hi[0][0x1F] = 1;
+    b.units[8].marker_393c = 1;
+    b.units[15].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    b.wreck_type[8] = 0x4C;
+    if (salvage_run(&b, 1u << 0, SEED_B, "C9", &sres)) return 1;
+    {
+        int okcopy = 1;
+        if (sres.grant_list_len != 1 || sres.grant_list[0].src != 8)
+            return s45_fail("C9 src 8", "C9");
+        for (i = 1; i < BATTLE_STORY_STRIDE; i++) {
+            if (i == 0x75 || i == 0x76 || i == 0x79)
+                continue; /* overwritten after the copy */
+            if (b.story[0][i] != b.story_hi[0][i]) {
+                okcopy = 0;
+                break;
+            }
+        }
+        if (check(okcopy, "v45 C9 story_hi staging")) return 1;
+    }
+
+    /* C10 twin determinism on an identical staged state. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        memset(b.story[i], 0x33, BATTLE_STORY_STRIDE);
+        b.story[i][0] = 0x4C;
+        b.story[i][0x1F] = 1;
+        b.story[i][0x20] = 1;
+    }
+    b.story[0][0] = 0xFF;
+    b.units[12].marker_393c = 1;
+    b.units[13].marker_393c = 1;
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[0][8] = 1;
+    b.infantry_records[0][0xC] = 8;
+    memcpy(&b2, &b, sizeof b2);
+    {
+        u8 rng2[3];
+        memcpy(rng, SEED, 3);
+        memcpy(rng2, SEED, 3);
+        if (check(battle_salvage_wrecks(&b, rng, NULL, NULL, &sres) == 1 &&
+                  battle_salvage_wrecks(&b2, rng2, NULL, NULL, &sres2) == 1,
+                  "v45 C10 twin calls")) return 1;
+        if (check(memcmp(&b, &b2, sizeof b) == 0 &&
+                  memcmp(&sres, &sres2, sizeof sres) == 0 &&
+                  memcmp(rng, rng2, 3) == 0,
+                  "v45 C10 twin deterministic")) return 1;
+    }
+
+    /* ================= (D) 094B weapons flag ================= */
+    /* D1: flag off. Two 3954 markers: 2 draws (4,141), sum 7+16 = 23,
+     * RNG end 81 0C 09. */
+    battle_init(&b);
+    b.units[16].marker_393c = 1;
+    b.units[18].marker_393c = 1;
+    memcpy(rng, SEED, 3);
+    if (check(battle_pocket_loot(&b, rng, &loot) == 1, "v45 D1 loot")) return 1;
+    if (check(loot.gate == 1 && loot.count == 2 && loot.draws == 2 &&
+              loot.sum == 23 && b.credits == 23,
+              "v45 D1 cash pin")) return 1;
+    if (check(rng[0] == 0x81 && rng[1] == 0x0C && rng[2] == 0x09,
+              "v45 D1 rng end")) return 1;
+    if (check(loot.weapons_flag == 0, "v45 D1 weapons flag off")) return 1;
+    /* D2: same cash pins with the weapons flag on (story[0][0xB] != 0). */
+    battle_init(&b);
+    b.units[16].marker_393c = 1;
+    b.units[18].marker_393c = 1;
+    b.story[0][0xB] = 0x20;
+    memcpy(rng, SEED, 3);
+    if (check(battle_pocket_loot(&b, rng, &loot) == 1, "v45 D2 loot")) return 1;
+    if (check(loot.gate == 1 && loot.count == 2 && loot.draws == 2 &&
+              loot.sum == 23 && loot.weapons_flag == 1,
+              "v45 D2 cash pin unchanged, flag on")) return 1;
+    if (check(rng[0] == 0x81 && rng[1] == 0x0C && rng[2] == 0x09,
+              "v45 D2 rng end unchanged")) return 1;
+    /* D3: literal C6EB+0x11*slot walk: story[0][0xB+0x11*(slot-4)] crosses
+     * into story[1][5] at slot 11; story[slot-4][0xB] is NOT the source. */
+    battle_init(&b);
+    for (i = 0; i < 8; i++)
+        b.units[16 + i].marker_393c = 1;
+    b.story[0][0xB] = 1;
+    b.story[0][0x1C] = 2;
+    b.story[0][0x2D] = 3;
+    b.story[0][0x3E] = 4;
+    b.story[0][0x4F] = 5;
+    b.story[0][0x60] = 6;
+    b.story[0][0x71] = 7;
+    b.story[1][0x05] = 8;
+    b.story[1][0x0B] = 0xAA; /* audit shortcut would read this for slot 5 */
+    memcpy(rng, SEED, 3);
+    if (check(battle_pocket_loot(&b, rng, &loot) == 1, "v45 D3 loot")) return 1;
+    if (check(loot.count == 8 && loot.draws == 8 && loot.sum == 70 &&
+              loot.weapons_flag == 1, "v45 D3 counts")) return 1;
+    if (check(rng[0] == 0xBA && rng[1] == 0x02 && rng[2] == 0x40,
+              "v45 D3 8-draw rng end")) return 1;
+    for (i = 0; i < 8; i++)
+        if (check(loot.c6eb_bytes[i] == (u8)(i + 1),
+                  "v45 D3 C6EB literal walk")) return 1;
+
+    /* ================= (E) 15E6 ================= */
+    /* E1: <=1 occupied writes record0 +0xB (C61F) literally, even when the
+     * only occupied record is not 0. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    b.infantry_records[3][0] = 0;
+    b.infantry_records[3][0xB] = 0x44;
+    battle_weapon_swap_15e6(&b, 7, NULL, NULL, &wsw);
+    if (check(wsw.occupied_count == 1 && b.infantry_records[0][0xB] == 7 &&
+              b.infantry_records[3][0xB] == 0x44,
+              "v45 E1 single occupied -> C61F literal")) return 1;
+    /* E2: multi-unit chain with duplicate and cancel. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    b.infantry_records[0][0] = 1; b.infantry_records[0][0xB] = 1;
+    b.infantry_records[2][0] = 1; b.infantry_records[2][0xB] = 2;
+    b.infantry_records[5][0] = 1; b.infantry_records[5][0xB] = 3;
+    memset(&slog, 0, sizeof slog);
+    slog.sel_seq[0] = 1; /* record 2, old == arg -> duplicate */
+    slog.sel_seq[1] = 0; /* record 0 */
+    slog.sel_seq[2] = 2; /* record 5 */
+    slog.sel_seq[3] = 3; /* == count -> cancel */
+    battle_weapon_swap_15e6(&b, 2, s45_swap_cb, &slog, &wsw);
+    if (check(wsw.occupied_count == 3 && slog.menus == 4 &&
+              wsw.swaps == 3 && wsw.duplicates == 1 &&
+              wsw.chain_len == 3 && wsw.chain[0] == 2 && wsw.chain[1] == 0 &&
+              wsw.chain[2] == 5 && wsw.arg_out == 3 && wsw.cancelled == 1,
+              "v45 E2 chain/duplicate/cancel")) return 1;
+    if (check(b.infantry_records[0][0xB] == 2 &&
+              b.infantry_records[2][0xB] == 2 &&
+              b.infantry_records[5][0xB] == 1,
+              "v45 E2 swapped record values")) return 1;
+    if (check(slog.menu_count[0] == 3 && slog.menu_arg[0] == 2 &&
+              slog.menu_occ[0][0] == 0 && slog.menu_occ[0][1] == 2 &&
+              slog.menu_occ[0][2] == 5 && slog.menu_weapons[0][0] == 1 &&
+              slog.menu_weapons[0][1] == 2 && slog.menu_weapons[0][2] == 3,
+              "v45 E2 menu ctx")) return 1;
+    /* E3: arg 0 is a no-op; NULL menu callback cancels. */
+    battle_weapon_swap_15e6(&b, 0, NULL, NULL, &wsw);
+    if (check(wsw.swaps == 0 && wsw.arg_out == 0, "v45 E3 arg0 noop")) return 1;
+    battle_weapon_swap_15e6(&b, 5, NULL, NULL, &wsw);
+    if (check(wsw.cancelled == 1 && wsw.arg_out == 5,
+              "v45 E3 NULL menu cancels")) return 1;
+
+    /* ================= (F) 094B swap tail ================= */
+    /* F1: C625 != FF -> 15E6 per 395C marker slot. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    b.infantry_records[1][0] = 1; /* C625 */
+    b.infantry_records[0][0] = 0;
+    b.infantry_records[2][0] = 0;
+    b.infantry_records[0][0xB] = 0x0B;
+    b.infantry_records[8][0xB] = 4;
+    b.infantry_records[9][0xB] = 6;
+    b.units[16].marker_393c = 1;
+    b.units[17].marker_393c = 1;
+    loot.gate = 1;
+    loot.weapons_flag = 1;
+    memset(&slog, 0, sizeof slog);
+    for (i = 0; i < 8; i++)
+        slog.sel_seq[i] = 8; /* cancel every menu */
+    if (check(battle_loot_apply_swaps(&b, &loot, s45_swap_cb, &slog, &lsw) == 1,
+              "v45 F1 swaps ran")) return 1;
+    if (check(lsw.slots == 2 && lsw.calls_15e6 == 2 && lsw.asks == 0 &&
+              slog.menus == 2 && slog.menu_arg[0] == 4 && slog.menu_arg[1] == 6 &&
+              slog.menu_count[0] == 3 && slog.menu_count[1] == 3,
+              "v45 F1 15E6 calls")) return 1;
+    /* F2: C625 == FF -> interactive compare; zero candidate skipped. */
+    battle_init(&b);
+    memset(b.infantry_records, 0xFF, sizeof b.infantry_records);
+    b.infantry_records[1][0] = 0xFF;
+    b.infantry_records[0][0xB] = 3;
+    b.infantry_records[8][0xB] = 5;
+    b.infantry_records[9][0xB] = 0;
+    b.units[16].marker_393c = 1;
+    b.units[17].marker_393c = 1;
+    memset(&slog, 0, sizeof slog);
+    slog.ask_yes = 1;
+    if (check(battle_loot_apply_swaps(&b, &loot, s45_swap_cb, &slog, &lsw) == 1,
+              "v45 F2 swaps ran")) return 1;
+    if (check(lsw.asks == 1 && lsw.yes_count == 1 &&
+              b.infantry_records[0][0xB] == 5 && slog.asks == 1,
+              "v45 F2 ask yes")) return 1;
+    /* F3: no swap pass without gate or weapons flag. */
+    loot.gate = 0;
+    loot.weapons_flag = 1;
+    if (check(battle_loot_apply_swaps(&b, &loot, NULL, NULL, &lsw) == 0 &&
+              lsw.ran == 0, "v45 F3 gate gate")) return 1;
+    loot.gate = 1;
+    loot.weapons_flag = 0;
+    if (check(battle_loot_apply_swaps(&b, &loot, NULL, NULL, &lsw) == 0,
+              "v45 F3 flag gate")) return 1;
+
+    /* ================= (G) file-backed GAME5 vector ================= */
+    {
+        u8 *raw = (u8 *)malloc(SAVEGAME_TOTAL);
+        size_t len = 0;
+        SaveGame sg;
+        static const u8 want[8] = { 0x20, 0x00, 0xFF, 0x22,
+                                    0x22, 0x02, 0xFF, 0x4E };
+        if (!raw || !world_read_file("original/saves/GAME5", raw,
+                                     SAVEGAME_TOTAL, &len)) {
+            free(raw);
+            selftest_skip("L-AI-3b2 GAME5 C6EB vector", "original/saves/GAME5");
+        } else {
+            const u8 *p;
+            if (check(len == SAVEGAME_TOTAL && savegame_parse(raw, len, &sg),
+                      "v45 G GAME5 parses")) {
+                free(raw);
+                return 1;
+            }
+            free(raw);
+            battle_init(&b);
+            for (i = 0; i < BATTLE_INFANTRY_RECORDS; i++) {
+                p = savegame_unit_record(&sg, i);
+                if (!p) return s45_fail("GAME5 record", "G");
+                memcpy(b.infantry_records[i], p, BATTLE_INFANTRY_STRIDE);
+            }
+            for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+                p = savegame_story_slot(&sg, i);
+                if (!p) return s45_fail("GAME5 story", "G");
+                memcpy(b.story[i], p, BATTLE_STORY_STRIDE);
+            }
+            for (i = 0; i < 8; i++)
+                b.units[16 + i].marker_393c = 1;
+            memcpy(rng, SEED, 3);
+            if (check(battle_pocket_loot(&b, rng, &loot) == 1,
+                      "v45 G GAME5 loot")) return 1;
+            if (check(memcmp(loot.c6eb_bytes, want, 8) == 0,
+                      "v45 G GAME5 literal C6EB bytes")) return 1;
+            if (check(loot.weapons_flag == 1 && loot.count == 8 &&
+                      loot.draws == 8, "v45 G GAME5 flag/count")) return 1;
+            memset(&slog, 0, sizeof slog);
+            for (i = 0; i < 8; i++)
+                slog.sel_seq[i] = 8;
+            if (check(battle_loot_apply_swaps(&b, &loot, s45_swap_cb, &slog,
+                                             &lsw) == 1,
+                      "v45 G GAME5 swaps")) return 1;
+            if (check(lsw.calls_15e6 == 8 && lsw.asks == 0,
+                      "v45 G GAME5 C625!=FF 15E6 x8")) return 1;
+        }
+    }
 
     return 0;
 }

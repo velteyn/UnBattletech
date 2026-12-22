@@ -249,6 +249,8 @@ typedef enum {
                                  * consumes exactly one raw 0BC0 byte */
     BATTLE_DRAW_POCKET_LOOT,    /* 0DAB:09EE pocket-loot cash draw (one raw
                                  * 0BC0 byte per 3954 marker; 183B:1251) */
+    BATTLE_DRAW_SALVAGE,       /* 0DAB:04F9/0926 salvage marker attempt (two
+                                 * raw 0BC0 bytes per attempt; 183B:124C) */
     BATTLE_DRAW_SITE_COUNT
 } BattleDrawSite;
 
@@ -313,9 +315,9 @@ typedef struct {
  * are caller-managed (weapons table is passed in per call so perturbations
  * can swap bytes without touching the canonical const table). */
 
-/* 0DAB:094B pocket-loot cash result (verified ASM 1085-1210). The weapon
- * swap (C6A7/C61F/395C) and the C6EB weapons-confiscated text flag remain
- * OPEN and are not modeled. */
+/* 0DAB:094B pocket-loot cash result (verified ASM 1085-1210) plus the
+ * weapons-confiscated flag (L-AI-3b2). The weapon swap itself is a
+ * separate pass (battle_loot_apply_swaps / battle_weapon_swap_15e6). */
 typedef struct {
     int gate;        /* any 393C[slot] or 393C[slot+12] marker, slots 4..11
                       * (0DAB:096A..09B1 [BP-0Ah]) */
@@ -324,7 +326,112 @@ typedef struct {
     u16 sum;         /* cash added to D370:D372 after the max(sum,2) floor */
     u32 credits_before;
     u32 credits_after;
+    /* 0DAB:0995..09AE [BP-0Ch]: set when any slot 4..11 with a 3954
+     * marker has a nonzero byte at the literal address C6EB + 0x11*slot.
+     * c6eb_bytes[i] is that byte for slot 4+i (computed before the cash
+     * gate, exactly as the ASM scans). Address arithmetic: C6EB is
+     * C614+0xD7 (record 12 +0xB), so C6EB+0x11*slot = C614+0xD7+0x11*slot
+     * = record (12+slot) +0xB. For slots 4..11 that walks records
+     * 16..23, i.e. bytes 0x0B..0x82 past the story base C724: story[0]
+     * +0x0B,+0x1C,+0x2D,+0x3E,+0x4F,+0x60,+0x71 then story[1]+0x05 (NOT
+     * story[slot-4]+0x0B; the earlier audit shortcut was wrong and the
+     * GAME5 bytes 20 00 FF 22 22 02 FF 4E match the literal walk).
+     * The meaning of the flag/bytes stays OPEN. */
+    int weapons_flag;
+    u8 c6eb_bytes[8];
 } BattleLootResult;
+
+/* 183B:117C..124C salvage gate, returned as a 4-bit mask (all four set ->
+ * 0DAB:04F9 is called). Pure reads; the original tests them in order
+ * 1->2->3->4 with no side effects. */
+#define BATTLE_SALVAGE_GATE_MARKERS 0x1u /* any 393C[i] or 3954[i], i=0..3 */
+#define BATTLE_SALVAGE_GATE_RECORD  0x2u /* any record i=0..7: byte0!=FF,
+                                         * +8!=0, (s8)(+0xC)>=8 */
+#define BATTLE_SALVAGE_GATE_STORY   0x4u /* any story[i][0]==FF, i=0..3 */
+#define BATTLE_SALVAGE_GATE_WINDOW  0x8u /* all 9 bytes [55D0]:0x7A4..0x7AC
+                                         * have bit7 clear */
+#define BATTLE_SALVAGE_GATE_ALL     0xFu
+
+/* HARNESS Yes/No callback for 0DAB:04F9 (DS:0FAE prompt, one per qualified
+ * record). Returns nonzero = Yes. NULL = No (deterministic default). */
+typedef int (*BattleSalvageCb)(void *user, int record, int actor, int attempt);
+
+#define BATTLE_SALVAGE_MAX_GRANTS 16
+
+typedef struct {
+    int src;       /* [BP-2h] story source index (k or k-8) */
+    int dst;       /* destination story slot 0..3 */
+    int record;    /* C614 record index [BP-0Eh] */
+    int marker;    /* cleared marker word k (0..15) */
+    u8 wreck_type; /* 323E[src] copied to story[dst][0] */
+} BattleSalvageGrant;
+
+typedef struct {
+    int gate;               /* BATTLE_SALVAGE_GATE_* mask */
+    int actor;              /* max-Tech record 0..7 (default 0) */
+    int max_tech;           /* signed max of (s8)C61D[+9], starts 0 */
+    int records_processed;  /* qualified records that reached the prompt */
+    int yes_count;
+    int attempts;           /* marker attempts (exactly 2 raw draws each) */
+    int draws;              /* == 2 * attempts (no other draws) */
+    int refusals;
+    int grants;
+    int no_destination;     /* marker consumed but story 0..3 all occupied */
+    int marker_cleared;     /* markers consumed */
+    int marker_no_marker;   /* HARNESS guard: scan wrapped 16 words with no
+                             * nonzero marker (the original hangs here) */
+    int rng_missing;        /* HARNESS guard: a draw was needed with rng NULL */
+    int grant_list_len;
+    int grant_list_overflow;
+    BattleSalvageGrant grant_list[BATTLE_SALVAGE_MAX_GRANTS];
+    u8 rng_end[3];
+} BattleSalvageResult;
+
+/* --- 0DAB:094B weapon swap (L-AI-3b2) ---
+ * C61F = record0 +0xB (selected weapon byte), C6A7[slot] = record(8+slot)
+ * +0xB, C625 = record1 byte0, 395C[slot] = marker word 16+slot. */
+typedef enum {
+    BATTLE_SWAP_ASK = 0, /* C625 == 0xFF: compare C61F with C6A7[slot] */
+    BATTLE_SWAP_MENU = 1 /* 0FDC:15E6 unit menu */
+} BattleSwapKind;
+
+typedef struct {
+    int kind;            /* BattleSwapKind */
+    int slot;            /* ASK: marker slot 0..7 */
+    int current;         /* ASK: C61F (s8) */
+    int candidate;       /* ASK: C6A7[slot] (s8) */
+    int arg;             /* MENU: incoming weapon value */
+    int count;           /* MENU: occupied record count */
+    int occupied[8];     /* MENU: occupied record indices, record order */
+    int weapons[8];      /* MENU: occupied records' +0xB values (s8) */
+} BattleSwapCtx;
+
+/* ASK: nonzero = Yes. MENU: return 0..count-1 to swap that list entry,
+ * count (or anything out of range) to cancel. NULL cancels. */
+typedef int (*BattleSwapCb)(void *user, const BattleSwapCtx *ctx);
+
+#define BATTLE_SWAP_MAX_CHAIN 16
+
+typedef struct {
+    int occupied_count;
+    int swaps;
+    int duplicates;    /* swapped value equal to the old one (16C2 message) */
+    int chain_len;
+    int chain[BATTLE_SWAP_MAX_CHAIN]; /* swapped record indices, in order */
+    int chain_overflow;
+    int arg_out;       /* remaining arg (0 = chain ended) */
+    int cancelled;
+} BattleWeaponSwapResult;
+
+typedef struct {
+    int ran;           /* gate open and weapons flag set */
+    int slots;         /* marker-present slots 0..7 scanned */
+    int asks;          /* C625==FF interactive comparisons shown */
+    int yes_count;
+    int calls_15e6;    /* C625!=FF 0FDC:15E6 calls */
+    int swaps;
+    int duplicates;
+} BattleLootSwapResult;
 
 typedef struct {
     BattleUnit units[BATTLE_UNITS];
@@ -343,6 +450,18 @@ typedef struct {
      * spawner 0DAB:0D3D writes slots 4..7 (enemy mechs) and D55E via
      * BattleUnit.d55e. battle_setup_story fills all 8 from its input. */
     u8 story[BATTLE_STORY_SLOTS][BATTLE_STORY_STRIDE];
+    /* HARNESS staging for story slots 8..11 (0DAB:04F9 src = k or k-8 with
+     * k up to 15 can reach 8..11). The original addresses are C724+0x7D*8..11
+     * = 0xCB0C.., where 0xCB0C is the 2048-byte world-map visibility area
+     * (SAVEGAME_DS_VISIBILITY); the game does not use them as story slots.
+     * Identity of those bytes is OPEN; zero-filled default, staged by tests. */
+    u8 story_hi[4][BATTLE_STORY_STRIDE];
+    /* HARNESS fallback for the 9-byte 3x3 block-code window
+     * [55D0]:0x7A4..0x7AC when map.raw is not staged (raw_len < 0x7AD).
+     * The 183B:117C gate requires all 9 bytes < 0x80 (bit7 clear); ordinary
+     * block codes 0x90..0x9F have bit7 set, so bit7 meaning is inferred
+     * (tracked GAME5 window blocks salvage) and stays OPEN. */
+    u8 block_window[9];
     /* [0x40A2] per-record byte (16 records): 0DAB:0D3D writes 0x10 on
      * infantry-placement success (records 8..15) and 0 on mech success
      * (story 4..7). Last consumer UNKNOWN/OPEN (docs 20.3e). */
@@ -795,7 +914,7 @@ void battle_dissipate_heat(BattleState *b);
  * the scrap branch is not taken. */
 void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3]);
 
-/* 0DAB:094B pocket loot, cash-only subset (verified ASM 1085-1210; called
+/* 0DAB:094B pocket loot, cash subset (verified ASM 1085-1210; called
  * from 183B:1251). Scans marker slots 4..11: gate = any
  * 393C[slot] or 393C[slot+12] (3954) nonzero. Gate closed -> return 0 with no
  * draws and no credit change. Gate open -> N = count of slots 4..11 with
@@ -803,9 +922,64 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3]);
  * (raw & 0xF) + 3 to the sum; the sum is floored to 2 when below (reachable at
  * N == 0: credits += 2 with no draw) and added to b->credits (D370:D372).
  * BattleUnit.marker_393c mirrors 393C[slot], so 3954[slot] ==
- * units[slot+12].marker_393c. C6EB weapons flag / weapon swap OPEN (not
- * modeled). out may be NULL. Returns 1 when the gate opened (loot ran). */
+ * units[slot+12].marker_393c. The C6EB weapons-confiscated flag is filled
+ * into out (see BattleLootResult); the weapon swap is the separate
+ * battle_loot_apply_swaps pass. out may be NULL. Returns 1 when the gate
+ * opened (loot ran). */
 int battle_pocket_loot(BattleState *b, u8 rng[3], BattleLootResult *out);
+
+/* 183B:117C..124C four-condition gate as a bit mask (BATTLE_SALVAGE_GATE_*).
+ * (1) any units[0..3].marker_393c or units[12..15].marker_393c;
+ * (2) any infantry_records[i], i=0..7, byte0!=0xFF && +8!=0 &&
+ *     (s8)(+0xC)>=8; (3) any story[i][0]==0xFF, i=0..3; (4) all 9 bytes of
+ * [55D0]:0x7A4..0x7AC have bit7 clear (map.raw when staged, else
+ * block_window). */
+unsigned battle_salvage_gate(const BattleState *b);
+
+/* 0DAB:04F9 wreck salvage (runtime 0728:04F9; called from 183B:124C after
+ * the gate). Exact state/RNG subset:
+ *  - actor = record 0..7 with the signed max (s8)C61D[+9] (strict >, start 0,
+ *    ties keep first; empty records skipped but the max starts at 0);
+ *  - per record i=0..7 with byte0!=FF, +8!=0 and (s8)(+0xC)>=8: Yes/No cb;
+ *    No consumes nothing; Yes enters the attempt loop;
+ *  - each attempt consumes exactly 2 raw 19FC:0BC0 draws ->
+ *    k=(d1&3)+12*(d2&1), wrap-scan markers units[0..15].marker_393c, clear
+ *    the first nonzero, count the rest, src = k>=12 ? k-8 : k;
+ *  - refusal when (story[src][0x75]==3 || story[src][0x76]==2 ||
+ *    story[src][0x1F]==0) && max_tech<4: marker stays consumed, retry while
+ *    markers remain, otherwise stop;
+ *  - grant: first story[dst][0]==0xFF (dst 0..3); none -> next record when
+ *    markers remain else stop; else copy story[src][1..0x7C] to
+ *    story[dst][1..0x7C], story[dst][0]=wreck_type[src],
+ *    story[dst][0x79]=i, records[i][0xC]=dst, units[dst].d55e =
+ *    (story[dst][0]==0x4C)?0:0x92, story[dst][0x76]=story[dst][0x75]=1,
+ *    story[dst][0x20]/[0x1F] set to 1 if zero. No credits, no other draws.
+ * HARNESS: text/print/delay/menu; 16-word no-marker scan guard (original
+ * hangs); story slots 8..11 via story_hi staging. Returns 1 when the gate
+ * passed (body entered), 0 otherwise. out may be NULL. */
+int battle_salvage_wrecks(BattleState *b, u8 rng[3], BattleSalvageCb cb,
+                          void *user, BattleSalvageResult *out);
+
+/* 0FDC:15E6 state subset: occupied = records 0..7 with byte0!=FF.
+ * Loop while arg != 0:
+ *  - occupied count <= 1: record0 +0xB (C61F) = (u8)arg; done.
+ *  - else menu cb over the occupied list: selection >= count cancels;
+ *    record[sel][0xB] = arg, arg = old value (s8), duplicate counted when
+ *    old == new; repeat while arg != 0.
+ * Text/menu geometry HARNESS/OPEN. NULL cb cancels the menu. */
+void battle_weapon_swap_15e6(BattleState *b, int arg, BattleSwapCb cb,
+                             void *user, BattleWeaponSwapResult *out);
+
+/* 0DAB:094B weapon-swap tail (0A76..0B59) after the cash pass: runs only
+ * when loot->gate and loot->weapons_flag. For slot 0..7 with 395C marker
+ * (units[16+slot].marker_393c): C625 = records[1][0] != 0xFF ->
+ * battle_weapon_swap_15e6(records[8+slot][0xB]); C625 == 0xFF ->
+ * BattleSwapCtx ASK comparing records[0][0xB] with records[8+slot][0xB]
+ * (candidate 0 skipped), Yes -> records[0][0xB] = candidate.
+ * Returns 1 when the pass ran. out may be NULL. No RNG draws. */
+int battle_loot_apply_swaps(BattleState *b, const BattleLootResult *loot,
+                            BattleSwapCb cb, void *user,
+                            BattleLootSwapResult *out);
 
 /* 183B:127B missing-HP sum: for C614 records 0..7 with byte0 != 0xFF,
  * sum += (s16)(10 * (s8)record[1]) - (s16)(s8)record[0x0F] (C615/C623),

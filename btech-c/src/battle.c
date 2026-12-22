@@ -141,7 +141,7 @@ const char *battle_draw_site_name(int site)
         "hitloc", "kick", "cluster", "tohit", "tail",
         "crit_roll", "crit_die", "crit_mark",
         "path_a_pool", "path_a_confirm", "rout", "wrap_scrap",
-        "present_48b7", "pocket_loot"
+        "present_48b7", "pocket_loot", "salvage"
     };
     if (site < 0 || site >= BATTLE_DRAW_SITE_COUNT)
         return "?";
@@ -3178,6 +3178,23 @@ void battle_wrap_up(BattleState *b, BattleOutcome outcome, u8 rng[3])
     }
 }
 
+/* Literal byte at offset off from C614 in the mirrored DS image (records
+ * 0..15 then story 0..7). Used by the C6EB+0x11*slot address arithmetic;
+ * offsets past the mirror return 0 (identity OPEN). */
+static u8 battle_c614_byte(const BattleState *b, int off)
+{
+    if (!b || off < 0)
+        return 0;
+    if (off < BATTLE_INFANTRY_RECORDS * BATTLE_INFANTRY_STRIDE)
+        return b->infantry_records[off / BATTLE_INFANTRY_STRIDE]
+                                  [off % BATTLE_INFANTRY_STRIDE];
+    off -= BATTLE_INFANTRY_RECORDS * BATTLE_INFANTRY_STRIDE;
+    if (off < BATTLE_STORY_SLOTS * BATTLE_STORY_STRIDE)
+        return b->story[off / BATTLE_STORY_STRIDE]
+                       [off % BATTLE_STORY_STRIDE];
+    return 0;
+}
+
 int battle_pocket_loot(BattleState *b, u8 rng[3], BattleLootResult *out)
 {
     BattleLootResult local;
@@ -3191,13 +3208,19 @@ int battle_pocket_loot(BattleState *b, u8 rng[3], BattleLootResult *out)
     out->credits_before = b->credits;
     out->credits_after = b->credits;
     /* 0DAB:096A..09B1: slots 4..11; [BP-0Ah]=1 when 393C[slot] or
-     * 3954[slot] (= 393C[slot+12]) is nonzero; [BP-4h] counts 3954. */
+     * 3954[slot] (= 393C[slot+12]) is nonzero; [BP-4h] counts 3954 and
+     * [BP-0Ch] is set when the literal C6EB+0x11*slot byte is nonzero. */
     for (slot = 4; slot <= 11; slot++) {
         if (b->units[slot].marker_393c != 0 ||
             b->units[slot + 12].marker_393c != 0)
             gate = 1;
-        if (b->units[slot + 12].marker_393c != 0)
+        if (b->units[slot + 12].marker_393c != 0) {
+            u8 v = battle_c614_byte(b, 0xD7 + 0x11 * slot);
             n++;
+            out->c6eb_bytes[slot - 4] = v;
+            if (v != 0)
+                out->weapons_flag = 1;
+        }
     }
     out->gate = gate;
     out->count = n;
@@ -3217,6 +3240,327 @@ int battle_pocket_loot(BattleState *b, u8 rng[3], BattleLootResult *out)
     out->sum = sum;
     b->credits += (u32)(s32)(s16)sum; /* cwd + add/adc to D370 */
     out->credits_after = b->credits;
+    return 1;
+}
+
+/* Story slot pointer for the 0DAB:04F9 mirror: slots 0..7 are story[],
+ * 8..11 the HARNESS staging for C724+0x7D*8..11 (identity OPEN). */
+static u8 *battle_story_slot(BattleState *b, int slot)
+{
+    if (!b || slot < 0)
+        return NULL;
+    if (slot < BATTLE_STORY_SLOTS)
+        return b->story[slot];
+    if (slot < BATTLE_STORY_SLOTS + 4)
+        return b->story_hi[slot - BATTLE_STORY_SLOTS];
+    return NULL;
+}
+
+unsigned battle_salvage_gate(const BattleState *b)
+{
+    unsigned mask = 0;
+    int i;
+    if (!b)
+        return 0;
+    /* (1) 1186..11A4: 393C[i] or 3954[i] for i=0..3 (party mech slots 0..3
+     * and enemy mech slots 12..15). */
+    for (i = 0; i < 4; i++) {
+        if (b->units[i].marker_393c != 0 ||
+            b->units[i + 12].marker_393c != 0) {
+            mask |= BATTLE_SALVAGE_GATE_MARKERS;
+            break;
+        }
+    }
+    /* (2) 11C0..11E9: record 0..7 with byte0 != FF, +8 != 0 and signed
+     * byte +0xC >= 8 (jl is signed). */
+    for (i = 0; i < 8; i++) {
+        const u8 *r = b->infantry_records[i];
+        if (r[0] != 0xFF && r[8] != 0 && (int)(s8)r[0xC] >= 8) {
+            mask |= BATTLE_SALVAGE_GATE_RECORD;
+            break;
+        }
+    }
+    /* (3) 1202..121B: any story slot 0..3 byte0 == FF. */
+    for (i = 0; i < 4; i++) {
+        if (b->story[i][0] == 0xFF) {
+            mask |= BATTLE_SALVAGE_GATE_STORY;
+            break;
+        }
+    }
+    /* (4) 122A..1246: all 9 bytes [55D0]:0x7A4..0x7AC have bit7 clear. */
+    {
+        const u8 *win = (b->map.raw_len >= 0x7AD) ? &b->map.raw[0x7A4]
+                                                 : b->block_window;
+        int clear = 1;
+        for (i = 0; i < 9; i++) {
+            if (win[i] & 0x80) {
+                clear = 0;
+                break;
+            }
+        }
+        if (clear)
+            mask |= BATTLE_SALVAGE_GATE_WINDOW;
+    }
+    return mask;
+}
+
+int battle_salvage_wrecks(BattleState *b, u8 rng[3], BattleSalvageCb cb,
+                          void *user, BattleSalvageResult *out)
+{
+    BattleSalvageResult local;
+    int i, max_tech, actor;
+
+    if (!out)
+        out = &local;
+    memset(out, 0, sizeof *out);
+    out->gate = (int)battle_salvage_gate(b);
+    if (!b || out->gate != (int)BATTLE_SALVAGE_GATE_ALL)
+        return 0;
+
+    /* 0511..0544 actor: signed max of record +9 over records 0..7 with
+     * byte0 != FF; strict > starting from 0 (record 0 default), ties keep
+     * the first. Negative values never beat the initial 0. */
+    max_tech = 0;
+    actor = 0;
+    for (i = 0; i < 8; i++) {
+        const u8 *r = b->infantry_records[i];
+        int v;
+        if (r[0] == 0xFF)
+            continue;
+        v = (int)(s8)r[9];
+        if (max_tech < v) {
+            actor = i;
+            max_tech = v;
+        }
+    }
+    out->actor = actor;
+    out->max_tech = max_tech;
+
+    i = 0;
+    while (i < 8) {
+        u8 *rec = b->infantry_records[i];
+        int remaining;
+        if (rec[0] == 0xFF || rec[8] == 0 || (int)(s8)rec[0xC] < 8) {
+            i++;
+            continue;
+        }
+        out->records_processed++;
+        /* 087D..08D2 Yes/No; No -> 082B -> 084D next record. */
+        if (!cb || !cb(user, i, actor, out->attempts)) {
+            i++;
+            continue;
+        }
+        out->yes_count++;
+        remaining = 1; /* [bp-0Ch] = 1 at 087D */
+        for (;;) {
+            int k, tries, src, refuse, dst, j;
+            u8 *ss;
+            if (!rng) {
+                out->rng_missing = 1;
+                goto done;
+            }
+            /* 0926: exactly two raw draws per marker attempt. */
+            {
+                u8 d1 = battle_draw_raw(rng, BATTLE_DRAW_SALVAGE);
+                u8 d2 = battle_draw_raw(rng, BATTLE_DRAW_SALVAGE);
+                out->draws += 2;
+                out->attempts++;
+                k = (int)((d1 & 3) + 12 * (d2 & 1));
+            }
+            /* 055A/054C wrap scan over the 16 marker words. HARNESS: the
+             * original loops forever when no marker exists; stop after a
+             * full 16-word wrap with a recorded guard flag. */
+            tries = 0;
+            while (b->units[k].marker_393c == 0) {
+                k = (k + 1) & 15;
+                if (++tries >= 16) {
+                    out->marker_no_marker = 1;
+                    goto done;
+                }
+            }
+            b->units[k].marker_393c = 0; /* 056B: clear the found marker */
+            out->marker_cleared++;
+            remaining = 0;              /* 0581..0595 count the rest */
+            for (j = 0; j < 16; j++)
+                if (b->units[j].marker_393c != 0)
+                    remaining++;
+            src = (k >= 12) ? k - 8 : k; /* 059E */
+            ss = battle_story_slot(b, src);
+            if (!ss)
+                goto done;
+            /* 05AD..05E7 refusal gate. */
+            refuse = 0;
+            if ((ss[0x75] == 3 || ss[0x76] == 2 || ss[0x1F] == 0) &&
+                max_tech < 4)
+                refuse = 1;
+            if (refuse) {
+                out->refusals++;
+                /* 07B5 text HARNESS. 080E with [bp-12h] == 0: retry while
+                 * markers remain, else exit (0814 sets record 9). */
+                if (remaining == 0)
+                    goto done;
+                continue;
+            }
+            /* 05EA..06C6: print source name (HARNESS) and find the first
+             * empty story slot 0..3. */
+            dst = 4;
+            for (j = 0; j < 4; j++) {
+                if (b->story[j][0] == 0xFF) {
+                    dst = j;
+                    break;
+                }
+            }
+            if (dst >= 4) {
+                out->no_destination++;
+                /* 080E with [bp-12h] == 1: next record while markers
+                 * remain, else exit. */
+                if (remaining == 0)
+                    goto done;
+                break;
+            }
+            /* 06DD..07AD grant. */
+            {
+                u8 *sd = b->story[dst];
+                for (j = 1; j < BATTLE_STORY_STRIDE; j++)
+                    sd[j] = ss[j];
+                sd[0] = b->wreck_type[src];
+                sd[0x79] = (u8)i;
+                rec[0xC] = (u8)dst;
+                b->units[dst].d55e = (sd[0] == 0x4C) ? 0 : 0x92;
+                sd[0x76] = 1;
+                sd[0x75] = 1;
+                if (sd[0x20] == 0)
+                    sd[0x20] = 1;
+                if (sd[0x1F] == 0)
+                    sd[0x1F] = 1;
+                out->grants++;
+                if (out->grant_list_len < BATTLE_SALVAGE_MAX_GRANTS) {
+                    BattleSalvageGrant *g =
+                        &out->grant_list[out->grant_list_len++];
+                    g->src = src;
+                    g->dst = dst;
+                    g->record = i;
+                    g->marker = k;
+                    g->wreck_type = b->wreck_type[src];
+                } else {
+                    out->grant_list_overflow++;
+                }
+            }
+            if (remaining == 0)
+                goto done;
+            break; /* next record */
+        }
+        i++;
+    }
+done:
+    if (rng)
+        memcpy(out->rng_end, rng, 3);
+    return 1;
+}
+
+void battle_weapon_swap_15e6(BattleState *b, int arg, BattleSwapCb cb,
+                             void *user, BattleWeaponSwapResult *out)
+{
+    BattleWeaponSwapResult local;
+    int occ[8], count = 0, i;
+
+    if (!out)
+        out = &local;
+    memset(out, 0, sizeof *out);
+    if (!b)
+        return;
+    /* 15F7..163F: occupied records 0..7, in record order. */
+    for (i = 0; i < 8; i++)
+        if (b->infantry_records[i][0] != 0xFF)
+            occ[count++] = i;
+    out->occupied_count = count;
+    for (;;) {
+        BattleSwapCtx ctx;
+        int sel, rec, old;
+        if (arg == 0) {
+            out->arg_out = 0;
+            return;
+        }
+        if (count <= 1) {
+            /* 1734: C61F (record 0 +0xB) = arg; arg = 0. */
+            b->infantry_records[0][0xB] = (u8)arg;
+            out->arg_out = 0;
+            return;
+        }
+        memset(&ctx, 0, sizeof ctx);
+        ctx.kind = BATTLE_SWAP_MENU;
+        ctx.arg = arg;
+        ctx.count = count;
+        for (i = 0; i < count; i++) {
+            ctx.occupied[i] = occ[i];
+            ctx.weapons[i] = (int)(s8)b->infantry_records[occ[i]][0xB];
+        }
+        sel = cb ? cb(user, &ctx) : count;
+        if (sel < 0 || sel >= count) {
+            out->cancelled = 1;
+            out->arg_out = arg;
+            return;
+        }
+        rec = occ[sel];
+        old = (int)(s8)b->infantry_records[rec][0xB];
+        b->infantry_records[rec][0xB] = (u8)arg;
+        if (old == arg)
+            out->duplicates++;
+        out->swaps++;
+        if (out->chain_len < BATTLE_SWAP_MAX_CHAIN)
+            out->chain[out->chain_len++] = rec;
+        else
+            out->chain_overflow++;
+        arg = old;
+    }
+}
+
+int battle_loot_apply_swaps(BattleState *b, const BattleLootResult *loot,
+                            BattleSwapCb cb, void *user,
+                            BattleLootSwapResult *out)
+{
+    BattleLootSwapResult local;
+    int slot;
+
+    if (!out)
+        out = &local;
+    memset(out, 0, sizeof *out);
+    if (!b || !loot)
+        return 0;
+    /* 09BA/0A73: gate must have opened; 0A76 only when [bp-0Ch] != 0. */
+    if (!loot->gate || !loot->weapons_flag)
+        return 0;
+    out->ran = 1;
+    for (slot = 0; slot < 8; slot++) {
+        int weapon, cur;
+        BattleSwapCtx ctx;
+        if (b->units[16 + slot].marker_393c == 0) /* 395C[slot] */
+            continue;
+        out->slots++;
+        weapon = (int)(s8)b->infantry_records[8 + slot][0xB]; /* C6A7 */
+        if (b->infantry_records[1][0] != 0xFF) {              /* C625 */
+            BattleWeaponSwapResult wr;
+            out->calls_15e6++;
+            battle_weapon_swap_15e6(b, weapon, cb, user, &wr);
+            out->swaps += wr.swaps;
+            out->duplicates += wr.duplicates;
+            continue;
+        }
+        /* 0A7E..0B17 interactive compare (C625 == FF). */
+        if (weapon == 0)
+            continue;
+        cur = (int)(s8)b->infantry_records[0][0xB]; /* C61F */
+        memset(&ctx, 0, sizeof ctx);
+        ctx.kind = BATTLE_SWAP_ASK;
+        ctx.slot = slot;
+        ctx.current = cur;
+        ctx.candidate = weapon;
+        out->asks++;
+        if (cb && cb(user, &ctx)) {
+            out->yes_count++;
+            b->infantry_records[0][0xB] = (u8)weapon;
+        }
+    }
     return 1;
 }
 
