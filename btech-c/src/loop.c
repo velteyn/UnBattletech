@@ -1607,8 +1607,16 @@ int loop_render_world_cli(const char *map_name, const char *out_path)
     int rc;
     if (!map_name || !out_path || !loop_world_load(map_name))
         return 1;
-    /* Deterministic diagnostic frame: the exact fresh new-game MAP1 cursor
-     * (A44B/A44D = 0xC45/0xC019, MAP1 tile 34,12). */
+    /* Deterministic fresh new-game diagnostic frame: first the exact 50C8
+     * 256-draw dither from the image seed 04 03 02 (without it block grids
+     * derive from a zero table and paint garbage), then the exact fresh
+     * new-game cursor (A44B/A44D = 0xC45/0xC019, MAP1 tile 34,12). */
+    memset(&g, 0, sizeof g);
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    if (!loop_new_game_dither(&g, &s_world_runtime)) {
+        loop_world_unload();
+        return 1;
+    }
     g.cursor_x = 0xC45;
     g.cursor_y = 0xC019;
     if (!loop_world_render_init()) {
