@@ -186,8 +186,11 @@ live runs where stateful, corpus records always):
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
 - **C6 saves**: GAME1-6 load→save→byte-compare round trip.
-- **C7 sound**: decide per policy (format decode or formal out-of-scope;
-  trivial beeps last in any case).
+- **C7 sound (policy decided 2026-12-22):** rudimentary SDL2 square-wave playback
+  from original data — title `WWOODBT.SIF` PC stream (`204B:0298`) + decoded cue
+  table (`DS:0x5008`/`0800:19BF`) and `E4` hook; event-list selftests and
+  silent-safe fallback; exact PIT/Tandy timing HARNESS (see
+  `docs/complete-rebuild-plan.md` M6.2).
 
 Gate C: per-area corpus records + agree counts; scenario diffs vs emulator
 for the stateful ones (allowance ticks, shop transactions, day advance).

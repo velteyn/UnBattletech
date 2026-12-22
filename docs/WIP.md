@@ -1027,6 +1027,15 @@ FIXTURE OK).
   Gates clean make/CMake 0 warnings, 41 OK data+no-data, ASan+UBSan clean, combat_diff
   209/209, ai OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141 (4 notes,7 controls),
   fixture OK, bld_tools ALL CHECKS PASSED.
+- **Audio policy (decided 2026-12-22, user-directed):** audio is a small part of the game
+  and will be reproduced in **rudimentary SDL2 square-wave form** from original data:
+  `WWOODBT.SIF` title stream (`204B:0298` PC tick path) and the already-decoded
+  `DS:0x5008`/`0800:19BF` cue table + `E4` effects. SDL2 audio callback/queue with a tiny
+  square-wave voice list `{freq=1193182/divisor, duration_ms}`; `--mute`/failed-device/
+  headless falls back to silent; exact PC-speaker PIT/Tandy/SN76489 timing is HARNESS.
+  Selftests validate SIF/cue parsing/event order without an audio device; real play checks
+  audible tones/`--mute`. See [`complete-rebuild-plan.md`](complete-rebuild-plan.md) audio
+  policy + M6.2; supersedes “audio silent/WONT_DO” notes.
 - **C startup platform policy (decided 2026-12-22, user-confirmed):** skip 1988 boot
   hardware/disk questions (no adapter prompt — fixed EGA/VGA 320×200 16-color `w4FBA=2`;
   no floppy/HDD/disk-drive prompt or disk-swap messages; assets read directly from the
@@ -1705,7 +1714,10 @@ FIXTURE OK).
   (`a4b4f57`, below). Shared RNG: original BLD E8 uses same `207F:0BC0` state at 3858:4FC0 as
   battle/map/economy; new-game title path `0800:522C` re-seeds `25 13 90` (`0x1325/0x0090`);
   implemented via opt-in `BldLink` keeping 26 pins unchanged. E4 sound remains
-  WONT_DO/deferred (audit event only).
+  deferred until the rudimentary SDL2 square-wave audio slice (policy decided 2026-12-22:
+  title `WWOODBT.SIF` PC-speaker stream + decoded `DS:0x5008` cue table/`E4` played via
+  SDL2 audio callback, event-list selftests, silent-safe headless; exact PIT/Tandy timing
+  HARNESS — see [`complete-rebuild-plan.md`](complete-rebuild-plan.md) M6.2).
 - **Post-shot 48B7 draw landed (`af2a38d` cherry-pick `d1acfad`):** `battle_present_anm_index()`
   decodes `[BP-0x24]` (widx `0x0F..0x12`: party firer `<0xC` → 4, or 7 if `D55E[firer]!=0`;
   enemy firer → 3 only when target slot 0 and `D55E[firer]!=0`; widx `0x0A/0x0B` → 1 for

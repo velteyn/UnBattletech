@@ -67,7 +67,11 @@ after the skipped adapter/drive prompts, `0D27` runs:
 3. `0800:476D`: open `DS:0AB3` = **`WWOODBT.SIF`** (4352 B PC-speaker music sequence; not a
    title animation), install `204B:0048`, start PC/Tandy player `204B:0306/02E4`; wait for
    **key or music end** (`1F3D:002F` or `204B:033C`), then stop (`02E4/0306(0)` + `204B:0091`).
-   Music length ≈956 s PC / ≈1195 s Tandy — C may HARNESS audio (silent/tone).
+   Music length ≈956 s PC / ≈1195 s Tandy. **Audio policy (decided 2026-12-22):** C
+   plays it through a rudimentary SDL2 square-wave player parsing the original
+   `WWOODBT.SIF` stream (`204B:0298` PC tick path; exact PIT/Tandy timing and
+   SN76489 path are HARNESS; silent fallback when no audio device/headless);
+   same player handles the decoded `DS:0x5008` cue table/`E4` effects.
 4. Key poll (`0800:5126` sets `[5384]:3938=0`, checks `1F3D:002F`; no key → attract
    `0800:51F9`): drain `2A2B` → **`0800:4DC7`** new-game reset → if `[5402]:458C==0`
    window 6 `1E56:0281(6)` + `0388` + frame 0, print copyright (`DS:0B0E/0B4C/0B90/0BE2`)

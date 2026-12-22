@@ -281,7 +281,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;
       presentation/flag side effects and live scratch confirmation remain
       optional.)
-- [ ] Ring 6 — sound (trivial beeps last, per project policy).
+- [ ] Ring 6 — sound: rudimentary SDL2 square-wave playback of original `WWOODBT.SIF`
+      title stream and decoded `DS:0x5008` cue table/`E4` (decided 2026-12-22; exact
+      PIT/Tandy timing HARNESS; silent-safe; see `docs/complete-rebuild-plan.md` M6.2).
 
 ## Build & run
 

@@ -4134,7 +4134,10 @@ projection and the cursor `0xA44B/0xA44D` is restored, then `[BP-0x42]++` starts
 > **Result:** the "post-fire path" is now fully enumerated: 3 fixed message strings (miss/hit/kill),
 > the 11-arg call into `1000:5847`, its weapon-class cue dispatch / name / panel / kill (cue `0x8`)
 > / dummy-FX branches, and the stage-advance bookkeeping. The cue ids are **PC-speaker sound cues**
-> (cue stream fully decoded, §28.1 — sound is WONT_DO, §6). `arg4` (`[BP-0x58]`) remains the only
+> (cue stream fully decoded, §28.1). **Audio policy (decided 2026-12-22):** C implements
+> rudimentary SDL2 square-wave playback of the cue table (`0800:19BF`/`E4`); exact PIT/
+> leaf hardware timing is HARNESS and silent-safe (see complete-rebuild-plan M6.2). `arg4`
+> (`[BP-0x58]`) remains the only
 > unresolved detail.
 >
 > **Presentation pipeline (mapped 2026-11-08, live disasm — beam/missile skeleton):**

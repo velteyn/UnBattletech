@@ -179,9 +179,10 @@ no open item exists only in conversation memory.
      `ANIMATE.ICN`/`BTTLTECH.ICN`; 256-byte dither fill from seed `04 03 02`
      (256 raw draws); `w4FBA=2` fixed adapter;
   3. `WWOODBT.SIF` PC-speaker music start (`204B:0048/0306/02E4`), wait for
-     key or music end; stop/restore. Audio is HARNESS (silent/logical duration
-     or optional synthesized tone) until the audio policy in M6 decides exact
-     PC-speaker playback; key/mouse/quit semantics still exact;
+     key or music end; stop/restore. Play it through the decided rudimentary
+     SDL2 square-wave player (see Decided audio policy); exact PIT/Tandy timing
+     is HARNESS and audio fails safe to silent in headless/CI; key/mouse/quit
+     and title duration semantics stay exact;
   4. normal key branch (`0800:5126`): `3938=0`, drain keys, `4DC7`, prompt;
      attract no-key branch (`51F9`): implement/decide `DEMOFILE` replay/seed
      `25 13 90`/`3938=1`/`0000(1)` (U-START-3/U-S7) or document if the attract
@@ -355,10 +356,14 @@ world: tiles, panels, sprites and animated movement.
   border/cursor/icon assets, tile animations, palette loads/`0525` per
   adapter (fixed EGA path), stats/status View A/B (`1467`/`0DAB`), local-map
   and interior rendering paths.
-- **M6.2 Audio policy and implementation:** static decode of `204B` PC-speaker
-  PIT/SIF timing, `1FC5` sequencer, `0800:19BF` and `E4` sound hooks; decide
-  implement vs HARNESS per item (record rationale in docs); if implemented,
-  add tone/sequence fixtures and keep SDL audio optional/silent-safe.
+- **M6.2 Audio rudimentary SDL implementation:** finish decoding the
+  `WWOODBT.SIF`/`204B:0298` PC-speaker tick→divisor mapping and the `DS:0x5008`
+  cue table walker/leaf durations; implement the SDL2 square-wave audio backend
+  (start/stop, voice queue, `--mute`/silent fallback), hook `204B` title music,
+  `0800:19BF` cues at all call sites and `E4`; add deterministic event-list
+  selftests (SIF parse + cue command walk + frequencies/durations) and real
+  device smoke test. Exact PIT/Tandy/SN76489 hardware waveform and `1FC5`
+  details stay HARNESS/out-of-scope unless needed; audio never blocks gates.
 - **M6.3 UI/engine edge cases:** unlabelled helpers reached by game paths,
   EGA edge cases, timing/retrace exactness, input edge cases (ESC/pause,
   ignored keys, repeat, quit), window close/death/ending, deterministic replay
@@ -434,7 +439,7 @@ column** is the minimum proof required to close.
 | U-START-2 | Nonzero writer of gate `[5402]:458C`, and downstream effect | Static byte/xref exhaustive check; live write watchpoint; document gate truth table |
 | U-START-3 | Attract `DEMOFILE` replay semantics/format (music ends without key) | Static decode + DOSBox/Spice86 capture; decide in-scope/out-of-scope with user; fixture if implemented |
 | U-START-4 | Palette bytes at `2FE8:0` and per-screen palette/`0525` path | Live capture palette state/PNG colors; compare decoded EGA indices |
-| U-START-5 | `WWOODBT.SIF` tune identity / 4-byte sequence semantics / `204B` PC-speaker timing | Static decode of `204B`/SIF + optional live audio/capture; policy HARNESS or implement |
+| U-START-5 | `WWOODBT.SIF` tune identity / 4-byte sequence semantics / `204B` PC-speaker divisor/rest mapping | Static decode of `204B:0298` + SIF parser event test; rudimentary SDL playback per decided audio policy; exact Tandy/timing HARNESS |
 | U-START-6 | Exact title timer/key/music edge behavior (INFOCOM 700 retraces, key drains, quit) | Live capture/step timings + deterministic selftest group |
 | U-SAVE-1 | Meaning of remaining body fields `D40C..D44F`, `D50x..D557` | Compare `GAME1..6` + live watchpoints; document offsets or preserve-opaque proof |
 | U-SAVE-2 | `D390` row layout/meaning and marker high byte | Save fixtures + live capture after transactions; static readers |
@@ -464,7 +469,7 @@ column** is the minimum proof required to close.
 | U-B3 | `135D` graphics rest, `4CAC` body, `D118/3248` identities | Static decode + capture/pin |
 | U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Static + live UI captures; selftest per body |
 | U-B5 | F5 `0C` internal key waits, strict dispatch pause, `F2` phase word `32AC` | ASM/live trace + deterministic harness |
-| U-B6 | `E4`/`0800:19BF`/`1FC5` sound effects and sequencer tables | Static decode + policy decision (implement/HARNESS/out-of-scope) |
+| U-B6 | `E4`/`0800:19BF`/`1FC5` sound effects and sequencer tables | Cue table already decoded §28.1; implement E4/0800:19BF hooks + rudimentary command-walker/tone events with selftests; exact leaf/PIT HARNESS |
 | U-B7 | `[56F2]:458C` demo key-recorder branch, `0x48↔F10`, recorder formats | Static/live probe; fixture if in scope |
 | U-B8 | Interactive scripts/expected behavior for all 26 BLD files | Scripted replay corpus + differential pins; no unpinned branch |
 | U-B9 | Remaining `D30C` bytes/writers and `393C/3954/D457/D497/D517` arrays | Watchpoint/probe matrix + save-state fixtures |
@@ -507,7 +512,7 @@ column** is the minimum proof required to close.
 
 | ID | Unknown (owner doc) | Resolution artifact / method |
 |---|---|---|
-| U-A1 | `1FC5` sequencer table / `204B` IRQ/PIT timing / `SIF` stream race | Static decode; optional capture; decide HARNESS vs implement |
+| U-A1 | `1FC5` sequencer table / `204B` IRQ/PIT timing / `SIF` stream race | Decided rudimentary SDL2 square-wave playback (title SIF + cue stream) with event-list selftests; exact PC-speaker hardware timing/IRQ and Tandy/1FC5 details HARNESS/silent-safe |
 | U-A2 | EGA animation/timer edge cases (`1F3D:0006`, palette retrace) | Retrace parity test + real-play timing log |
 | U-A3 | ~1400 unlabelled Reko functions / engine runtime helpers | Targeted call-site census for reached paths; no blanket claim |
 | U-A4 | Stale claims/duplicate docs discovered during work | Same-turn canonical correction + wiki/memory sync + grep verification |
@@ -537,6 +542,40 @@ column** is the minimum proof required to close.
 10. **M4.2/M4.3 + M5.1/M5.2 + M6 + M7** remaining BLD UI/story buildings,
     economy/equipment/save completeness, audio/ANM edge cases, scripted full
     campaign + original-save acceptance + release gates.
+
+### Decided audio policy (2026-12-22, user-directed)
+
+Audio is a small part of the game and will be reproduced **in rudimentary form
+through SDL2 audio**, using the original data/streams — not left silent by
+default and not requiring bit-exact PC-speaker hardware timing.
+
+- **Architecture:** SDL2 audio device (44.1 kHz mono S16 callback/queue or
+  `SDL_QueueAudio`) with a tiny software square-wave generator; a small event
+  list `{PIT divisor / Hz, duration_ms}` derived from original tables; no
+  external audio library. A `--mute`/`--no-audio` option and silent fallback
+  when `SDL_Init(SDL_INIT_AUDIO)`/device open fails (headless, dummy driver,
+  CI/selftest) keep all gates deterministic.
+- **Title music (`WWOODBT.SIF`/`204B`):** parse the 4352-byte SIF stream using
+  the decoded PC-speaker path (`204B:0298`: rest/note ticks, note length 4)
+  into tone/rest events and play them while the title waits for key or music
+  end; stop/restore on key. Tandy/SN76489 path (`204B:024F`, 4 bytes/tick) and
+  exact PIT/PWM waveform/timing are HARNESS/out-of-scope; only the PC-speaker
+  logical stream and audible notes/rests are targeted.
+- **Sound effects (`0800:19BF`/`1000:7C52`, table `DS:0x5008`, `E4`):** the
+  cue stream and all 18 cue entries are already fully decoded
+  (`combat-system.md` §28.1: 3-byte tone commands, 6/7-byte ops `0x3E9..0x3EC`,
+  workers + leaf PIT programming). Build a command walker → rudimentary tone/
+  delay event player (square tones at `1193182/divisor` Hz, approximate command
+  durations from the delay fields), hook `E4` BLD events and `0800:19BF(cue)`
+  call sites (combat/menu) to it, and speaker-off after each cue. Exact
+  multi-leaf PIT effects (op-specific vibrato/envelopes if any) may be reduced
+  to simple tone/arpeggio patterns; cue selection, command order and note
+  divisors must be exact and verified against the table by selftests.
+- **Verification:** deterministic selftests validate SIF/cue parsing and the
+  event list (cue id → divisor/count/duration order) without needing an audio
+  device; optional SDL dummy/real-device smoke test emits/records events; real
+  play confirms audible title music/cues with `--mute` fallback. Timing is
+  approximate (retrace/wall-clock ms), not a cycle-exact PIT emulator.
 
 Every work order keeps the 42 existing selftest groups (plus new groups),
 26 BLD replay pins, 209-record combat corpus and all differential gates green;
