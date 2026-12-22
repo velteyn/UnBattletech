@@ -457,14 +457,19 @@ load→save-without-play byte identity are OPEN (see `docs/WIP.md` C6 audit). **
 `btech-c/src/savegame.c/.h` implements container parse/write + anchors and round-trips all six
 `original/saves/GAME1..6` byte-identically (selftest group 28).
 
-**Load menu (`0800:32B3`, boot/title audit 2026-12-22):** window 3 `(1,0x0D,0x0B,0x0B)` cells
-via `1E56:0281(3)`/`0388`/`0004(0)`, prints `DS:05C7` = `Load Game:\rOne\rTwo\rThree\rFour\rFive\rSix\rCancel`,
-`1E56:0B5E(0x28)`; Cancel (`row 6`) → `0800:35AD`; slot rows 0..5 patch `[0158]=row+'1'` into
-`DS:0154 "Game0"` (DOS names `Game1`..`Game6`), verify `INFOCOM.CMP` present, open
-`Game<N>`, require signature byte `0x0C` (else `DS:0601` invalid-game message + key wait), read
-`0xF44` bytes to `3092:C614` + 2-byte cursor X to `246C:A44B` + 2-byte cursor Y to
-`246C:A44D`. Exact wrapped lines of the load prompt are OPEN; `0800:32B3` live load into the
-C game state is not wired yet.
+**Load menu (`0800:32B3`, boot/title + prompt audit 2026-12-22):** window 3 `(1,0x0D,0x0B,0x0B)`
+at pixel (8,104) via `1E56:0281(3)`/`0388`/`03F5`/`0B5E(0x28)` — **no `0004(0)` frame draw**.
+Prints `DS:05C7` (46 B) `Load Game:\rOne\rTwo\rThree\rFour\rFive\rSix\rCancel` at rows
+13..20 (One y112, Two 120, Three 128, Four 136, Five 144, Six 152, Cancel 160); no wrapping.
+Menu `0x28` record `0x2BCC0`: `y_off=1,width=11,rows=7,sel=0,colour=0x0E` (rows 1..7 =
+One..Cancel; header not selectable); Up/Down wrap, Enter/Space confirm + record+8 write
+back, ESC ignored; highlight XOR bar x8..95, y `(13+1+sel)*8..+7`. Cancel (`row 6`) →
+`0800:35AD`; slot rows 0..5 patch `[0158]=row+'1'` into `DS:0154 "Game0"` (DOS names
+`Game1`..`Game6`), verify `INFOCOM.CMP` present, open `Game<N>`, require signature byte
+`0x0C` (else `DS:0601` invalid-game message + key wait), read `0xF44` bytes to `3092:C614`
++ 2-byte cursor X to `246C:A44B` + 2-byte cursor Y to `246C:A44D`. Load prompt/first-time
+exact line layout is pinned in `docs/engine/main-loop.md`; live state wiring of `0800:32B3`
+remains OPEN.
 
 **Verified file size (2026-12-18, byte-checked):** all six shipped saves
 (`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6` and `original/saves/GAME1..6`)

@@ -1094,8 +1094,16 @@ FIXTURE OK).
   cursor words. Corrections: O15 not static orphan; `WWOODBT.SIF` is music sequence not
   title animation; `ANIMATE.ICN` is map-tile animation source; normal `3938=0` (`5126`),
   attract `3938=1` (`51F9`); prompt precedes O15 on key path. OPEN: exact line-wrap table,
-  `[5402]:458C` nonzero writer, tune identity, palette `2FE8:0` bytes, live save load
-  (C only has container parse/write).
+  `[5402]:458C` nonzero writer, tune identity, live save load (C only has container
+  parse/write). **Follow-up prompt/load-menu layout audit (2026-12-22):** resolved exact
+  window6 line wrapping (18 rows; `Yes/No` at relative row18/screen row19; No path scrolls
+  twice), exact `DS:0C39` with leading `\r\r` and 94 chars, load menu window3
+  `(1,0x0D,0x0B,0x0B)` no `0004(0)` frame, `DS:05C7` rows One..Cancel at rows13..20,
+  menu `0x28` record `y_off1/width11/rows7/sel0/colour0E`, XOR bar x8..95/y112+8*sel,
+  keys/wrap/writeback/Cancel(6)→35AD; `2FE8:0` real file 0x2B280 bytes
+  `00 00 02 03 04 09 06 07 08 01 0A 0B 0C 0D 0E 0F` + `1F3D:0525` EGA attr mapping (+8
+  for >7) — **DAC RGB still OPEN** (BIOS/default, needs live capture). Docs
+  main-loop/memory-map/WIP updated; C checks checklist recorded (03F5/1A13/0B5E).
 - **W3a capture feasibility audit (read-only, 2026-12-19):** appended `engine/viewport.md`.
   No existing artifact is a complete W3a capture; partial sets disjoint/different states:
   outputs only = 11:55 `viewport-live/map_plane{0..3}.bin` (coherent 4×64K; FNV f9e43459/

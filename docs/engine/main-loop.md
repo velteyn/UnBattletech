@@ -76,10 +76,11 @@ after the skipped adapter/drive prompts, `0D27` runs:
    `0800:51F9`): drain `2A2B` → **`0800:4DC7`** new-game reset → if `[5402]:458C==0`
    window 6 `1E56:0281(6)` + `0388` + frame 0, print copyright (`DS:0B0E/0B4C/0B90/0BE2`)
    + **`Is this your first time playing BattleTech?`** (`DS:0C0D`, `1A13(1)` default Yes;
-   Y/Enter/Space/Left=Yes, N/Right=No). Yes → `51E0`; No → `DS:0C39` *“You can load a
-   previously saved game, or start a new game.  Do you want to load an old game?”*
-   (`1A13(1)` default Yes) → Yes → `0800:32B3` load menu (window 3 (1,0x0D,0x0B,0x0B),
-   `Load Game:` + One..Six + Cancel, `1E56:0B5E(0x28)`, reads `Game1..Game6`), No → `51E0`.
+   Y/Enter/Space/Left=Yes, N/Right=No). Yes → `51E0`; No → `DS:0C39` =
+   `\r\rYou can load a previously saved game, or start a new game.  Do you want to load an
+   old game?` (95 bytes incl NUL; `1A13(1)` default Yes) → Yes → `0800:32B3` load menu
+   (window 3 `(1,0x0D,0x0B,0x0B)`, **no frame draw**, `Load Game:` + One..Six + Cancel,
+   `1E56:0B5E(0x28)`, reads `Game1..Game6`), No → `51E0`.
 5. `0800:51E0`: clear `458C`, call `0800:0000(0)` (MAP1 `2DA8(4,1)` staged/`18EF` composed
    before the prompt, no `06C3` commit). Entry calls **`0800:48B7(0x0F)`** → `O15.ANM`
    (6 frames 0..5 shown; header stops at first 0 byte; 88×88 in window 4 at pixel (8,8);
@@ -91,6 +92,44 @@ input); `4DC7`; `0000(1)` → O15 → demo replay. **Normal new-game seed is the
 `04 03 02`; `25 13 90` belongs to the attract/demo path only.** C slice 1A jumps straight
 to step 5 (no title/prompt yet); the upcoming startup slice implements steps 1–4 + live
 save loading ahead of it.
+
+**Startup prompt / load-menu exact layout (2026-12-22 audit):**
+- **Window 6:** descriptor `0x2BA10` = `x14,y1,w25,h23,fg15,bg0`; clear rect x112..311,
+  y8..191; frame shape 0 draws corners/edges around cells `(13,0),(39,0),(13,24),(39,24)`
+  (right x=39 cell, bottom y=24 row).
+- **Strings** (`DS+0x3A1B0`, NUL included): `0B0E` 62 B, `0B4C` 68 B (CR 45,46), `0B90`
+  82 B (CR 38,39,79,80), `0BE2` 43 B (CR 40,41), `0C0D` 44 B. Exact `03F5`/`07CB`
+  wrapping at width 25 yields 18 rows:
+  `0 '"BattleTech" is a ' / 1 'registered trademark of ' / 2 'FASA corporation,  ' +
+  '(C) ' / 3 '1988 and is used under ' / 4 'exclusive license.' / 5 '' /
+  6 'Board game, design, ' (then overflow `''` at 6 → 7) / 7 'characters and universe ' /
+  8 '(C) 1988 FASA.' / 9 '' / 10 'Computer program (C) 1988' / 11 'Infocom, Inc.' /
+  12 '' / 13 'Computer program by ' / 14 'Westwood Associates.' / 15 '' /
+  16 'Is this your first time ' / 17 'playing BattleTech?'`; cursor after `0C0D` =
+  col19,row17. `1A13(1)` prompt `DS:03EE` starts with CR → row18 (screen row19): `Yes`
+  fg0/bg0x0E, ` No` fg15/bg0 (selected `No` uses `DS:03FE`). Begin prints before loop;
+  every key `dec cur_y` then reprints (CR cancels decrement). Confirm restores fg 0x0F.
+- **No branch layout:** `DS:0C39` starts `\r\r`; from cursor (6,18) → rows 19–20 blank,
+  then `You can load a previously / saved game, or start a / new game.  Do you want to /
+  load an old game?` at rows 20..23; row23 >= h23 → **scrolls up 1** (drawn row22,
+  cursor col17,row22). Second `1A13(1)` CR → row23 triggers a **second scroll**, prompt
+  renders at relative row22 (screen row23, col6). Window 6 is not cleared/cursor reset
+  between the two prompts (copyright top lines scrolled off on No path).
+- **Load menu `0800:32B3`:** `0281(3)·0388·03F5(DS:05C7)·0B5E(0x28)` — **no `0004(0)`**.
+  Window 3 `(1,0x0D,0x0B,0x0B)` at pixel (8,104); `DS:05C7` 46 B:
+  `Load Game:\rOne\rTwo\rThree\rFour\rFive\rSix\rCancel` → rows 13..20 (One y112,
+  Two 120, Three 128, Four 136, Five 144, Six 152, Cancel 160); cursor (6,7). Menu `0x28`
+  record `0x2BCC0`: `y_off=1, width=11, rows=7, sel=0, colour=0x0E` (covers rows 1..7 =
+  One..Cancel; header not selectable). Highlight XOR bar x8..95, y
+  `(13+1+sel)*8..+7` (sel0 y112..119 over One, sel6 y160..167 over Cancel); Up/Down
+  wrap, Enter/Space confirm + write record+8; other keys incl ESC ignored. Returns 0..6;
+  row6 Cancel → `35AD`; rows0..5 patch `DS:0158` `Game1..Game6`.
+- **Palette (`2FE8:0`):** real file offset **`0x2B280`** (Reko `2FE8` is link `0x27E8`
+  +0x800): `00 00 02 03 04 09 06 07 08 01 0A 0B 0C 0D 0E 0F` (nonzero). `1F3D:0525`
+  adapter2 writes EGA attribute palette registers 0..15 via `207F:022A`, adding 8 when a
+  value >7: `0:00 1:00 2:02 3:03 4:04 5:11 6:06 7:07 8:10 9:01 A:0A B:0B C:0C D:0D
+  E:0E F:0F`; DAC RGB never written (BIOS/default; exact RGB OPEN, only live capture
+  settles). Call sites: `0D27:01BB` and title `0800:46A7`.
 
 **`48B7(0x0F)` at 0000 entry (2026-12-22 audit):** plays `O15.ANM` and consumes exactly
 one raw RNG draw (`43` from map-load state `54 C0 A8` → `AA 81 50`); presentation HARNESS.
