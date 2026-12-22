@@ -16250,13 +16250,12 @@ static int selftest_anm(void)
         {  1, 0xD88D7AFDu, 0x0D5A }, {  1, 0xF097FFFAu, 0x0ED2 },
         {  1, 0x7A08F228u, 0x0C1C }, {  1, 0x9FFC7A11u, 0x0C91 }
     };
-    /* docs/formats/anm-format.md "Frames" column. It is the leading nonzero
-     * header-byte run + 1; the player (0800:4A4F) checks the NEXT header
-     * byte, so it shows exactly REF[].frames. Pinned here as the documented
-     * convention, not as the player count (no docs edit in this work order). */
+    /* docs/formats/anm-format.md "Frames" column (corrected 2026-12-22):
+     * complete/playable frames = leading nonzero header-byte run = player
+     * frames. The old table was run+1 (counted an attempted trailing frame). */
     static const int DOC_FRAMES[ANM_FILE_COUNT] = {
-        19, 15, 30, 13, 14, 9, 32, 7, 4, 13, 6, 7, 12, 4, 10, 7, 8,
-        2, 2, 2, 2, 2
+        18, 14, 29, 12, 13, 8, 31, 6, 3, 12, 5, 6, 11, 3, 9, 6, 7,
+        1, 1, 1, 1, 1
     };
     static const u32 O15_FRAME_FNV[6] = {
         0xEB75A3A3u, 0x3730B70Fu, 0x9E1FD873u,
@@ -16318,8 +16317,8 @@ static int selftest_anm(void)
         if (check(hdr == frames,
                   "anm: leading nonzero header run == stream frames"))
             return 1;
-        if (check(DOC_FRAMES[i] == frames + 1,
-                  "anm: docs table is the hdr-run+1 convention"))
+        if (check(DOC_FRAMES[i] == frames,
+                  "anm: docs table matches complete/playable frames"))
             return 1;
         for (k = 0; k < frames; k++) {
             int d = anm_frame_delay(&f, k);
