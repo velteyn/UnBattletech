@@ -497,7 +497,7 @@ This is not enforced by the code — the `b0079`/`b007A` fields can point to any
 
 #### Mech Data Pools
 
-The actual mech state (armor, structure, ammo, components) is stored as **125-byte structs** within the story slot array `aC724[]` (segment `0x3092`). The ammo field is at offset `+0x27` within each 125-byte slot:
+The actual mech state (armor, structure, ammo, components) is stored as **125-byte structs** within the story slot array `aC724[]` (runtime segment `0x2A0F`; selector static `0x2892` + `0x17D`; old `0x3092` label corrected). The ammo field is at offset `+0x27` within each 125-byte slot:
 
 | Combat unit | Address formula | Story slot | Ammo at | Contents |
 |-------------|-----------------|------------|---------|----------|
@@ -583,14 +583,14 @@ Canonical byte layout is [`formats/memory-map.md`](../formats/memory-map.md) §1
 - **Flags** (offset 0xCF9): CitadelMissionFlag, etc.
 - **Position** (offset 0xF45): PartyMapPositionX/Y
 
-The 4 lance mechs (save offsets 0x111-0x304) load into story slots 0-3 (player characters). The 4 enemy mechs (save offsets 0x305-0x4F8) load into story slots 4-7 (enemy templates). Both are in the same `aC724[]` array at segment `0x3092`, stride 125. During combat, player mechs use story slots 0-3 via `C74B`, and enemy mechs use story slots 4-7 via `C363`. The save format does not persist secondary/garage mechs (unit slots 4-7 in `aC614[]`), suggesting those are transient and need to be re-acquired.
+The 4 lance mechs (save offsets 0x111-0x304) load into story slots 0-3 (player characters). The 4 enemy mechs (save offsets 0x305-0x4F8) load into story slots 4-7 (enemy templates). Both are in the same `aC724[]` array at runtime segment `0x2A0F` (selector static `0x2892` + load `0x17D`; old `0x3092` label corrected 2026-12-22), stride 125. During combat, player mechs use story slots 0-3 via `C74B`, and enemy mechs use story slots 4-7 via `C363`. The save format does not persist secondary/garage mechs (unit slots 4-7 in `aC614[]`), suggesting those are transient and need to be re-acquired.
 
 #### Key Design Insights
 
 1. **Characters own mechs, not the reverse**: The story slot points to unit slots. A character can have 0, 1, or 2 units.
 2. **Max player garage**: 8 unit slots total (4 characters × 2 each). No larger pool exists.
 3. **Secondary mechs are a swap buffer**: The `fn0FDC_15E6` garage UI swaps type IDs between slots. Secondary slots (4-7) are essentially a holding area for mechs not currently in the primary lance.
-4. **Single story slot array holds all mech data**: `aC724[0..7]` (segment `0x3092`, stride 125) stores both player (slots 0-3) and enemy template (slots 4-7) mech structs. Combat maps: units 0-3 → story slots 0-3 via `C74B`, units 12-15 → story slots 4-7 via `C363`. Enemy infantry (combat units 4-11) use a burst counter at `C5D4 + id×17` instead of full mech data.
+4. **Single story slot array holds all mech data**: `aC724[0..7]` (runtime segment `0x2A0F`, stride 125) stores both player (slots 0-3) and enemy template (slots 4-7) mech structs. Combat maps: units 0-3 → story slots 0-3 via `C74B`, units 12-15 → story slots 4-7 via `C363`. Enemy infantry (combat units 4-11) use a burst counter at `C5D4 + id×17` instead of full mech data.
 5. **No mech bay building in code**: The REPAIR.BLD and GARAGE.BLD scripts call through to `fn0FDC_15E6` for mech swapping. There is no separate "mech storage" screen — the mech bay IS the unit slot selection UI.
 
 ### 17.11 Shop and Inventory System

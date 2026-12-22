@@ -2811,10 +2811,9 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   `loop_stage_combat_records`; audit `loop_combat_start/last/rounds/shots`; `phase_combat`
   syncs `b.credits = g.credits` before and `g.credits = b.credits` after `battle_wrap_up`
   (A7 scrap writes `b->credits`); `loop_run` runs combat before economy to match
-  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: `04F9`/weapon
-  swap (L-AI-3b2); death prompt/restart state subset landed below (UI wiring open);
-  enemy spawner C1b integration/28DB (C1a library landed §20.3e), loop rout reachability
-  without enemy infantry.
+  `0800:0287..02B5` → `183B:000A(0)` before `0800:02FE`. Remaining OPEN: C1b spawner
+  integration/28DB (C1a library landed §20.3e), loop rout reachability without enemy
+  infantry; L-AI-3b1/3b2 post-combat state subsets landed below (UI wiring open).
 - **Selftest group `selftest_loop_combat_ai` (30 OK groups at L-AI-1; 32 after L-AI-2):** deterministic derived pins with
   explicit positions `0x0215/0xC035` vs `0x0215/0xC03B`, weak enemy armor/structure 1 +
   LargeLaser crit, record 1 Tech 5, seed `08 C6 1C`: 6 rounds / 6 shots / RNG `472F07` /
@@ -2885,8 +2884,9 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   `N = #slots 4..11 with 393C[slot+12] != 0` (`3954`). Draws exactly **N** raw RNG (`0` when
   `N==0`), each adding `(raw&0xF)+3`; floor `sum<2 -> sum=2` **is reachable at N==0**
   (0 draws, credits += 2; earlier read of a do-while always drawing was wrong). Cash is
-  added to `D370:D372`. `C6EB` flag selects weapons-confiscated text; weapon swap
-  `C6A7/C61F/395C` identities OPEN.
+  added to `D370:D372`. `C6EB` weapons-confiscated flag and swap subset landed in L-AI-3b2
+  §20.3f: literal `C6EB+0x11*slot` = story[0][0x0B..0x71], story[1][0x05]; `C6A7/C61F`
+  record +0xB; `0FDC:15E6` direct/chain semantics (see below).
 - **Party death prompt/restart:** verified strings: `DS:0xF1` "Jason" file `0x3A2A1`,
   `DS:0xF7` "Rex" `0x3A2A7`, `DS:0xFB` " has died.  You cannot finish the game without
   him." `0x3A2AB`, `DS:0x12F` "Do you want to play again?" `0x3A2DF` (`0x3A2BB`/`0x3A2EE`
@@ -2914,11 +2914,10 @@ Called with `wArg04 = 0` when encounter triggers. Steps are listed in §20.3 bel
   tail, H rout 3 rounds/3 rout draws/`C130E1`/credits500/D335 cleared, I traitor cleanup
   `D330 0xFB->0x7F`/`g.rng_mask` writeback + gate-off control, heal sum 15 -> callback
   level0, J story_out/result/twin. HARNESS: setup callback markers/infantry/owned status,
-  heal callback (no BLD hospital cross-call), round-loop cap. OPEN: `04F9` wreck grant,
-  weapon swap `C6A7/C61F/395C`, `C6EB`, death prompt/restart `0800:0496`/`4DC7`, turn
-  texts, presentation branches, C1b spawner integration/`28DB` (C1a landed `a12fb6d`),
-  `[014A]` dual role, canonical story store.
-  (L-AI-3b1 death/restart state subset landed `41e85fc`; see §20.3f below.)
+  heal callback (no BLD hospital cross-call), round-loop cap. OPEN: turn texts/presentation
+  branches, C1b spawner integration/`28DB` (C1a landed `a12fb6d`), `[014A]` dual role,
+  canonical story store. (L-AI-3b1 death/restart subset `41e85fc` and L-AI-3b2 salvage/swap
+  subset `bbcb104` landed; see §20.3f below.)
 
 
 ### 20.3e C1 enemy spawner audit (`0DAB:0D3D`, read-only 2026-12-19)
@@ -3067,25 +3066,27 @@ original story array extends beyond C's nominal 8 slots: `C530 = C724 - 4*0x7D`;
 src mapping may reference slots 0..11; C staging/owner decisions required.
 
 **Weapon swap / `C6EB` (0x11-stride records, base C614):** `C61F = record0+0xB` (selected
-weapon = `C614+0xB`); `C6A7 = record8+0xB` (`C614+0x93`), `C6A7[slot]` = enemy records
-8..15 weapon id; `C6EB = record12+0xB` (`C614+0xD7`); `395C = 393C+0x20` = marker words
-16..23 paired with records 8..15. `0DAB:094B` sets weapons-confiscated flag when any slot
-4..11 with `3954` marker nonzero has `C6EB + 0x11*slot != 0` (`09A7` bytes `26 80 BF EB C6 00`
-at file `0x9852`); `C6EB+0x11*slot` for slot 4..11 = records 16..23 +0xB = story slots
-0..7 +0xB (GAME5 bytes `20 00 FF 22 22 02 FF 4E`), an **address-arithmetic quirk**
-semantics OPEN — model literally or expose host byte. Swap path: if `C625 != 0xFF` call
-`0FDC:15E6(C6A7[slot])` for each `395C[slot]` marker; if `C625 == 0xFF` interactive loop
-comparing `C61F` vs `C6A7[slot]`, Yes → `C61F=C6A7[slot]`. `0FDC:15E6` lists occupied
-records 0..7; ≤1 occupied → `C61F=arg`; else menu chooses a unit and swaps
-`record[unit][0xB]` with `arg`, updating `C61F`, duplicate message/keywait when old==new.
-`C6EB` text flag selects "weapons confiscated" string. `C743/C744/C799/C79A/C79C` field
-meanings remain OPEN.
+weapon = `C614+0xB`); `C6A7 = record8+0xB` (`C614+0x93`), `C6A7[slot]` = records 8..15
+weapon id; `C6EB = record12+0xB` (`C614+0xD7`); `395C = 393C+0x20` = marker words 16..23.
+`0DAB:094B` sets weapons-confiscated flag when any slot 4..11 with `3954` marker nonzero
+has `C6EB + 0x11*slot != 0` (bytes `26 80 BF EB C6 00 74 05` at file **0x9851**, not
+0x9852). **Corrected literal walk (L-AI-3b2):** `C6EB+0x11*slot` for slot 4..11 adds
+0x44..0xBB to `C614+0xD7`, giving `story[0]` offsets `0x0B,0x1C,0x2D,0x3E,0x4F,0x60,0x71`
+then `story[1]+0x05` — **not** `story[slot-4]+0x0B`; GAME5 bytes `20 00 FF 22 22 02 FF 4E`
+match this literal walk (pinned). Semantics OPEN. Swap path: if `C625 != 0xFF`
+(`C625` = record1 byte0) call `0FDC:15E6(C6A7[slot])` for each `395C[slot]` marker; if
+`C625 == 0xFF` interactive compare `C61F` vs `C6A7[slot]`, Yes → `C61F=C6A7[slot]`.
+`0FDC:15E6` lists occupied records 0..7 (byte0!=0xFF); ≤1 occupied writes `C61F=arg`
+directly; else menu swaps `record[unit][0xB]` with `arg`, sets `arg=old`, repeats while
+arg!=0, duplicate message when old==new. **Correction:** the multi-unit 15E6 path does
+**not** write C61F itself; C61F is updated only by the ≤1-occupied direct path (or stays
+unchanged on cancel/chain end). `C6EB` text flag selects "weapons confiscated" string.
+`C743/C744/C799/C79A/C79C` meanings remain OPEN.
 **Turn texts/open:** traitor block `183B:08A0..0CDB` state writes (interrogation `08FF`,
 links `09AD/0B40/0BD4`, cleanup `0CA1` implemented) and victory/elude presentation strings
 verified but OPEN as a slice. Recommended slices: **L-AI-3b1** death prompt + `4DC7` restart
 state/RNG subset with prompt callback (**landed `41e85fc`**); **L-AI-3b2** `04F9` salvage
-grant + `094B` weapons flag/swap (needs full story staging, HARNESS menus/text, owner
-decisions on `C6EB` literal model and story capacity) remains OPEN.
+grant + `094B` weapons flag/swap (**landed `bbcb104`**).
 
 **L-AI-3b1 implemented (`78a8bd9` cherry-pick `41e85fc`, 2026-12-21, group 38):**
 loop.c/.h/state.h/bld.h/main.c (+528/-8). APIs: `LoopDeathPromptCb` (HARNESS text/key UI;
@@ -3110,6 +3111,40 @@ unchanged): gate truth table, Jason/Rex, Yes/No, NULL=Yes, full sentinel-filled 
 vector, 8 draws from actual roller/end state, explicit-GameState by-value isolation, twin
 determinism, `[0152]` untouched. Gates: clean make 0 warnings/38 OK data+no-data/ASan+UBSan
 clean/combat_diff 209/209/ai/full-loop strict/ledger/live_shots/fixture/bld_tools green.
+
+**L-AI-3b2 implemented (`6aac865` cherry-pick `bbcb104`, 2026-12-22, group 40):**
+battle.c/.h/main.c (+1498/-9). APIs: `battle_salvage_gate` (4-bit mask
+`MARKERS/RECORD/STORY/WINDOW` = `183B:117C..124C` gate: 393C[i]||3954[i] i=0..3; record
+0..7 byte0!=FF && +8!=0 && `(s8)+0xC>=8`; story0..3 byte0==FF; 9-byte block window
+`[55D0]:0x7A4..0x7AC` bit7 clear from map raw or staged `block_window[9]`);
+`battle_salvage_wrecks(BattleState*, u8 rng[3], BattleSalvageCb, void*, BattleSalvageResult*)`
+exact `0DAB:04F9`: signed-max `(s8)(+9)` actor strict-`>` from 0; per qualified record
+Yes/No callback, 2 raw draws/attempt `k=(d1&3)+12*(d2&1)`, 16-word marker wrap-scan/clear/
+count, `src=k>=12?k-8:k`, refusal gate `(story[src][0x75]==3||[0x76]==2||[0x1F]==0) &&
+maxTech<4`, grant dst=first story0..3 byte0==FF with copy 1..0x7C, byte0=`wreck_type[src]`,
+`story[dst][0x79]=record i`, `infantry_records[i][0xC]=dst`,
+`units[dst].d55e=(story[dst][0]==0x4C)?0:0x92`, `story[dst][0x76]=[0x75]=1`,
+`[0x20]/[0x1F]` set to 1 if zero; no credits. `BattleSalvageResult` records gate/actor/
+max tech/records/yes/attempts/draws/refusals/grants/no_destination/marker_cleared/guards/
+grant_list/rng_end. `BattleLootResult` extended `weapons_flag` + `c6eb_bytes[8]` with cash
+path unchanged; `battle_loot_apply_swaps` implements `094B` tail (`C625!=FF` →
+`15E6`; `C625==FF` interactive compare); `battle_weapon_swap_15e6` implements occupied
+list ≤1 direct write vs menu chain/duplicate/cancel; new `BATTLE_DRAW_SALVAGE` ledger site.
+HARNESS: text/print/delay/menu callbacks; no-marker 16-word guard (original hangs, and
+unreachable through gated entry); `story_hi[4][0x7D]` staging for story slots 8..11
+(0xCB0C visibility identity OPEN). OPEN: `C743/C744/C799/C79A/C79D` meanings, `C6EB` flag
+semantics, bit7 window meaning/writer, story slots 8..11 identity, menu geometry, C625/C620
+aliases. New `selftest_battle_salvage` group **40** (v45; 40 OK data/no-data; 39 prior
+groups/26 BLD pins unchanged): gate per-condition/combined/bit7/signed C620; actor
+ties/negative/default/strict; No path no draws/writes; 2-draw marker formula/clear;
+refusal retry/maxTech≥4/exit/C743; no-destination both branches; story_hi staging; twin
+determinism/RNG end; bare 094B pins unchanged with flag off/on; literal C6EB walk; GAME5
+vector; C625 both swap paths; 15E6 direct/chain/duplicate/cancel; independent literal
+reference walk over all scenarios. **Segment-label correction:** savegame body's game-state
+array is runtime segment `0x2A0F` (selector static `0x2892` in EXE DS pointer table + load
+0x17D), not `0x3092` (a Reko pseudo-segment); `0x3092` remains a separate staging segment.
+Gates clean make+CMake 0 warnings, 40 OK data/no-data, ASan/UBSan clean, combat_diff
+209/209, ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/bld_tools green.
 
 ### 20.4 Encounter flow summary (combat branch)
 
@@ -3977,9 +4012,9 @@ fn1465_000C  (combat handler; runs 12 outer passes then returns)
 > stage 0 so single-shot scripted vectors are unchanged. **Later slices closed the runner gaps**
 > (`battle_run_round_ai`/`manual`/`exec` in §3.9/§3.11; L-AI-1 loop wiring in §20.3b).
 > **Still open:** epilogue `17BB`/detail presentation, full `0FAE:10A2` corner cases,
-> L-AI-3b2 `04F9`/weapon swap (L-AI-3b1 death/restart state subset landed `41e85fc`, UI
-> callback/HARNESS and loop wiring open), C1b spawner integration/`28DB` (C1a library landed
-> `a12fb6d`), map gate provenance/unit4..11 model.
+> post-combat presentation/menus and loop wiring (L-AI-3b1 `41e85fc`, L-AI-3b2 `bbcb104`
+> state subsets landed), C1b spawner integration/`28DB` (C1a library landed `a12fb6d`),
+> map gate provenance/unit4..11 model.
 
 Unit-class boundaries checked: `0x04` (player lance 0-3 → combat units 4+), `0x0C`/`0x0D` (enemy mechs
 12-15), `0x10` (enemy infantry 16-23) — see §1/§13.
@@ -4298,7 +4333,8 @@ the cleared `0x393C`); the `1ABA` victory path calls it once, then `7AFB`.
 - Gate (`0DAB:096A..09C0`, ASM verified 2026-12-19): scan slots 4-11; `[BP-0xA]=1` if any
   slot has `393C[slot]!=0` **or** `393C[slot+12]` (`3954`) `!=0`; return if zero (no
   draws/credits). (`0x3954` = marker words 12..15 (`393C+0x18`); `C6EB` weapons flag
-  arithmetic verified as `C6EB+0x11*slot`, semantics OPEN; see §20.3f.)
+  literal mapping `C6EB+0x11*slot` = story[0][0x0B..0x71]+story[1][0x05] landed L-AI-3b2
+  §20.3f, semantics OPEN.)
 - Count `[BP-4]` = slots 4-11 with `3954 [393C+0x18] !=0`; also sets `[BP-0xC]` if any such
   slot has `C6EB[0x11*slot]!=0` (weapons-confiscated text).
 - Cash: `total=0; loop exactly N=[BP-4] times (0 when N==0): total += (RNG() & 0xF) + 3`
@@ -4306,8 +4342,8 @@ the cleared `0x393C`); the `1ABA` victory path calls it once, then `7AFB`.
   draw); format + print `0x1085`/`0x10B5`, dword `D370/D372 += total`, print `0x10C6`,
   keywait. Corrects old gencode note/do-while assumption.
 - Swap (`0000:7C26`): loop slots, print `DS:0x10E5` ("drop yours…?"), Y/N `0000:3113`,
-  execute via `0000:AAA6` (C-side `0DAB:0A7E..0B59` uses `C6A7`/`395C`/`C61F` and
-  `0FDC:15E6`; see §20.3f; exact old-0000 labels superseded).
+  execute via `0000:AAA6` (C-side `0DAB:0A7E..0B59` landed as `battle_loot_apply_swaps` +
+  `battle_weapon_swap_15e6`; C625 both paths; see §20.3f; exact old-0000 labels superseded).
 - **Live 2026-10-14** (victory, 1 mech destroyed + 6 humans fled, no grant Y/N):
   credits **57→57** — no pockets cash landed. Either the `7B1A` gate skipped
   (all-8-markers?) or the count came out empty; no `0x1085` cash line was shown on screen

@@ -1005,6 +1005,36 @@ FIXTURE OK).
   101D overlap, marker-overlay geometry 0800:051B, renders ac00 identity. Owner decisions
   fresh MAP1 vs GAME5, 64K vs 0x3000, stage dither vs boot replay, tracked vs local,
   cursor parity. No code changed; docs viewport/WIP/wiki/memory synced.
+- **L-AI-3b2 salvage + weapons flag/swap subset landed (`6aac865` cherry-pick `bbcb104`,
+  2026-12-22, group 40):** battle.c/.h/main.c (+1498/-9). APIs: `battle_salvage_gate`
+  (4-bit mask MARKERS/RECORD/STORY/WINDOW = 183B:117C..124C exact gate; bit7 window from
+  map raw 0x7A4..0x7AC else staged block_window[9]); `battle_salvage_wrecks(BattleState*,
+  u8 rng[3], BattleSalvageCb, void*, BattleSalvageResult*)` exact 0DAB:04F9 actor signed-max
+  +9 strict > from 0; per qualified record Yes/No, exactly 2 raw draws/attempt
+  k=(d1&3)+12*(d2&1), 16-word marker wrap-scan/clear/count, src=k>=12?k-8:k, refusal gate
+  (story[src][0x75]==3||[0x76]==2||[0x1F]==0)&&maxTech<4, grant copy story[dst][1..0x7C],
+  byte0=wreck_type[src], [0x79]=record i, rec[0xC]=dst, units[dst].d55e=(byte0==0x4C)?0:0x92,
+  [0x76]=[0x75]=1, [0x20]/[0x1F] if 0; no credits. Result fields gate/actor/max_tech/records/
+  yes/attempts/draws/refusals/grants/no_destination/marker_cleared/guards/grant_list/rng_end.
+  `BattleLootResult` extended `weapons_flag` + `c6eb_bytes[8]` (cash gate/count/draws/sum
+  unchanged); `battle_loot_apply_swaps` 094B tail (C625 records[1][0]!=FF -> 15E6; ==FF
+  interactive compare); `battle_weapon_swap_15e6` occupied list <=1 direct C61F=arg else
+  menu chain/duplicate/cancel; new `BATTLE_DRAW_SALVAGE`. HARNESS: callbacks/text/menu;
+  no-marker 16-word guard; story_hi[4][0x7D] staging slots 8..11 (0xCB0C visibility OPEN).
+  **Corrections:** literal C6EB+0x11*slot slots4..11 = story[0][0x0B,0x1C,0x2D,0x3E,0x4F,0x60,
+  0x71] then story[1]+0x05 (NOT story[slot-4]+0xB; GAME5 20 00 FF 22 22 02 FF 4E pinned);
+  C6EB compare bytes at file 0x9851 not 0x9852; 15E6 multi-unit path does NOT update C61F
+  (only <=1 direct path); save body game-state segment runtime 2A0F (selector static 2892
+  + load 17D), not 3092. OPEN: C743/C744/C799/C79A/C79D meanings, C6EB flag semantics, bit7
+  window meaning/writer, story 8..11 identity, menu geometry, C625/C620 aliases. New
+  selftest_battle_salvage group 40 (v45; 40 OK data+no-data; 39 prior groups/26 BLD pins
+  unchanged): gate conds/combined/bit7/signed C620; actor ties/negative/default/strict; No
+  no-draws/writes; 2-draw formula/clear; refusal retry/maxTech>=4/exit/C743; no-destination
+  both branches; story_hi; twin/RNG end; 094B pins unchanged flag off/on; literal C6EB walk;
+  GAME5 vector; C625 both paths; 15E6 direct/chain/duplicate/cancel; independent literal
+  reference walk. Gates clean make+CMake 0 warnings/40 OK data+no-data/ASan+UBSan clean/
+  combat_diff 209/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
+  bld_tools green. Docs combat-system 20.3f/WIP/README/PLAN/AGENTS/wiki synced.
 - **L-AI-3b1 death prompt + `0800:4DC7` restart state subset landed (`78a8bd9` cherry-pick
   `41e85fc`, 2026-12-21):** loop.c/.h, state.h, bld.h, main.c (+528/-8). APIs: `LoopDeathPromptCb`
   (`party_wipe`, name, user; nonzero=Yes), `LoopDeathPromptResult` SKIP/CONTINUE/EXIT,
@@ -1046,8 +1076,8 @@ FIXTURE OK).
   records16..23 = story0..7 +0xB; GAME5 20 00 FF 22 22 02 FF 4E) address quirk semantics
   OPEN; C625!=FF -> 15E6(C6A7[slot]); C625==FF interactive C61F=C6A7[slot] with Yes.
   Traitor turn text writes/open. Recommended: L-AI-3b1 death prompt+restart subset (landed
-  above 41e85fc/group 38), L-AI-3b2 04F9+swap (full story staging/owner decisions) OPEN.
-  No code changed by audit; docs/WIP/wiki/
+  above 41e85fc/group 38), L-AI-3b2 04F9+swap (landed above bbcb104/group 40; literal
+  C6EB mapping/15E6 corrections above). No code changed by audit; docs/WIP/wiki/
   memory synced.
 - **C1a enemy spawner `0DAB:0D3D` stage/placement subset landed (`5dc860b` cherry-pick
   `a12fb6d`, 2026-12-21, group 39):** new spawner.c/.h, battle.h/c (+ story[8][0x7D] and

@@ -369,7 +369,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 
 | Segment | Offset | Size | Description |
 |---------|--------|------|-------------|
-| `[0x3092]` | `0x04F9` | 2048 bytes | **World Map Visibility** (bit-packed 128×128 grid, persisted in save files) |
+| `[0x2A0F]` | `0x04F9` | 2048 bytes | **World Map Visibility** (bit-packed 128×128 grid, persisted in save files; old `0x3092` label corrected) |
 
 ### 11. WORLD MAP TILE BUFFER
 
@@ -421,12 +421,14 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 **Container (byte-verified from `0800:32B3` load / `0800:35D3` save):** save files have
 **no extension** (`Game0`… slot digit; loading reads 1 header byte and requires **`0x0C`**),
 size **3913 B = `0x0F49`**, **no checksum, no compression, no overlay**. Base in the saved
-memory image is **`[0x3092]:0xC614`** (NOT `:0xC164`).
+memory image is **`[0x2A0F]:0xC614`** (NOT `:0xC164`; runtime game-state segment
+`0x2A0F` = static selector `0x2892` in EXE DS pointer table + load `0x17D`; `0x3092` is
+a separate staging segment/Reko pseudo-label, corrected 2026-12-22).
 
 | File offset | Size | Contents |
 |---|---|---|
 | `0x0000` | 1 | Version byte **`0x0C`** (constant written on save; checked on load) |
-| `0x0001`–`0x0F44` | `0xF44` | Raw body: `[0x3092]:0xC614 .. 0xD557` (body offset `k = file-1` ↔ DS `C614+k`) |
+| `0x0001`–`0x0F44` | `0xF44` | Raw body: `[0x2A0F]:0xC614 .. 0xD557` (body offset `k = file-1` ↔ DS `C614+k`) |
 | `0x0F45`–`0x0F46` | 2 | Cursor X from `[0x246C]:A44B` (little-endian word) |
 | `0x0F47`–`0x0F48` | 2 | Cursor Y from `[0x246C]:A44D` (little-endian word) |
 
@@ -1364,7 +1366,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `DS:0x4602` | `0x5460`→0x4602 | BLD index translation table (22 entries in CTX, 16-byte in doc) |
 | `DS:[0x55D8]→0x40B4` | — | Per-unit path-step rows (24 slots × 24 B; NOT fog) |
 | `DS:[0x55D8]→0x41D4` | — | Same array, slots 12–23 (offset +0x120) |
-| `DS:[0x3092]→0x04F9` | — | World Map Visibility (2048 bytes, bit-packed 128×128) |
+| `DS:[0x2A0F]→0x04F9` | — | World Map Visibility (2048 bytes, bit-packed 128×128; selector static `0x2892` + `0x17D`) |
 
 ---
 
@@ -1377,7 +1379,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | `0x9ED` | address | Screen buffer position (damage coordinate conversion result) |
 | `ES:0x0012` | uint8[] | Digit input array (max 7 digits, fn1543_0CDE) |
 | `BTBORDER.CMP` | tileset | Border tiles (DS filename `DS:0x0CAE`; loaded via `fn1F3D_063B` → `3092:4614`, blitted to render seg link `246C:244B` — old "BTBORDER.TIL / 1A58 tile cache" claim retired 2026-12-11: no such file, no such segment in code) |
-| `0x3092` segment | mech struct[] | Mechanized unit story slot array (aC724[0..7], stride 125) |
+| `0x2A0F` segment | mech struct[] | Mechanized unit story slot array (aC724[0..7], stride 125); old `0x3092` label corrected (selector static `0x2892` + `0x17D`) |
 | `0x54C8` segment | — | Template arrays (a01CC[] name strings, a01CA[] type strings) |
 | `0x1A00` segment | — | Static mech definitions |
 | `0x1A58` segment | — | RETIRED 2026-12-11 — no such tile cache; border tiles live in render seg (link `246C`, runtime `0x1DE9` observed) |

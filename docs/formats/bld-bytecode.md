@@ -594,11 +594,12 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   `selftest_bld_world_loop` → 27 OK groups at F4 (29 after C6a save + UI small slice) (Citadel
   text/trace FNV `6E147638`/`D8E087D7`, Training `067A63DD`/`BC4B4FC0`; 26 replay pins unchanged).
 - **G+ C6a save container landed (`8216daa`):** new `savegame.c/.h` parses/writes the verified
-  3913-byte container (`0x0C` version + `0xF44` body `[0x3092]:C614..D557` + LE cursor X/Y)
+  3913-byte container (`0x0C` version + `0xF44` body `[0x2A0F]:C614..D557` + LE cursor X/Y;
+  runtime game-state segment 0x2A0F = selector static 0x2892 + 0x17D, old 0x3092 label corrected)
   and exposes anchors/accessors; `selftest_savegame` round-trips synthetic + all six
   `original/saves/GAME1..6` byte-identically and checks GAME5 anchors (credits 57, holdings
   {0,13326,0}, cursor 0x0215/0xC035, story0 CHAMELEON) → **28 OK groups** at C6a (29 after
-  UI small). OPEN full body map D40C..D44F/D50x..D557, in-game load→save identity, `[0x3092]`
+  UI small). OPEN full body map D40C..D44F/D50x..D557, in-game load→save identity, `[0x2A0F]`
   relocation, D390 row layout.
 - **BLD UI small slice landed (`5daac0e` cherry-pick `cb0b264`):** `text_menu_set_selection(t,
   menu_id, sel)` writes menu record +8 (`tw_menu_store_sel` delegates); `bld_menu_cells_in`

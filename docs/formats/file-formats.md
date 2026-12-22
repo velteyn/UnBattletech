@@ -233,7 +233,9 @@ Layer 4: fn1E56_03F5  — Text renderer with word-wrapping
 no checksum/compression/overlay:
 
 - `0x0000` 1 byte version **`0x0C`** (checked on load; `0800:32B3` load / `0800:35D3` save)
-- `0x0001..0x0F44` `0xF44` bytes raw memory image `[0x3092]:0xC614..0xD557`
+- `0x0001..0x0F44` `0xF44` bytes raw memory image `[0x2A0F]:0xC614..0xD557`
+  (runtime game-state segment 0x2A0F = selector static 0x2892 + load +0x17D; `0x3092`
+  is a separate staging segment / old Reko pseudo-label, corrected 2026-12-22)
   (16×`0x11` unit/pilot records, 8×`0x7D` story slots, 2048-byte visibility, 256-byte
   D30C BLD block, flags/timers/holdings/markers — anchors in memory-map.md)
 - `0x0F45..0x0F46` cursor X (`[0x246C]:A44B`, little-endian)
