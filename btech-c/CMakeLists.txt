@@ -48,6 +48,7 @@ add_executable(btech-c
     src/savegame.c
     src/training.c
     src/anm.c
+    src/startup.c
 )
 
 if(MSVC)

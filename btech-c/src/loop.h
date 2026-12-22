@@ -732,6 +732,23 @@ typedef struct {
     u8 rng_end[3];
 } LoopWorldRuntime;
 
+/* --- Split cold-boot phases (M1.2 title/prompt driver) ---
+ * loop_new_game_state composes these in exactly this order, so interleaving
+ * the original title/prompt presentation between them cannot change state or
+ * RNG: seed (zero + DS 04 03 02), dither (0800:50C8, 256 draws), restart
+ * (0800:4DC7, 8 draws), map (0800:2DA8(4,1) tail + 051B, 8 draws on MAP1),
+ * entry draw (0800:48B7(0x0F) one draw; the ANM presentation is the
+ * startup/M1.2 player). rt->rng_draws accumulates the total and each phase
+ * stores its end-state snapshot. The caller zeroes rt before the dither
+ * phase (loop_new_game_state does; startup_init does). */
+int loop_new_game_seed(GameState *gs, BldState *bs);
+int loop_new_game_dither(GameState *gs, LoopWorldRuntime *rt);
+int loop_new_game_restart(GameState *gs, BldState *bs, LoopWorldRuntime *rt);
+int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
+                      LoopWorldRuntime *rt);
+int loop_new_game_entry_draw(GameState *gs, LoopWorldRuntime *rt,
+                             u16 *out_draw);
+
 /* Explicit-state new-game init (not touching the global g or the world
  * session): zero gs, reset bs, seed gs->rng from the DS image 04 03 02, then
  * run the cold-boot sequence above against map m. Fills the stock rows in
@@ -748,6 +765,20 @@ int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
  * (400C/403E/4072) with cursor A44B/A44D = 0xC45/0xC019 (MAP1 tile 34,12).
  * w014A ends 1. Returns 1 on success, 0 when MAP1 cannot be loaded. */
 int loop_new_game(void);
+
+/* Publish a staged new game to the main loop: copy rt into the session
+ * runtime, mark the persistent new-game BldState valid and stage the single
+ * world unit on the 0800:051B party position (400C/403E/4072) with cursor
+ * A44B/A44D from the state. Called by loop_new_game and by the startup
+ * driver after O15. Returns 0 on NULL rt. */
+int loop_new_game_stage_unit(const LoopWorldRuntime *rt);
+
+/* Global loop state accessors for the startup driver (M1.2). loop_game_state
+ * is &g (what loop_run uses); loop_new_game_bld_mut is the persistent
+ * new-game BldState storage (validity is published only by
+ * loop_new_game_stage_unit). */
+GameState *loop_game_state(void);
+BldState *loop_new_game_bld_mut(void);
 
 /* 1 after a successful loop_new_game, 0 before/after loop_world_unload. */
 int loop_new_game_active(void);

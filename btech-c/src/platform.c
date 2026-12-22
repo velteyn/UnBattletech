@@ -1,12 +1,18 @@
-/* BattleTech CHI C recreation — platform layer (SDL2). */
+/* BattleTech CHI C recreation - platform layer (SDL2). */
 #include "platform.h"
 
 #include <SDL2/SDL.h>
+
+#include <stdlib.h>
+#include <string.h>
 
 static SDL_Window   *s_win;
 static SDL_Renderer *s_ren;
 static SDL_Texture  *s_tex;
 static u32           s_t0;
+static u8            s_pal_map[16] = {
+    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+};
 
 bool plat_init(int scale)
 {
@@ -36,10 +42,14 @@ static GameKey map_key(SDL_Keycode k)
     case SDLK_KP_ENTER: return KEY_ENTER;
     case SDLK_SPACE: return KEY_SPACE;
     case SDLK_PAGEDOWN: return KEY_PGDN;
-    case 'y': case 'Y': return KEY_YES;
-    case 'n': case 'N': return KEY_NO;
-    default: return KEY_NONE;
+    default: break;
     }
+    /* The original key codes are ASCII for printable keys (e.g. Y 0x59,
+     * N 0x4E); pass them through so "any key" screens and the 0D1D
+     * navigation aliases see the real key. Function keys stay unmapped. */
+    if (k >= 0x20 && k < 0x7F)
+        return (GameKey)k;
+    return KEY_NONE;
 }
 
 bool plat_pump(GameKey *out_key)
@@ -57,11 +67,19 @@ bool plat_pump(GameKey *out_key)
     return true;
 }
 
+void plat_set_palette(const u8 map[16])
+{
+    int i;
+    for (i = 0; i < 16; i++)
+        s_pal_map[i] = map ? (u8)(map[i] & 0x0Fu) : (u8)i;
+}
+
 void plat_present(const u8 *fb)
 {
     static u8 rgb[SCREEN_N * 3];
-    for (int i = 0; i < SCREEN_N; i++) {
-        u8 c = fb[i] & 0x0F;
+    int i;
+    for (i = 0; i < SCREEN_N; i++) {
+        u8 c = s_pal_map[fb[i] & 0x0F];
         rgb[3*i+0] = EGA_PALETTE[c][0];
         rgb[3*i+1] = EGA_PALETTE[c][1];
         rgb[3*i+2] = EGA_PALETTE[c][2];
@@ -93,8 +111,125 @@ void plat_wait_retrace(void)
     s_next_retrace_ms = now + 14u;
 }
 
+/* --- Rudimentary square-wave audio ---------------------------------- */
+
+#define PLAT_AUDIO_MAX_TONES 8192
+
+static SDL_AudioDeviceID s_adev;
+static int s_audio_rate;
+static PlatTone s_audio_tones[PLAT_AUDIO_MAX_TONES];
+static int s_audio_count;
+static int s_audio_tone;
+static u32 s_audio_left;      /* samples left in the current tone */
+static u32 s_audio_period;    /* samples per cycle */
+static u32 s_audio_phase;     /* position in the cycle */
+
+static void audio_set_tone(int index)
+{
+    s_audio_tone = index;
+    if (index >= s_audio_count) {
+        s_audio_left = 0;
+        return;
+    }
+    {
+        u16 hz = s_audio_tones[index].hz;
+        u32 ms = s_audio_tones[index].ms;
+        s_audio_left = (u32)(((unsigned long long)s_audio_rate * ms) / 1000ull);
+        s_audio_period = hz ? (u32)(s_audio_rate / hz) : 0u;
+        if (hz && s_audio_period < 2u)
+            s_audio_period = 2u;
+        s_audio_phase = 0;
+    }
+}
+
+static void audio_callback(void *userdata, Uint8 *stream, int len)
+{
+    Sint16 *out = (Sint16 *)stream;
+    int samples = len / (int)sizeof(Sint16);
+    int i;
+    (void)userdata;
+    for (i = 0; i < samples; i++) {
+        Sint16 v = 0;
+        while (s_audio_left == 0u && s_audio_tone < s_audio_count)
+            audio_set_tone(s_audio_tone + 1);
+        if (s_audio_tone < s_audio_count && s_audio_period != 0u) {
+            v = (s_audio_phase < s_audio_period / 2u) ? (Sint16)7000
+                                                      : (Sint16)-7000;
+            if (++s_audio_phase >= s_audio_period)
+                s_audio_phase = 0;
+        }
+        if (s_audio_left > 0u)
+            s_audio_left--;
+        out[i] = v;
+    }
+}
+
+bool plat_audio_init(void)
+{
+    SDL_AudioSpec want, have;
+    if (s_adev)
+        return true;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
+        return false;
+    memset(&want, 0, sizeof want);
+    memset(&have, 0, sizeof have);
+    want.freq = 44100;
+    want.format = AUDIO_S16SYS;
+    want.channels = 1;
+    want.samples = 1024;
+    want.callback = audio_callback;
+    s_adev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (!s_adev) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return false;
+    }
+    s_audio_rate = have.freq > 0 ? have.freq : 44100;
+    s_audio_count = 0;
+    s_audio_tone = 0;
+    s_audio_left = 0;
+    SDL_PauseAudioDevice(s_adev, 0);
+    return true;
+}
+
+void plat_audio_shutdown(void)
+{
+    if (!s_adev)
+        return;
+    plat_audio_stop();
+    SDL_CloseAudioDevice(s_adev);
+    s_adev = 0;
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
+
+void plat_audio_play(const PlatTone *tones, int count)
+{
+    if (!s_adev || !tones || count <= 0)
+        return;
+    if (count > PLAT_AUDIO_MAX_TONES)
+        count = PLAT_AUDIO_MAX_TONES;
+    SDL_LockAudioDevice(s_adev);
+    memcpy(s_audio_tones, tones, (size_t)count * sizeof s_audio_tones[0]);
+    s_audio_count = count;
+    s_audio_tone = 0;
+    s_audio_left = 0;
+    audio_set_tone(0);
+    SDL_UnlockAudioDevice(s_adev);
+}
+
+void plat_audio_stop(void)
+{
+    if (!s_adev)
+        return;
+    SDL_LockAudioDevice(s_adev);
+    s_audio_count = 0;
+    s_audio_tone = 0;
+    s_audio_left = 0;
+    SDL_UnlockAudioDevice(s_adev);
+}
+
 void plat_quit(void)
 {
+    plat_audio_shutdown();
     if (s_tex) SDL_DestroyTexture(s_tex);
     if (s_ren) SDL_DestroyRenderer(s_ren);
     if (s_win) SDL_DestroyWindow(s_win);

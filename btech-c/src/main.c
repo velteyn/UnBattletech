@@ -18,6 +18,7 @@
 #include "world.h"
 #include "savegame.h"
 #include "anm.h"
+#include "startup.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +31,12 @@ static void usage(const char *argv0)
         "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
         "       [--quiz-cracked]       (model the patched local UNBTECH.exe:\n"
         "                                wrong quiz answers never fail)\n"
-        "       %s --new-game          (start the exact MAP1 new game; the\n"
-        "                                default with no other mode)\n"
+        "       %s --new-game          (start the exact MAP1 new game,\n"
+        "                                skipping the title/presentation)\n"
+        "       %s --mute              (silence the rudimentary SDL audio)\n"
+        "                              (no mode argument runs the original title:\n"
+        "                               INFOCOM -> BTTITLE/music -> prompts ->\n"
+        "                               Load menu or O15 -> MAP1)\n"
         "       %s --bld NAME           (HARNESS: load/stage a shipped BLD and\n"
         "                                drive it to a terminal, then report)\n"
         "       %s --map MAP1 [--enter SLOT]\n"
@@ -53,7 +58,8 @@ static void usage(const char *argv0)
         "                                320x200 screen with it at (8,8))\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0,
+        argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -119,6 +125,7 @@ static int selftest_new_game_training(void); /* HARNESS: defined below selftest 
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
+static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -365,6 +372,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: slice 1B Training quiz 1467:08A8 + TRAINING opening through F5 01 user path green)\n");
     if (selftest_anm() != 0) return 1;
     printf("selftest: OK (phaseC: M1.1 ANM 207F:23EC decoder + 48B7/1AFD timing/player + O15 placement green)\n");
+    if (selftest_startup_title() != 0) return 1;
+    printf("selftest: OK (phaseC: M1.2/M1.3 title presentation + first-time/load prompts + load menu green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13803,6 +13812,101 @@ static int selftest_new_game(void)
     return bad;
 }
 
+/* --- M1.2/M1.3 title startup driver (SDL) ----------------------------
+ * Steps the presentation-free startup state machine one retrace at a time,
+ * presents g_fb and plays the SIF tone list through the rudimentary SDL2
+ * square-wave backend. All audio is silent-safe (--mute/headless/no device).
+ * When the startup reaches O15's end the staged new game is handed to
+ * loop_run on MAP1. */
+typedef struct {
+    int starts;
+    int stops;
+    int last_count;
+} StartupMusicLog;
+
+static PlatTone s_plat_tones[STARTUP_MAX_TONES];
+static StartupMusicLog s_music_log;
+
+static void startup_music_play_cb(void *user, const StartupTone *tones,
+                                  int count)
+{
+    StartupMusicLog *log = (StartupMusicLog *)user;
+    int i, cap = (int)(sizeof s_plat_tones / sizeof s_plat_tones[0]);
+    log->starts++;
+    log->last_count = count;
+    if (count > cap)
+        count = cap;
+    for (i = 0; i < count; i++) {
+        s_plat_tones[i].hz = tones[i].hz;
+        s_plat_tones[i].ms = tones[i].ms;
+    }
+    plat_audio_play(s_plat_tones, count);
+}
+
+static void startup_music_stop_cb(void *user)
+{
+    StartupMusicLog *log = (StartupMusicLog *)user;
+    log->stops++;
+    plat_audio_stop();
+}
+
+static int run_startup_driver(u32 frames, const char *dump, int mute)
+{
+    static Startup st;
+    u32 presented = 0;
+    GameKey key;
+    int rc = 0;
+
+    memset(&s_music_log, 0, sizeof s_music_log);
+    if (!startup_init(&st, loop_game_state(), loop_new_game_bld_mut())) {
+        fprintf(stderr, "btech-c: startup init failed\n");
+        return 1;
+    }
+    startup_set_music_cb(&st, startup_music_play_cb,
+                         startup_music_stop_cb, &s_music_log);
+    if (!mute)
+        (void)plat_audio_init();   /* false = silent fallback, never fatal */
+
+    while (!startup_done(&st)) {
+        u8 map[16];
+        if (!plat_pump(&key))
+            break;                /* window close / ESC */
+        if (key != KEY_NONE)
+            (void)startup_key(&st, (int)key);
+        startup_tick(&st, 1);
+        startup_present(&st);
+        startup_palette_map(startup_palette_attrs(&st), map);
+        plat_set_palette(map);
+        plat_present(g_fb);
+        presented++;
+        if (frames && presented >= frames)
+            break;
+        plat_wait_retrace();
+    }
+
+    if (dump && render_save_ppm(dump) != 0) {
+        fprintf(stderr, "btech-c: cannot write %s\n", dump);
+        rc = 1;
+    }
+    fprintf(stderr, "btech-c: startup %u frames, phase %s, music %d/%d\n",
+            presented, startup_phase_name(startup_phase(&st)),
+            s_music_log.starts, s_music_log.stops);
+    if (startup_phase(&st) == STARTUP_PHASE_ERROR) {
+        fprintf(stderr, "btech-c: startup failed (original data missing? "
+                "pass --workdir)\n");
+        return 1;
+    }
+    if (startup_phase(&st) == STARTUP_PHASE_DONE) {
+        (void)loop_new_game_stage_unit(startup_runtime(&st));
+        plat_set_palette(NULL);
+        if (!frames || presented < frames) {
+            g.max_frames = frames ? frames - presented : 0;
+            loop_run();
+        }
+    }
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
     u32 frames = 0;
@@ -13817,6 +13921,7 @@ int main(int argc, char **argv)
     int enter_slot = -1;
     int has_enter = 0;
     int new_game = 0;
+    int mute = 0;
     int i;
 
     /* Pre-scan for --workdir so it applies no matter where it appears
@@ -13841,6 +13946,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--frame") && i + 1 < argc) anm_frame = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) anm_out = argv[++i];
         else if (!strcmp(argv[i], "--new-game")) new_game = 1;
+        else if (!strcmp(argv[i], "--mute")) mute = 1;
         else if (!strcmp(argv[i], "--quiz-cracked")) loop_set_quiz_cracked(1);
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
             enter_slot = atoi(argv[++i]);
@@ -13887,15 +13993,15 @@ int main(int argc, char **argv)
     memset(&g, 0, sizeof g);
     render_clear(0);
     /* --world: stage the map before the window so a bad name fails clean.
-     * Otherwise (--new-game or no mode argument) start the exact MAP1 new
-     * game: the original cold boot begins on the MAP1 exterior. */
+     * --new-game: start the exact MAP1 new game directly (tests/tools).
+     * No mode argument: run the original title/presentation startup below. */
     if (world_name) {
         if (!loop_world_load(world_name)) {
             fprintf(stderr, "btech-c: cannot load world %s "
                     "(original/mtp/<NAME>.MTP; pass --workdir?)\n", world_name);
             return 1;
         }
-    } else if (!loop_new_game()) {
+    } else if (new_game && !loop_new_game()) {
         fprintf(stderr, "btech-c: cannot start the new game on MAP1 "
                 "(original/mtp/MAP1.MTP; pass --workdir?)\n");
         return 1;
@@ -13915,6 +14021,13 @@ int main(int argc, char **argv)
     /* Real player: FB wait-key pauses block until a key instead of the
      * headless one-phase auto-ack. */
     loop_bld_set_wait_hold(1);
+    if (!world_name && !new_game) {
+        /* Default no-argument launch: original title/presentation sequence
+         * (INFOCOM -> BTTITLE/music -> first-time/load prompts -> O15). */
+        int rc = run_startup_driver(frames, dump, mute);
+        plat_quit();
+        return rc;
+    }
     g.max_frames = frames;
     loop_run();
 
@@ -16740,4 +16853,626 @@ static int selftest_anm(void)
             return 1;
     }
     return 0;
+}
+
+/* --- Group 44: M1.2/M1.3 title/boot presentation + startup prompts -----
+ * Driven through startup.c exactly like the SDL driver: keys and retraces
+ * are fed explicitly, the text engine draws into the shared g_fb. The
+ * no-data half runs the whole state machine with a synthetic MAP1-shaped
+ * WorldMap and a synthetic 8x8 font whose glyph row 0 is the character
+ * code, so printed rows can be decoded back to exact strings without any
+ * original file. The data half compares the decoded INFOCOM/BTTITLE/
+ * border/TINYLAND/atlas/SIF/O15 images and the full RNG/state sequence.
+ * Canonical layout/provenance: docs/engine/main-loop.md (2026-12-22
+ * boot/title and prompt audits) and startup.h. */
+
+#define T44_PROMPT_ROWS 18
+static const char *const T44_PROMPT_LINES[T44_PROMPT_ROWS] = {
+    "\"BattleTech\" is a",
+    "registered trademark of",
+    "FASA corporation,  (C)",
+    "1988 and is used under",
+    "exclusive license.",
+    "",
+    "Board game, design,",
+    "characters and universe",
+    "(C) 1988 FASA.",
+    "",
+    "Computer program (C) 1988",
+    "Infocom, Inc.",
+    "",
+    "Computer program by",
+    "Westwood Associates.",
+    "",
+    "Is this your first time",
+    "playing BattleTech?"
+};
+static const u8 T44_DITHER16[16] = {
+    0x04, 0x8D, 0x58, 0x90, 0xB0, 0x28, 0xF5, 0xB8,
+    0xD9, 0xE7, 0x65, 0x9F, 0x15, 0x3E, 0xF7, 0xAB
+};
+static const u8 T44_AFTER_RESTART[3] = { 0x2A, 0xD1, 0xC0 };
+static const u8 T44_AFTER_MAP[3]     = { 0x54, 0xC0, 0xA8 };
+static const u8 T44_RNG_END[3]       = { 0xAA, 0x81, 0x50 };
+
+/* Synthetic glyphs: row 0 = character code, other rows are filler. */
+static void t44_font(void)
+{
+    u8 t[FONT_TABLE_SIZE];
+    int ch, row;
+    memset(t, 0, sizeof t);
+    for (ch = 0; ch < 128; ch++) {
+        t[ch * 8] = (u8)ch;
+        for (row = 1; row < 8; row++)
+            t[ch * 8 + row] = (u8)(0xA0 | (ch >> 4));
+    }
+    font_table_set(t);
+}
+
+/* Decode one 8x8 text cell from row 0 (the synthetic glyph's identifier).
+ * The colour pair is recovered from the pixels: 0x0E present = selected /
+ * XOR-highlighted cell (bit = pixel != 0x0E), else normal fg15/bg0 cell
+ * (bit = pixel == 0x0F). A cell with no lit pixels is a blank. */
+static void t44_cell(int col, int row, u8 *out)
+{
+    int x, ch = 0, selected = 0, any = 0;
+    u8 pix[8];
+    for (x = 0; x < 8; x++) {
+        pix[x] = g_fb[(size_t)(row * 8) * SCREEN_W + (size_t)col * 8 + x];
+        if (pix[x] != 0) any = 1;
+        if (pix[x] == 0x0E) selected = 1;
+    }
+    if (!any) { *out = 0; return; }
+    for (x = 0; x < 8; x++) {
+        int bit = selected ? (pix[x] != 0x0E) : (pix[x] == 15);
+        ch = (ch << 1) | bit;
+    }
+    *out = (u8)ch;
+}
+
+/* Exact string of text cells [x0,x1) on screen row `row`, trailing spaces
+ * trimmed. */
+static void t44_text(int x0, int x1, int row, char *out, size_t cap)
+{
+    int col, n = 0;
+    if (!out || cap == 0)
+        return;
+    for (col = x0; col < x1 && (size_t)n + 1u < cap; col++) {
+        u8 ch;
+        t44_cell(col, row, &ch);
+        out[n++] = ch ? (char)ch : ' ';
+    }
+    while (n > 0 && out[n - 1] == ' ')
+        n--;
+    out[n] = '\0';
+}
+
+static int t44_text_eq(int x0, int x1, int row, const char *want)
+{
+    char got[64];
+    t44_text(x0, x1, row, got, sizeof got);
+    return strcmp(got, want) == 0;
+}
+
+static int t44_count_color(int x0, int y0, int x1, int y1, u8 color)
+{
+    int x, y, n = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            if (g_fb[(size_t)y * SCREEN_W + x] == color)
+                n++;
+    return n;
+}
+
+static void t44_cell_save(int col, int row, u8 out[64])
+{
+    int x, y;
+    for (y = 0; y < 8; y++)
+        for (x = 0; x < 8; x++)
+            out[y * 8 + x] = g_fb[(size_t)(row * 8 + y) * SCREEN_W +
+                                  (size_t)col * 8 + x];
+}
+
+static int t44_cell_same(int col, int row, const u8 in[64])
+{
+    int x, y;
+    for (y = 0; y < 8; y++)
+        for (x = 0; x < 8; x++)
+            if (g_fb[(size_t)(row * 8 + y) * SCREEN_W +
+                     (size_t)col * 8 + x] != in[y * 8 + x])
+                return 0;
+    return 1;
+}
+
+/* Synthetic MAP1-shaped map: 8x8 tiles, eight defined building slots. */
+static void t44_map(WorldMap *m, u8 *tiles)
+{
+    int i;
+    memset(m, 0, sizeof *m);
+    m->width = 8;
+    m->height = 8;
+    m->tiles = tiles;
+    m->tile_count = 64;
+    memset(tiles, 0, 64);
+    for (i = 0; i < 8; i++) {
+        m->tail8[i] = (u8)i;
+        m->building_x[i] = (u16)(0x100 + i * 8);
+        m->building_y[i] = (u16)(0x80 + i * 4);
+    }
+    m->slot_map[0] = 0;
+}
+
+static int t44_rng_is(const GameState *st, u8 a, u8 b, u8 c)
+{
+    return st->rng_s0 == a && st->rng_s1 == b && st->rng_s2 == c;
+}
+
+typedef struct {
+    int calls;
+    int last_slot;
+    int result;
+} T44Load;
+
+static int t44_load_cb(void *user, int slot)
+{
+    T44Load *l = (T44Load *)user;
+    l->calls++;
+    l->last_slot = slot;
+    return l->result;
+}
+
+typedef struct {
+    int starts;
+    int stops;
+    int last_count;
+} T44Music;
+
+static void t44_music_cb(void *user, const StartupTone *tones, int count)
+{
+    T44Music *m = (T44Music *)user;
+    (void)tones;
+    m->starts++;
+    m->last_count = count;
+}
+
+static void t44_music_stop_cb(void *user)
+{
+    ((T44Music *)user)->stops++;
+}
+
+static int t44_have(const char *rel)
+{
+    static u8 probe[65536];
+    size_t len = 0;
+    return world_read_file(rel, probe, sizeof probe, &len);
+}
+
+static void t44_start(Startup *s, GameState *gs, BldState *bs, WorldMap *m)
+{
+    (void)startup_init(s, gs, bs);
+    startup_set_map(s, m);
+    startup_set_gate_458c(s, 0);
+}
+
+/* INFOCOM key + music key: reaches the first-time prompt. */
+static void t44_to_prompt(Startup *s)
+{
+    (void)startup_key(s, KEY_ENTER);
+    startup_present(s);
+    (void)startup_key(s, KEY_ENTER);
+}
+
+static int selftest_startup_title(void)
+{
+    static Startup s;
+    static GameState ga, gb;
+    static BldState ba, bb;
+    static LoopWorldRuntime rt2;
+    static WorldMap smap;
+    static u8 stiles[64];
+    static u8 probe[65536];
+    static u8 exe[0x40000];
+    static u8 nib[ASSET_FULL];
+    static u8 px[SCREEN_N];
+    static u8 scratch[SCREEN_N];
+    static u8 anmbuf[65536];
+    static u8 corner[64];
+    T44Load load;
+    T44Music music;
+    AnmFile af;
+    AnmStream ast;
+    size_t len = 0, consumed;
+    int bad = 0, i, rem;
+
+    t44_font();
+    t44_map(&smap, stiles);
+
+    /* --- 0D27:0207 INFOCOM countdown (pure). --- */
+    rem = STARTUP_INFOCOM_RETRACES;
+    bad |= check(!startup_info_com_wait(&rem, 699, 0) && rem == 1,
+                 "startup: 699 of 700 waits");
+    bad |= check(startup_info_com_wait(&rem, 1, 0) && rem == 0,
+                 "startup: 700th retrace ends INFOCOM");
+    rem = STARTUP_INFOCOM_RETRACES;
+    bad |= check(startup_info_com_wait(&rem, 10, 1) && rem == 0,
+                 "startup: key skips INFOCOM");
+    rem = STARTUP_INFOCOM_RETRACES;
+    bad |= check(!startup_info_com_wait(&rem, 0, 0) && rem == 700,
+                 "startup: zero retraces no-op");
+    bad |= check(startup_info_com_wait(NULL, 1, 0) == 1,
+                 "startup: NULL countdown guard");
+
+    /* --- No-data full branch: title dither, 4DC7/2DA8, prompt. --- */
+    t44_start(&s, &ga, &ba, &smap);
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_INFOCOM,
+                 "startup: begins at INFOCOM");
+    (void)startup_key(&s, KEY_ENTER);
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_MUSIC_WAIT,
+                 "startup: INFOCOM key -> title/music");
+    bad |= check(s.rt.rng_draws == 256,
+                 "startup: title dither exactly 256 draws");
+    bad |= check(s_fnv(s.rt.dither, LOOP_WORLD_DITHER_BYTES) == 0xC4701A84u,
+                 "startup: dither FNV C4701A84");
+    bad |= check(memcmp(s.rt.dither, T44_DITHER16, sizeof T44_DITHER16) == 0,
+                 "startup: dither first 16 bytes");
+    (void)startup_key(&s, KEY_ENTER);
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_PROMPT_FIRST,
+                 "startup: music key -> first-time prompt");
+    bad |= check(s.rt.rng_draws == 272 && t44_rng_is(&ga, 0x54, 0xC0, 0xA8),
+                 "startup: 4DC7+2DA8 end 54 C0 A8 (272 draws)");
+    bad |= check(memcmp(s.rt.rng_after_restart, T44_AFTER_RESTART, 3) == 0,
+                 "startup: 4DC7 end state 2A D1 C0");
+    bad |= check(memcmp(s.rt.rng_after_map, T44_AFTER_MAP, 3) == 0,
+                 "startup: 2DA8 end state 54 C0 A8");
+    bad |= check(s.win.left_x == 14 && s.win.top_y == 1 &&
+                 s.win.width == 25 && s.win.height == 23,
+                 "startup: window 6 descriptor (14,1,25,23)");
+    for (i = 0; i < T44_PROMPT_ROWS; i++)
+        bad |= check(t44_text_eq(14, 39, 1 + i, T44_PROMPT_LINES[i]),
+                     "startup: window 6 exact 18-row wrap");
+    bad |= check(s.first_text_cur_x == 19 && s.first_text_cur_y == 17,
+                 "startup: cursor after DS:0C0D (19,17)");
+    bad |= check(s.win.cur_x == 6 && s.win.cur_y == 18,
+                 "startup: first prompt cursor (6,18)");
+    bad |= check(t44_text_eq(14, 39, 19, "Yes No"),
+                 "startup: Yes/No at relative row 18");
+    bad |= check(t44_count_color(14 * 8, 19 * 8, 15 * 8, 20 * 8, 0x0E) > 0,
+                 "startup: default Yes highlighted");
+    bad |= check(t44_count_color(18 * 8, 19 * 8, 19 * 8, 20 * 8, 0x0E) == 0,
+                 "startup: No not highlighted");
+    (void)startup_key(&s, KEY_RIGHT);
+    bad |= check(t44_count_color(14 * 8, 19 * 8, 15 * 8, 20 * 8, 0x0E) == 0 &&
+                 t44_count_color(18 * 8, 19 * 8, 19 * 8, 20 * 8, 0x0E) > 0,
+                 "startup: Right selects No");
+    (void)startup_key(&s, KEY_ENTER);   /* confirm No */
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_PROMPT_LOAD,
+                 "startup: No -> load-old-game question");
+    bad |= check(t44_text_eq(14, 39, 19, "You can load a previously") &&
+                 t44_text_eq(14, 39, 20, "saved game, or start a") &&
+                 t44_text_eq(14, 39, 21, "new game.  Do you want to") &&
+                 t44_text_eq(14, 39, 22, "load an old game?"),
+                 "startup: load question rows 19-22");
+    bad |= check(t44_text_eq(14, 39, 23, "Yes No"),
+                 "startup: second Yes/No at relative row 22");
+    bad |= check(s.load_text_cur_x == 17 && s.load_text_cur_y == 22,
+                 "startup: cursor after DS:0C39 (17,22)");
+    bad |= check(s.win.cur_y == 22,
+                 "startup: second prompt cursor row 22 (second scroll)");
+
+    /* --- Load menu 0800:32B3: window 3, menu 0x28, bar, keys. --- */
+    t44_cell_save(0, 12, corner);   /* frame-0 corner cell if 0004(0) ran */
+    (void)startup_key(&s, KEY_ENTER);   /* Yes -> load menu */
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_LOAD_MENU,
+                 "startup: load-menu phase");
+    bad |= check(t44_cell_same(0, 12, corner),
+                 "startup: load menu draws no frame (no 0004(0))");
+    bad |= check(s.win.left_x == 1 && s.win.top_y == 13 &&
+                 s.win.width == 11 && s.win.height == 11,
+                 "startup: window 3 descriptor (1,13,11,11)");
+    bad |= check(t44_text_eq(1, 12, 13, "Load Game:") &&
+                 t44_text_eq(1, 12, 14, "One") &&
+                 t44_text_eq(1, 12, 15, "Two") &&
+                 t44_text_eq(1, 12, 16, "Three") &&
+                 t44_text_eq(1, 12, 17, "Four") &&
+                 t44_text_eq(1, 12, 18, "Five") &&
+                 t44_text_eq(1, 12, 19, "Six") &&
+                 t44_text_eq(1, 12, 20, "Cancel"),
+                 "startup: DS:05C7 rows 13-20");
+    bad |= check(s.menu.rec.y_off == 1 && s.menu.rec.width == 11 &&
+                 s.menu.rec.rows == 7 && s.menu.rec.colour == 0x0E,
+                 "startup: menu 0x28 y_off/width/rows/colour");
+    bad |= check(t44_count_color(8, 112, 96, 120, 0x0E) > 0 &&
+                 t44_count_color(8, 120, 96, 128, 0x0E) == 0,
+                 "startup: highlight bar y112..119 (One)");
+    (void)startup_key(&s, KEY_DOWN);
+    bad |= check(s.menu.selection == 1 &&
+                 t44_count_color(8, 112, 96, 120, 0x0E) == 0 &&
+                 t44_count_color(8, 120, 96, 128, 0x0E) > 0,
+                 "startup: Down -> bar y120..127");
+    (void)startup_key(&s, KEY_UP);
+    bad |= check(s.menu.selection == 0, "startup: Up -> One");
+    (void)startup_key(&s, KEY_UP);
+    bad |= check(s.menu.selection == 6 &&
+                 t44_count_color(8, 160, 96, 168, 0x0E) > 0,
+                 "startup: Up wraps to Cancel (header not selectable)");
+    (void)startup_key(&s, KEY_DOWN);
+    bad |= check(s.menu.selection == 0, "startup: Down wraps to One");
+    {
+        u16 sel = s.menu.selection;
+        memcpy(scratch, g_fb, SCREEN_N);
+        (void)startup_key(&s, 0x1B);
+        bad |= check(s.menu.selection == sel &&
+                     memcmp(scratch, g_fb, SCREEN_N) == 0,
+                     "startup: ESC ignored in load menu");
+    }
+    memset(&load, 0, sizeof load);
+    startup_set_load_cb(&s, t44_load_cb, &load);
+    (void)startup_key(&s, KEY_DOWN);    /* selection 1 */
+    (void)startup_key(&s, KEY_ENTER);   /* slot 1, callback says 0 */
+    bad |= check(load.calls == 1 && load.last_slot == 1 &&
+                 s.load_attempts == 1 && s.load_handled == 0 &&
+                 startup_phase(&s) == STARTUP_PHASE_LOAD_MENU,
+                 "startup: unhandled slot stays in menu (no fake load)");
+    {
+        TextMenuRecord rec;
+        bad |= check(text_menu_read(&s.table, 0x28, &rec) &&
+                     rec.selection == 1,
+                     "startup: menu 0x28 confirm writes selection back");
+    }
+    (void)startup_key(&s, KEY_UP);      /* back to One */
+    (void)startup_key(&s, KEY_ENTER);   /* slot 0, callback says 0 */
+    bad |= check(load.calls == 2 && load.last_slot == 0 &&
+                 s.load_attempts == 2,
+                 "startup: second slot selection reaches callback");
+    load.result = 1;
+    (void)startup_key(&s, KEY_ENTER);
+    bad |= check(load.calls == 3 && s.load_handled == 1 &&
+                 s.loaded_from_save == 1 &&
+                 startup_phase(&s) == STARTUP_PHASE_NEW_GAME,
+                 "startup: handled slot -> O15 hand-off");
+
+    /* --- Cancel row -> 35AD -> new game. --- */
+    t44_start(&s, &ga, &ba, &smap);
+    t44_to_prompt(&s);
+    (void)startup_key(&s, KEY_NO);      /* first-time No */
+    (void)startup_key(&s, KEY_ENTER);   /* load question Yes */
+    for (i = 0; i < 6; i++)
+        (void)startup_key(&s, KEY_DOWN);
+    bad |= check(s.menu.selection == 6, "startup: Cancel selected");
+    (void)startup_key(&s, KEY_ENTER);
+    bad |= check(s.load_choice == 6 && s.cancel_tail == 1 &&
+                 startup_phase(&s) == STARTUP_PHASE_NEW_GAME,
+                 "startup: Cancel -> 35AD tail -> new game");
+
+    /* --- Full-flow state/RNG equality with loop_new_game_state. --- */
+    t44_start(&s, &ga, &ba, &smap);
+    t44_to_prompt(&s);
+    (void)startup_key(&s, KEY_ENTER);   /* first-time Yes -> O15 */
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_NEW_GAME,
+                 "startup: Yes -> O15 phase");
+    bad |= check(s.rt.rng_draws == 273 && t44_rng_is(&ga, 0xAA, 0x81, 0x50),
+                 "startup: O15 entry draw -> AA 81 50 (273 draws)");
+    bad |= check(memcmp(s.rt.rng_end, T44_RNG_END, 3) == 0,
+                 "startup: final roller snapshot AA 81 50");
+    bad |= check(loop_new_game_state(&gb, &bb, &smap, &rt2),
+                 "startup: twin loop_new_game_state");
+    /* 0800:50C8 stages [4FBC] 0 then 1 on the title path; slice 1A's
+     * loop_new_game_state documents w4FBC as unstaged, so align the twin
+     * for this one boot-presentation byte before comparing. */
+    bad |= check(ga.w4FBC == 1, "startup: 50C8 stages w4FBC = 1");
+    gb.w4FBC = ga.w4FBC;
+    bad |= check(memcmp(&ga, &gb, sizeof ga) == 0,
+                 "startup: GameState identical to loop_new_game_state");
+    bad |= check(memcmp(&ba, &bb, sizeof ba) == 0,
+                 "startup: BldState identical to loop_new_game_state");
+    bad |= check(memcmp(&s.rt, &rt2, sizeof rt2) == 0,
+                 "startup: RNG/runtime identical to loop_new_game_state");
+    bad |= check(ga.cursor_x == 0xC45 && ga.cursor_y == 0xC019,
+                 "startup: cursor C45/C019");
+
+    /* --- 458C gate: nonzero skips the prompts. --- */
+    t44_start(&s, &ga, &ba, &smap);
+    startup_set_gate_458c(&s, 1);
+    (void)startup_key(&s, KEY_ENTER);   /* title */
+    (void)startup_key(&s, KEY_ENTER);   /* branch */
+    bad |= check(startup_phase(&s) == STARTUP_PHASE_NEW_GAME,
+                 "startup: 458C gate skips prompts");
+    loop_set_quiz_ui_flags(0, 0);
+
+    /* --- Data: exact palette sources (2FE8 -> EXE 0x2B280). --- */
+    if (!world_read_file("original/exe/UNBTECH.exe", exe, sizeof exe, &len)) {
+        selftest_skip("startup palette sources", "original/exe/UNBTECH.exe");
+    } else {
+        static const u16 OFF[3] = { 0x000, 0x130, 0x230 };
+        for (i = 0; i < 3; i++) {
+            u8 a[16];
+            bad |= check(startup_palette_source(OFF[i], a) &&
+                         memcmp(exe + 0x2B280 + OFF[i], a, 16) == 0,
+                         "startup: 2FE8 palette bytes match EXE");
+        }
+        {
+            u8 a[16], map[16];
+            bad |= check(startup_palette_source(0, a), "startup: palette 0");
+            startup_palette_map(a, map);
+            /* 00 00 02 03 04 09 06 07 08 01 0A 0B 0C 0D 0E 0F
+             * -> >7 adds 8: 5->0x11 -> index 9, 8->0x10 -> index 8,
+             * 9->0x11 -> index 1 (HARNESS DAC fold). */
+            bad |= check(map[0] == 0 && map[5] == 9 && map[8] == 8 &&
+                         map[9] == 1 && map[15] == 15,
+                         "startup: 1F3D:0525 attribute mapping");
+            bad |= check(startup_palette_source(0x777, a) == 0,
+                         "startup: palette source range guard");
+        }
+    }
+
+    /* --- Data: INFOCOM screen + exact 700-retrace/key-skip waits. --- */
+    if (!t44_have("original/cmp/INFOCOM.CMP")) {
+        selftest_skip("startup INFOCOM screen", "original/cmp/INFOCOM.CMP");
+    } else {
+        t44_start(&s, &ga, &ba, &smap);
+        bad |= check(startup_palette_attrs(&s) != NULL &&
+                     startup_palette_source(0x230, px) &&
+                     memcmp(startup_palette_attrs(&s), px, 16) == 0,
+                     "startup: INFOCOM palette 2FE8:0x230");
+        if (world_read_file("original/cmp/INFOCOM.CMP", probe,
+                            sizeof probe, &len) &&
+            render_icn_load(probe, len, nib)) {
+            scene_unpack(nib, px);
+            bad |= check(memcmp(s.info_com_px, px, SCREEN_N) == 0 &&
+                         s_fnv(px, SCREEN_N) == 0x251046CEu,
+                         "startup: INFOCOM full 320x200 decode");
+        } else {
+            bad |= check(0, "startup: INFOCOM decode");
+        }
+        startup_tick(&s, 699);
+        bad |= check(startup_phase(&s) == STARTUP_PHASE_INFOCOM,
+                     "startup: 699 retraces keep INFOCOM");
+        startup_tick(&s, 1);
+        bad |= check(startup_phase(&s) == STARTUP_PHASE_MUSIC_WAIT,
+                     "startup: 700 retraces end INFOCOM");
+        t44_start(&s, &ga, &ba, &smap);
+        (void)startup_key(&s, KEY_ENTER);
+        bad |= check(s.info_com_left == 0 &&
+                     startup_phase(&s) == STARTUP_PHASE_MUSIC_WAIT,
+                     "startup: key skips INFOCOM");
+    }
+
+    /* --- Data: BTTITLE + border + TINYLAND + MECHSHAP + atlas. --- */
+    if (!t44_have("original/cmp/BTTITLE.CMP") ||
+        !t44_have("original/cmp/BTBORDER.CMP") ||
+        !t44_have("original/cmp/TINYLAND.CMP") ||
+        !t44_have("original/cmp/MECHSHAP.CMP") ||
+        !t44_have("original/icn/ANIMATE.ICN") ||
+        !t44_have("original/icn/BTTLTECH.ICN")) {
+        selftest_skip("startup title assets", "original/cmp/BTTITLE.CMP");
+    } else {
+        t44_start(&s, &ga, &ba, &smap);
+        (void)startup_key(&s, KEY_ENTER);
+        if (world_read_file("original/cmp/BTTITLE.CMP", probe,
+                            sizeof probe, &len) &&
+            render_icn_load(probe, len, nib)) {
+            scene_unpack(nib, px);
+            bad |= check(memcmp(s.title_px, px, SCREEN_N) == 0 &&
+                         s_fnv(px, SCREEN_N) == 0x38464BE9u,
+                         "startup: BTTITLE full 320x200 decode");
+        } else {
+            bad |= check(0, "startup: BTTITLE decode");
+        }
+        bad |= check(s_fnv(s.border_cells, BORDER_CELL_PAGE_BYTES) ==
+                     0x014F3F93u, "startup: BTBORDER 8x8 cells");
+        bad |= check(s_fnv(s.tinyland_cells, sizeof s.tinyland_cells) ==
+                     0xB0E2BB09u, "startup: TINYLAND 0x42 cells");
+        bad |= check(s.mechshap_ranges == STARTUP_MECHSHAP_RANGES &&
+                     s.mechshap_ids == STARTUP_MECHSHAP_IDS &&
+                     s.mechshap[0].id_first == 0 &&
+                     s.mechshap[0].id_last == 0x0B &&
+                     s.mechshap[0].cols == 3 && s.mechshap[0].rows == 24 &&
+                     s.mechshap[STARTUP_MECHSHAP_RANGES - 1].id_first == 0x176 &&
+                     s.mechshap[STARTUP_MECHSHAP_RANGES - 1].id_last == 0x177 &&
+                     s.mechshap[STARTUP_MECHSHAP_RANGES - 1].cols == 2 &&
+                     s.mechshap[STARTUP_MECHSHAP_RANGES - 1].rows == 11,
+                     "startup: MECHSHAP 27 range descriptors (376 ids)");
+        bad |= check(s.animate_fnv == 0xE5423B21u,
+                     "startup: ANIMATE.ICN decode");
+        bad |= check(s.a400_nib_fnv == 0xC3537AD1u,
+                     "startup: BTTLTECH.ICN decode");
+        bad |= check(s.rt.rng_draws == 256 &&
+                     s_fnv(s.rt.dither, LOOP_WORLD_DITHER_BYTES) == 0xC4701A84u,
+                     "startup: title dither after asset setup");
+        {
+            u8 a[16];
+            bad |= check(startup_palette_source(0x130, a) &&
+                         memcmp(startup_palette_attrs(&s), a, 16) == 0,
+                         "startup: 50C8 selects palette 2FE8:0x130");
+        }
+    }
+
+    /* --- Data: WWOODBT.SIF parse + music wait key/end. --- */
+    if (!t44_have("original/other/WWOODBT.SIF")) {
+        selftest_skip("startup title music", "original/other/WWOODBT.SIF");
+    } else {
+        u8 ev[STARTUP_SIF_MAX_EVENTS];
+        StartupTone tones[16];
+        if (world_read_file("original/other/WWOODBT.SIF", probe,
+                            sizeof probe, &len)) {
+            int cnt = startup_sif_parse(probe, len, ev, STARTUP_SIF_MAX_EVENTS);
+            bad |= check(cnt == 4352 && s_fnv(ev, 4352) == 0xBF4A0E9Fu,
+                         "startup: SIF 4352 events FNV BF4A0E9F");
+            bad |= check(ev[0] == 0x80 && ev[3] == 0x4C,
+                         "startup: SIF first events");
+            bad |= check(startup_note_hz(0x80) == 0 &&
+                         startup_note_hz(0x4C) == 1318,
+                         "startup: SIF note Hz (204B:0121 table)");
+            bad |= check(startup_sif_tones(ev, 16, tones, 16) == 16 &&
+                         tones[0].hz == 0 && tones[3].hz == 1318 &&
+                         tones[3].ms == 220,
+                         "startup: SIF tone expansion (4 IRQ ticks)");
+        }
+        memset(&music, 0, sizeof music);
+        t44_start(&s, &ga, &ba, &smap);
+        startup_set_music_cb(&s, t44_music_cb, t44_music_stop_cb, &music);
+        (void)startup_key(&s, KEY_ENTER);
+        bad |= check(s.sif_events == 4352 && music.starts == 1 &&
+                     music.last_count == 4352,
+                     "startup: music starts with 4352 tones");
+        startup_tick(&s, 1000000);
+        bad |= check(s.attract_count == 1 && music.stops == 1 &&
+                     startup_phase(&s) == STARTUP_PHASE_ATTRACT,
+                     "startup: music end -> attract (DEMOFILE HARNESS)");
+        startup_tick(&s, 1);
+        bad |= check(startup_phase(&s) == STARTUP_PHASE_MUSIC_WAIT &&
+                     music.starts == 2,
+                     "startup: attract restarts title music");
+        (void)startup_key(&s, KEY_ENTER);
+        bad |= check(music.stops == 2 &&
+                     startup_phase(&s) == STARTUP_PHASE_PROMPT_FIRST,
+                     "startup: key stops music and opens prompt");
+    }
+
+    /* --- Data: full O15 presentation (6 frames, 146 retraces, 8,8). --- */
+    if (!t44_have("original/anm/O15.ANM") ||
+        !t44_have("original/mtp/MAP1.MTP")) {
+        selftest_skip("startup O15 presentation", "original/anm/O15.ANM");
+    } else {
+        memset(scratch, 0, sizeof scratch);
+        t44_start(&s, &ga, &ba, NULL);
+        (void)startup_key(&s, KEY_ENTER);
+        (void)startup_key(&s, KEY_ENTER);
+        bad |= check(startup_phase(&s) == STARTUP_PHASE_PROMPT_FIRST,
+                     "startup: MAP1 staged before prompt");
+        (void)startup_key(&s, KEY_ENTER);
+        bad |= check(s.anm_started == 1 &&
+                     s.rt.rng_draws == 273 &&
+                     t44_rng_is(&ga, 0xAA, 0x81, 0x50),
+                     "startup: O15 starts after one draw");
+        startup_tick(&s, 145);
+        bad |= check(!startup_done(&s),
+                     "startup: O15 still running at retrace 145");
+        startup_tick(&s, 1);
+        bad |= check(startup_done(&s) && s.anm_frames == 6 &&
+                     s.anm_retraces == 146,
+                     "startup: O15 6 frames / 146 retraces");
+        startup_present(&s);
+        if (anm_load_index(&af, 15, anmbuf, sizeof anmbuf)) {
+            int k, mism = 0, x, y;
+            anm_stream_init(&ast, &af);
+            for (k = 0; k < 6; k++)
+                (void)anm_stream_next(&ast, &consumed);
+            (void)anm_draw_frame(scratch, SCREEN_W, SCREEN_H, ast.frame,
+                                 ANM_DRAW_X, ANM_DRAW_Y);
+            for (y = 0; y < ANM_FRAME_H; y++)
+                for (x = 0; x < ANM_FRAME_W; x++)
+                    if (scratch[(size_t)(ANM_DRAW_Y + y) * SCREEN_W +
+                                ANM_DRAW_X + x] !=
+                        g_fb[(size_t)(ANM_DRAW_Y + y) * SCREEN_W +
+                             ANM_DRAW_X + x])
+                        mism++;
+            bad |= check(mism == 0,
+                         "startup: O15 final frame drawn at (8,8)");
+        } else {
+            selftest_skip("startup O15 reference", "original/anm/O15.ANM");
+        }
+    }
+
+    return bad;
 }

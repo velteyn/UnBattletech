@@ -237,18 +237,6 @@ static const u16 NEWGAME_DISP_X[LOOP_WORLD_UNITS] =
 static const u16 NEWGAME_DISP_Y[LOOP_WORLD_UNITS] =
     { 0x60, 0x58, 0x68, 0x60, 0x60, 0x58, 0x68, 0x68 };
 
-typedef struct {
-    GameState *gs;
-    u32 draws;
-} LoopDrawCtx;
-
-/* One raw 207F:0BC0 draw from an explicit state, counted for the audit. */
-static u16 newgame_draw(LoopDrawCtx *c)
-{
-    c->draws++;
-    return rng_draw_from(c->gs);
-}
-
 static void newgame_rng_snap(u8 out[3], const GameState *gs)
 {
     out[0] = gs->rng_s0;
@@ -256,14 +244,14 @@ static void newgame_rng_snap(u8 out[3], const GameState *gs)
     out[2] = gs->rng_s2;
 }
 
-int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
-                        LoopWorldRuntime *rt)
-{
-    LoopDrawCtx dc;
-    int i, n, row, col, written;
-    u8 ramp = 0x90;
+/* --- Split cold-boot phases (M1.2; contracts in loop.h) ---
+ * loop_new_game_state below composes these in the original order, so the
+ * title/prompt driver can run the dither fill on the title screen and the
+ * 4DC7/2DA8 staging after the key without changing any state or RNG draw. */
 
-    if (!gs || !bs || !m || !rt)
+int loop_new_game_seed(GameState *gs, BldState *bs)
+{
+    if (!gs || !bs)
         return 0;
     memset(gs, 0, sizeof *gs);
     bld_state_reset(bs);
@@ -277,23 +265,46 @@ int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
         if (text_menu_read(&t, 0x17u, &rec))
             bs->menu17_rows = rec.rows;
     }
-    memset(rt, 0, sizeof *rt);
     /* The shared roller's DS image seed (EXE file 0x3F170: 04 03 02). */
     gs->rng_s0 = 0x04;
     gs->rng_s1 = 0x03;
     gs->rng_s2 = 0x02;
-    dc.gs = gs;
-    dc.draws = 0;
+    return 1;
+}
 
+int loop_new_game_dither(GameState *gs, LoopWorldRuntime *rt)
+{
+    int i;
+    if (!gs || !rt)
+        return 0;
     /* 0800:50C8: fill 1DE9:9FB with 256 raw draws (runs before 4DC7). */
-    for (i = 0; i < LOOP_WORLD_DITHER_BYTES; i++)
-        rt->dither[i] = (u8)newgame_draw(&dc);
+    for (i = 0; i < LOOP_WORLD_DITHER_BYTES; i++) {
+        rt->dither[i] = (u8)rng_draw_from(gs);
+        rt->rng_draws++;
+    }
     newgame_rng_snap(rt->rng_after_dither, gs);
+    return 1;
+}
 
+int loop_new_game_restart(GameState *gs, BldState *bs, LoopWorldRuntime *rt)
+{
+    if (!gs || !rt)
+        return 0;
     /* 0800:4DC7: exact state vector + its eight inline D55E draws. */
     loop_restart_new_game(gs, bs);
+    rt->rng_draws += 8u;
     newgame_rng_snap(rt->rng_after_restart, gs);
+    return 1;
+}
 
+int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
+                      LoopWorldRuntime *rt)
+{
+    int i, n, row, col, written;
+    u8 ramp = 0x90;
+
+    if (!gs || !bs || !m || !rt)
+        return 0;
     /* 0800:2DA8(4,1) tail. The map file itself is already parsed in m
      * (world_map_load); the runtime writes below are the audited subset. */
     bs->w0150 = 0x55;          /* [0150] = 0x55 (arg2 != 0x0E) */
@@ -318,7 +329,8 @@ int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
     /* Eight NPC stock rows; skipped when [014C] != 0 (stats overview). */
     if (bs->w014c == 0) {
         for (i = 0; i < LOOP_WORLD_UNITS; i++) {
-            u8 dir = (u8)(newgame_draw(&dc) & 7u);
+            u8 dir = (u8)(rng_draw_from(gs) & 7u);
+            rt->rng_draws++;
             u8 tail = m->tail8[dir];
             BldPosRec *r = &bs->pos_rec[i];
             /* D399 = 1; D398 = (dir<<4)|tail[dir]; the D390 row's four
@@ -371,13 +383,41 @@ int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
         n++;
     }
 
-    /* 0800:0000 entry: 0800:48B7(0x0F,0) takes one raw draw (its ANM
-     * presentation is the render/HARNESS side, not modeled). */
-    (void)newgame_draw(&dc);
+    return 1;
+}
+
+int loop_new_game_entry_draw(GameState *gs, LoopWorldRuntime *rt,
+                             u16 *out_draw)
+{
+    u16 draw;
+    if (!gs || !rt)
+        return 0;
+    /* 0800:0000 entry: 0800:48B7(0x0F,0) takes one raw draw (the ANM
+     * presentation itself is driven by the startup/M1.2 player). */
+    draw = rng_draw_from(gs);
+    if (out_draw)
+        *out_draw = draw;
+    rt->rng_draws++;
     newgame_rng_snap(rt->rng_end, gs);
-    /* dc counts dither + stock + entry; 4DC7's eight draws are internal to
-     * loop_restart_new_game (its exact vector is pinned by group 38). */
-    rt->rng_draws = dc.draws + 8u;
+    return 1;
+}
+
+int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
+                        LoopWorldRuntime *rt)
+{
+    if (!gs || !bs || !m || !rt)
+        return 0;
+    memset(rt, 0, sizeof *rt);
+    if (!loop_new_game_seed(gs, bs))
+        return 0;
+    if (!loop_new_game_dither(gs, rt))
+        return 0;
+    if (!loop_new_game_restart(gs, bs, rt))
+        return 0;
+    if (!loop_new_game_map(gs, bs, m, rt))
+        return 0;
+    if (!loop_new_game_entry_draw(gs, rt, NULL))
+        return 0;
     return 1;
 }
 
@@ -1573,7 +1613,17 @@ int loop_new_game(void)
     memset(&s_game_bld, 0, sizeof s_game_bld);
     if (!loop_new_game_state(&g, &s_game_bld, loop_world_map(), &rt))
         return 0;
-    s_world_runtime = rt;
+    return loop_new_game_stage_unit(&rt);
+}
+
+/* Startup (M1.2) hands the staged new game to the main loop: publish the
+ * runtime audit record, mark the persistent BldState valid and stage the
+ * single world unit on the 051B party position. */
+int loop_new_game_stage_unit(const LoopWorldRuntime *rt)
+{
+    if (rt == NULL)
+        return 0;
+    s_world_runtime = *rt;
     s_game_bld_valid = 1;
     /* Unit0 = 0800:051B party record 0 (400C/403E/4072). The cursor words
      * are the same values in the original; the exact-cursor flag stops the
@@ -1585,6 +1635,16 @@ int loop_new_game(void)
     g.cursor_y = s_world_unit.y;
     s_world_cursor_exact = 1;
     return 1;
+}
+
+GameState *loop_game_state(void)
+{
+    return &g;
+}
+
+BldState *loop_new_game_bld_mut(void)
+{
+    return &s_game_bld;
 }
 
 int loop_new_game_active(void)

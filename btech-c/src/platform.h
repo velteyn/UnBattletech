@@ -13,6 +13,27 @@ bool plat_init(int scale);
 bool plat_pump(GameKey *out_key);
 /* blit the chunky framebuffer to the window using the EGA palette. */
 void plat_present(const u8 *fb);
+
+/* Set the 16-entry chunky-index -> EGA colour map used by plat_present
+ * (startup's 2FE8 palette attributes). NULL restores the identity map.
+ * The DAC RGB values themselves stay the canonical EGA_PALETTE (U-START-4
+ * exact RGB is OPEN; only the index mapping is modelled). */
+void plat_set_palette(const u8 map[16]);
+
+/* --- Rudimentary SDL2 square-wave audio (decided audio policy) ---
+ * Tones are {Hz, milliseconds}; Hz 0 is a rest. Every call is silent-safe:
+ * with no audio device (headless/CI/dummy driver, --mute) init returns false
+ * and play/stop do nothing. Playback is asynchronous; the tone array is
+ * copied, so it may be freed after the call. */
+typedef struct {
+    u16 hz;
+    u16 ms;
+} PlatTone;
+
+bool plat_audio_init(void);
+void plat_audio_shutdown(void);
+void plat_audio_play(const PlatTone *tones, int count);
+void plat_audio_stop(void);
 /* milliseconds since init (timer source). */
 u32  plat_ticks(void);
 /* Wait one vertical retrace (~70.09 Hz): original fn1F3D_0006(1) polled

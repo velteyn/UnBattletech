@@ -2,7 +2,7 @@
 CC      = cc
 CFLAGS  = -std=c99 -Wall -Wextra -O2 $(shell sdl2-config --cflags)
 LDFLAGS = $(shell sdl2-config --libs)
-SRC     = src/main.c src/loop.c src/render.c src/map_window.c src/platform.c src/assets.c src/blit.c src/combat.c src/battle.c src/spawner.c src/font.c src/scene.c src/bld.c src/world.c src/savegame.c src/training.c src/anm.c
+SRC     = src/main.c src/loop.c src/render.c src/map_window.c src/platform.c src/assets.c src/blit.c src/combat.c src/battle.c src/spawner.c src/font.c src/scene.c src/bld.c src/world.c src/savegame.c src/training.c src/anm.c src/startup.c
 OBJDIR  = build
 BIN     = $(OBJDIR)/btech-c
 
