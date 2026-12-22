@@ -46,6 +46,7 @@ add_executable(btech-c
     src/bld.c
     src/world.c
     src/savegame.c
+    src/saveload.c
     src/training.c
     src/anm.c
     src/startup.c

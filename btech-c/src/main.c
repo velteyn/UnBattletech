@@ -17,6 +17,7 @@
 #include "bld.h"
 #include "world.h"
 #include "savegame.h"
+#include "saveload.h"
 #include "anm.h"
 #include "startup.h"
 
@@ -126,6 +127,7 @@ static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
+static int selftest_save_live(void);      /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -374,6 +376,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M1.1 ANM 207F:23EC decoder + 48B7/1AFD timing/player + O15 placement green)\n");
     if (selftest_startup_title() != 0) return 1;
     printf("selftest: OK (phaseC: M1.2/M1.3 title presentation + first-time/load prompts + load menu green)\n");
+    if (selftest_save_live() != 0) return 1;
+    printf("selftest: OK (phaseC: M1.4 live GAME1-6 save load + state mapping + capture/write subset green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13850,6 +13854,16 @@ static void startup_music_stop_cb(void *user)
     plat_audio_stop();
 }
 
+/* 0800:32B3 load-menu slot callback: rows 0..5 -> Game1..Game6. The loaded
+ * state replaces the pre-load 4DC7/2DA8 state in place; the O15 hand-off
+ * then runs on it. The RNG is deliberately not restored (the save has no
+ * RNG state; the original keeps the running roller). */
+static int startup_load_slot_cb(void *user, int slot)
+{
+    Startup *s = (Startup *)user;
+    return saveload_load_slot(slot, s->gs, s->bs);
+}
+
 static int run_startup_driver(u32 frames, const char *dump, int mute)
 {
     static Startup st;
@@ -13864,6 +13878,7 @@ static int run_startup_driver(u32 frames, const char *dump, int mute)
     }
     startup_set_music_cb(&st, startup_music_play_cb,
                          startup_music_stop_cb, &s_music_log);
+    startup_set_load_cb(&st, startup_load_slot_cb, &st);
     if (!mute)
         (void)plat_audio_init();   /* false = silent fallback, never fatal */
 
@@ -17474,5 +17489,436 @@ static int selftest_startup_title(void)
         }
     }
 
+    return bad;
+}
+
+/* --- M1.4 live save/load: HARNESS (not ported behavior) ------------------
+ * Maps the verified C614..D557 body + cursor footer onto GameState/BldState
+ * and back (saveload.h). Synthetic containers pin every mapping, the
+ * unknown-byte preservation and the no-mutation-on-failure rule; the six
+ * original saves are loaded through the real slot path and must capture
+ * back byte-identically. The last data block drives the real title flow
+ * (No -> load question Yes -> load menu -> Five/GAME5 -> O15 -> loop
+ * hand-off) on MAP1. */
+
+static u8 sl8(const u8 *body, u16 ds)
+{
+    return body[ds - SAVEGAME_DS_BASE];
+}
+
+static u16 sl16(const u8 *body, u16 ds)
+{
+    return (u16)((u16)sl8(body, ds) | ((u16)sl8(body, (u16)(ds + 1)) << 8));
+}
+
+static u32 sl32(const u8 *body, u16 ds)
+{
+    return (u32)sl16(body, ds) | ((u32)sl16(body, (u16)(ds + 2)) << 16);
+}
+
+/* Every mapped C field must equal the raw container bytes. */
+static int sl_verify_state(const SaveGame *sg, const GameState *gs,
+                           const BldState *bs)
+{
+    const u8 *b = sg->body;
+    const u8 *st = savegame_state_block(sg);
+    const u8 *arr[SAVEGAME_MARKER_ARRAYS];
+    static const u16 MK[SAVEGAME_MARKER_ARRAYS] = {
+        SAVEGAME_DS_MARKER_ID, SAVEGAME_DS_MARKER_HI,
+        SAVEGAME_DS_MARKER_X, SAVEGAME_DS_MARKER_Y
+    };
+    int i, bad = 0;
+
+    bad |= check(memcmp(bs->units, b + sg_off(SAVEGAME_DS_UNITS),
+                        SAVEGAME_UNITS * SAVEGAME_UNIT_STRIDE) == 0,
+                 "save-live: units C614..C723");
+    for (i = 0; i < (int)SAVEGAME_STORY_SLOTS; i++)
+        bad |= check(memcmp(bs->room.story[i],
+                            b + sg_off(SAVEGAME_DS_STORY) +
+                                (size_t)i * SAVEGAME_STORY_STRIDE,
+                            SAVEGAME_STORY_STRIDE) == 0,
+                     "save-live: story slots C724..CB0B");
+    bad |= check(memcmp(bs->state, st, SAVEGAME_STATE_BYTES) == 0,
+                 "save-live: D30C state block");
+    for (i = 0; i < (int)BLD_POS_RECS; i++) {
+        u16 base = (u16)(SAVEGAME_DS_SHARED +
+                        (unsigned)i * SAVEGAME_SHARED_STRIDE);
+        bad |= check(bs->pos_rec[i].x == sl16(b, base) &&
+                     bs->pos_rec[i].y == sl16(b, (u16)(base + 2)) &&
+                     bs->pos_rec[i].w4 == sl16(b, (u16)(base + 4)) &&
+                     bs->pos_rec[i].w6 == sl16(b, (u16)(base + 6)) &&
+                     bs->pos_rec[i].b8 == sl8(b, (u16)(base + 8)) &&
+                     bs->pos_rec[i].b9 == sl8(b, (u16)(base + 9)),
+                     "save-live: D390 row fields");
+    }
+    bad |= check(gs->credits == sl32(b, SAVEGAME_DS_CREDITS) &&
+                 bs->credits == gs->credits, "save-live: D370 credits");
+    for (i = 0; i < (int)SAVEGAME_HOLDINGS_COUNT; i++)
+        bad |= check(gs->holdings[i] ==
+                     sl32(b, (u16)(SAVEGAME_DS_HOLDINGS + 4 * i)),
+                     "save-live: D374/D378/D37C holdings");
+    bad |= check(bs->training_complete == sl8(b, SAVEGAME_DS_TRAINING) &&
+                 bs->milestone == sl8(b, SAVEGAME_DS_MILESTONE),
+                 "save-live: D450/D451 flags");
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+        bad |= check(bs->room.stored[i] ==
+                     sl8(b, (u16)(SAVEGAME_DS_PARTY + i)),
+                     "save-live: D452 stored party");
+    bad |= check(bs->unit_id_counter == sl8(b, SAVEGAME_DS_UNIT_ID),
+                 "save-live: D456 unit id");
+    arr[0] = bs->d457; arr[1] = bs->d497;
+    arr[2] = bs->d4d7; arr[3] = bs->d517;
+    for (i = 0; i < (int)SAVEGAME_MARKER_ARRAYS; i++)
+        bad |= check(memcmp(arr[i], b + sg_off(MK[i]),
+                            SAVEGAME_MARKER_COUNT) == 0,
+                     "save-live: D457/D497/D4D7/D517 markers");
+    bad |= check(bs->d557 == sl8(b, SAVEGAME_DS_MARKER_IDX),
+                 "save-live: D557 marker index");
+    bad |= check(gs->cursor_x == sg->cursor_x &&
+                 gs->cursor_y == sg->cursor_y &&
+                 bs->cursor_x == sg->cursor_x &&
+                 bs->cursor_y == sg->cursor_y,
+                 "save-live: cursor footer A44B/A44D");
+    bad |= check(gs->econ_gate == st[0x04] && gs->timer_d == st[0x14] &&
+                 gs->timer_e == st[0x15] && gs->timer_f == st[0x16] &&
+                 gs->econ_cycle == st[0x17] && gs->timer_c == st[0x1D] &&
+                 gs->rng_mask == st[0x24] && gs->cooldown_a == st[0x29] &&
+                 gs->allow_thr_lo == st[0x33] &&
+                 gs->allow_thr_hi == st[0x34] &&
+                 gs->timer_b_gate == st[0x37] &&
+                 gs->timer_b_lo == st[0x38] && gs->timer_b_hi == st[0x39] &&
+                 gs->starmap_flag == st[0x3A],
+                 "save-live: D30C -> GameState aliases");
+    bad |= check(bs->pos_4004[4] == sg->cursor_x &&
+                 bs->pos_4036[4] == sg->cursor_y &&
+                 bs->pos_406a[4] == 1,
+                 "save-live: 051B party record 0 staged at cursor");
+    return bad;
+}
+
+static int selftest_save_live(void)
+{
+    static SaveGame sg, cap, want;
+    static u8 raw[SAVEGAME_TOTAL];
+    static u8 out[SAVEGAME_TOTAL];
+    static GameState ga, gsnap;
+    static BldState ba, bsnap;
+    static const char TMP[] = "btech-c-save-selftest.tmp";
+    size_t len;
+    int i, j, bad = 0;
+
+    /* --- No-data A: synthetic body -> apply -> capture identity. --- */
+    saveload_session_reset();
+    memset(&ga, 0, sizeof ga);
+    ga.w4FBA = 2; ga.w014A = 1; ga.w4FBC = 1;
+    ga.rng_s0 = 0xAB; ga.rng_s1 = 0xCD; ga.rng_s2 = 0xEF;
+    bld_state_reset(&ba);
+    /* Sentinels outside the body or overwritten by the verified fix-ups. */
+    ba.room.story_backup[0] = 0x22;
+    ba.room.saved_primary[0] = 0x33;
+    ba.pos_save_x[0] = 0x4455;
+    ba.menu_sel[0] = 0x6677;
+    ba.d118[0][0] = 0x88;
+    ba.d138[0] = 0x99;
+    ba.w0150 = 0x00AA;
+    ba.pos_409a[0] = 0x77;
+    ba.pos_396c[0] = 0x77;
+    ba.stream_0216[0][0] = 0x1111;
+    ba.stream_0216[0][1] = 0x2222;
+    ba.d55e[0] = 0x11;
+    ba.ui_53d0_fc = 0x55;
+    ba.ui_53d0_64 = 0x55;
+    ba.ui_53ec_374a = 0x55;
+
+    memset(&sg, 0, sizeof sg);
+    sg.version = SAVEGAME_VERSION;
+    for (i = 0; i < (int)SAVEGAME_BODY; i++)
+        sg.body[i] = (u8)(i * 13 + 7);
+    for (i = 0; i < (int)SAVEGAME_UNITS; i++)
+        for (j = 0; j < (int)SAVEGAME_UNIT_STRIDE; j++)
+            sg.body[sg_off(SAVEGAME_DS_UNITS) +
+                    (size_t)i * SAVEGAME_UNIT_STRIDE + (size_t)j] =
+                (u8)(0x40 + i + j);
+    for (i = 0; i < (int)SAVEGAME_STORY_SLOTS; i++)
+        for (j = 0; j < (int)SAVEGAME_STORY_STRIDE; j++)
+            sg.body[sg_off(SAVEGAME_DS_STORY) +
+                    (size_t)i * SAVEGAME_STORY_STRIDE + (size_t)j] =
+                (u8)(i * 5 + j);
+    for (i = 0; i < (int)SAVEGAME_STATE_BYTES; i++)
+        sg.body[sg_off(SAVEGAME_DS_STATE) + (size_t)i] = (u8)(0x30 + i);
+    for (i = 0; i < (int)SAVEGAME_SHARED_ROWS; i++)
+        for (j = 0; j < (int)SAVEGAME_SHARED_STRIDE; j++)
+            sg.body[sg_off(SAVEGAME_DS_SHARED) +
+                    (size_t)i * SAVEGAME_SHARED_STRIDE + (size_t)j] =
+                (u8)(i * 0x20 + j);
+    sg.body[sg_off(SAVEGAME_DS_TRAINING)] = 0x5A;
+    sg.body[sg_off(SAVEGAME_DS_MILESTONE)] = 0x5B;
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+        sg.body[sg_off(SAVEGAME_DS_PARTY) + (size_t)i] = (u8)(0x60 + i);
+    sg.body[sg_off(SAVEGAME_DS_UNIT_ID)] = 0x6F;
+    /* D457..D557: the four 64-byte marker arrays + the index byte. */
+    for (i = 0; i < 0x101; i++)
+        sg.body[sg_off(SAVEGAME_DS_MARKER_ID) + (size_t)i] =
+            (u8)(0x70 + i);
+    sg_put32(&sg, SAVEGAME_DS_CREDITS, 0x12345678u);
+    sg_put32(&sg, SAVEGAME_DS_HOLDINGS, 0x0AABBCCDu);
+    sg_put32(&sg, (u16)(SAVEGAME_DS_HOLDINGS + 4), 0x11223344u);
+    sg_put32(&sg, (u16)(SAVEGAME_DS_HOLDINGS + 8), 0x55667788u);
+    sg.cursor_x = 0x0215;
+    sg.cursor_y = 0xC035;
+
+    bad |= check(saveload_apply(&sg, &ga, &ba),
+                 "save-live: synthetic apply");
+    bad |= sl_verify_state(&sg, &ga, &ba);
+    bad |= check(ga.rng_s0 == 0xAB && ga.rng_s1 == 0xCD &&
+                 ga.rng_s2 == 0xEF,
+                 "save-live: RNG is not restored from the save");
+    bad |= check(ba.d55e[0] == 0x92 && ba.room.story_backup[0] == 0x22 &&
+                 ba.room.saved_primary[0] == 0x33 &&
+                 ba.pos_save_x[0] == 0x4455 &&
+                 ba.menu_sel[0] == 0x6677 && ba.d118[0][0] == 0x88 &&
+                 ba.d138[0] == 0x99 && ba.w0150 == 0x00AA,
+                 "save-live: fields outside the body untouched");
+    bad |= check(ba.pos_409a[0] == 0 && ba.pos_396c[0] == 0 &&
+                 ba.stream_0216[0][0] == 0x0270 &&
+                 ba.stream_0216[0][1] == 0x2FE8 &&
+                 ba.ui_53ec_374a == 0 && ba.ui_53d0_fc == 0x0B &&
+                 ba.ui_53d0_64 == 0x0C,
+                 "save-live: 34D3 post-load fix-ups");
+    bad |= check(saveload_capture_base(&cap, &sg, &ga, &ba),
+                 "save-live: synthetic capture");
+    bad |= check(cap.version == sg.version &&
+                 cap.cursor_x == sg.cursor_x &&
+                 cap.cursor_y == sg.cursor_y &&
+                 memcmp(cap.body, sg.body, SAVEGAME_BODY) == 0,
+                 "save-live: apply -> capture byte identity");
+
+    /* Mutating a mapped GameState field changes exactly its body bytes. */
+    ga.credits = 0x12345678u + 0x100u;
+    ga.cursor_x = (u16)(0x0215u ^ 0x40u);
+    bad |= check(saveload_capture_base(&cap, &sg, &ga, &ba),
+                 "save-live: mutated capture");
+    want = sg;
+    sg_put32(&want, SAVEGAME_DS_CREDITS, ga.credits);
+    want.cursor_x = ga.cursor_x;
+    bad |= check(cap.version == want.version &&
+                 cap.cursor_x == want.cursor_x &&
+                 cap.cursor_y == want.cursor_y &&
+                 memcmp(cap.body, want.body, SAVEGAME_BODY) == 0,
+                 "save-live: only credits/cursor bytes changed");
+
+    /* Failed applies mutate nothing. */
+    gsnap = ga; bsnap = ba;
+    bad |= check(!saveload_apply(NULL, &ga, &ba) &&
+                 !saveload_apply(&sg, NULL, &ba) &&
+                 !saveload_apply(&sg, &ga, NULL),
+                 "save-live: NULL arguments rejected");
+    bad |= check(memcmp(&ga, &gsnap, sizeof ga) == 0 &&
+                 memcmp(&ba, &bsnap, sizeof ba) == 0,
+                 "save-live: failed apply mutates nothing");
+
+    /* --- No-data B: file-level write/load/reject through load_path. --- */
+    bad |= check(saveload_write_path(TMP, &sg),
+                 "save-live: write synthetic container");
+    if (check(savegame_write(&sg, out, sizeof out) == SAVEGAME_TOTAL &&
+              world_read_file(TMP, raw, sizeof raw, &len) &&
+              len == SAVEGAME_TOTAL &&
+              memcmp(raw, out, SAVEGAME_TOTAL) == 0,
+              "save-live: written container bytes")) {
+        remove(TMP);
+        return 1;
+    }
+    memset(&ga, 0, sizeof ga);
+    ga.w014A = 1; ga.w4FBA = 2;
+    ga.rng_s0 = 0x01; ga.rng_s1 = 0x02; ga.rng_s2 = 0x03;
+    bld_state_reset(&ba);
+    saveload_session_reset();
+    bad |= check(saveload_load_path(TMP, &ga, &ba),
+                 "save-live: load synthetic file");
+    bad |= check(saveload_session()->valid &&
+                 saveload_session()->slot == -1,
+                 "save-live: session retains the raw body");
+    bad |= check(saveload_capture(&cap, &ga, &ba) &&
+                 savegame_write(&cap, out, sizeof out) == SAVEGAME_TOTAL &&
+                 memcmp(out, raw, SAVEGAME_TOTAL) == 0,
+                 "save-live: file load -> capture identity");
+    want = sg;
+    want.version = 0x0B;
+    bad |= check(saveload_write_path(TMP, &want),
+                 "save-live: write bad-version container");
+    gsnap = ga; bsnap = ba;
+    bad |= check(!saveload_load_path(TMP, &ga, &ba),
+                 "save-live: bad version rejected");
+    bad |= check(memcmp(&ga, &gsnap, sizeof ga) == 0 &&
+                 memcmp(&ba, &bsnap, sizeof ba) == 0 &&
+                 saveload_session()->valid &&
+                 memcmp(saveload_session()->sg.body, sg.body,
+                        SAVEGAME_BODY) == 0,
+                 "save-live: rejected load mutates nothing");
+    {
+        FILE *f = fopen(TMP, "wb");
+        if (check(f != NULL, "save-live: truncated temp open")) {
+            remove(TMP);
+            return 1;
+        }
+        (void)fwrite(out, 1, 100, f);
+        (void)fclose(f);
+    }
+    bad |= check(!saveload_load_path(TMP, &ga, &ba),
+                 "save-live: truncated file rejected");
+    bad |= check(!saveload_load_path("original/saves/NO_SUCH_SAVE",
+                                     &ga, &ba),
+                 "save-live: missing file rejected");
+    remove(TMP);
+
+    /* Slot 0..5 -> Game1..Game6 candidate names, in search order. */
+    {
+        char path[SAVELOAD_PATH_CAP];
+        bad |= check(saveload_candidate(0, 0, path, sizeof path) &&
+                     strcmp(path, "original/saves/GAME1") == 0,
+                     "save-live: slot0 candidate 0 GAME1");
+        bad |= check(saveload_candidate(5, 0, path, sizeof path) &&
+                     strcmp(path, "original/saves/GAME6") == 0,
+                     "save-live: slot5 candidate 0 GAME6");
+        bad |= check(saveload_candidate(0, 1, path, sizeof path) &&
+                     strcmp(path, "original/saves/Game1") == 0 &&
+                     saveload_candidate(0, 2, path, sizeof path) &&
+                     strcmp(path, "GAME1") == 0 &&
+                     saveload_candidate(0, 3, path, sizeof path) &&
+                     strcmp(path, "Game1") == 0,
+                     "save-live: candidate search order");
+        bad |= check(!saveload_candidate(0, 4, path, sizeof path) &&
+                     !saveload_candidate(6, 0, path, sizeof path) &&
+                     !saveload_candidate(-1, 0, path, sizeof path) &&
+                     !saveload_candidate(0, 0, NULL, 0),
+                     "save-live: candidate bounds");
+    }
+
+    /* --- Data: the six original saves through the real slot path. --- */
+    for (i = 1; i <= 6; i++) {
+        char rel[40];
+        snprintf(rel, sizeof rel, "original/saves/GAME%d", i);
+        if (!world_read_file(rel, raw, sizeof raw, &len)) {
+            selftest_skip("save-live original saves", rel);
+            continue;
+        }
+        memset(&ga, 0, sizeof ga);
+        ga.w4FBA = 2; ga.w014A = 1;
+        ga.rng_s0 = 0x9A; ga.rng_s1 = 0xBC; ga.rng_s2 = 0xDE;
+        bld_state_reset(&ba);
+        saveload_session_reset();
+        bad |= check(saveload_load_slot(i - 1, &ga, &ba),
+                     "save-live: original slot load");
+        bad |= check(saveload_session()->valid &&
+                     saveload_session()->slot == i - 1 &&
+                     strcmp(saveload_session()->path, rel) == 0,
+                     "save-live: slot N maps to GAME<N>");
+        bad |= check(savegame_parse(raw, len, &sg),
+                     "save-live: original file parse");
+        bad |= sl_verify_state(&sg, &ga, &ba);
+        bad |= check(ga.rng_s0 == 0x9A && ga.rng_s1 == 0xBC &&
+                     ga.rng_s2 == 0xDE,
+                     "save-live: load keeps the running RNG");
+        bad |= check(saveload_capture(&cap, &ga, &ba) &&
+                     savegame_write(&cap, out, sizeof out) == SAVEGAME_TOTAL &&
+                     memcmp(out, raw, SAVEGAME_TOTAL) == 0,
+                     "save-live: original load -> save byte identity");
+        if (i == 5) {
+            bad |= check(ga.credits == 57u && ga.holdings[0] == 0u &&
+                         ga.holdings[1] == 13326u &&
+                         ga.holdings[2] == 0u &&
+                         ga.cursor_x == 0x0215u &&
+                         ga.cursor_y == 0xC035u,
+                         "save-live: GAME5 credits/holdings/cursor");
+            bad |= check(strncmp((const char *)ba.room.story[0],
+                                 "CHAMELEON", 9) == 0,
+                         "save-live: GAME5 story0 CHAMELEON");
+            bad |= check(ba.training_complete == 1 && ba.milestone == 0 &&
+                         ba.unit_id_counter == 4 && ba.d557 == 14,
+                         "save-live: GAME5 D450/D451/D456/D557");
+            bad |= check(ga.econ_gate == 1 && ga.econ_cycle == 0x58 &&
+                         ga.rng_mask == 0x7F &&
+                         ga.allow_thr_lo == 0xB8 &&
+                         ga.allow_thr_hi == 0x0B &&
+                         ga.starmap_flag == 0,
+                         "save-live: GAME5 state aliases");
+            bad |= check(ba.ui_53d0_fc == 0x0B && ba.ui_53d0_64 == 0x0C,
+                         "save-live: GAME5 post-load UI bytes");
+            /* Unknown bytes survive a mapped-field mutation. */
+            ga.credits += 1000u;
+            ga.cursor_y = (u16)(ga.cursor_y ^ 0x0100u);
+            bad |= check(saveload_capture(&cap, &ga, &ba),
+                         "save-live: GAME5 mutated capture");
+            want = sg;
+            sg_put32(&want, SAVEGAME_DS_CREDITS, ga.credits);
+            want.cursor_x = ga.cursor_x;
+            want.cursor_y = ga.cursor_y;
+            bad |= check(cap.version == want.version &&
+                         cap.cursor_x == want.cursor_x &&
+                         cap.cursor_y == want.cursor_y &&
+                         memcmp(cap.body, want.body, SAVEGAME_BODY) == 0,
+                         "save-live: GAME5 only credits/cursor bytes changed");
+        }
+    }
+
+    /* --- Data: real title flow -> GAME5 -> O15 -> loop hand-off. --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/mtp/MAP1.MTP") ||
+        !t44_have("original/anm/O15.ANM") ||
+        !t44_have("original/cmp/INFOCOM.CMP")) {
+        selftest_skip("save-live startup load", "original/saves/GAME5");
+    } else if (!loop_world_load("MAP1")) {
+        selftest_skip("save-live startup load", "original/mtp/MAP1.MTP");
+    } else {
+        static Startup st2;
+        int k;
+        saveload_session_reset();
+        bad |= check(startup_init(&st2, loop_game_state(),
+                                  loop_new_game_bld_mut()),
+                     "save-live: startup init");
+        startup_set_map(&st2, loop_world_map());
+        startup_set_load_cb(&st2, startup_load_slot_cb, &st2);
+        (void)startup_key(&st2, KEY_ENTER);   /* INFOCOM */
+        (void)startup_key(&st2, KEY_ENTER);   /* title/music */
+        bad |= check(startup_phase(&st2) == STARTUP_PHASE_PROMPT_FIRST,
+                     "save-live: first-time prompt");
+        (void)startup_key(&st2, KEY_NO);      /* not first time */
+        (void)startup_key(&st2, KEY_ENTER);   /* load old game: Yes */
+        bad |= check(startup_phase(&st2) == STARTUP_PHASE_LOAD_MENU,
+                     "save-live: load menu");
+        for (k = 0; k < 4; k++)
+            (void)startup_key(&st2, KEY_DOWN);   /* Five = GAME5 */
+        (void)startup_key(&st2, KEY_ENTER);
+        bad |= check(startup_phase(&st2) == STARTUP_PHASE_NEW_GAME,
+                     "save-live: handled slot -> O15 hand-off");
+        bad |= check(saveload_session()->slot == 4 &&
+                     g.credits == 57u && g.holdings[1] == 13326u &&
+                     g.cursor_x == 0x0215u && g.cursor_y == 0xC035u,
+                     "save-live: GAME5 live state after selection");
+        bad |= check(g.rng_s0 == 0xAA && g.rng_s1 == 0x81 &&
+                     g.rng_s2 == 0x50 && st2.rt.rng_draws == 273,
+                     "save-live: RNG continues the boot roller (273 draws)");
+        startup_tick(&st2, 146);
+        bad |= check(startup_done(&st2), "save-live: O15 finished");
+        bad |= check(g.credits == 57u && g.cursor_x == 0x0215u &&
+                     g.cursor_y == 0xC035u,
+                     "save-live: loaded state survives O15");
+        bad |= check(loop_new_game_stage_unit(startup_runtime(&st2)) &&
+                     loop_world_unit().x == 0x0215u &&
+                     loop_world_unit().y == 0xC035u &&
+                     loop_world_unit().active == 1,
+                     "save-live: loop unit staged at saved cursor");
+        bad |= check(loop_new_game_bld() != NULL &&
+                     loop_new_game_bld()->credits == 57u &&
+                     g.cursor_x == loop_world_unit().x &&
+                     g.cursor_y == loop_world_unit().y,
+                     "save-live: loop session mirrors the loaded state");
+        bad |= check(world_tile_at(loop_world_map(),
+                                   (0x0215 & 0x7F) >> 1,
+                                   (0xC035 & 0x7F) >> 1) >= 0,
+                     "save-live: saved cursor tile exists on MAP1");
+        loop_world_unload();
+        g.w014A = 1;
+    }
     return bad;
 }
