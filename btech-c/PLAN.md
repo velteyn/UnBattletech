@@ -9,6 +9,11 @@
 Companion docs: [`README.md`](README.md) (rings + gates), `docs/techniques.md`
 §7 (differential method), `docs/t3-differential.md` (combat static map),
 `docs/rebuild/roadmap.md` (Godot track — this plan is the **C track**).
+**Master completion order + unknown-closure register (2026-12-22):**
+[`../docs/complete-rebuild-plan.md`](../docs/complete-rebuild-plan.md) — M0 rails,
+M1 startup/save, M2 world render, M3 combat, M4 BLD/story, M5 economy/equipment,
+M6 polish/audio, M7 full verification. This file keeps the historical ring/slice
+record; the master plan owns the remaining sequence and IDs.
 
 ## 0. State of the union
 

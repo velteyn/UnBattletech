@@ -39,6 +39,7 @@ should summarise and link here rather than restate.
 | Story arc (narrative summary) | [`story/story-arc.md`](story/story-arc.md) |
 | Secrets, easter eggs & the authors' own bench (`$VERIFY.EXE`, `DEMOFILE`) | [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) |
 | Full extracted narrative text | [`story/STORY_TEXT.txt`](story/STORY_TEXT.txt) |
+| **Complete reconstruction plan (all game aspects + unknown-closure register, active)** | [`complete-rebuild-plan.md`](complete-rebuild-plan.md) |
 | Rebuild roadmap (Godot track, frozen; active C track: `btech-c/PLAN.md`) | [`rebuild/roadmap.md`](rebuild/roadmap.md) |
 | Rebuild progress / status (Godot track, 2026-09-28 baseline; active: `btech-c/README.md` + `docs/WIP.md`) | [`rebuild/progress.md`](rebuild/progress.md) |
 | C recreation (C99+SDL2, main-loop-first spiral) | [`../btech-c/README.md`](../btech-c/README.md) |
