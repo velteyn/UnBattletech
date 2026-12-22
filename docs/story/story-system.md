@@ -207,12 +207,16 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
   tile: `[D55C]=1`, prompt `Will you enter the Training Center?` Yes/No (`Y/Enter` or
   `N`); **Yes** calls `fn0FDC_0008(0)` (TRAINING.BLD). It is never auto-entered and
   SPACE does not enter the building by itself. C slice 1A (`2bb1041`) implements this
-  exact MAP1 new-game state/cursor/dither/runtime seeding; quiz/opening is slice 1B
-  (O15.ANM presentation and world-map viewport still OPEN).
+  exact MAP1 new-game state/cursor/dither/runtime seeding; slice 1B (`737b084`) adds the
+  quiz and TRAINING opening (O15.ANM title presentation, startup prompts, world-map
+  viewport still OPEN).
 - Entering TRAINING with `index 0`, `D320==0` and `(3938|458C)==0` first runs the written
   anatomy quiz `1467:08A8` (3 dedup'd `RNG%10` questions, menu `0x25`); in this cracked
-  working EXE (`0x104DE=0xEB`) any answer passes; pristine wrong answers set `D320=0xFF`
-  and abort entry. Then `TRAINING.BLD` starts at `_ip=0` with window 6 greeting.
+  working EXE (`0x104DE=0xEB`) any answer passes, while the C default models the pristine
+  original (`--quiz-cracked` selects the patched semantics); pristine wrong answers set
+  `D320=0xFF` (≈3.6 s cooldown, 255 retraces) and abort entry; re-entry during the
+  cooldown shows *"We haven't prepared the training course…"*. Then `TRAINING.BLD` starts
+  at `_ip=0` with window 6 greeting.
 - 8 training missions via dialogue choices and combat encounters:
   1. Familiarization — basic movement
   2. Rubble pickup — object interaction

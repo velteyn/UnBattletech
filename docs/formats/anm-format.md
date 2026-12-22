@@ -4,9 +4,10 @@
 
 22 files: O0.ANM through O21.ANM in `original/anm/`. 88×88 pixel EGA animations
 using XOR-delta RLE compression. O0–O15 are the table-driven clips, O16 is the combat
-firing clip, and O17–O21 are scene-table cutscene clips (all referenced — only O15 has no
-static call site; see File Status). All counts below re-verified 2026-10-13 against the
-genuine files (O21 restored, md5 `ec8f73f3`).
+firing clip, and O17–O21 are scene-table cutscene clips. O15 has a fixed call site:
+`0800:0023` in `0800:0000` entry calls `0800:48B7(0x0F)` (the title/new-game door-opening
+animation in window 4 at pixel (8,8); 6 frames shown; corrected 2026-12-22). All counts
+below re-verified 2026-10-13 against the genuine files (O21 restored, md5 `ec8f73f3`).
 
 ## Header Structure (0x00-0x32 = 51 bytes)
 
@@ -41,7 +42,7 @@ frames until exhausted. (Earlier counts in `AGENTS.md` were unverified guesses.)
 | 12 | O12.ANM | 12 | Active (blonde-woman portrait) |
 | 13 | O13.ANM | 4 | Active (blue-haired pilot portrait) |
 | 14 | O14.ANM | 10 | Active (spacecraft / starfield) |
-| 15 | O15.ANM | 7 | Banner/emblem — **sole static orphan** (no fixed call site, no scene-table entry; only trigger = script-data variable site) |
+| 15 | O15.ANM | 7 | Door opens to fist/lance emblem — played by `0800:0000` entry (`0800:0023` → `0800:48B7(0x0F)`) AFTER the first-time/load prompt; 6 frames 0..5 shown (header stops at first 0 byte), 88×88 at (8,8) window 4, ~146 retraces, not key-skippable; consumes 1 RNG draw |
 | 16 | O16.ANM | 8 | **Combat firing clip** (mech firing twin beams; post-fire `play_anm(0x10)`) |
 | 17-20 | O17-O20.ANM | 2 each | **Scene cutscene clips** (O17→scene 1, O18→scenes 5/8, O19→scene 11, O20→scene 10; via `DS:0x141A` table, file `0x3B5CA`) |
 | 21 | O21.ANM | 2 | **Scene cutscene clip** (scenes 3/4/15). Genuine 3328-byte 1988 file (md5 `ec8f73f3…`, restored 2026-10-13 — the old "corrupted" note described a bad 259-byte copy) |

@@ -4639,9 +4639,15 @@ binary has it neutered with a **one-byte patch**.
   `0x25` (20 rows, `DS:0x4DE2` names), checked against `DS:0x28EC` =
   `[2,4,5,7,8,10,18,15,0,16]`. Quiz runs before the TRAINING greeting; `D30C[1]` is
   not set by quiz pass (mission grading sets it later).
-- **Fail path (dead in this binary):** *"That was miserable. Study up before
-  coming back here again."* (`0x2886`), `D320=0xFF` (entry cooldown — the main
-  loop DECs it back to 0, re-arming the quiz), return nonzero → entry denied.
+- **Fail path (dead in the cracked working EXE, live in the pristine original and in C
+  default):** *"That was miserable. Study up before coming back here again."*
+  (`0x2886`), `D320=0xFF` (entry cooldown — the main loop decrements it once per
+  vertical retrace back to 0, 255 retraces ≈ 3.6 s at 70 Hz, re-arming the quiz), return
+  nonzero → entry denied and the world trigger re-arms. Re-entering TRAINING while
+  `D320!=0` skips the quiz and TRAINING.BLD takes the state `14` branch: *"Greetings, cadet
+  Youngblood.\rWe haven't prepared the training course for your next mission yet.  Come
+  back later and we'll be ready for you."* (verified in real C/SDL play 2026-12-22; the
+  earlier “dead text @0x1BEE post-STOP” note was wrong).
 - **The crack** (unpacked file offset **`0x104DE`**; packed offset **`0xD2DE`**):
   byte **`0xEB`** (`JMP +5`, always skips the fail-mark `C7 46 EE 01 00` =
   `mov [BP-0x12],1`) where the original was **`0x74`** (`JZ +5`, skip only on
@@ -4661,7 +4667,8 @@ binary has it neutered with a **one-byte patch**.
   engine + mission advance + timer + invasion trigger all decoded below. Remnants:
   `C724==0x4C` letter-identity (inference + T3 recipe), `C61B/C61C` consumer
   mapping + strided-alias check, `458C` nonzero source, HOSPITAL `SET 05=FA`
-  collision, `0xD310` byte/word alias audit, dead text `0x1BEE` intent.
+  collision, `0xD310` byte/word alias audit; `0x1BEE` text is reachable on TRAINING
+  entry while `D320!=0` (resolved 2026-12-22).
 - **Mission dispatcher = game-`F3 idx=0`** (`fn0FDC_01C0:0311`: `target =
   WORD[D30C[idx]·2 + table]` via `05F7` — indirect, targets absolute file
   offsets; tables deliberately **overlap** their own tails so entries land
@@ -4709,16 +4716,27 @@ binary has it neutered with a **one-byte patch**.
 - **Tired gate**: `D30C[0]=2` entry → tired text + `F7 13→0x05B6` (rested →
   mission-3 briefing) else `F8→0x1C69` blocked, no advance. Flag set only by
   BARRACKS sleep (`ADD 13 01`, no clearer found → one-time gate; verify live).
-- **Arming/initial**: `fn0800_4DC7` zeroes all 0x64 `D30C` bytes on new game
-  (`D320=0` → quiz armed); quiz gate needs `3938|458C≠0`: `3938=1` on new game
-  (`0800:51xx`), cleared in load flows; **`458C` has no nonzero writer
-  statically** (zeroed `0800:51E0`) → arming rests on `3938` in practice,
-  `458C` purpose OPEN.
+- **Arming/initial (corrected 2026-12-22):** `fn0800_4DC7` zeroes all 0x64 `D30C` bytes
+  on new game (`D320=0` → quiz armed). The quiz gate requires `(3938|458C)==0`: normal
+  play **clears `3938=0` at `0800:5126`** before the key check, and `458C=0` (clear site
+  `0800:51E0`; nonzero writer statically OPEN), so the quiz is armed on a normal new
+  game. `3938=1` belongs only to the attract/demo path (`0800:51F9`, scripted-input /
+  `DEMOFILE` replay), not normal play. C default models pristine (`3938=458C=0`);
+  `--quiz-cracked` models the local patched EXE.
 - **F9/F3 base closed** (SX1 family): `F8` absolute; `F9`/`F3` WORD-indirect
   absolute via `05F7` — verified by all six `F3 idx=0` tables resolving to
   coherent texts.
-- Filed: dead text @`0x1BEE` (*"We haven't prepared…"* sits post-STOP,
-  unreachable — cut/wait-state residue); HOSPITAL `SET 05=FA` collides with
+- **C implementation (slice 1B `737b084`, 2026-12-22):** `training.c/.h` implements
+  `1467:08A8` (gate index0/D320/(3938|458C), BTSTATS.CMP background, 3 dedup `RNG%10`
+  picks, 16×16 silhouette via four `031C` rects + `01FB` mask from `DS:28C4/28D8`, menu
+  `0x25` 20 answers, `DS:28EC`, pristine fail/`--quiz-cracked` pass), integrated with
+  `loop_world_prompt_answer` before TRAINING.BLD load; persistent new-game `BldState`
+  carried into staged BLD sessions and synced back (`new_game_session_in/out`).
+  TRAINING.BLD opening through `F5 01` verified in real SDL user play (greeting Yes/No,
+  decline branch, briefing `F2`/`FB`, mech menu default 0, Wasp selection, mission fail
+  text); `0FDC:0629` mission engine body remains OPEN (request only).
+- **Correction:** *"We haven't prepared…"* (`0x1BEE`) is reachable on TRAINING.BLD entry
+  while `D320!=0` (the quiz-fail cooldown branch), not dead/post-STOP; HOSPITAL `SET 05=FA` collides with
   TRAINING `F7 05` (same global array → a hospital visit would skip the
   Jenner crush; intent OPEN); `0xD310` byte (`D30C[4]`) vs memory-map's word
   "world map active flag" alias audit OPEN (8 byte-readers `es:[0D310]`

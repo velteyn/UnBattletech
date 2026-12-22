@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (41 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font added). **Render event bridge**
+      with BARRACKS yield integration selftest (42 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -163,7 +163,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `render_expand_0260` + `render_icn_load` (`063B` prefix + `049D` fmt1/2) +
       `render_a400_from_icn` + exact `decode_col_major_2368`; live BTTLTECH vs A400 diff
       0/9/4/2 bytes (animated tiles 105/111/113); `selftest_world_icn` → **37 OK groups**.
-      `phase_render` still heartbeat; W2 CLI/hook, W3 capture, A400 grid/left panel OPEN.
+      `phase_render` still heartbeat (suppressed while prompt/quiz/BLD owns `g_fb`); W2 CLI/hook, W3 capture, A400 grid/left panel OPEN.
       **L-AI-3b1 (`41e85fc`):** loop.h/c death prompt gate + `0800:4DC7` restart vector/8
       draws (`loop_death_prompt`, `loop_restart_new_game`, `rng_draw_from`; [01A8]=
       menu_sel[0x11], D562=D55E+4); `selftest_loop_restart` → **38 OK groups**; loop_run
@@ -179,7 +179,17 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       runtime 8, `48B7(0x0F)` 1 = 273 draws end `AA 81 50`; cursor `C45/C019` (tile 34,12);
       `LoopWorldRuntime` dither/block_grid/051B offsets/RNG snapshots; default no-arg SDL
       startup starts new game and loads live font; `selftest_new_game` → **41 OK groups**;
-      O15.ANM presentation and map viewport still OPEN.
+      O15.ANM presentation and map viewport still OPEN. **Slice 1B (`737b084`):** new
+      `training.c/.h` + loop integration implements `1467:08A8` written quiz (gate
+      index0/D320/(3938|458C), BTSTATS background, 3 dedup picks, 4×`031C` silhouette +
+      `01FB` mask, menu `0x25` 20 answers, `DS:28EC`, pristine fail vs `--quiz-cracked`)
+      and TRAINING.BLD opening through `F5 01`; persistent new-game `BldState` carried
+      into staged BLD sessions/synced back; `selftest_new_game_training` → **42 OK groups**;
+      `phase_render` heartbeat suppressed while UI owns `g_fb`; `0FDC:0629` body and map
+      viewport still OPEN. **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
+      per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
+      return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/
+      greeting/briefing/mech-menu/mission-fail paths.
       **BLD outer cleanup (`7234fbc`):** deferred post-FF epilogue windows 4/clear/3 +
       `0800:4CAC(1)` request; conditional slot 0x14 && D342 -> `D118[i][0]=0` and `135D:0004`
       state subset (`story_saved_3248`, story byte0 FF, unit `+0xC=0`, cursor 0xC06/0xC07E);

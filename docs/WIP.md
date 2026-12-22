@@ -1021,7 +1021,7 @@ FIXTURE OK).
   omitted (its draw consumed), adapter/drive/title/first-time/load prompts skipped, w4FBC
   unstaged, one-unit world model, formation beyond unit0/passability/scroll/8-unit party
   array OPEN, 051B icon offsets are screen coords (unit0 D0/60), stock-row persistence into
-  staged BLD session on entry OPEN, no map viewport renderer yet. New `selftest_new_game`
+  staged BLD session on entry landed in slice 1B (`737b084`); no map viewport renderer yet. New `selftest_new_game`
   group 41 (41 OK data/no-data; 36 skips no-data; 40 prior groups/26 BLD pins unchanged).
   Gates clean make/CMake 0 warnings, 41 OK data+no-data, ASan+UBSan clean, combat_diff
   209/209, ai OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141 (4 notes,7 controls),
@@ -1029,12 +1029,63 @@ FIXTURE OK).
 - **C startup platform policy (decided 2026-12-22, user-confirmed):** skip 1988 boot
   hardware/disk questions (no adapter prompt — fixed EGA/VGA 320×200 16-color `w4FBA=2`;
   no floppy/HDD/disk-drive prompt or disk-swap messages; assets read directly from the
-  project/data directory). Preserve original sequence from title onward: title/copyright
-  screen with PC-speaker music → key press → top-left viewport animation (door opening to
-  fist/lance emblem) → `Is this your first time playing BattleTech?` → No → `Do you want to
-  load an old game?` → Load menu / New Game → exact MAP1 start at Training Center phase
-  `0x0C45/0x0C019`. Slice 1A currently jumps straight to step 5; upcoming boot-title +
-  live-save-load slice restores steps 1–4 ahead of it. Boot/title audit running.
+  project/data directory). **Boot/title audit verified the original order (2026-12-22):**
+  `INFOCOM.CMP` static (~700 retraces/key skip, no music) → `BTTITLE.CMP` + `BTBORDER`/
+  `TINYLAND`/`MECHSHAP` + `ANIMATE.ICN`/`BTTLTECH.ICN` atlas → `0800:476D` `WWOODBT.SIF`
+  PC-speaker music (tone/sequence; wait key or end) → key: `2A2B` drain + `4DC7` reset →
+  window 6 copyright + **`Is this your first time playing BattleTech?`** (default Yes) →
+  No → **`Do you want to load an old game?`** → Yes `32B3` load menu (window 3, One..Six/
+  Cancel) → `51E0` `0000(0)` → `48B7(0x0F)` **`O15.ANM` door/fist animation** in top-left
+  window 4 (88×88 at (8,8), 6 frames shown, ~146 retraces) → main loop on MAP1. Thus the
+  door animation is played AFTER the prompt answers (not between key and prompt as the
+  user remembered); `25 13 90` seed/`3938=1` belong to the attract no-key `51F9` path.
+  Platform policy skips only the 1988 hardware/disk questions. Slice 1A/1B currently jump
+  to MAP1/Training; the upcoming startup slice implements title → prompt → load/O15.
+- **Slice 1B Training written quiz + TRAINING opening landed (`737b084`, 2026-12-22, group
+  42):** new `training.c/.h` implements `1467:08A8` quiz: gate index==0/D320==0/(3938|458C)==0
+  before `1D30` BLD load, nonzero abort; BTSTATS.CMP background; window6 intro + 50-retrace
+  delay/drain + key wait; 3 dedup `RNG%10` picks; window8 + `"Identify this 'Mech part:"`;
+  20 answers via direct `00D5` col0/row i+4 fg15/bg0; silhouette four `031C` fg15 rects +
+  `01FB` mask from `DS:28C4/28D8`; menu `0x25`; correct table `DS:28EC` `[2,4,5,7,8,10,18,
+  15,0,16]`; pristine fail text + `D320=0xFF` + key wait + abort; `--quiz-cracked` models
+  local `0x104DE=0xEB`. TRAINING.BLD opening through `F5 01` verified (greeting, Yes/No
+  default Yes, No decline, briefing F2/FB, menu 7 default Locust, Wasp selection, Wasp
+  template/story0/1 raw RNG/48B7, `D320=0xFF`, mission fail text, return); persistent
+  new-game `BldState` carried into staged BLD session + synced back; `phase_render`
+  heartbeat suppressed while prompt/quiz/BLD owns `g_fb`. RNG pins startup `AA 81 50` →
+  quiz `D5 0A 85` → second quiz `FA 54 2A` → 48B7 `FD A8 55`; dedup seed `0F 00 00` picks
+  `5,7,8` in 4 draws. HARNESS/OPEN: `28CC(1)/00D1/[4594]/0260/1FBE/4CAC(1)` presentation,
+  `3938/458C` downstream demo key-buffer, D320 alias across active session details, F5 0C
+  key waits no-op, ESC not routed (quits), `0FDC:0629` mission engine body OPEN, world map
+  W2/W3 OPEN. Group 42 `selftest_new_game_training` (42 OK data/no-data, 21 skips no-data;
+  41 prior groups/26 BLD pins unchanged). Gates green (make/CMake 0 warnings, ASan+UBSan
+  clean, diffs 209/209/AI/full-loop/ledger/live_shots, fixture/bld_tools).
+- **Slice 1B user-play verification + retrace pacing/clear fix (`cecc79e`, 2026-12-22):**
+  real Xvfb/SDL/xdotool play revealed the uncapped loop decayed `D320=0xFF` in milliseconds
+  (original: one decrement per retrace, 255 ≈ 3.6 s). `platform.c/.h` adds
+  `plat_wait_retrace` (14 ms ≈ 70 Hz, matches `1F3D:0006(1)`) called per `loop_run`
+  iteration; real play then verified pristine wrong answers (row 19 ×3) → *"That was
+  miserable…"* → back to map → quick re-entry during cooldown skips quiz and shows
+  TRAINING.BLD *"Greetings, cadet Youngblood. We haven't prepared the training course…
+  Come back later…"*; cracked pass → greeting/Yes → briefing (50-retrace wait obeyed) →
+  mech menu → Wasp → mission fail text → back; No branch → decline text. Also clears `g_fb`
+  to black placeholder on prompt answers/quiz fail/BLD return so stale UI does not overlap
+  (original repaints map each retrace; W2/W3 OPEN). No selftest count change; all gates
+  re-run green.
+- **Boot/title → first-time prompt → save-load audit (read-only, 2026-12-22):** recorded in
+  `docs/engine/main-loop.md`; byte anchors `0D27` file base 0x8670, `0800` offset+0x3400,
+  `204B` 0x1B8B0; `WWOODBT.SIF` 4352 B PC-speaker music sequence via `204B:0306/02E4`
+  (duration ~956 s PC / ~1195 s Tandy; HARNESS audio); `O15.ANM` fixed caller `0800:0023`,
+  window 4 (1,1,11,11) 88×88 at (8,8), header stop at frame 6 (0..5), ~146 retraces, no key
+  poll; prompt window 6 (14,1,25,23) copyright strings + `DS:0C0D` first-time + `DS:0C39`
+  load question (default Yes; Y/N/Enter/Space/Left/Right); load menu `0800:32B3` window 3
+  (1,0x0D,0x0B,0x0B), strings `DS:05C7` One..Six/Cancel, menu `0x28`, Cancel→`35AD`,
+  checks `INFOCOM.CMP` + version `0x0C` (else `DS:0601`), reads `0xF44`→`3092:C614` + 2
+  cursor words. Corrections: O15 not static orphan; `WWOODBT.SIF` is music sequence not
+  title animation; `ANIMATE.ICN` is map-tile animation source; normal `3938=0` (`5126`),
+  attract `3938=1` (`51F9`); prompt precedes O15 on key path. OPEN: exact line-wrap table,
+  `[5402]:458C` nonzero writer, tune identity, palette `2FE8:0` bytes, live save load
+  (C only has container parse/write).
 - **W3a capture feasibility audit (read-only, 2026-12-19):** appended `engine/viewport.md`.
   No existing artifact is a complete W3a capture; partial sets disjoint/different states:
   outputs only = 11:55 `viewport-live/map_plane{0..3}.bin` (coherent 4×64K; FNV f9e43459/
@@ -1801,7 +1852,8 @@ FIXTURE OK).
 
 ### Story / manual gaps (detail in [`story/story-system.md`](story/story-system.md) §17.11 and [`combat-system.md`](combat-system.md) §25.6)
 - **S3** micro: `C724=='L'` writer proof, `C61B/C61C` consumers + strided alias, `458C` purpose,
-  HOSPITAL `SET 05=FA` collision, `0xD310` alias audit, dead `0x1BEE` text.
+  HOSPITAL `SET 05=FA` collision, `0xD310` alias audit; `0x1BEE` text is reachable on
+  TRAINING entry while `D320!=0` (corrected 2026-12-22).
 - **S4** exact cap-gate branch mapping (needs `_ip`-base resolution).
 - **S5** cap=2 source, loadout-effect proof, "stack small lasers" vs flavor.
 - **S6** ammo-price segment anomaly, cap=2 source, garage fees (S7).

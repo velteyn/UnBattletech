@@ -48,17 +48,50 @@ fn0800_0000(wArg04):
 **C startup platform policy (decided 2026-12-22, binding for the C port):** skip the 1988
 boot hardware/disk questions — no adapter prompt (fix EGA/VGA 320×200 16-color, `w4FBA=2`),
 no floppy/HDD/disk-drive prompt or disk-swap messages; read assets directly from the
-project/data directory. Preserve the original sequence from the title screen onward:
-(1) title/copyright screen with PC-speaker music; (2) key press → top-left viewport
-animation (door opening to the fist/lance emblem); (3) `Is this your first time playing
-BattleTech?`; (4) No → `Do you want to load an old game?` → Load menu / New Game;
-(5) New Game → exact MAP1 start at Training Center phase `0x0C45/0x0C019`. The current
-slice-1A startup jumps straight to step 5; the title/presentation + first-time/load slice
-will restore steps 1–4 ahead of it.
+project/data directory. Preserve the original title/presentation sequence (below). **The
+real original order differs from the remembered “key → door animation → first-time
+prompt”:** the door animation `O15.ANM` is played by `0800:0000` entry (`0800:0023` →
+`0800:48B7(0x0F)`) *after* the first-time/load prompt answers resolve, not before it.
+
+**Boot/title → prompt → door sequence (2026-12-22 boot/title audit, byte-verified):**
+after the skipped adapter/drive prompts, `0D27` runs:
+1. `INFOCOM.CMP` static screen (`0D27:0144`): load `DS:0CA2` → `063B`/`049D` → `207F:0260`
+   → `0086` full-screen; timed **700 retraces (~10 s)**, key-skippable (`1F3D:002F`); **no
+   music**.
+2. `BTTITLE.CMP` (`0D27:0211`/`0800:46A7`) full-screen, no wait; then `BTBORDER.CMP`
+   (`0D27:0278`, 8×8 cells), `TINYLAND.CMP` (`0D27:02FA`, 0x42 cells), `MECHSHAP.CMP`
+   (`0D27:0334`, 27 static sprite descriptors), then `0800:50C8` → `0800:320B` loads
+   `ANIMATE.ICN` (map-tile animation source) and `0800:4621` loads `BTTLTECH.ICN` as the
+   A400 atlas; `50D8` fills the 256-byte dither with 256 raw RNG draws from the EXE seed
+   `04 03 02`.
+3. `0800:476D`: open `DS:0AB3` = **`WWOODBT.SIF`** (4352 B PC-speaker music sequence; not a
+   title animation), install `204B:0048`, start PC/Tandy player `204B:0306/02E4`; wait for
+   **key or music end** (`1F3D:002F` or `204B:033C`), then stop (`02E4/0306(0)` + `204B:0091`).
+   Music length ≈956 s PC / ≈1195 s Tandy — C may HARNESS audio (silent/tone).
+4. Key poll (`0800:5126` sets `[5384]:3938=0`, checks `1F3D:002F`; no key → attract
+   `0800:51F9`): drain `2A2B` → **`0800:4DC7`** new-game reset → if `[5402]:458C==0`
+   window 6 `1E56:0281(6)` + `0388` + frame 0, print copyright (`DS:0B0E/0B4C/0B90/0BE2`)
+   + **`Is this your first time playing BattleTech?`** (`DS:0C0D`, `1A13(1)` default Yes;
+   Y/Enter/Space/Left=Yes, N/Right=No). Yes → `51E0`; No → `DS:0C39` *“You can load a
+   previously saved game, or start a new game.  Do you want to load an old game?”*
+   (`1A13(1)` default Yes) → Yes → `0800:32B3` load menu (window 3 (1,0x0D,0x0B,0x0B),
+   `Load Game:` + One..Six + Cancel, `1E56:0B5E(0x28)`, reads `Game1..Game6`), No → `51E0`.
+5. `0800:51E0`: clear `458C`, call `0800:0000(0)` (MAP1 `2DA8(4,1)` staged/`18EF` composed
+   before the prompt, no `06C3` commit). Entry calls **`0800:48B7(0x0F)`** → `O15.ANM`
+   (6 frames 0..5 shown; header stops at first 0 byte; 88×88 in window 4 at pixel (8,8);
+   ~146 retraces total; keys not polled) → main loop; consumes **1 raw RNG draw** (`43`
+   from state `54 C0 A8` → `AA 81 50`).
+Attract/demo path (`51F9`, music ended without key): `28CC(2)`; `1F3D:0814` `DEMOFILE`
+(0x3FF bytes); `39F8=0x2710`; RNG reseed `25 13 90`; `3988=0xFFFF`; `3938=1` (scripted
+input); `4DC7`; `0000(1)` → O15 → demo replay. **Normal new-game seed is the EXE default
+`04 03 02`; `25 13 90` belongs to the attract/demo path only.** C slice 1A jumps straight
+to step 5 (no title/prompt yet); the upcoming startup slice implements steps 1–4 + live
+save loading ahead of it.
 
 **`48B7(0x0F)` at 0000 entry (2026-12-22 audit):** plays `O15.ANM` and consumes exactly
 one raw RNG draw (`43` from map-load state `54 C0 A8` → `AA 81 50`); presentation HARNESS.
-Normal new-game seed is image default `04 03 02` (attract demo reseeds `25 13 90`).
+`O15` fixed caller is `0800:0023` in `0000` entry (not an orphan). Normal new-game seed is
+image default `04 03 02` (attract demo reseeds `25 13 90`).
 
 **Death prompt/restart C subset (L-AI-3b1 `41e85fc`):** `loop_death_prompt` (gate
 `w014A==0 || menu_sel[0x11]!=0`, callback HARNESS UI, Yes->restart, No->w0152=1) and
@@ -66,7 +99,19 @@ Normal new-game seed is image default `04 03 02` (attract demo reseeds `25 13 90
 `loop_run` yet, but the slice-1A `loop_new_game()` startup path calls it (with 50C8 dither,
 `2DA8(4,1)` MAP1 runtime and `48B7(0x0F)`, 273 draws total; see combat-system.md §20.3f).
 Default no-arg SDL startup starts this new game; `phase_render` remains heartbeat (map not
-yet drawn).
+yet drawn; suppressed while a world prompt/quiz/BLD owns `g_fb` so it cannot corrupt UI).
+**Slice 1B (`737b084`)** adds the Training written quiz (`1467:08A8`) + TRAINING.BLD
+opening through `F5 01`, persistent new-game `BldState` carried into staged BLD sessions
+and synced back. **Retrace pacing (`cecc79e`):** the SDL loop now waits one vertical
+retrace (`plat_wait_retrace`, 14 ms ≈ 70 Hz) per iteration like `1F3D:0006(1)`, so
+per-iteration timers (`D320`, 255 retraces ≈ 3.6 s cooldown) and the per-iteration
+encounter RNG roll do not race at uncapped CPU speed. With W2/W3 world rendering OPEN,
+the world screen is cleared to black (map placeholder) on prompt answers/quiz-fail/BLD
+return so stale UI does not overlap. Verified through real Xvfb/SDL user play: walk/prompt
+→ quiz intro (50-retrace delay) → 3 questions/silhouettes → pristine fail/abort/D320
+cooldown and `We haven't prepared...` re-entry branch, `--quiz-cracked` pass → greeting
+Yes/No → briefing (`F2` 50 retraces + `FB`) → mech menu → Wasp `F5 01` → mission fail text
+→ back to map; No branch decline text.
 
 ## What each phase is verified to do (live, 2026-12)
 

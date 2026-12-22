@@ -54,20 +54,20 @@ Files: BTTITLE, INFOCOM, ENDMECH, BTSTATS, MECHSHAP, BTBORDER.
     tiles/plane; live match except animated tiles 105/111/113). `MAP.ICN` is the overhead/star
     map atlas; `MAP*.MTP` never reaches A400. See `docs/engine/viewport.md` deep audit.
 - Load sites (verified 2026-10-13 via `MOV AX,imm` + r2 alignment, extended 2026-11-04):
-  DEMOFILE (DS `0x0C98`, opened via `173D:0814` — demo-record/playback or title-demo
-  loader, caller ~vaddr `0x51E0`); TINYLAND.CMP (DS `0x0CBB`, full-screen show via
-  `173D:063B` + `173D:049D` blit, w4FBA==2 branch, caller ~vaddr `0x5500` —
-  endgame/WINSCENE path?); WWOODBT.SIF (DS `0x0AB3`, opened+read via
-  `187F:33D0/3356`, boot/title cluster with BTTITLE.CMP — Westwood title-sequence
-  asset, caller ~vaddr `0x4770`); ENDMECH.CMP (DS `0x4DBF`, `1000:6354` show-pattern
-  — endgame image, already in story-system); INFOCOM.CMP ×3 (title-protection
-  display, save, demo).
+  DEMOFILE (DS `0x0C98`, opened via `173D:0814` by `0800:51F9` attract path when title
+  music ends without a key — demo-record/playback script); TINYLAND.CMP (DS `0x0CBB`,
+  boot title decoration: 0x42 cells via `1E56:0AE5` from `0D27:02FA`, not endgame);
+  WWOODBT.SIF (DS `0x0AB3`, 4352-byte **PC-speaker music sequence** started/stopped by
+  `0800:476D`/`204B` after BTTITLE, not a title animation); ENDMECH.CMP (DS `0x4DBF`,
+  `1000:6354` show-pattern — endgame image, already in story-system); INFOCOM.CMP ×3
+  (boot static screen `0D27:0144` 700 retraces/key-skippable, save disk check, demo).
 - **Pinned 2026-11-04 (E3/E4):** the ICN loader is `fn1F3D_063B` (dst `246C:244B` +
   `1F3D:049D` blit of `3092:4614`): **DESTRUCT.ICN** (DS `0x5AE`) ← `fn0800_2DA8`
   (overview/SPACE path; `w4FBC` transition flag; exact menu trigger OPEN);
-  **ANIMATE.ICN** (DS `0x5BB`) ← `fn0800_320B` → falls into **`fn0800_4621`, which
-  loads BTTLTECH.ICN** (DS `0x0A9A`) — the `0800:50C8` boot chain, i.e. the animated
-  title screen (ANIMATE frames + BTTLTECH tiles). **MAP15.MTP** (DS `0x235D`, star
+  **ANIMATE.ICN** (DS `0x5BB`) ← `fn0800_320B` (boot `0800:50C8` chain): decoded/expanded
+  to `3092:D582` as the **map-tile animation source** (animated water/terrain tiles; not a
+  title animation), then `fn0800_4621` loads BTTLTECH.ICN (DS `0x0A9A`) as the A400 world
+  atlas. **MAP15.MTP** (DS `0x235D`, star
   map) ← `fn135D_055A` via `fn1F3D_0814` (size `0x300` = 768 = 32×24) — the star-map
   view.
 
