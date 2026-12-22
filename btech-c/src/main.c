@@ -17,6 +17,7 @@
 #include "bld.h"
 #include "world.h"
 #include "savegame.h"
+#include "anm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,9 +47,13 @@ static void usage(const char *argv0)
         "                                render_capture.py scene dir to OUTDIR)\n"
         "       %s --render-text \"STR\" OUT.bin  (Phase-B HARNESS: render STR\n"
         "                                with the vendored font to OUT.bin)\n"
+        "       %s --render-anm NAME --frame N --out FILE.ppm\n"
+        "                              (HARNESS: decode ANM clip NAME (O15 or\n"
+        "                                15) through frame N and write the\n"
+        "                                320x200 screen with it at (8,8))\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -113,6 +118,7 @@ static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
+static int selftest_anm(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -357,6 +363,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: slice 1A exact new-game startup on MAP1 + dither/2DA8/051B runtime green)\n");
     if (selftest_new_game_training() != 0) return 1;
     printf("selftest: OK (phaseC: slice 1B Training quiz 1467:08A8 + TRAINING opening through F5 01 user path green)\n");
+    if (selftest_anm() != 0) return 1;
+    printf("selftest: OK (phaseC: M1.1 ANM 207F:23EC decoder + 48B7/1AFD timing/player + O15 placement green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -2582,6 +2590,43 @@ static int render_text_file(const char *str, const char *outpath)
         }
     }
     fclose(f);
+    return 0;
+}
+
+/* HARNESS: decode ANM clip NAME (O15 / 15) through frame N and write a
+ * 320x200 PPM with that frame drawn at the verified O15 position (8,8).
+ * Library-only use of anm.c; no SDL init, no loop wiring. */
+static int render_anm_cli(const char *name, int frame, const char *outpath)
+{
+    static u8 filebuf[65536];
+    AnmFile f;
+    AnmStream st;
+    int index, k;
+    size_t consumed;
+    if (!name || !outpath || frame < 0) {
+        fprintf(stderr, "render-anm: need --render-anm NAME --frame N --out FILE\n");
+        return 1;
+    }
+    index = atoi((name[0] == 'O' || name[0] == 'o') ? name + 1 : name);
+    if (!anm_load_index(&f, index, filebuf, sizeof filebuf)) {
+        fprintf(stderr, "render-anm: cannot load O%d.ANM (pass --workdir?)\n",
+                index);
+        return 1;
+    }
+    anm_stream_init(&st, &f);
+    for (k = 0; k <= frame; k++) {
+        if (!anm_stream_next(&st, &consumed)) {
+            fprintf(stderr, "render-anm: O%d.ANM has no frame %d\n",
+                    index, frame);
+            return 1;
+        }
+    }
+    memset(g_fb, 0, sizeof g_fb);
+    anm_draw_frame(g_fb, SCREEN_W, SCREEN_H, st.frame, ANM_DRAW_X, ANM_DRAW_Y);
+    if (render_save_ppm(outpath) != 0) {
+        fprintf(stderr, "render-anm: cannot write %s\n", outpath);
+        return 1;
+    }
     return 0;
 }
 
@@ -13766,6 +13811,9 @@ int main(int argc, char **argv)
     const char *bld_name = NULL;
     const char *map_name = NULL;
     const char *world_name = NULL;
+    const char *anm_name = NULL;
+    const char *anm_out = NULL;
+    int anm_frame = 0;
     int enter_slot = -1;
     int has_enter = 0;
     int new_game = 0;
@@ -13789,6 +13837,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--bld") && i + 1 < argc) bld_name = argv[++i];
         else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_name = argv[++i];
         else if (!strcmp(argv[i], "--world") && i + 1 < argc) world_name = argv[++i];
+        else if (!strcmp(argv[i], "--render-anm") && i + 1 < argc) anm_name = argv[++i];
+        else if (!strcmp(argv[i], "--frame") && i + 1 < argc) anm_frame = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--out") && i + 1 < argc) anm_out = argv[++i];
         else if (!strcmp(argv[i], "--new-game")) new_game = 1;
         else if (!strcmp(argv[i], "--quiz-cracked")) loop_set_quiz_cracked(1);
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
@@ -13814,6 +13865,8 @@ int main(int argc, char **argv)
         usage(argv[0]);
         return 2;
     }
+    if (anm_name)
+        return render_anm_cli(anm_name, anm_frame, anm_out);
     if (world_name && (bld_name || map_name)) {
         usage(argv[0]);
         return 2;
@@ -16139,5 +16192,553 @@ static int selftest_battle_salvage(void)
         }
     }
 
+    return 0;
+}
+
+/* Crafted ANM image for the in-code vectors: 0x33 header with per-frame
+ * delay-code bytes `codes`, delay table all 1, global multiplier `mult`,
+ * then `data`. Returns the total image length. */
+static size_t anm_craft(u8 *img, const char *codes, u8 mult,
+                       const u8 *data, size_t data_len)
+{
+    size_t i;
+    memset(img, 0, ANM_HEADER_BYTES);
+    for (i = 0; codes[i] != '\0' && i < ANM_HEADER_SLOTS; i++)
+        img[i] = (u8)codes[i];
+    for (i = 0; i < ANM_DELAY_CODES; i++)
+        img[0x20 + i] = 1;
+    img[0x32] = mult;
+    if (data && data_len)
+        memcpy(img + ANM_HEADER_BYTES, data, data_len);
+    return ANM_HEADER_BYTES + data_len;
+}
+
+/* Extended-count run: control 0, big-endian count, one data byte. */
+static size_t anm_put_ext(u8 *d, unsigned count, u8 v)
+{
+    d[0] = 0x00;
+    d[1] = (u8)(count >> 8);
+    d[2] = (u8)count;
+    d[3] = v;
+    return 4;
+}
+
+/* --- Group 43: M1.1 ANM decoder/player ---------------------------------
+ * Exact fn207F_23EC per-frame XOR-delta RLE, the 0800:48B7/1AFD player
+ * timing and the verified O15 placement (window 4: 88x88 at (8,8)).
+ * Data expectations come from an INDEPENDENT Python reference decoder
+ * written from the Reko ASM of 207F:23EC (not from this C code): per-file
+ * frame count, FNV-1a over the concatenated running frames, and the stream
+ * end offset. In-code vectors below use crafted streams. */
+static int selftest_anm(void)
+{
+    /* Independent reference: frames, FNV-1a of all decoded frames, end. */
+    static const struct {
+        int frames;
+        u32 stream_fnv;
+        size_t end;
+    } REF[ANM_FILE_COUNT] = {
+        { 18, 0x226C1535u, 0x138C }, { 14, 0xCC674120u, 0x16D8 },
+        { 29, 0xFD8FDB2Eu, 0x18D3 }, { 12, 0x0ED66E87u, 0x1A8B },
+        { 13, 0x2EF7B375u, 0x1141 }, {  8, 0xE09AF6A3u, 0x1A3E },
+        { 31, 0x64A82F74u, 0x0CE1 }, {  6, 0xADA10E7Eu, 0x1ABD },
+        {  3, 0x50ED0458u, 0x0845 }, { 12, 0x033EA8A5u, 0x3EA0 },
+        {  5, 0x39634424u, 0x17F0 }, {  6, 0x237B4E1Fu, 0x0DA4 },
+        { 11, 0xE6910087u, 0x1C0B }, {  3, 0x56C13B91u, 0x144B },
+        {  9, 0xF49ECBDDu, 0x133F }, {  6, 0x29132665u, 0x31D8 },
+        {  7, 0x4FBA4165u, 0x2028 }, {  1, 0x5E17696Eu, 0x0C74 },
+        {  1, 0xD88D7AFDu, 0x0D5A }, {  1, 0xF097FFFAu, 0x0ED2 },
+        {  1, 0x7A08F228u, 0x0C1C }, {  1, 0x9FFC7A11u, 0x0C91 }
+    };
+    /* docs/formats/anm-format.md "Frames" column. It is the leading nonzero
+     * header-byte run + 1; the player (0800:4A4F) checks the NEXT header
+     * byte, so it shows exactly REF[].frames. Pinned here as the documented
+     * convention, not as the player count (no docs edit in this work order). */
+    static const int DOC_FRAMES[ANM_FILE_COUNT] = {
+        19, 15, 30, 13, 14, 9, 32, 7, 4, 13, 6, 7, 12, 4, 10, 7, 8,
+        2, 2, 2, 2, 2
+    };
+    static const u32 O15_FRAME_FNV[6] = {
+        0xEB75A3A3u, 0x3730B70Fu, 0x9E1FD873u,
+        0x01713B2Fu, 0xB45117FFu, 0x9D81C397u
+    };
+    static const u32 O15_FB_FNV[6] = {
+        0xEC7E19DAu, 0x59695752u, 0x0700883Au,
+        0x74F4E6B2u, 0xF7590032u, 0xB61BCA3Au
+    };
+    static u8 filebuf[65536];
+    static u8 fb[SCREEN_N];
+    static AnmPlayer player;
+    AnmFile f;
+    int i;
+
+    /* --- (A) shipped O0..O21: exact stream counts, bytes and header --- */
+    for (i = 0; i < ANM_FILE_COUNT; i++) {
+        char rel[40];
+        FILE *fp;
+        size_t n, total = 0, consumed = 0;
+        int frames = 0, hdr = 0, k, delays_ok = 1;
+        u32 h = 0x811c9dc5u;
+        AnmStream st;
+        snprintf(rel, sizeof rel, "original/anm/O%d.ANM", i);
+        fp = open_repo_file(rel);
+        if (!fp) {
+            selftest_skip("anm O0..O21 decode/player", rel);
+            continue;
+        }
+        n = fread(filebuf, 1, sizeof filebuf, fp);
+        fclose(fp);
+        if (check(anm_parse(&f, filebuf, n) == 1, "anm: parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        while (anm_stream_next(&st, &consumed)) {
+            size_t q;
+            for (q = 0; q < ANM_FRAME_BYTES; q++)
+                h = (h ^ st.frame[q]) * 0x01000193u;
+            total += consumed;
+            frames++;
+        }
+        if (check(frames == REF[i].frames,
+                  "anm: stream frame count vs independent reference"))
+            return 1;
+        if (check(h == REF[i].stream_fnv,
+                  "anm: stream FNV vs independent reference"))
+            return 1;
+        if (check(total + ANM_HEADER_BYTES == REF[i].end,
+                  "anm: consumed bytes end at the last complete frame"))
+            return 1;
+        if (check(anm_stream_frames(&f) == frames,
+                  "anm: stream_frames matches the walk"))
+            return 1;
+        if (check(anm_play_frames(&f) == frames,
+                  "anm: player shows every complete frame"))
+            return 1;
+        while (hdr < ANM_HEADER_SLOTS && f.data[hdr] != 0)
+            hdr++;
+        if (check(hdr == frames,
+                  "anm: leading nonzero header run == stream frames"))
+            return 1;
+        if (check(DOC_FRAMES[i] == frames + 1,
+                  "anm: docs table is the hdr-run+1 convention"))
+            return 1;
+        for (k = 0; k < frames; k++) {
+            int d = anm_frame_delay(&f, k);
+            if (d < 0 || d > 225)
+                delays_ok = 0;
+        }
+        if (check(delays_ok, "anm: per-frame delay range"))
+            return 1;
+    }
+
+    /* --- (B) O15: placement, per-frame hashes, 6-frame play, 146 retraces --- */
+    {
+        FILE *fp = open_repo_file("original/anm/O15.ANM");
+        if (!fp) {
+            selftest_skip("anm O15 frames/timing/placement",
+                          "original/anm/O15.ANM");
+        } else {
+            size_t n = fread(filebuf, 1, sizeof filebuf, fp);
+            AnmTiming tm;
+            fclose(fp);
+            if (check(anm_parse(&f, filebuf, n) == 1, "anm: O15 parse"))
+                return 1;
+            anm_clip_timing(&f, 15, 0, &tm);
+            if (check(tm.passes == 1 && tm.frames == 6 &&
+                      tm.frame_retraces == 36 && tm.pre_retraces == 50 &&
+                      tm.post_retraces == 60 && tm.total_retraces == 146,
+                      "anm: O15 timing 6x6 + 50 pre + 60 post = 146"))
+                return 1;
+            for (i = 0; i < 6; i++)
+                if (check(anm_frame_delay(&f, i) == 6,
+                          "anm: O15 per-frame delay 6"))
+                    return 1;
+            if (check(anm_player_start(&player, &f, 15, 0, 0, 0) == 1,
+                      "anm: O15 player start"))
+                return 1;
+            memset(fb, 0, sizeof fb);
+            {
+                int ticks = 0, ready = 0, done = 0;
+                while (!done && ticks < 1000) {
+                    AnmTick t = anm_player_tick(&player);
+                    ticks++;
+                    if (t.frames_ready) {
+                        ready += t.frames_ready;
+                        if (check(ready <= 6 &&
+                                  s_fnv(player.display, ANM_FRAME_BYTES) ==
+                                      O15_FRAME_FNV[ready - 1],
+                                  "anm: O15 frame FNV"))
+                            return 1;
+                        if (check(anm_player_draw(&player, fb, SCREEN_W,
+                                                  SCREEN_H) ==
+                                      ANM_FRAME_W * ANM_FRAME_H,
+                                  "anm: O15 draw 88x88 pixels"))
+                            return 1;
+                        if (check(s_fnv(fb, SCREEN_N) == O15_FB_FNV[ready - 1],
+                                  "anm: O15 framebuffer FNV at (8,8)"))
+                            return 1;
+                    }
+                    done = t.done;
+                }
+                if (check(ticks == 146 && done && ready == 6,
+                          "anm: O15 player 146 retraces / 6 frames"))
+                    return 1;
+            }
+            if (check(player.retraces == 146, "anm: O15 retrace counter"))
+                return 1;
+            {
+                AnmStream st;
+                anm_stream_init(&st, &f);
+                if (check(anm_stream_next(&st, NULL) == 1,
+                          "anm: O15 frame 0 decode"))
+                    return 1;
+                for (i = 0; i < 16; i++)
+                    if (check(st.frame[i] == 0x77,
+                              "anm: O15 frame 0 first bytes 0x77"))
+                        return 1;
+            }
+        }
+    }
+
+    /* --- (C) flag byte 0x32 is not a gate (O0 0x07 vs O21 0x00) --- */
+    {
+        FILE *fp = open_repo_file("original/anm/O0.ANM");
+        if (!fp) {
+            selftest_skip("anm O0/O21 flag handling", "original/anm/O0.ANM");
+        } else {
+            size_t n = fread(filebuf, 1, sizeof filebuf, fp);
+            fclose(fp);
+            if (check(anm_parse(&f, filebuf, n) == 1, "anm: O0 parse"))
+                return 1;
+            if (check(f.data[0x32] == 7 && anm_stream_frames(&f) >= 1 &&
+                      anm_frame_delay(&f, 0) == 5,
+                      "anm: O0 multiplier 7, frame 0 delay 5"))
+                return 1;
+            fp = open_repo_file("original/anm/O21.ANM");
+            if (!fp) {
+                selftest_skip("anm O0/O21 flag handling",
+                              "original/anm/O21.ANM");
+            } else {
+                n = fread(filebuf, 1, sizeof filebuf, fp);
+                fclose(fp);
+                if (check(anm_parse(&f, filebuf, n) == 1, "anm: O21 parse"))
+                    return 1;
+                if (check(f.data[0x32] == 0 && anm_stream_frames(&f) == 1 &&
+                          anm_play_frames(&f) == 1 && anm_frame_delay(&f, 0) == 0,
+                          "anm: O21 multiplier 0 still decodes/plays"))
+                    return 1;
+                if (check(anm_play_gate(21, 0, 0xFFFF, 0xFFFF) == 1,
+                          "anm: O21 play gate (index > 7)"))
+                    return 1;
+            }
+        }
+    }
+
+    /* --- (D) window 4 descriptor is the verified O15 draw rect --- */
+    {
+        TextWindowTable twt;
+        TextWindow w;
+        text_descriptors_defaults(&twt);
+        if (check(text_window_select(&twt, &w, ANM_WINDOW_ID) == 1 &&
+                  w.left_x == 1 && w.top_y == 1 && w.width == 0x0B &&
+                  w.height == 0x0B,
+                  "anm: window 4 descriptor (1,1,11,11)"))
+            return 1;
+        if (check(ANM_DRAW_X == (int)w.left_x * 8 &&
+                  ANM_DRAW_Y == (int)w.top_y * 8 &&
+                  ANM_FRAME_W == (int)w.width * 8 &&
+                  ANM_FRAME_H == (int)w.height * 8,
+                  "anm: O15 draw rect 88x88 at (8,8)"))
+            return 1;
+    }
+
+    /* --- (E) in-code crafted streams --- */
+    {
+        u8 *img = filebuf;
+        u8 *dat = filebuf + 4096;   /* data area, far from the header copy */
+        u8 px[ANM_FRAME_W * ANM_FRAME_H];
+        AnmStream st;
+        size_t len, clen, dl;
+
+        /* literal run + running XOR delta across two frames */
+        dl = 0;
+        dat[dl++] = 0x02; dat[dl++] = 0x11; dat[dl++] = 0x22;
+        dl += anm_put_ext(dat + dl, ANM_FRAME_BYTES - 2, 0x33);
+        dat[dl++] = 0x01; dat[dl++] = 0x44;
+        dl += anm_put_ext(dat + dl, ANM_FRAME_BYTES - 1, 0x00);
+        len = anm_craft(img, "A", 4, dat, dl);
+        if (check(anm_parse(&f, img, len) == 1, "anm: craft parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        if (check(anm_stream_next(&st, &clen) == 1 &&
+                  clen == 7, "anm: literal consumed"))
+            return 1;
+        if (check(st.frame[0] == 0x11 && st.frame[1] == 0x22 &&
+                  st.frame[2] == 0x33 &&
+                  st.frame[ANM_FRAME_BYTES - 1] == 0x33,
+                  "anm: literal run fills the frame"))
+            return 1;
+        if (check(anm_stream_next(&st, &clen) == 1 && clen == 6,
+                  "anm: delta frame consumed"))
+            return 1;
+        if (check(st.frame[0] == 0x55 && st.frame[1] == 0x22,
+                  "anm: XOR delta accumulates across frames"))
+            return 1;
+
+        /* extended count is BIG-endian (mov ax,[si]; xchg al,ah) */
+        dl = 0;
+        dl += anm_put_ext(dat + dl, 0x0100, 0xAA);
+        dl += anm_put_ext(dat + dl, ANM_FRAME_BYTES - 0x100, 0xBB);
+        len = anm_craft(img, "A", 4, dat, dl);
+        if (check(anm_parse(&f, img, len) == 1, "anm: BE parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        if (check(anm_stream_next(&st, NULL) == 1,
+                  "anm: BE frame decode"))
+            return 1;
+        if (check(st.frame[0] == 0xAA && st.frame[0xFF] == 0xAA &&
+                  st.frame[0x100] == 0xBB,
+                  "anm: extended count 0x0100 big-endian"))
+            return 1;
+
+        /* negative control byte = repeat */
+        dl = 0;
+        dat[dl++] = 0x80; dat[dl++] = 0xCC;
+        dl += anm_put_ext(dat + dl, ANM_FRAME_BYTES - 128, 0xDD);
+        len = anm_craft(img, "A", 4, dat, dl);
+        if (check(anm_parse(&f, img, len) == 1, "anm: repeat parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        if (check(anm_stream_next(&st, NULL) == 1,
+                  "anm: repeat frame decode"))
+            return 1;
+        if (check(st.frame[0] == 0xCC && st.frame[127] == 0xCC &&
+                  st.frame[128] == 0xDD,
+                  "anm: negative count repeats 128"))
+            return 1;
+
+        /* extended count 0 is the 16-bit `loop` wrap (0x10000 writes) */
+        dat[0] = 0x00; dat[1] = 0x00; dat[2] = 0x00; dat[3] = 0xEE;
+        len = anm_craft(img, "A", 4, dat, 4);
+        if (check(anm_parse(&f, img, len) == 1, "anm: zero-count parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        if (check(anm_stream_next(&st, &clen) == 1 && clen == 4,
+                  "anm: zero count consumed 4"))
+            return 1;
+        if (check(st.frame[0] == 0xEE &&
+                  st.frame[ANM_FRAME_BYTES - 1] == 0xEE,
+                  "anm: zero count loops 0x10000"))
+            return 1;
+
+        /* a run longer than the frame is truncated at 0xF20; the leftover
+         * run is discarded and the next frame starts at the data byte + 1 */
+        dat[0] = 0x00; dat[1] = 0x0F; dat[2] = 0x00; dat[3] = 0x11;
+        dat[4] = 0x00; dat[5] = 0x00; dat[6] = 0xFF; dat[7] = 0x22;
+        dat[8] = 0x00; dat[9] = 0x0F; dat[10] = 0x20; dat[11] = 0x33;
+        len = anm_craft(img, "A", 4, dat, 12);
+        if (check(anm_parse(&f, img, len) == 1, "anm: boundary parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        if (check(anm_stream_next(&st, &clen) == 1 && clen == 8,
+                  "anm: truncated run consumed to data byte"))
+            return 1;
+        if (check(st.frame[0xF1F] == 0x22 &&
+                  anm_stream_next(&st, NULL) == 1 &&
+                  st.frame[0] == 0x22 && st.frame[0xF1F] == 0x11,
+                  "anm: leftover run discarded"))
+            return 1;
+
+        /* truncation: incomplete literal run */
+        dat[0] = 0x02; dat[1] = 0x11;
+        len = anm_craft(img, "A", 4, dat, 2);
+        if (check(anm_parse(&f, img, len) == 1, "anm: trunc parse"))
+            return 1;
+        anm_stream_init(&st, &f);
+        if (check(anm_stream_next(&st, &clen) == 0 && clen == 2,
+                  "anm: truncated stream reports consumed 2"))
+            return 1;
+
+        /* nibble -> pixel, high nibble first */
+        memset(filebuf, 0, ANM_FRAME_BYTES);
+        filebuf[0] = 0x5A;
+        filebuf[1] = 0x0F;
+        anm_frame_pixels(filebuf, px);
+        if (check(px[0] == 5 && px[1] == 0x0A && px[2] == 0 &&
+                  px[3] == 0x0F, "anm: nibble -> pixel"))
+            return 1;
+
+        /* draw placement + clipping */
+        memset(filebuf, 0, ANM_FRAME_BYTES);
+        filebuf[0] = 0x12;
+        memset(fb, 0, sizeof fb);
+        if (check(anm_draw_frame(fb, SCREEN_W, SCREEN_H, filebuf, 8, 8) ==
+                      ANM_FRAME_W * ANM_FRAME_H, "anm: draw full count"))
+            return 1;
+        if (check(fb[8 * SCREEN_W + 8] == 1 && fb[8 * SCREEN_W + 9] == 2 &&
+                  fb[9 * SCREEN_W + 8] == 0, "anm: draw placement"))
+            return 1;
+        if (check(anm_draw_frame(fb, SCREEN_W, SCREEN_H, filebuf, 318, 198)
+                      == 4, "anm: clip bottom-right 2x2"))
+            return 1;
+        if (check(anm_draw_frame(fb, SCREEN_W, SCREEN_H, filebuf, -86, -86)
+                      == 4, "anm: clip top-left 2x2"))
+            return 1;
+        if (check(anm_draw_frame(fb, SCREEN_W, SCREEN_H, filebuf, -87, -87)
+                      == 1, "anm: clip top-left 1x1"))
+            return 1;
+        if (check(anm_draw_frame(fb, SCREEN_W, SCREEN_H, filebuf, 320, 0)
+                      == 0 &&
+                  anm_draw_frame(fb, SCREEN_W, SCREEN_H, filebuf, 0, 200)
+                      == 0, "anm: fully off-screen draws nothing"))
+            return 1;
+
+        /* delay formula: ((table[hdr-'A'] * 0x32) * 3) >> 2 */
+        len = anm_craft(img, "ABC", 8, NULL, 0);
+        img[0x20] = 1; img[0x21] = 4; img[0x22] = 20;
+        if (check(anm_parse(&f, img, len) == 1, "anm: delay parse"))
+            return 1;
+        if (check(anm_frame_delay(&f, 0) == 6 &&
+                  anm_frame_delay(&f, 1) == 24 &&
+                  anm_frame_delay(&f, 2) == 120,
+                  "anm: delay formula"))
+            return 1;
+
+        /* header-stop rule: 1 + run of nonzero hdr[1..] */
+        len = anm_craft(img, "AB", 4, NULL, 0);
+        if (check(anm_parse(&f, img, len) == 1 && anm_play_frames(&f) == 2,
+                  "anm: play frames AB = 2"))
+            return 1;
+        len = anm_craft(img, "A", 4, NULL, 0);
+        if (check(anm_parse(&f, img, len) == 1 && anm_play_frames(&f) == 1,
+                  "anm: play frames A = 1"))
+            return 1;
+        len = anm_craft(img, "", 4, NULL, 0);
+        if (check(anm_parse(&f, img, len) == 1 && anm_play_frames(&f) == 1,
+                  "anm: play frames empty = 1 (hdr[0] never checked)"))
+            return 1;
+        memset(img, 'A', ANM_HEADER_BYTES);
+        memset(img + 0x20, 1, ANM_DELAY_CODES);
+        img[0x32] = 4;
+        if (check(anm_parse(&f, img, ANM_HEADER_BYTES + 1) == 1 &&
+                  anm_play_frames(&f) == ANM_HEADER_SLOTS,
+                  "anm: play frames caps at 32"))
+            return 1;
+
+        /* clip timing (crafted 2-frame clip, delays 6 + 24) */
+        len = anm_craft(img, "AB", 8, NULL, 0);
+        img[0x20] = 1; img[0x21] = 4;
+        if (check(anm_parse(&f, img, len) == 1, "anm: timing parse"))
+            return 1;
+        {
+            AnmTiming tm;
+            anm_clip_timing(&f, 0, 0, &tm);
+            if (check(tm.passes == 1 && tm.frames == 2 &&
+                      tm.frame_retraces == 30 && tm.pre_retraces == 50 &&
+                      tm.post_retraces == 60 && tm.total_retraces == 140,
+                      "anm: timing index 0 mode 0"))
+                return 1;
+            anm_clip_timing(&f, 8, 0, &tm);
+            if (check(tm.passes == 7 && tm.pre_retraces == 0 &&
+                      tm.total_retraces == 7 * 30 + 60,
+                      "anm: timing index 8 repeats 7 passes, no pre"))
+                return 1;
+            anm_clip_timing(&f, 0, 1, &tm);
+            if (check(tm.post_retraces == 0 && tm.total_retraces == 80,
+                      "anm: timing mode 1 has no post delay"))
+                return 1;
+        }
+
+        /* play gate: one draw already taken by the caller */
+        if (check(anm_play_gate(1, 0, 0xFFFF, 0xFFFF) == 0 &&
+                  anm_play_gate(1, 0, 0x0002, 0x0001) == 1 &&
+                  anm_play_gate(1, 2, 0xFFFF, 0xFFFF) == 1,
+                  "anm: gate rng/mode 2"))
+            return 1;
+        if (check(anm_play_gate(0, 0, 0xFFFF, 0xFFFF) == 1 &&
+                  anm_play_gate(2, 0, 0xFFFF, 0xFFFF) == 1 &&
+                  anm_play_gate(6, 0, 0xFFFF, 0xFFFF) == 1 &&
+                  anm_play_gate(7, 0, 0xFFFF, 0xFFFF) == 0 &&
+                  anm_play_gate(8, 0, 0xFFFF, 0xFFFF) == 1 &&
+                  anm_play_gate(15, 0, 0xFFFF, 0xFFFF) == 1,
+                  "anm: gate index rules"))
+            return 1;
+        if (check(anm_play_gate(0x10, 0, 0xFFFF, 0xFFFF) == 0 &&
+                  anm_play_gate(0x10, 0, 0, 0xFFFF) == 1 &&
+                  anm_play_gate(0x10, 2, 0xFFFF, 0xFFFF) == 1,
+                  "anm: gate index 0x10 keeps the rng flag"))
+            return 1;
+
+        /* player state machine on a crafted 2-frame clip:
+         * ticks == retraces, one frame per delay, done at the last retrace */
+        dl = 0;
+        dl += anm_put_ext(dat + dl, ANM_FRAME_BYTES, 0x10);
+        dl += anm_put_ext(dat + dl, ANM_FRAME_BYTES, 0x20);
+        len = anm_craft(img, "AB", 8, dat, dl);
+        img[0x20] = 1; img[0x21] = 4;
+        if (check(anm_parse(&f, img, len) == 1, "anm: player parse"))
+            return 1;
+        if (check(anm_player_start(&player, &f, 0, 0, 0, 0) == 1,
+                  "anm: player start"))
+            return 1;
+        {
+            int ticks = 0, ready = 0, done = 0;
+            while (!done && ticks < 1000) {
+                AnmTick t = anm_player_tick(&player);
+                ticks++;
+                ready += t.frames_ready;
+                done = t.done;
+            }
+            if (check(ticks == 140 && done && ready == 2 &&
+                      player.retraces == 140,
+                      "anm: player 140 retraces, 2 frames"))
+                return 1;
+        }
+        /* gate skip: no frames, no retraces, immediately done */
+        if (check(anm_player_start(&player, &f, 1, 0, 0xFFFF, 0xFFFF) == 0 &&
+                  player.done == 1 &&
+                  anm_player_tick(&player).done == 1 &&
+                  player.retraces == 0,
+                  "anm: gated-off player is done with 0 retraces"))
+            return 1;
+        /* index 8 pass repeat: 7 passes of the same 2 frames */
+        if (check(anm_player_start(&player, &f, 8, 0, 0, 0) == 1,
+                  "anm: player index 8 start"))
+            return 1;
+        {
+            int ticks = 0, done = 0;
+            while (!done && ticks < 2000) {
+                done = anm_player_tick(&player).done;
+                ticks++;
+            }
+            if (check(ticks == 7 * 30 + 60 && done,
+                      "anm: index 8 repeats 7 passes"))
+                return 1;
+        }
+
+        /* invalid / missing handling */
+        if (check(anm_parse(NULL, img, 100) == 0 &&
+                  anm_parse(&f, NULL, 100) == 0 &&
+                  anm_parse(&f, img, ANM_HEADER_BYTES - 1) == 0,
+                  "anm: parse rejects NULL/short"))
+            return 1;
+        if (check(anm_load_index(&f, -1, img, 65536) == 0 &&
+                  anm_load_index(&f, ANM_FILE_COUNT, img, 65536) == 0 &&
+                  anm_load_index(&f, 0, img, 16) == 0,
+                  "anm: load rejects bad index/too-small cap"))
+            return 1;
+        if (check(anm_stream_frames(NULL) == 0 &&
+                  anm_play_frames(NULL) == 0 &&
+                  anm_frame_delay(NULL, 0) == 0 &&
+                  anm_frame_delay(&f, -1) == 0 &&
+                  anm_frame_delay(&f, ANM_HEADER_SLOTS) == 0,
+                  "anm: NULL/range guards"))
+            return 1;
+        if (check(anm_player_start(NULL, &f, 0, 0, 0, 0) == 0 &&
+                  anm_player_tick(NULL).done == 1 &&
+                  anm_player_draw(NULL, fb, SCREEN_W, SCREEN_H) == 0 &&
+                  anm_draw_frame(NULL, SCREEN_W, SCREEN_H, fb, 0, 0) == 0,
+                  "anm: player NULL guards"))
+            return 1;
+    }
     return 0;
 }
