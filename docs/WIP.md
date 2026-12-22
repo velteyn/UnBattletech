@@ -583,6 +583,9 @@ FIXTURE OK).
   data and no-data (28 skips no-data)/209/ai/full-loop strict/ledger/live_shots(4 notes,
   7 controls)/fixture/bld_tools green. OPEN full body map D40C..D44F/D50x..D557,
   load→save-without-play identity, [0x3092] vs live segment relocation, D390 row layout.
+  **Updated 2026-12-22 (M1.4 b51a305):** live GAME1..6 load→capture/write identity and
+  `BldPosRec` row-field mapping landed; row tails/visibility/D118/D138 remain opaque by design;
+  action-menu Save/Load wiring still OPEN (M5.3).
   Docs memory-map/file-formats/WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **BLD UI small slice landed (`5daac0e` cherry-pick `cb0b264`):** bld.c/.h, font.c/.h,
   loop.c, main.c (+546/-45). (1) public `int text_menu_set_selection(TextWindowTable*,
@@ -1065,6 +1068,25 @@ FIXTURE OK).
   wait, planar path (chunky exact indices), live save load (callback stub; menu stays open
   without fake load), MAP1 left-panel background at prompt cleared black until M2. New
   selftest group 44; 44 OK data/no-data (26 skips no-data); gates all green.
+- **M1.4 live GAME1-6 save load + capture/write subset landed (`b51a305`, 2026-12-22, group
+  45):** new `saveload.c/.h`; `saveload_load_slot/path`, `saveload_apply/capture/
+  capture_base/write_path`, `saveload_candidate/find_slot`; main `startup_load_slot_cb` wired
+  via `startup_set_load_cb`. Maps C614 units, C724 story (range corrected C724..CB0B),
+  D30C state + GameState aliases (D310/D320..23/D329/D330/D335/D33F/D340/D343..45/D346),
+  D390 8×0x1A `BldPosRec` mapped fields (x,y,w4,w6,b8,b9; tails opaque), D370/D374/D37C
+  credits/holdings, D450/D451 flags, D452..455 stored, D456 id, D457/D497/D4D7/D517 marker
+  arrays + D557 index, cursor footer; post-load fixups d55e/chameleon 0/0x92, pos_409a/
+  396c=0, stream_0216=0x270/0x2FE8, ui_*/D33E, HARNESS 051B cursor stage. Raw body retained
+  → all GAME1..6 load→capture→write byte-identical with unknown bytes preserved; GAME5 pins
+  57 / {0,13326,0} / 0x0215/0xC035 / CHAMELEON / D450=1 / D456=4 / D557=14 / threshold
+  0x0BB8. Path search original/saves/GAME<N> → Game<N> → GAME<N> → Game<N>; INFOCOM.CMP
+  required; RNG not in save/not restored (boot post-273 AA 81 50 then O15 draw); no map id
+  → MAP1 assumed (all six cursors fit). Real Xvfb/SDL flow verified: INFOCOM→title→N→load
+  question→Yes→Down×4→Return GAME5→O15→loop at loaded state. OPEN/HARNESS: invalid save
+  original DS:0601 message+keywait then pre-load state vs C stays menu; post-load 104E/2DA8/
+  1DA8 redraw; [53D8]:3920, [53E6]:02F8; D346!=0 135D branch; visibility opaque; D118/D138;
+  pos_rec/state aliasing; full Save/Load action-menu wiring M5.3. Group 45; 45 OK data/no-data
+  (33 skips no-data); gates green.
 - **Audio policy (decided 2026-12-22, user-directed):** audio is a small part of the game
   and will be reproduced in **rudimentary SDL2 square-wave form** from original data:
   `WWOODBT.SIF` title stream (`204B:0298` PC tick path) and the already-decoded

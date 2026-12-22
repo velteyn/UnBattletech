@@ -193,7 +193,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0xC61F` | 1 | `bC61F` | Selection index |
 | `0xC620` | ? | `tC620` | Unit/story interaction data |
 | `0xC623` | 1 | `bC623` | Unit data byte |
-| `0xC724` | 8*125 | `aC724[8]` | **Story state array** of `Eq_107947` (125 bytes each, stride 0x7D; storage 8 `C724..CAFB`; active BLD party loops use 4) |
+| `0xC724` | 8*125 | `aC724[8]` | **Story state array** of `Eq_107947` (125 bytes each, stride 0x7D; storage 8 `C724..CB0B`; active BLD party loops use 4) |
 | `0xC79B` | 1 | `b0057` | **Story state byte** within Eq_107947 struct (0=Training, 1=Citadel Attack, 2=Post-Attack) |
 | `0xC79D` | 1 | `tC79D` | Story state byte |
 | `0xC79F` | 1 | `tC79F` | Story state byte |
@@ -437,14 +437,14 @@ a separate staging segment/Reko pseudo-label, corrected 2026-12-22).
 | File / DS | Content |
 |---|---|
 | `0x0001` / `C614` | 16×`0x11` unit/pilot records (`C614..C723`; includes enemy infantry records 8–15) |
-| `0x0111` / `C724` | 8×`0x7D` story slots (`C724..CAFB`) |
+| `0x0111` / `C724` | 8×`0x7D` story slots (`C724..CB0B`) |
 | `0x04F9` / `CB0C` | 2048-byte world-map visibility (`128×128` bit-packed) |
 | `0x0CF9` / `D30C` | 256-byte BLD state block (`D30C..D40B`) |
 | `0x0D1D` / `D330` | encounter mask |
 | `0x0D33` / `D346` | star-map flag |
 | `0x0D5D` / `D370` | C-Bills u32 |
 | `0x0D61`–`0x0D6C` / `D374`,`D378`,`D37C` | holdings u32 ×3 (DefHes/NasDiv/BakPhar) |
-| `0x0D7D` / `D390` | 8×`0x1A` shared table (row layout still open; old `0x16B` end note suspect) |
+| `0x0D7D` / `D390` | 8×`0x1A` saved-position records (`BldPosRec`: +0 x, +2 y, +4 w4, +6 w6, +8 b8, +9 b9 mapped; row tails +0xA..+0x19 OPAQUE, includes `D40C..D44F`; row7 base D446 maps D446..D44F before `D450`) |
 | `0x0E3D` / `D450` | training flag; `0xE3E` also `D451` milestone byte (GAME5 `01 00`); `0x0E3F` / `D452` stored party |
 | `0x0E43` / `D456` | unit-id counter |
 | `0x0E44`/`0x0E84`/`0x0EC4`/`0x0F04` | marker arrays `D457`/`D497`/`D4D7`/`D517` (64 each) |
@@ -452,10 +452,18 @@ a separate staging segment/Reko pseudo-label, corrected 2026-12-22).
 
 GAME5 cross-checks: credits `57`, holdings `{0,13326,0}`, cursor `0x0215/0xC035` (tile
 `(10,26)`). The old row list (`0x0D50` C-Bill row, `0x0E30..` malformed rows) was
-approximate/superseded; remaining unmapped body fields (`D40C..D44F`, `D50x..D557`) and
-load→save-without-play byte identity are OPEN (see `docs/WIP.md` C6 audit). **C6a landed**:
-`btech-c/src/savegame.c/.h` implements container parse/write + anchors and round-trips all six
-`original/saves/GAME1..6` byte-identically (selftest group 28).
+approximate/superseded. **C6a landed:** `btech-c/src/savegame.c/.h` implements container
+parse/write + anchors and round-trips all six `original/saves/GAME1..6` byte-identically
+(selftest group 28). **M1.4 live mapping landed (`b51a305`, subgroup 45):**
+`saveload.c/.h` maps units/story/state aliases/pos_rec fields/credits/holdings/D450+/
+stored/unit_id/marker arrays/cursor into `GameState`+`BldState`, retains raw body, and
+captures mapped fields back while preserving every opaque byte/row tail → all six
+`GAME1..6` load→capture→write are byte-identical. `CB0C..D30B` visibility is OPAQUE (no C
+world-visibility field); row tails and the unmodelled `D118/D138` region are opaque. RNG
+(`3858:4FC0`) is not in the save and is not modified by load. No map id exists in the body;
+load continues on MAP1 (all shipped cursors fit 64x64 MAP1); other-map saves OPEN.
+Missing `INFOCOM.CMP` fails load/menu stays; invalid save original prints `DS:0601` + key
+wait then continues with pre-load state (C currently stays in menu, no fake load; OPEN).
 
 **Load menu (`0800:32B3`, boot/title + prompt audit 2026-12-22):** window 3 `(1,0x0D,0x0B,0x0B)`
 at pixel (8,104) via `1E56:0281(3)`/`0388`/`03F5`/`0B5E(0x28)` — **no `0004(0)` frame draw**.
@@ -467,9 +475,9 @@ back, ESC ignored; highlight XOR bar x8..95, y `(13+1+sel)*8..+7`. Cancel (`row 
 `0800:35AD`; slot rows 0..5 patch `[0158]=row+'1'` into `DS:0154 "Game0"` (DOS names
 `Game1`..`Game6`), verify `INFOCOM.CMP` present, open `Game<N>`, require signature byte
 `0x0C` (else `DS:0601` invalid-game message + key wait), read `0xF44` bytes to `3092:C614`
-+ 2-byte cursor X to `246C:A44B` + 2-byte cursor Y to `246C:A44D`. Load prompt/first-time
-exact line layout is pinned in `docs/engine/main-loop.md`; live state wiring of `0800:32B3`
-remains OPEN.
++ 2-byte cursor X to `246C:A44B` + 2-byte cursor Y to `246C:A44D`. Load prompt/first-time exact line layout is pinned in
+`docs/engine/main-loop.md`; live state wiring of `0800:32B3` landed in M1.4 (`b51a305`,
+`saveload.c`; Save/Load action-menu wiring remains M5.3).
 
 **Verified file size (2026-12-18, byte-checked):** all six shipped saves
 (`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6` and `original/saves/GAME1..6`)

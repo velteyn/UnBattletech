@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **44 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **45 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -152,6 +152,13 @@ default and not requiring bit-exact PC-speaker hardware timing.
   MAP1; load-slot callback stub (no fake load, M1.4 next); palette correction both
   INFOCOM/title use `2FE8:0` via `1F3D:0525` (`00D1(130/230)` CGA tables no-op on EGA);
   title stages `w4FBC=1`; real Xvfb/SDL user play verified screenshots/keys.
+  **M1.4 live save load/write subset landed (`b51a305`, group 45):** `saveload.c/.h` maps
+  GAME1..6 body into GameState/BldState (units/story/state aliases/BldPosRec known fields/
+  credits/holdings/flags/stored/unit_id/marker arrays/cursor; raw body retained and opaque
+  tails preserved), load→capture→write byte-identical for all six; load menu callback wired
+  (path search original/saves/GAME<N>/Game<N>/root); RNG not restored (not in save); MAP1
+  assumed (no map id in save); real Xvfb/SDL GAME5 route verified; invalid-save DS:0601/
+  post-load redraw/action-menu Save-Load wiring remain OPEN.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -170,7 +177,8 @@ default and not requiring bit-exact PC-speaker hardware timing.
   mapping are not wired.
 - **Startup audit:** exact boot/title/prompt/animation/music order and assets
   decoded (see [`../docs/engine/main-loop.md`](../docs/engine/main-loop.md)); presentation
-  implementation landed in M1.2/M1.3 (`1d3178c`/`c8f183d`); M1.4 live save loading remains OPEN.
+  implementation landed in M1.2/M1.3 (`1d3178c`/`c8f183d`); M1.4 live save loading landed
+  (`b51a305`, 45 OK).
 - **Economy/story content:** story text fully extracted; placements/triggers/
   tables largely mapped; economy/story/system unknowns listed in §4/§5 and
   canonical docs.
@@ -271,6 +279,9 @@ no open item exists only in conversation memory.
   - Close U-SAVE-1..5 with memory fixtures/live probe; add selftest group
     covering load→save identity, unknown-byte preservation, bad signature,
     missing/empty slots, cursor restore, RNG/state preservation.
+  - **Landed `b51a305` (45 OK):** GAME1..6 load→capture byte identity, mapped fields,
+    opaque preservation, callback wired; remaining U-SAVE-4 invalid `DS:0601` message,
+    post-load redraw/action-menu Save/Load wiring stay open.
 - **M1.5 `51E0` → `0000(0)` → O15 → main loop:** clear `458C`, play O15,
   compute/drive `48B7(0x0F)` (1 raw draw `43`), enter main loop at MAP1.
 - **M1 gate:** default SDL boot under Xvfb/xdotool shows exact title/prompt/
