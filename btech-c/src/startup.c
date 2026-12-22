@@ -91,8 +91,11 @@ static const u8 S_LOAD_MENU[] = {
     0x00
 };
 
-/* 2FE8:0x000 (title 46A7), 0x130 (50C8), 0x230 (INFOCOM 0D27:0144), at
- * real file offset 0x2B280 (Reko 2FE8 = link 0x27E8 + 0x800). */
+/* 2FE8:0x000 is the EGA attribute palette source used by 1F3D:0525 at
+ * INFOCOM (0D27:01BB) and title (0800:46C8); real file offset 0x2B280
+ * (Reko 2FE8 = link 0x27E8 + 0x800). 0x130/0x230 are NOT palettes: those
+ * are 32-byte 2bpp->4bpp lookup tables passed to 207F:00D1 (which is a
+ * no-op on EGA tB764!=0; corrected 2026-12-22). */
 static const u8 PALETTE_000[16] = {
     0x00,0x00,0x02,0x03,0x04,0x09,0x06,0x07,
     0x08,0x01,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F
@@ -291,7 +294,8 @@ static int startup_load_info_com(Startup *s)
         return 0;
     }
     scene_unpack(nib, s->info_com_px);
-    startup_set_palette(s, 0x230);
+    /* 0D27:01BB: 1F3D:0525(0, 2FE8) on adapter 2 (0x10 only adapter 3). */
+    startup_set_palette(s, 0x000);
     return 1;
 }
 
@@ -388,8 +392,9 @@ static void startup_title_setup(Startup *s)
     (void)startup_load_bttltech(s);
     /* 0800:50C8: 256-byte dither fill from the shared roller. */
     (void)loop_new_game_dither(s->gs, &s->rt);
-    /* 50F3..: palette 2FE8:0x130, [4FBC] = 0 then 1, 0800:320B. */
-    startup_set_palette(s, 0x130);
+    /* 50F3..: 207F:00D1(0x130,2FE8) is a CGA lookup table (no-op on EGA);
+     * EGA palette stays 2FE8:0 from 46A7, [4FBC]=0 then 1, 0800:320B. */
+    startup_set_palette(s, 0x000);
     s->gs->w4FBC = 0;
     s->gs->w4FBC = 1;
     startup_music_load(s);
@@ -486,6 +491,9 @@ static void startup_begin_new_game(Startup *s)
 {
     u16 draw = 0;
     if (!s->anm_started) {
+        /* 0000 entry / 48B7 starts a fresh ANM pass on the staged MAP1
+         * screen; clear the prompt/UI leftovers (MAP1 paint lands in M2). */
+        render_clear(0);
         (void)loop_new_game_entry_draw(s->gs, &s->rt, &draw);
         s->o15_loaded = anm_load_index(&s->o15, 15, s->anm_buf,
                                        sizeof s->anm_buf);
@@ -556,6 +564,10 @@ static void startup_key_branch(Startup *s, int have_key)
         startup_begin_new_game(s);
         return;
     }
+    /* 4DC7 calls 207F:1FBE (clear visible A000/B800) before 2DA8/18EF;
+     * the MAP1 compose is not committed before the prompt, so the visible
+     * screen behind window 6 is clear (black placeholder until M2). */
+    render_clear(0);
     startup_prompt_first(s);
 }
 

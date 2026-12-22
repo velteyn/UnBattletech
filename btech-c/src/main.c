@@ -17311,9 +17311,9 @@ static int selftest_startup_title(void)
     } else {
         t44_start(&s, &ga, &ba, &smap);
         bad |= check(startup_palette_attrs(&s) != NULL &&
-                     startup_palette_source(0x230, px) &&
+                     startup_palette_source(0x000, px) &&
                      memcmp(startup_palette_attrs(&s), px, 16) == 0,
-                     "startup: INFOCOM palette 2FE8:0x230");
+                     "startup: INFOCOM palette 2FE8:0 (1F3D:0525; 0x230 is 00D1 CGA table)");
         if (world_read_file("original/cmp/INFOCOM.CMP", probe,
                             sizeof probe, &len) &&
             render_icn_load(probe, len, nib)) {
@@ -17381,9 +17381,9 @@ static int selftest_startup_title(void)
                      "startup: title dither after asset setup");
         {
             u8 a[16];
-            bad |= check(startup_palette_source(0x130, a) &&
+            bad |= check(startup_palette_source(0x000, a) &&
                          memcmp(startup_palette_attrs(&s), a, 16) == 0,
-                         "startup: 50C8 selects palette 2FE8:0x130");
+                         "startup: title/prompt palette stays 2FE8:0 (0x130 is 00D1 CGA table)");
         }
     }
 
