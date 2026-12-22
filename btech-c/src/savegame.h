@@ -4,7 +4,9 @@
  * Container (byte-verified 2026-12-19 against original/saves/GAME1..6;
  * docs/formats/memory-map.md §SAVE GAME LAYOUT):
  *   file 0x0000         1      version byte, must be 0x0C on load
- *   file 0x0001..0x0F44  0xF44  raw body [0x3092]:0xC614 .. 0xD557
+ *   file 0x0001..0x0F44  0xF44  raw body [0x2A0F]:0xC614 .. 0xD557
+ *     (runtime game-state segment 0x2A0F = static selector 0x2892 + load
+ *      0x17D; 0x3092 is a separate staging segment / Reko pseudo label)
  *   file 0x0F45..0x0F46  2      cursor X from [0x246C]:A44B (little-endian)
  *   file 0x0F47..0x0F48  2      cursor Y from [0x246C]:A44D (little-endian)
  * There is no checksum, compression or overlay: a save is exactly the
@@ -24,7 +26,7 @@
 #define SAVEGAME_BODY    0x0F44
 #define SAVEGAME_TOTAL   0x0F49
 
-#define SAVEGAME_DS_BASE 0xC614u  /* [0x3092]:0xC614, first body byte */
+#define SAVEGAME_DS_BASE 0xC614u  /* [0x2A0F]:0xC614, first body byte */
 #define SAVEGAME_DS_END  0xD557u  /* last body byte (inclusive) */
 
 /* Body anchors (DS offsets; verified 2026-12-19). */
