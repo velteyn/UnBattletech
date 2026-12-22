@@ -191,9 +191,12 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
   `C614[0]=0`, `C620[0]=8`, `D30C..D36F=0`, credits 20, holdings 0, `D456=1`; exact
   vector in `docs/combat-system.md` §20.3f. It does **not** load story/mech templates or
   populate story slots; unit0 (`C614[0]=0`) is active and 051B projects it into the world.
-- **Cursor:** `A44B=0x0C45`, `A44D=0xC019` → MAP1 tile `(34,12)`, opposite the Citadel
-  entrance `(34,10)` (corrected: old `0x0C3C/0xC04F` values are `1CD3:0027` building-entry
-  staging, not new-game init).
+- **Cursor:** `A44B=0x0C45`, `A44D=0xC019` → MAP1 tile `(34,12)`, directly in front of
+  (one tile south of) the **Citadel** entrance slot 1 `(34,10)` — the House Steiner
+  citadel where `CITADEL.BLD` offers `Request to see Katrina` (the remembered "palace");
+  5 Up word-steps trigger `Will you enter the Citadel?`. The **Training Center** is a
+  separate building, slot 0 at `(23,57)`. (Corrected: old `0x0C3C/0xC04F` values are
+  `1CD3:0027` building-entry staging, not new-game init.)
 - `b0057 = 0` (training mode) is the documented cold-boot BSS premise; `4DC7` itself
   writes only byte0=FF of each story slot, so it does not initialize `b0057` on a restart.
 - `bD330 = 0` (mask value only — training has no random encounters because the

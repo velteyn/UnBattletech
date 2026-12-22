@@ -30,7 +30,16 @@
 
 ## 4. "Palace" Dialogue
 - **Hypothesis**: The "Palace" mentioned by the user is the "Citadel".
-- **Status (RESOLVED)**: Story fully extracted — the "Citadel" is the training center. "Palace" may refer to a location in the game's world that was never implemented or is accessible via different context. No "Palace" text found in any of the 26 decoded BLD files or the story output.
+- **Status (RESOLVED 2026-12-22)**: No literal "Palace" text exists in any BLD; the
+  remembered palace is the **House Steiner Citadel** (`CITADEL.BLD`: *"You are standing in
+  the House Steiner citadel…"*; menu `Request to see Katrina` / `Visit Hall of Legends` /
+  `Enroll in combat class` / `Talk to others` / `Leave the citadel`). New game starts on
+  MAP1 at `A44B=0x0C45/A44D=0xC019` = tile `(34,12)`, directly in front of (one tile
+  south of) the Citadel entrance slot 1 `(34,10)`; 5 Up word-steps trigger *"Will you
+  enter the Citadel?"*. The **Training Center** is a separate building (slot 0 at
+  `(23,57)`, `TRAINING.BLD`); the older note calling the Citadel "the training center"
+  conflated the two. C slice 1A/1B starts at the exact Citadel-front position and verifies
+  the Citadel prompt; map tiles/palace art are not rendered yet (W2/W3 OPEN).
 
 ## 5. Story State Byte at C79B / Eq_57354::aC744[].b0057 — RESOLVED (2026-09-28, roadmap B4)
 
