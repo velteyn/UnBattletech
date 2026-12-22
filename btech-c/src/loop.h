@@ -386,7 +386,10 @@ const char *loop_bld_enter_str(int status);
  * prompt halts the step). No match: the unit commits and the derived cursor
  * follows: unit0 = cursor+(0,-2 sub-tiles) is inverted to cursor =
  * unit+(0,+2), the one formation offset verified by walk-tracking; the rest
- * of the formation is OPEN.
+ * of the formation is OPEN. An exact new-game session (loop_new_game) sets
+ * an internal exact-cursor mode instead: there 400C/403E == A44B/A44D, so
+ * the cursor follows the unit with no offset. loop_world_set_unit always
+ * returns to the HARNESS display-offset behavior.
  *
  * Prompt: 0800:1A13(1) default-Yes semantics via text_yesno_begin/step. The
  * question bytes reuse the verified EXE strings DS:0x430 "Will you enter the"
@@ -648,6 +651,82 @@ LoopDeathPromptResult loop_death_prompt(GameState *gs, BldState *bs,
  * (2FDC(6)/1FBE/4CAC(1)/0388/104E(0xCC)/2DA8(4,1)/1DA8/1314/18EF/051B)
  * are HARNESS/presentation and not modeled. */
 void loop_restart_new_game(GameState *gs, BldState *bs);
+
+/* --- New-game startup (slice 1A): exact MAP1 cold-boot state ---
+ * The original cold boot is 0D27 main -> 0800:50C8 (title/save prompt):
+ *  - 0800:50C8 first fills the 256-byte dither table at 1DE9:9FB with 256
+ *    raw 207F:0BC0 draws;
+ *  - then 0800:4DC7 (new game/restart state) which calls 0800:2DA8(4,1):
+ *    load MAP1 into the runtime segments, [0150]=0x55, D346=0, the
+ *    1DE9:664 block-grid ramp 0x90.. and eight NPC stock rows (one raw
+ *    draw each);
+ *  - then 0800:0000 entry calls 0800:48B7(0x0F,0), which takes one more raw
+ *    draw before its ANM presentation (the presentation itself is the
+ *    render/HARNESS side, not modeled).
+ * With the DS image seed 04 03 02 the whole startup therefore takes exactly
+ * 273 draws (256 + 8 + 8 + 1) and ends in state AA 81 50. Verified against
+ * reko/segments/UNBTECH_0800.asm (50C8, 4DC7, 2DA8, 48B7) and the live
+ * audit; the per-phase end states are recorded in LoopWorldRuntime. */
+#define LOOP_WORLD_DITHER_BYTES 256
+#define LOOP_WORLD_BLOCK_GRID 64
+#define LOOP_WORLD_UNITS 8
+
+typedef struct {
+    /* 0800:50C8: 1DE9:9FB..AFA, 256 raw draws. MAP1 cold boot FNV-1a-32
+     * 0xC4701A84, first 16 bytes 04 8D 58 90 B0 28 F5 B8 D9 E7 65 9F 15 3E
+     * F7 AB. */
+    u8 dither[LOOP_WORLD_DITHER_BYTES];
+    /* 0800:2DA8 block-grid ramp at 1DE9:664 (row*8+col, 0x90 incrementing;
+     * MAP1 64x64 fills all 64 entries 0x90..0xCF). base = 0x664 plus the
+     * header-derived offset ((header[2]<<3)+header[1], 0 on shipped maps). */
+    u8 block_grid[LOOP_WORLD_BLOCK_GRID];
+    u16 block_grid_base;
+    int block_grid_len;
+    /* 0800:051B icon screen offsets ([2AE]/[2BE], indexed by occupied unit
+     * order). They are screen coordinates, not map formation deltas; unit0 =
+     * 0xD0/0x60. */
+    u16 disp_x[LOOP_WORLD_UNITS];
+    u16 disp_y[LOOP_WORLD_UNITS];
+    u16 unit_count;       /* [5390]:006A, occupied C614 records */
+    u32 rng_draws;        /* modeled startup draws: 273 on MAP1 */
+    /* Per-phase roller end states (audit; exact values pinned in the test):
+     * after the dither fill, after 4DC7, after 2DA8, after 48B7. */
+    u8 rng_after_dither[3];
+    u8 rng_after_restart[3];
+    u8 rng_after_map[3];
+    u8 rng_end[3];
+} LoopWorldRuntime;
+
+/* Explicit-state new-game init (not touching the global g or the world
+ * session): zero gs, reset bs, seed gs->rng from the DS image 04 03 02, then
+ * run the cold-boot sequence above against map m. Fills the stock rows in
+ * bs (pos_rec = D390 rows, pos_save_x/y = 4024/4056, pos_397c = FF,
+ * pos_40aa = 0x10), the 051B projection (party records at 400C/403E/4072 =
+ * pos_4004/4036/406a indices 4..11; story slots at 0..3, none on a new
+ * game), and rt. Returns 1 on success, 0 on NULL arguments. */
+int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
+                        LoopWorldRuntime *rt);
+
+/* App startup: load MAP1 through loop_world_load, run loop_new_game_state
+ * on the global g + the persistent game BldState + the session runtime, and
+ * stage the single world unit on the exact 0800:051B party position
+ * (400C/403E/4072) with cursor A44B/A44D = 0xC45/0xC019 (MAP1 tile 34,12).
+ * w014A ends 1. Returns 1 on success, 0 when MAP1 cannot be loaded. */
+int loop_new_game(void);
+
+/* 1 after a successful loop_new_game, 0 before/after loop_world_unload. */
+int loop_new_game_active(void);
+
+/* The persistent new-game BldState (C614 records, story slots, D30C,
+ * credits mirror, cursor, ...) or NULL when no new game is active. It is
+ * deliberately separate from the staged BLD session state; carrying it into
+ * a BLD session on building entry is OPEN (the later Training slice). */
+const BldState *loop_new_game_bld(void);
+
+/* The MAP1 runtime tables of the staged new game (zeroed before staging).
+ * The same fields are produced as an explicit output by
+ * loop_new_game_state. */
+const LoopWorldRuntime *loop_world_runtime(void);
 
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */

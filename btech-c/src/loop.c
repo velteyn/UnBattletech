@@ -221,6 +221,142 @@ void loop_restart_new_game(GameState *gs, BldState *bs)
     gs->w014A = 1;                  /* [014A] = 1 */
 }
 
+/* --- New-game startup (slice 1A; contract in loop.h) --- */
+
+/* 0800:051B first icon loop tables DS:0x2AE / DS:0x2BE (EXE file 0x3A45E /
+ * 0x3A46E): icon screen X/Y per occupied-unit order. Screen coordinates,
+ * not formation deltas (unit0 = 0xD0/0x60). */
+static const u16 NEWGAME_DISP_X[LOOP_WORLD_UNITS] =
+    { 0xD0, 0xD0, 0xD0, 0xD8, 0xC8, 0xD8, 0xC8, 0xD8 };
+static const u16 NEWGAME_DISP_Y[LOOP_WORLD_UNITS] =
+    { 0x60, 0x58, 0x68, 0x60, 0x60, 0x58, 0x68, 0x68 };
+
+typedef struct {
+    GameState *gs;
+    u32 draws;
+} LoopDrawCtx;
+
+/* One raw 207F:0BC0 draw from an explicit state, counted for the audit. */
+static u16 newgame_draw(LoopDrawCtx *c)
+{
+    c->draws++;
+    return rng_draw_from(c->gs);
+}
+
+static void newgame_rng_snap(u8 out[3], const GameState *gs)
+{
+    out[0] = gs->rng_s0;
+    out[1] = gs->rng_s1;
+    out[2] = gs->rng_s2;
+}
+
+int loop_new_game_state(GameState *gs, BldState *bs, const WorldMap *m,
+                        LoopWorldRuntime *rt)
+{
+    LoopDrawCtx dc;
+    int i, n, row, col, written;
+    u8 ramp = 0x90;
+
+    if (!gs || !bs || !m || !rt)
+        return 0;
+    memset(gs, 0, sizeof *gs);
+    bld_state_reset(bs);
+    memset(rt, 0, sizeof *rt);
+    /* The shared roller's DS image seed (EXE file 0x3F170: 04 03 02). */
+    gs->rng_s0 = 0x04;
+    gs->rng_s1 = 0x03;
+    gs->rng_s2 = 0x02;
+    dc.gs = gs;
+    dc.draws = 0;
+
+    /* 0800:50C8: fill 1DE9:9FB with 256 raw draws (runs before 4DC7). */
+    for (i = 0; i < LOOP_WORLD_DITHER_BYTES; i++)
+        rt->dither[i] = (u8)newgame_draw(&dc);
+    newgame_rng_snap(rt->rng_after_dither, gs);
+
+    /* 0800:4DC7: exact state vector + its eight inline D55E draws. */
+    loop_restart_new_game(gs, bs);
+    newgame_rng_snap(rt->rng_after_restart, gs);
+
+    /* 0800:2DA8(4,1) tail. The map file itself is already parsed in m
+     * (world_map_load); the runtime writes below are the audited subset. */
+    bs->w0150 = 0x55;          /* [0150] = 0x55 (arg2 != 0x0E) */
+    gs->starmap_flag = 0;      /* D346 = 0 */
+    /* Block-grid ramp (runs before the [014C] gate). */
+    {
+        int off = ((int)m->header[2] << 3) + (int)m->header[1];
+        rt->block_grid_base = (u16)(0x664 + off);
+        written = 0;
+        for (row = 0; row < (int)m->height / 8; row++) {
+            for (col = 0; col < (int)m->width / 8; col++) {
+                int pos = off + row * 8 + col;
+                if (pos >= 0 && pos < LOOP_WORLD_BLOCK_GRID) {
+                    rt->block_grid[pos] = ramp;
+                    written++;
+                }
+                ramp++;
+            }
+        }
+        rt->block_grid_len = written;
+    }
+    /* Eight NPC stock rows; skipped when [014C] != 0 (stats overview). */
+    if (bs->w014c == 0) {
+        for (i = 0; i < LOOP_WORLD_UNITS; i++) {
+            u8 dir = (u8)(newgame_draw(&dc) & 7u);
+            u8 tail = m->tail8[dir];
+            BldPosRec *r = &bs->pos_rec[i];
+            /* D399 = 1; D398 = (dir<<4)|tail[dir]; the D390 row's four
+             * words are building X/Y of tail[dir]; 4024/4056 mirror it. */
+            r->b9 = 1;
+            r->b8 = (u8)((dir << 4) | tail);
+            r->w4 = m->building_x[tail];
+            r->w6 = m->building_y[tail];
+            r->x = m->building_x[tail];
+            r->y = m->building_y[tail];
+            bs->pos_save_x[i] = m->building_x[tail];
+            bs->pos_save_y[i] = m->building_y[tail];
+            bs->pos_397c[i] = 0xFF;
+            bs->pos_40aa[i] = 0x10;
+        }
+    }
+    newgame_rng_snap(rt->rng_after_map, gs);
+
+    /* 0800:051B state projection. Party records occupy the 400C/403E/4072
+     * words (= pos_4004/4036/406a indices 4..11), story slots 0..3 use
+     * indices 0..3. New game: record 0 only, no story slots. */
+    n = 0;
+    for (i = 0; i < 8; i++) {
+        const u8 *rec = &bs->units[(size_t)i * BLD_UNIT_STRIDE];
+        if (rec[0] == 0xFF || rec[0xC] < 8)   /* C614 byte0 / C620 */
+            continue;
+        rt->disp_x[n] = NEWGAME_DISP_X[n];
+        rt->disp_y[n] = NEWGAME_DISP_Y[n];
+        bs->pos_4004[4 + n] = gs->cursor_x;
+        bs->pos_4036[4 + n] = gs->cursor_y;
+        bs->pos_406a[4 + n] = 1;
+        n++;
+    }
+    rt->unit_count = (u16)n;
+    n = 0;
+    for (i = 0; i < 4; i++) {
+        if (bs->room.story[i][0] == 0xFF)
+            continue;
+        bs->pos_4004[n] = gs->cursor_x;
+        bs->pos_4036[n] = gs->cursor_y;
+        bs->pos_406a[n] = 1;
+        n++;
+    }
+
+    /* 0800:0000 entry: 0800:48B7(0x0F,0) takes one raw draw (its ANM
+     * presentation is the render/HARNESS side, not modeled). */
+    (void)newgame_draw(&dc);
+    newgame_rng_snap(rt->rng_end, gs);
+    /* dc counts dither + stock + entry; 4DC7's eight draws are internal to
+     * loop_restart_new_game (its exact vector is pinned by group 38). */
+    rt->rng_draws = dc.draws + 8u;
+    return 1;
+}
+
 /* 0800:0467..051B death prompt (see loop.h). The blocking text/key UI is the
  * callback; the gate, name choice, Yes/No consequence and [0152] exit are
  * exact. */
@@ -908,6 +1044,20 @@ static TextWindowTable s_world_table;
 static TextWindow s_world_window;
 static TextYesNoState s_world_yesno;
 
+/* Slice 1A new-game state (contract in loop.h). The runtime tables belong
+ * to the world session; the persistent game BldState is separate from the
+ * staged BLD session state (s_bld_state). */
+static LoopWorldRuntime s_world_runtime;
+static BldState s_game_bld;
+static int s_game_bld_valid;
+/* The original party record positions (400C/403E) equal the cursor words
+ * A44B/A44D after 0800:051B, while the icon is drawn two sub-tiles up. The
+ * F4 HARNESS `loop_world_set_unit` API treats WorldUnit as the icon position
+ * and derives cursor = unit + 2 (the one walk-tracked display offset). An
+ * exact new-game session sets this flag so the cursor follows the trigger
+ * position (unit == cursor) instead. */
+static int s_world_cursor_exact;
+
 /* "MAP1"/"MAP1.MTP" -> "original/mtp/MAP1.MTP"; anything with a '/' is used
  * as given (HARNESS file access, world_read_file rules). */
 static int world_rel_path(const char *name, char *rel, size_t cap)
@@ -957,6 +1107,9 @@ void loop_world_unload(void)
     s_world_prompt_slot = -1;
     memset(&s_world_yesno, 0, sizeof s_world_yesno);
     memset(&s_world_window, 0, sizeof s_world_window);
+    s_world_cursor_exact = 0;
+    s_game_bld_valid = 0;
+    memset(&s_world_runtime, 0, sizeof s_world_runtime);
 }
 
 int loop_world_load(const char *name_or_path)
@@ -985,6 +1138,7 @@ int loop_world_load(const char *name_or_path)
     memset(&s_world_window, 0, sizeof s_world_window);
     (void)text_window_select(&s_world_table, &s_world_window, 0);
     text_window_clear(&s_world_window);
+    s_world_cursor_exact = 0;
     return 1;
 }
 
@@ -998,6 +1152,7 @@ void loop_world_set_unit(const WorldUnit *unit)
     if (!unit)
         return;
     s_world_unit = *unit;
+    s_world_cursor_exact = 0;
     /* Invert the one verified formation offset: unit0 = cursor+(0,-2). */
     g.cursor_x = s_world_unit.x;
     g.cursor_y = (u16)(s_world_unit.y + 2u);
@@ -1122,7 +1277,8 @@ LoopWorldStep loop_world_step(int dx, int dy)
     }
     s_world_unit = t;
     g.cursor_x = s_world_unit.x;
-    g.cursor_y = (u16)(s_world_unit.y + 2u);
+    g.cursor_y = (u16)(s_world_unit.y +
+                      (s_world_cursor_exact ? 0u : 2u));
     return LOOP_WORLD_STEP_MOVED;
 }
 
@@ -1183,6 +1339,44 @@ static int world_dispatch_key(int key)
     case KEY_RIGHT: (void)loop_world_step(1, 0); return 1;
     default:        return 0;
     }
+}
+
+/* Slice 1A app startup (contract in loop.h): the exact MAP1 cold boot. */
+int loop_new_game(void)
+{
+    LoopWorldRuntime rt;
+    if (!loop_world_load("MAP1"))
+        return 0;
+    memset(&s_game_bld, 0, sizeof s_game_bld);
+    if (!loop_new_game_state(&g, &s_game_bld, loop_world_map(), &rt))
+        return 0;
+    s_world_runtime = rt;
+    s_game_bld_valid = 1;
+    /* Unit0 = 0800:051B party record 0 (400C/403E/4072). The cursor words
+     * are the same values in the original; the exact-cursor flag stops the
+     * HARNESS icon-offset inversion from re-adding two sub-tiles. */
+    s_world_unit.x = s_game_bld.pos_4004[4];
+    s_world_unit.y = s_game_bld.pos_4036[4];
+    s_world_unit.active = s_game_bld.pos_406a[4] != 0;
+    g.cursor_x = s_world_unit.x;
+    g.cursor_y = s_world_unit.y;
+    s_world_cursor_exact = 1;
+    return 1;
+}
+
+int loop_new_game_active(void)
+{
+    return s_game_bld_valid;
+}
+
+const BldState *loop_new_game_bld(void)
+{
+    return s_game_bld_valid ? &s_game_bld : NULL;
+}
+
+const LoopWorldRuntime *loop_world_runtime(void)
+{
+    return &s_world_runtime;
 }
 
 int loop_bld_active(void)

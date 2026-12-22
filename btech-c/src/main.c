@@ -27,6 +27,8 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
         "usage: %s [--frames N] [--dump-fb path.ppm] [--selftest] [--scale S]\n"
+        "       %s --new-game          (start the exact MAP1 new game; the\n"
+        "                                default with no other mode)\n"
         "       %s --bld NAME           (HARNESS: load/stage a shipped BLD and\n"
         "                                drive it to a terminal, then report)\n"
         "       %s --map MAP1 [--enter SLOT]\n"
@@ -44,7 +46,7 @@ static void usage(const char *argv0)
         "                                with the vendored font to OUT.bin)\n"
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
-        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -105,6 +107,7 @@ static int selftest_savegame(void); /* HARNESS: defined below selftest */
 static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
+static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
@@ -347,6 +350,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: C1a enemy spawner 0DAB:0D3D stages + placement green)\n");
     if (selftest_battle_salvage() != 0) return 1;
     printf("selftest: OK (ring5: L-AI-3b2 04F9 salvage grant + 094B weapons flag/swap subset green)\n");
+    if (selftest_new_game() != 0) return 1;
+    printf("selftest: OK (phaseC: slice 1A exact new-game startup on MAP1 + dither/2DA8/051B runtime green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -13548,6 +13553,206 @@ static int selftest_loop_restart(void)
     return 0;
 }
 
+/* --- Slice 1A: exact new-game startup on MAP1 (HARNESS file access) ---
+ * Re-verified against reko/segments/UNBTECH_0800.asm: 50C8 dither fill,
+ * 4DC7 vector, 2DA8(4,1) stock/ramp tail, 051B unit projection, 48B7(0x0F)
+ * entry draw. All file-backed checks SKIP without original/mtp/MAP1.MTP. */
+static int selftest_new_game(void)
+{
+    static const u8 DITHER16[16] = {
+        0x04, 0x8D, 0x58, 0x90, 0xB0, 0x28, 0xF5, 0xB8,
+        0xD9, 0xE7, 0x65, 0x9F, 0x15, 0x3E, 0xF7, 0xAB
+    };
+    /* 0800:2DA8 stock loop: one raw draw per slot (audited cold boot). */
+    static const u8 STOCK_DRAWS[8] =
+        { 0xB6, 0x4D, 0x0B, 0x5E, 0x99, 0x20, 0x48, 0x94 };
+    static const u8 AFTER_RESTART[3] = { 0x2A, 0xD1, 0xC0 };
+    static const u8 AFTER_MAP[3] = { 0x54, 0xC0, 0xA8 };
+    static const u8 RNG_END[3] = { 0xAA, 0x81, 0x50 };
+    static GameState ga, gb;
+    static BldState ba, bb;
+    static LoopWorldRuntime ra, rb;
+    static u8 raw_mtp[0x3000];
+    const WorldMap *m;
+    size_t raw_len = 0;
+    u8 g_before[3];
+    int i, slot, bad = 0;
+
+    if (!loop_world_load("MAP1")) {
+        selftest_skip("new game MAP1 startup", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    m = loop_world_map();
+    if (check(m != NULL, "new game: MAP1 loaded")) return 1;
+
+    /* Explicit state: the global roller must not move. */
+    g_before[0] = g.rng_s0;
+    g_before[1] = g.rng_s1;
+    g_before[2] = g.rng_s2;
+    if (check(loop_new_game_state(&ga, &ba, m, &ra), "new game: init"))
+        return 1;
+    if (check(g.rng_s0 == g_before[0] && g.rng_s1 == g_before[1] &&
+              g.rng_s2 == g_before[2],
+              "new game: explicit state, global RNG untouched"))
+        return 1;
+
+    /* --- 0800:4DC7 startup vector. --- */
+    bad |= check(ga.cursor_x == 0xC45 && ga.cursor_y == 0xC019,
+                 "new game: cursor A44B/A44D");
+    bad |= check(ba.cursor_x == 0xC45 && ba.cursor_y == 0xC019,
+                 "new game: BldState cursor mirrors");
+    bad |= check(ga.w014A == 1 && ba.w014a == 1, "new game: w014A = 1");
+    bad |= check(ga.credits == 20 && ga.holdings[0] == 0 &&
+                 ga.holdings[1] == 0 && ga.holdings[2] == 0,
+                 "new game: credits 20, holdings 0");
+    bad |= check(ga.allow_thr_lo == 0x32 && ga.allow_thr_hi == 0,
+                 "new game: allowance threshold 50");
+    bad |= check(ba.training_complete == 0 && ba.milestone == 0,
+                 "new game: D450/D451 = 0");
+    for (i = 0; i < 0x64; i++)
+        bad |= check(ba.state[i] == 0, "new game: D30C..D36F = 0");
+    for (i = 0; i < 8; i++)
+        bad |= check(ba.room.story[i][0] == 0xFF,
+                     "new game: story byte0 = FF");
+    bad |= check(ba.units[0] == 0 && ba.units[0xC] == 8 &&
+                 ba.units[1] == 8 && ba.units[2] == 9 && ba.units[3] == 7 &&
+                 ba.units[0xB] == 0 && ba.units[0xE] == 0 &&
+                 ba.units[0xF] == 0x50 && ba.units[0x10] == 0,
+                 "new game: unit0 C614/C620/C615..C624");
+    for (i = 1; i < 8; i++)
+        bad |= check(ba.units[(size_t)i * BLD_UNIT_STRIDE] == 0xFF,
+                     "new game: records 1..7 byte0 = FF");
+    bad |= check(ba.d55e[4] == 0x96 && ba.d55e[0xD] == 0x92 &&
+                 ba.d55e[0xF] == 0x92,
+                 "new game: D562 + 4DC7 D55E draws");
+
+    /* --- 0800:50C8 dither fill (256 raw draws). --- */
+    bad |= check(s_fnv(ra.dither, LOOP_WORLD_DITHER_BYTES) == 0xC4701A84u,
+                 "new game: dither FNV c4701a84");
+    bad |= check(memcmp(ra.dither, DITHER16, sizeof DITHER16) == 0,
+                 "new game: dither first 16 bytes");
+
+    /* --- Roller phase states (273 draws total). --- */
+    bad |= check(memcmp(ra.rng_after_restart, AFTER_RESTART, 3) == 0,
+                 "new game: 4DC7 end state 2A D1 C0");
+    bad |= check(memcmp(ra.rng_after_map, AFTER_MAP, 3) == 0,
+                 "new game: 2DA8 end state 54 C0 A8");
+    bad |= check(memcmp(ra.rng_end, RNG_END, 3) == 0,
+                 "new game: 48B7 entry draw -> AA 81 50");
+    bad |= check(ra.rng_draws == 273, "new game: 273 startup draws");
+
+    /* --- MAP1 tables (WorldMap) and the block-grid ramp. --- */
+    /* fn0800_2EF0 keeps (raw & 0x7F) >> 1; cross-check the raw MTP byte so a
+     * loader offset/decode change cannot pass unnoticed. */
+    if (check(world_read_file("original/mtp/MAP1.MTP", raw_mtp,
+                              sizeof raw_mtp, &raw_len),
+              "new game: MAP1 raw read")) return 1;
+    bad |= check(raw_mtp[0x21D + 12 * 64 + 34] == 0x46,
+                 "new game: MAP1 raw tile (34,12) = 0x46");
+    bad |= check(world_tile_at(m, 34, 12) ==
+                 (u8)((raw_mtp[0x21D + 12 * 64 + 34] & 0x7F) >> 1),
+                 "new game: MAP1 tile (34,12) = (raw & 0x7F) >> 1");
+    bad |= check(m->building_x[1] == 0xC45 && m->building_y[1] == 0xC014,
+                 "new game: MAP1 Citadel position");
+    bad |= check(m->slot_map[0] == 0 && m->slot_map[7] == 7,
+                 "new game: MAP1 slot map identity");
+    bad |= check(m->tail8[3] == 5 && m->tail8[5] == 1 && m->tail8[6] == 3,
+                 "new game: MAP1 tail8");
+    for (i = 0; i < LOOP_WORLD_BLOCK_GRID; i++)
+        bad |= check(ra.block_grid[i] == (u8)(0x90 + i),
+                     "new game: 1DE9:664 ramp 0x90..0xCF");
+    bad |= check(ra.block_grid_base == 0x664 && ra.block_grid_len == 64,
+                 "new game: block grid base/len");
+
+    /* --- 0800:2DA8 stock rows: independent reference walk. --- */
+    for (i = 0; i < 8; i++) {
+        u8 dir = (u8)(STOCK_DRAWS[i] & 7u);
+        u8 tail = m->tail8[dir];
+        bad |= check(ba.pos_rec[i].b9 == 1,
+                     "new game: stock D399 = 1");
+        bad |= check(ba.pos_rec[i].b8 == (u8)((dir << 4) | tail),
+                     "new game: stock D398 = (dir<<4)|tail");
+        bad |= check(ba.pos_rec[i].x == m->building_x[tail] &&
+                     ba.pos_rec[i].y == m->building_y[tail],
+                     "new game: stock D390/D392 = X/Y[tail]");
+        bad |= check(ba.pos_rec[i].w4 == m->building_x[tail] &&
+                     ba.pos_rec[i].w6 == m->building_y[tail],
+                     "new game: stock D394/D396 = X/Y[tail]");
+        bad |= check(ba.pos_save_x[i] == m->building_x[tail] &&
+                     ba.pos_save_y[i] == m->building_y[tail],
+                     "new game: stock 4024/4056 = X/Y[tail]");
+        bad |= check(ba.pos_397c[i] == 0xFF && ba.pos_40aa[i] == 0x10,
+                     "new game: stock 397C/40AA");
+    }
+    /* Live cross-check: Price X / PC Y / Trend for the first three rows. */
+    bad |= check(ba.pos_rec[0].x == 0xC20 && ba.pos_rec[0].y == 0xC02C &&
+                 ba.pos_rec[0].b8 == 0x63,
+                 "new game: stock row0 live cross-check");
+    bad |= check(ba.pos_rec[1].x == 0xC45 && ba.pos_rec[1].y == 0xC014 &&
+                 ba.pos_rec[1].b8 == 0x51,
+                 "new game: stock row1 live cross-check");
+    bad |= check(ba.pos_rec[2].x == 0xC0F && ba.pos_rec[2].y == 0xC06D &&
+                 ba.pos_rec[2].b8 == 0x35,
+                 "new game: stock row2 live cross-check");
+
+    /* --- 0800:051B party/unit projection. Party record 0 lives at the
+     * 400C/403E/4072 words = pos_4004/4036/406a indices 4..11; story slots
+     * 0..3 at indices 0..3 (none on a new game). --- */
+    bad |= check(ba.pos_4004[4] == 0xC45 && ba.pos_4036[4] == 0xC019 &&
+                 ba.pos_406a[4] == 1,
+                 "new game: 051B unit0 at 400C/403E/4072");
+    for (i = 0; i < 4; i++)
+        bad |= check(ba.pos_406a[i] == 0,
+                     "new game: no story units (406A = 0)");
+    bad |= check(ra.unit_count == 1 && ra.disp_x[0] == 0xD0 &&
+                 ra.disp_y[0] == 0x60,
+                 "new game: 051B unit count/icon offsets");
+    bad |= check(ba.w0150 == 0x55 && ga.starmap_flag == 0,
+                 "new game: [0150] = 55, D346 = 0");
+    /* Unit0 starts at MAP1 tile (34,12); the Citadel is (34,10) and the
+     * Training Center (23,57), so no building prompt fires at startup. */
+    bad |= check(world_check_building_trigger(
+                     m, (s16)ba.pos_4004[4], (s16)ba.pos_4036[4],
+                     &slot) == 0,
+                 "new game: unit0 not on a trigger tile");
+
+    /* --- Determinism twin. --- */
+    if (check(loop_new_game_state(&gb, &bb, m, &rb), "new game: twin init"))
+        return 1;
+    bad |= check(memcmp(&ga, &gb, sizeof ga) == 0,
+                 "new game: twin GameState identical");
+    bad |= check(memcmp(&ba, &bb, sizeof ba) == 0,
+                 "new game: twin BldState identical");
+    bad |= check(memcmp(&ra, &rb, sizeof ra) == 0,
+                 "new game: twin runtime identical");
+
+    /* --- App startup + default world key dispatch. --- */
+    if (check(loop_new_game(), "new game: app startup")) return 1;
+    bad |= check(loop_new_game_active() && loop_new_game_bld() != NULL,
+                 "new game: app state active");
+    bad |= check(g.cursor_x == 0xC45 && g.cursor_y == 0xC019 &&
+                 g.w014A == 1, "new game: app cursor/render gate");
+    bad |= check(loop_world_unit().x == 0xC45 &&
+                 loop_world_unit().y == 0xC019 &&
+                 loop_world_unit().active == 1,
+                 "new game: app unit0");
+    /* Five Up steps: four move, the fifth tentatively reaches the Citadel Y
+     * (0xC014) and opens the verified Yes/No prompt for slot 1. */
+    for (i = 0; i < 5; i++)
+        loop_dispatch_key(KEY_UP);
+    bad |= check(loop_world_prompt_pending() &&
+                 loop_world_prompt_slot() == 1,
+                 "new game: arrow dispatch reaches Citadel prompt");
+    bad |= check(g.cursor_x == loop_world_unit().x &&
+                 g.cursor_y == loop_world_unit().y,
+                 "new game: exact cursor follows unit");
+    loop_dispatch_key(KEY_NO);
+    bad |= check(!loop_world_prompt_pending() &&
+                 loop_world_trigger()->latch_d55c == 0,
+                 "new game: No re-arms trigger");
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     u32 frames = 0;
@@ -13558,6 +13763,7 @@ int main(int argc, char **argv)
     const char *world_name = NULL;
     int enter_slot = -1;
     int has_enter = 0;
+    int new_game = 0;
     int i;
 
     /* Pre-scan for --workdir so it applies no matter where it appears
@@ -13578,6 +13784,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--bld") && i + 1 < argc) bld_name = argv[++i];
         else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_name = argv[++i];
         else if (!strcmp(argv[i], "--world") && i + 1 < argc) world_name = argv[++i];
+        else if (!strcmp(argv[i], "--new-game")) new_game = 1;
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
             enter_slot = atoi(argv[++i]);
             has_enter = 1;
@@ -13605,6 +13812,10 @@ int main(int argc, char **argv)
         usage(argv[0]);
         return 2;
     }
+    if (new_game && (world_name || bld_name || map_name)) {
+        usage(argv[0]);
+        return 2;
+    }
     if (bld_name)
         return bld_cli_run_name(bld_name);
     if (map_name)
@@ -13616,10 +13827,18 @@ int main(int argc, char **argv)
 
     memset(&g, 0, sizeof g);
     render_clear(0);
-    /* --world: stage the map before the window so a bad name fails clean. */
-    if (world_name && !loop_world_load(world_name)) {
-        fprintf(stderr, "btech-c: cannot load world %s "
-                "(original/mtp/<NAME>.MTP; pass --workdir?)\n", world_name);
+    /* --world: stage the map before the window so a bad name fails clean.
+     * Otherwise (--new-game or no mode argument) start the exact MAP1 new
+     * game: the original cold boot begins on the MAP1 exterior. */
+    if (world_name) {
+        if (!loop_world_load(world_name)) {
+            fprintf(stderr, "btech-c: cannot load world %s "
+                    "(original/mtp/<NAME>.MTP; pass --workdir?)\n", world_name);
+            return 1;
+        }
+    } else if (!loop_new_game()) {
+        fprintf(stderr, "btech-c: cannot start the new game on MAP1 "
+                "(original/mtp/MAP1.MTP; pass --workdir?)\n");
         return 1;
     }
 
@@ -13628,6 +13847,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "btech-c: headless? use --selftest or xvfb-run.\n");
         return 1;
     }
+    /* Normal app path: install the live 8x8 font before the loop. Without it
+     * font_table stays zero and every text draw is blank (the selftest and
+     * --render-text install it themselves). */
+    if (!load_live_font())
+        fprintf(stderr, "btech-c: WARNING: btech-c/testdata/font_live.bin "
+                "not found; text will not render\n");
     g.max_frames = frames;
     loop_run();
 
