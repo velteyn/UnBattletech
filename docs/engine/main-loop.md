@@ -45,6 +45,17 @@ fn0800_0000(wArg04):
             fn0800_1A13(1); if (continue) fn0800_4DC7(); else w0152 = 1
 ```
 
+**C startup platform policy (decided 2026-12-22, binding for the C port):** skip the 1988
+boot hardware/disk questions — no adapter prompt (fix EGA/VGA 320×200 16-color, `w4FBA=2`),
+no floppy/HDD/disk-drive prompt or disk-swap messages; read assets directly from the
+project/data directory. Preserve the original sequence from the title screen onward:
+(1) title/copyright screen with PC-speaker music; (2) key press → top-left viewport
+animation (door opening to the fist/lance emblem); (3) `Is this your first time playing
+BattleTech?`; (4) No → `Do you want to load an old game?` → Load menu / New Game;
+(5) New Game → exact MAP1 start at Training Center phase `0x0C45/0x0C019`. The current
+slice-1A startup jumps straight to step 5; the title/presentation + first-time/load slice
+will restore steps 1–4 ahead of it.
+
 **`48B7(0x0F)` at 0000 entry (2026-12-22 audit):** plays `O15.ANM` and consumes exactly
 one raw RNG draw (`43` from map-load state `54 C0 A8` → `AA 81 50`); presentation HARNESS.
 Normal new-game seed is image default `04 03 02` (attract demo reseeds `25 13 90`).

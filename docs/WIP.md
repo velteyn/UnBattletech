@@ -1026,6 +1026,15 @@ FIXTURE OK).
   Gates clean make/CMake 0 warnings, 41 OK data+no-data, ASan+UBSan clean, combat_diff
   209/209, ai OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141 (4 notes,7 controls),
   fixture OK, bld_tools ALL CHECKS PASSED.
+- **C startup platform policy (decided 2026-12-22, user-confirmed):** skip 1988 boot
+  hardware/disk questions (no adapter prompt — fixed EGA/VGA 320×200 16-color `w4FBA=2`;
+  no floppy/HDD/disk-drive prompt or disk-swap messages; assets read directly from the
+  project/data directory). Preserve original sequence from title onward: title/copyright
+  screen with PC-speaker music → key press → top-left viewport animation (door opening to
+  fist/lance emblem) → `Is this your first time playing BattleTech?` → No → `Do you want to
+  load an old game?` → Load menu / New Game → exact MAP1 start at Training Center phase
+  `0x0C45/0x0C019`. Slice 1A currently jumps straight to step 5; upcoming boot-title +
+  live-save-load slice restores steps 1–4 ahead of it. Boot/title audit running.
 - **W3a capture feasibility audit (read-only, 2026-12-19):** appended `engine/viewport.md`.
   No existing artifact is a complete W3a capture; partial sets disjoint/different states:
   outputs only = 11:55 `viewport-live/map_plane{0..3}.bin` (coherent 4×64K; FNV f9e43459/
