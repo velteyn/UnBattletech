@@ -20,6 +20,7 @@
 #include "saveload.h"
 #include "anm.h"
 #include "startup.h"
+#include "audio.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,6 +133,7 @@ static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
+static int selftest_audio_cues(void);     /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -384,6 +386,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M1.2/M1.3 title presentation + first-time/load prompts + load menu green)\n");
     if (selftest_save_live() != 0) return 1;
     printf("selftest: OK (phaseC: M1.4 live GAME1-6 save load + state mapping + capture/write subset green)\n");
+    if (selftest_audio_cues() != 0) return 1;
+    printf("selftest: OK (phaseC: M6.2a cue table walker + tone projection + E4 audio hook green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -14311,6 +14315,42 @@ static int startup_load_slot_cb(void *user, int slot)
     return saveload_load_slot(slot, s->gs, s->bs);
 }
 
+/* --- M6.2a: cue sound at the game hand-off ----------------------------
+ * 0800:19BF(cue) plays the DS:0x5008 entries decoded by audio.c. The E4
+ * BLD bridge calls audio_play_cue; this host sink forwards the projected
+ * tone list to the rudimentary SDL2 square-wave backend (platform.c).
+ * Single voice: a cue replaces whatever the title music queued, which is
+ * correct at the hand-off because the music stops on key. --mute and
+ * headless/no-device stay silent because plat_audio_play is a no-op
+ * without an open device. */
+static PlatTone s_cue_tones[AUDIO_MAX_EVENTS];
+
+static void game_cue_play_cb(void *user, const AudioTone *tones, int count)
+{
+    int i;
+    (void)user;
+    if (count > (int)(sizeof s_cue_tones / sizeof s_cue_tones[0]))
+        count = (int)(sizeof s_cue_tones / sizeof s_cue_tones[0]);
+    for (i = 0; i < count; i++) {
+        s_cue_tones[i].hz = tones[i].hz;
+        s_cue_tones[i].ms = tones[i].ms;
+    }
+    plat_audio_play(s_cue_tones, count);
+}
+
+/* Load the DS:0x5008 cue stream from the original EXE (file 0x3F1B8) and
+ * install the playback sink. A missing EXE leaves the sequencer table-less:
+ * E4 stays a silent no-op. */
+static void audio_attach_game_cues(void)
+{
+    u8 *exe = (u8 *)malloc(0x40000);
+    size_t len = 0;
+    if (exe && world_read_file("original/exe/UNBTECH.exe", exe, 0x40000, &len))
+        (void)audio_load_cue_table(exe, len);
+    free(exe);
+    audio_set_play_cb(game_cue_play_cb, NULL);
+}
+
 static int run_startup_driver(u32 frames, const char *dump, int mute)
 {
     static Startup st;
@@ -14361,6 +14401,7 @@ static int run_startup_driver(u32 frames, const char *dump, int mute)
     if (startup_phase(&st) == STARTUP_PHASE_DONE) {
         (void)loop_new_game_stage_unit(startup_runtime(&st));
         plat_set_palette(NULL);
+        audio_attach_game_cues();
         if (!frames || presented < frames) {
             g.max_frames = frames ? frames - presented : 0;
             loop_run();
@@ -14499,7 +14540,10 @@ int main(int argc, char **argv)
         plat_quit();
         return rc;
     }
+    if (!mute)
+        (void)plat_audio_init();   /* direct --world/--new-game: no title init */
     g.max_frames = frames;
+    audio_attach_game_cues();
     loop_run();
 
     int rc = 0;
@@ -18375,6 +18419,352 @@ static int selftest_save_live(void)
                      "save-live: saved cursor tile exists on MAP1");
         loop_world_unload();
         g.w014A = 1;
+    }
+    return bad;
+}
+
+/* --- M6.2a: cue sequencer + E4 audio hook ----------------------------
+ * In-code vectors always run; the EXE-backed cue table check reads
+ * original/exe/UNBTECH.exe (DS:0x5008 at file 0x3F1B8) and loudly skips
+ * when absent. Command order/divisors come from the decoded table; leaf
+ * durations are the documented HARNESS projection (see audio.h). */
+typedef struct {
+    int count;
+    u16 divisor[64];
+    u16 ms[64];
+    u8 flags[64];
+} T47Capture;
+
+static T47Capture s_t47cap;
+
+static void t47_capture_cb(void *user, const AudioTone *tones, int count)
+{
+    T47Capture *c = (T47Capture *)user;
+    int i;
+    c->count = count;
+    for (i = 0; i < count && i < 64; i++) {
+        c->divisor[i] = tones[i].divisor;
+        c->ms[i] = tones[i].ms;
+        c->flags[i] = tones[i].flags;
+    }
+}
+
+static int selftest_audio_cues(void)
+{
+    int bad = 0;
+    static AudioTone tones[AUDIO_MAX_EVENTS];
+    AudioCommand cmds[16];
+    int trunc = 0;
+
+    /* Synthetic cue stream: every command length/op, op >= 5 no-ops,
+     * terminator pairs, a rest, and the degenerate step-0 guards. */
+    static const u16 SYNTH[80] = {
+        /* 00: cue1  simple count=2 freq=0x3E8 delay=3 */
+        2, 0x3E8, 3, 1, 0, 0,
+        /* 06: cue2  op1 p1..p5 = 1 2 3 4 5 */
+        0x3E9, 1, 2, 3, 4, 5, 1, 0, 0,
+        /* 15: cue3  op2 p1..p6 = 1 100 50 2 1 10 */
+        0x3EA, 1, 100, 50, 2, 1, 10, 1, 0, 0,
+        /* 25: cue4  op3 p1..p6 = 1 100 20 5 2 10 */
+        0x3EB, 1, 100, 20, 5, 2, 10, 1, 0, 0,
+        /* 35: cue5  op4 p1..p6 = 1 100 200 5 2 40 */
+        0x3EC, 1, 100, 200, 5, 2, 40, 1, 0, 0,
+        /* 45: cue6  op5 (0x3ED): one-word no-op */
+        0x3ED, 1, 0, 0,
+        /* 49: cue7  op6 (0x3EE): one-word no-op */
+        0x3EE, 1, 0, 0,
+        /* 53: cue8  simple rest count=1 freq=0 delay=1 */
+        1, 0, 1, 1, 0, 0,
+        /* 59: cue9  op2 step=0 guard */
+        0x3EA, 1, 10, 5, 1, 1, 0, 1, 0, 0,
+        /* 69: cue10 op3 step=0 guard */
+        0x3EB, 1, 100, 20, 5, 2, 0, 1, 0, 0,
+        0
+    };
+
+    if (check(audio_cue_count() == 0, "audio: empty table")) return 1;
+    if (check(audio_cue_entry(1) == -1 && audio_play_cue(1) == 0,
+              "audio: empty resolve")) return 1;
+    if (check(audio_set_cue_table(SYNTH, 80) == 10,
+              "audio: synthetic entries")) return 1;
+    if (check(audio_cue_count() == 10, "audio: synthetic count")) return 1;
+    {
+        static const int WANT[10] = { 0, 6, 15, 25, 35, 45, 49, 53, 59, 69 };
+        int i;
+        for (i = 0; i < 10; i++)
+            bad |= check(audio_cue_entry(i + 1) == WANT[i],
+                         "audio: synthetic entry map");
+    }
+    bad |= check(audio_cue_entry(0) == -1 && audio_cue_entry(11) == -1 &&
+                 audio_cue_entry(0xFFFF) == -1,
+                 "audio: synthetic invalid cue");
+
+    /* Command decode: lengths 3/6/7/1, param staging, delay field. */
+    bad |= check(audio_cue_commands(1, cmds, 16) == 1 &&
+                 cmds[0].op == 0 && cmds[0].count == 2 &&
+                 cmds[0].param[0] == 0x3E8 && cmds[0].param[1] == 3 &&
+                 cmds[0].delay == 3 && cmds[0].len == 3,
+                 "audio: cue1 command");
+    bad |= check(audio_cue_commands(2, cmds, 16) == 1 &&
+                 cmds[0].op == 1 && cmds[0].count == 1 &&
+                 cmds[0].param[0] == 1 && cmds[0].param[1] == 2 &&
+                 cmds[0].param[2] == 3 && cmds[0].param[3] == 4 &&
+                 cmds[0].param[4] == 5 && cmds[0].delay == 5 &&
+                 cmds[0].len == 6, "audio: cue2 op1");
+    bad |= check(audio_cue_commands(3, cmds, 16) == 1 &&
+                 cmds[0].op == 2 && cmds[0].param[0] == 1 &&
+                 cmds[0].param[1] == 100 && cmds[0].param[2] == 50 &&
+                 cmds[0].param[3] == 2 && cmds[0].param[4] == 1 &&
+                 cmds[0].param[5] == 10 && cmds[0].delay == 10 &&
+                 cmds[0].len == 7, "audio: cue3 op2");
+    bad |= check(audio_cue_commands(4, cmds, 16) == 1 &&
+                 cmds[0].op == 3 && cmds[0].len == 7,
+                 "audio: cue4 op3");
+    bad |= check(audio_cue_commands(5, cmds, 16) == 1 &&
+                 cmds[0].op == 4 && cmds[0].delay == 40,
+                 "audio: cue5 op4");
+    bad |= check(audio_cue_commands(6, cmds, 16) == 1 &&
+                 cmds[0].op == 5 && cmds[0].len == 1,
+                 "audio: cue6 op5 no-op");
+    bad |= check(audio_cue_commands(7, cmds, 16) == 1 && cmds[0].op == 5,
+                 "audio: cue7 op6 no-op");
+    bad |= check(audio_cue_commands(6, NULL, 0) == 1,
+                 "audio: command count without buffer");
+
+    /* Tone projection. */
+    bad |= check(audio_cue_events(1, tones, AUDIO_MAX_EVENTS, &trunc) == 2 &&
+                 !trunc && tones[0].divisor == 0x3E8 &&
+                 tones[1].divisor == 0x3E8 && tones[0].hz == 1193 &&
+                 tones[0].ms == 2 && tones[0].flags == 0 &&
+                 tones[0].op == 0, "audio: cue1 tones");
+    bad |= check(audio_cue_events(2, tones, AUDIO_MAX_EVENTS, &trunc) == 4 &&
+                 tones[0].flags == (AUDIO_EV_CLICK | AUDIO_EV_APPROX) &&
+                 tones[0].divisor == 0x200 && tones[0].hz == 2330,
+                 "audio: cue2 clicks");
+    bad |= check(audio_cue_events(3, tones, AUDIO_MAX_EVENTS, &trunc) == 10 &&
+                 tones[0].divisor == 50 && tones[9].divisor == 140 &&
+                 tones[0].hz == 23863, "audio: cue3 sweep");
+    bad |= check(audio_cue_events(6, tones, AUDIO_MAX_EVENTS, &trunc) == 0,
+                 "audio: op5 no events");
+    bad |= check(audio_cue_events(8, tones, AUDIO_MAX_EVENTS, &trunc) == 1 &&
+                 tones[0].flags == AUDIO_EV_REST && tones[0].divisor == 0 &&
+                 tones[0].hz == 0, "audio: rest");
+    bad |= check(audio_cue_events(9, tones, AUDIO_MAX_EVENTS, &trunc) == 1 &&
+                 tones[0].divisor == 5, "audio: op2 step0 guard");
+    bad |= check(audio_cue_events(10, tones, AUDIO_MAX_EVENTS, &trunc) == 1,
+                 "audio: op3 step0 guard");
+    bad |= check(audio_cue_events(3, tones, 3, &trunc) == 3 && trunc,
+                 "audio: caller cap");
+
+    /* Invalid/NULL arguments are safe no-ops. */
+    bad |= check(audio_cue_events(0, tones, 16, &trunc) == 0 &&
+                 audio_cue_events(-1, tones, 16, NULL) == 0 &&
+                 audio_cue_events(11, tones, 16, &trunc) == 0 &&
+                 audio_cue_commands(11, cmds, 16) == 0,
+                 "audio: invalid cue");
+    bad |= check(audio_hz_from_divisor(0) == 0 &&
+                 audio_hz_from_divisor(0x7D0) == 596 &&
+                 audio_hz_from_divisor(0x2710) == 119 &&
+                 audio_hz_from_divisor(0xFFFF) == 18 &&
+                 audio_hz_from_divisor(1) == 0xFFFF,
+                 "audio: hz from divisor");
+
+    /* E4 BLD event -> cue hook (no audio device): the bridge calls
+     * audio_play_cue with the operand; a host callback captures the tones. */
+    {
+        static const u16 E4TAB[] = {
+            2, 0x3E8, 3, 1, 0, 0,   /* cue 1 */
+            1, 0x1F4, 2, 1, 0, 0,   /* cue 2 */
+            0
+        };
+        u8 img[BLD_BASE + 1];
+        BldEvent ev;
+        (void)audio_set_cue_table(E4TAB, 13);
+        memset(&s_t47cap, 0, sizeof s_t47cap);
+        audio_set_play_cb(t47_capture_cb, &s_t47cap);
+        memset(img, 0, sizeof img);
+        img[BLD_BASE] = 0xFF;
+        bad |= check(loop_stage_bld(img, BLD_BASE + 1u, 1000) == 1,
+                     "audio: E4 stage");
+        memset(&ev, 0, sizeof ev);
+        ev.kind = BLD_EV_SOUND;
+        ev.op = 0xE4u;
+        ev.arg0 = 2u;
+        bad |= check(loop_bld_feed_event(&ev) == 1 && s_t47cap.count == 1 &&
+                     s_t47cap.divisor[0] == 0x1F4 && s_t47cap.ms[0] == 2,
+                     "audio: E4 cue 2 hook");
+        bad |= check(loop_bld_event_count(BLD_EV_SOUND) == 1,
+                     "audio: E4 counted once");
+        /* Invalid cue ids: the bridge counts the event, no tones play. */
+        memset(&s_t47cap, 0, sizeof s_t47cap);
+        ev.arg0 = 0u;
+        bad |= check(loop_bld_feed_event(&ev) == 1 && s_t47cap.count == 0,
+                     "audio: E4 cue 0 silent");
+        ev.arg0 = 99u;
+        bad |= check(loop_bld_feed_event(&ev) == 1 && s_t47cap.count == 0,
+                     "audio: E4 unknown cue silent");
+        bad |= check(loop_bld_event_count(BLD_EV_SOUND) == 3,
+                     "audio: E4 events counted");
+        {
+            int n = 0;
+            const AudioTone *last = audio_last_tones(&n);
+            bad |= check(last != NULL && n == 0,
+                         "audio: last tones cleared");
+        }
+        loop_unstage_bld();
+        audio_set_play_cb(NULL, NULL);
+        audio_clear_cue_table();
+    }
+
+    /* Data: the shipped DS:0x5008 cue table in UNBTECH.exe. */
+    {
+        u8 *exe = (u8 *)malloc(0x40000);
+        size_t len = 0;
+        if (!exe || !world_read_file("original/exe/UNBTECH.exe", exe,
+                                     0x40000, &len)) {
+            free(exe);
+            selftest_skip("M6.2a cue table", "original/exe/UNBTECH.exe");
+        } else if (check(len > (size_t)AUDIO_CUE_TABLE_FILE_OFF + 8u,
+                         "audio: EXE size")) {
+            free(exe);
+        } else {
+            static const u16 WANT_WORDS[10] = {
+                0x03EA, 1, 0x03E8, 0x1F4, 0x64, 1, 0x0A, 1, 0, 0
+            };
+            static const u16 WANT_ENTRY[18] = {
+                0, 10, 20, 30, 40, 50, 71, 88, 112,
+                122, 132, 156, 173, 200, 252, 273, 294, 304
+            };
+            static const u16 WANT_DIV6[6] = {
+                0x7D0, 0xBB8, 0xFA0, 0x1388, 0x1B58, 0x2710
+            };
+            static const u16 WANT_CNT6[6] = { 1, 2, 2, 1, 1, 1 };
+            static const u16 WANT_DIV15[6] = {
+                830, 680, 600, 830, 680, 600
+            };
+            static const u16 WANT_DIV16[6] = {
+                550, 450, 390, 500, 400, 340
+            };
+            static const int WANT_EV[18] = {
+                100, 1400, 480, 6, 40, 8, 64, 138, 400,
+                4096, 600, 38, 40, 14, 120, 180, 520, 5
+            };
+            int i;
+            /* DS:0x5006 (busy bound) sits right before the stream: the
+             * static EXE value is 5; the runtime recalibrates it. */
+            bad |= check(exe[0x3F1B6] == 5 && exe[0x3F1B7] == 0,
+                         "audio: EXE DS:5006 static bound");
+            for (i = 0; i < 10; i++) {
+                u16 w = (u16)(exe[AUDIO_CUE_TABLE_FILE_OFF + 2 * i] |
+                              (exe[AUDIO_CUE_TABLE_FILE_OFF + 2 * i + 1] << 8));
+                bad |= check(w == WANT_WORDS[i], "audio: EXE cue words");
+            }
+            bad |= check(audio_load_cue_table(exe, len) == 18,
+                         "audio: EXE 18 entries");
+            bad |= check(audio_cue_count() == 18, "audio: EXE count");
+            for (i = 0; i < 18; i++)
+                bad |= check(audio_cue_entry(i + 1) == WANT_ENTRY[i],
+                             "audio: EXE entry map");
+            bad |= check(audio_cue_entry(19) == -1,
+                         "audio: EXE cue 19 empty");
+            /* cue 1: one op2 command 03EA(0001 03E8 01F4 0064 0001 000A) */
+            bad |= check(audio_cue_commands(1, cmds, 16) == 1 &&
+                         cmds[0].op == 2 && cmds[0].count == 1 &&
+                         cmds[0].param[0] == 1 && cmds[0].param[1] == 0x3E8 &&
+                         cmds[0].param[2] == 0x1F4 &&
+                         cmds[0].param[3] == 0x64 &&
+                         cmds[0].param[4] == 1 && cmds[0].param[5] == 0x0A,
+                         "audio: EXE cue1 op2 args");
+            bad |= check(audio_cue_events(1, tones, AUDIO_MAX_EVENTS,
+                                          &trunc) == 100 &&
+                         !trunc && tones[0].divisor == 500 &&
+                         tones[1].divisor == 510 &&
+                         tones[99].divisor == 1490 &&
+                         tones[0].hz == 2386 && tones[99].hz == 800,
+                         "audio: EXE cue1 sweep");
+            /* cue 6: six tone commands, divisors 07D0..2710, counts
+             * 1/2/2/1/1/1 -> 8 events; f = 1193182/divisor. */
+            bad |= check(audio_cue_commands(6, cmds, 16) == 6,
+                         "audio: EXE cue6 six commands");
+            for (i = 0; i < 6; i++)
+                bad |= check(cmds[i].op == 0 &&
+                             cmds[i].param[0] == WANT_DIV6[i] &&
+                             cmds[i].count == WANT_CNT6[i] &&
+                             cmds[i].delay == 2,
+                             "audio: EXE cue6 command");
+            bad |= check(audio_cue_events(6, tones, 64, &trunc) == 8 &&
+                         !trunc && tones[0].divisor == 0x7D0 &&
+                         tones[1].divisor == 0xBB8 &&
+                         tones[2].divisor == 0xBB8 &&
+                         tones[3].divisor == 0xFA0 &&
+                         tones[4].divisor == 0xFA0 &&
+                         tones[5].divisor == 0x1388 &&
+                         tones[6].divisor == 0x1B58 &&
+                         tones[7].divisor == 0x2710 &&
+                         tones[0].hz == 596 && tones[7].hz == 119,
+                         "audio: EXE cue6 arpeggio");
+            /* cue 15/16: six tone commands each (w0 = 0x14 / 0x1E). */
+            bad |= check(audio_cue_commands(15, cmds, 16) == 6 &&
+                         audio_cue_commands(16, cmds, 16) == 6,
+                         "audio: EXE cue15/16 commands");
+            bad |= check(audio_cue_events(15, tones, AUDIO_MAX_EVENTS,
+                                          &trunc) == 120 &&
+                         tones[0].divisor == WANT_DIV15[0] &&
+                         tones[20].divisor == WANT_DIV15[1] &&
+                         tones[119].divisor == WANT_DIV15[5],
+                         "audio: EXE cue15 tones");
+            bad |= check(audio_cue_events(16, tones, AUDIO_MAX_EVENTS,
+                                          &trunc) == 180 &&
+                         tones[0].divisor == WANT_DIV16[0] &&
+                         tones[179].divisor == WANT_DIV16[5],
+                         "audio: EXE cue16 tones");
+            /* cue 13: four op1 commands with rising p2 00C8/012C/0190/01F4. */
+            bad |= check(audio_cue_commands(13, cmds, 16) == 4 &&
+                         cmds[0].op == 1 && cmds[1].param[1] == 0x12C &&
+                         cmds[2].param[1] == 0x190 &&
+                         cmds[3].param[1] == 0x1F4,
+                         "audio: EXE cue13 op1 rising");
+            /* Per-cue projected event counts + exact 18-cue total. */
+            {
+                int total = 0;
+                for (i = 0; i < 18; i++) {
+                    int n = audio_cue_events(i + 1, tones, AUDIO_MAX_EVENTS,
+                                             &trunc);
+                    bad |= check(n == WANT_EV[i],
+                                 "audio: EXE cue event count");
+                    total += n;
+                }
+                bad |= check(total == 8249, "audio: EXE total events");
+                bad |= check(audio_cue_events(10, tones, AUDIO_MAX_EVENTS,
+                                              &trunc) == AUDIO_MAX_EVENTS &&
+                             trunc, "audio: EXE cue10 truncation");
+            }
+            audio_clear_cue_table();
+            free(exe);
+        }
+    }
+
+    /* The 26 pinned BLD replays are unchanged: E4 only feeds audio (no RNG,
+     * text or state writes). */
+    bad |= check(bld_replay_pins(0) != 1, "audio: 26 replay pins");
+
+    /* Optional SDL dummy-device smoke: init/play/stop/shutdown must not
+     * crash. Audible tone and timing are HARNESS (no audio capture). */
+    {
+        PlatTone pt[2];
+        bool a, b;
+        SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
+        pt[0].hz = 440; pt[0].ms = 5;
+        pt[1].hz = 0;   pt[1].ms = 5;
+        a = plat_audio_init();
+        b = plat_audio_init();
+        bad |= check(a == b, "audio: init idempotent");
+        plat_audio_play(pt, 2);
+        plat_audio_play(NULL, 0);
+        plat_audio_stop();
+        plat_audio_shutdown();
+        plat_audio_play(pt, 2);   /* after shutdown: silent no-op */
+        SDL_ResetHint(SDL_HINT_AUDIODRIVER);
     }
     return bad;
 }

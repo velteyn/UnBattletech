@@ -58,8 +58,9 @@ void phase_render(void);
  * WINDOW_FG sets the window fg and DRAW_TEXT
  * runs the direct 1F3D:00D5 draw, FA records the frame id and draws the
  * 1E56:0004 9-patch frame via text_frame_draw (static shape table + embedded
- * BTBORDER cell page; ids > 4 ignored), and F2/FB/E4 are counted as audit
- * no-ops (wait key/delay, sound driver not yet ported). F5 dispatches
+ * BTBORDER cell page; ids > 4 ignored), and F2/FB are counted as audit
+ * no-ops (wait key/delay) while E4 feeds its sound id to the cue sequencer
+ * (audio.c, silent-safe). F5 dispatches
  * through BldState.dispatch_cb when loop_bld_set_dispatcher installed one
  * (else the legacy flush/yield path runs unchanged), and once the session
  * reaches the FF exit flag the outer 0FDC:0008 call 1CD3:0004(0x0E) runs

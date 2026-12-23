@@ -50,6 +50,7 @@ add_executable(btech-c
     src/training.c
     src/anm.c
     src/startup.c
+    src/audio.c
 )
 
 if(MSVC)

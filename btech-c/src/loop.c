@@ -5,6 +5,7 @@
 #include "state.h"
 #include "render.h"
 #include "platform.h"
+#include "audio.h"
 #include "battle.h"
 #include "combat.h"
 #include "world.h"
@@ -969,7 +970,11 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
          * counts the event. */
         break;
     case BLD_EV_SOUND:
-        /* E4 0800:19BF sound driver not ported. */
+        /* E4 = 0800:19BF(sound id): the cue sequencer resolves the id as a
+         * 1-based cue and plays the DS:0x5008 entry (audio.c). Silent-safe:
+         * with no cue table / no host sink this only builds the event list;
+         * it never touches RNG, text or interpreter state. */
+        (void)audio_play_cue((int)ev->arg0);
         break;
     case BLD_EV_UI:
         /* F5 dispatch slice C: the original UI/mode routine is delegated to
