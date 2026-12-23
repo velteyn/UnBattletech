@@ -1499,3 +1499,68 @@ disjoint and from different game states:
   tile/NPC animation, palette loader 0525, 0x101D overlap state; A400 cache per session;
   static template from EXE image. New selftest group **46** `selftest_world_paint` (46 OK
   data/no-data, 34 skips no-data).
+
+### M2.3/M2.4 remaining visual audit — map overlay, left panel, sprites/animation (read-only, 2026-12-23)
+
+**Naming correction:** `1CD3:17C6` is the BLD dispatcher entry called after the render
+phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191B`.
+
+- **Per-spin world order (EGA, `w014A!=0`):** `1314 → 18EF → 051B → 06C3`, then `240B`
+  every spin, `24C2` every 3rd spin, `1CD3:17C6`. Base terrain is `18EF` only; `051B`/`2A93`
+  paint overlays into the same `AC00` composition page before `06C3` (`245C(0,AC00,0,
+  A000,0x0D,0,0x1B,200)` commits only cols 13..39). Left panel cols 0..12 is orthogonal.
+- **Marker overlay `0800:2A93`:** walks 64 arrays `D457/D497/D4D7/D517` (id/high bits/X/Y):
+  `X=D4D7|((D497&0x0F)<<8)`, `Y=D517|((D497&0xF0)<<8)`, cursor-relative cull window
+  (`relX 0x8D..0xA7`, `relY 0xF080..0xF98`, plus borrow checks 0x80/0xF80 partially OPEN),
+  `x<<=3,y<<=3`, descriptor `[539E]+39FA+id*4`, paint `0377` dst `AC00`; animated ids
+  `(id&0x7E)==0x7C` toggle bit0 each call (`0x7C↔0x7D`, `0x7E↔0x7F`). Writer `183B:27C9`
+  appends ids/coords/counter (`D557` wraps 0x3F→0). Marker identities: Fire_Large/Small,
+  Impact_Small/Large, Locust/Commando wrecks (0x7C..0x81).
+- **`0800:051B` unit layers:** party records 0..7 gated `C614[i*0x11]!=FF && C620[i*0x11]>=8`
+  drawn from compiled screen tables `DS:2AE/2BE` (unit0 at px `(0xD0,0x60)` = (208,96));
+  8 story/NPC records 0x10..0x17 gated `[D1F9+i*0x1A]!=0`; 4 story-gated fade descriptors;
+  recompute party positions `400C/403E/4072` and story `4004/4036/406A` via `191B` with
+  formation tables (file 0x3DBC6: party X `{0,0,0,1,-1,1,-1,1}`, Y `{0,-1,1,0,0,-1,1,1}`;
+  story X `{0,0,3,-3}`, Y `{-2,4,1,1}`); `[398E]!=0` descriptor pass OPEN.
+  Fresh new game: no `051B` call in 4DC7 itself; unit0 sprite id `0x92` appears at (208,96)
+  on the next main-loop spin; no cursor bracket exists in audited code (`1DF8` only computes
+  tile/prop offsets); party formation is the visual anchor, map scrolls beneath.
+- **Left EGA panel (104 px, cols 0..12):** window 3 `(1,13,11,11)` + window 4
+  `(1,1,11,11)`, O15 at (8,8); routines `0800:4CAC` select/clear/frame window3 + "BDC"
+  DS:0x0ACA at (9,13) fg0F + unit rows `4AA6` + `1631:1FDF` C-Bills; `0800:4AA6` pilot
+  names table DS:0x1CA col1 rows `0x0E+2i`, bars via `4BC1` (`1F3D:031C` colours 0x0E/3);
+  `1631:1FDF` "C-Bills:" at row22 + green value row23 via `3BD2`; persists across map
+  repaints (world path only writes cols 13..39). Verified FNV-1a left-panel gates:
+  `map_mcp.png` (Jason,35cr) `a50bcf3d` = 11:55 A000 planes 20800/20800; `game5_loaded`
+  (Jason/Rex/Russ,57cr) `76b828f9`; `title_key` (fresh 20cr+O15) `fa254ea7`; `walk1`
+  (after one Down, "South") `af82112f`. All data/strings/fonts shipped; implementable now;
+  capture only needed to gate. Direction-label "South" consumer OPEN (not 218F/051B/2A93/
+  2C50; breakpoint on 1F3D:00D5).
+- **Sprites/animation:** `MECHSHAP.CMP` exact format 0x02 `2368`; `1F3D:070A` extracts
+  376 ids ranges into `[56FC]:39FA`; 0x92..0x9D = 12 sprites of 24×24 at staging
+  `(24*i,48)`. Pixel extraction not yet implemented (not actually blocked; `startup_decode_cmp`
+  routes 2368). Facing streams `0800:1732` (byte RLE 0xFD skip/0xFE rewind/0xFF rewind-one)
+  table `16×8×8` at file 0x2B4F0; slot0 dir0 cycles ids 0,1,2,3 — "2-frame walk" is not
+  supported by the bytes (4-id cycle incl. stand; roles OPEN until extraction). `D55E`
+  context base (0x92 world party, 0xFE NPC, 0 interaction, 0x96 alternate). Tile animation
+  `0800:240B`: guard `3988!=0`; w5800=(w5800+1)%3; 10 tiles `{57,58,59,5A,5B,69,6A,6B,6F,
+  71}` each 3×128B frames stride 0x180 at `3092:D582` (source live-only OPEN; 11:55 A400
+  differs from static exactly at tiles 105/111/113). NPC wander `0800:24C2`: 8 slots,
+  D399 timer, D398 hi=npc/lo=facing, waypoint tables 4564/4596, movement 191B, stream
+  advance 1732, RNG&0x1F arrival. `2C50` action menu is map-region window1/menu1 (rows7/8),
+  not traversal; optional M2.4b.
+- **Capture reality:** 11:55 coherent planes reproduce chunky `fa1baa06`, map `3622a872`,
+  left `a50bcf3d`, AC strip `97f0ee3e`, A400 `65552d71`, AC00 strip==A000 21600/21600;
+  `map_mcp.png` matches left panel 20800/20800 but map region differs 6580/43200 (not same
+  instant). `renders/map_*`/mode13/11:39 sets remain unusable/never pair.
+- **Ordered plan:** **M2.3a** `world_panel.c/.h` ports `4CAC/4AA6/4BC1/1FDF` + persistent
+  O15 window4, composite left 104px (FNV gates above); **M2.3b** `mechshap_load` 070A
+  extraction + `0377` sprite blit + `world_overlay` `2A93`/`051B` (fresh MAP1 expected diff
+  = one 24×24 id 0x92 at (208,96)); **M2.3c** `anim_1732` stream, `240B` tile anim (source
+  capture OPEN), `24C2` NPC wander; **M2.4** traversal/passability/deep-water (8×8 blocks
+  code 0x0F + DS:4A0/tables), cursor/formation update `191B/17BB/186F`, `[015A]` repeat,
+  scroll/wrap, 2DA8/1DA8 refresh, building entry/return; optional `2C50`/direction label.
+- **OPEN:** marker cull borrow interpretation; 070A extraction/walk frame roles; direction
+  label consumer; `3092:D582` anim source; `[398E]` descriptor pass; cursor bracket (none
+  found); palette DAC; party-marker bounds/`[53D0]:0x30+si`; 400C/403E overlap semantics;
+  409A stream sharing across slots; fresh W3a capture.

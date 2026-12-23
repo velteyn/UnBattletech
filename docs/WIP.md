@@ -1068,6 +1068,20 @@ FIXTURE OK).
   wait, planar path (chunky exact indices), live save load (callback stub; menu stays open
   without fake load), MAP1 left-panel background at prompt cleared black until M2. New
   selftest group 44; 44 OK data/no-data (26 skips no-data); gates all green.
+- **M2.3/M2.4 map visual audit (read-only, 2026-12-23):** added canonical section to
+  `engine/viewport.md`. Corrected `1CD3:17C6` (BLD dispatcher, not renderer); exact per-spin
+  order `1314→18EF→051B→06C3`, `240B`/`24C2` cadence; `2A93` marker arrays/formulas/cull/
+  toggle + `183B:27C9`; `051B` 8 party+8 story+4 fade layers, unit0 px(208,96) table
+  `DS:2AE/2BE`, formation tables file 3DBC6, recompute `191B`, fresh new game no cursor
+  bracket/player appears next spin; left panel windows3/4 + `4CAC/4AA6/4BC1/1FDF/3BD2`,
+  layout rows (BDC row13, names col1, C-Bills row22/green value row23), FNV gates left
+  `a50bcf3d`/`76b828f9`/`fa254ea7`/`af82112f`; MECHSHAP `070A` extraction 376 ids
+  (0x92..0x9D = 12×24×24), facing stream `1732` table file 2B4F0 is a 4-id cycle not
+  2-frame walk, `D55E` context bases; tile anim `240B` 10 tiles 3 phases×128B at `3092:D582`
+  (source OPEN), `24C2` NPC wander; direction label consumer OPEN; `2C50` menu map region;
+  capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
+  M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
+  M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
 - **M6.2a sound cue sequencer + `E4` hook landed (`da51c2b`, 2026-12-23, group 47):** new
   `audio.c/.h` loads `DS:0x5008` EXE file `0x3F1B8` (18 entries; starts 0,10,20,30,40,50,71,
   88,112,122,132,156,173,200,252,273,294,304; zero fill word313) + exact 1-based entry
