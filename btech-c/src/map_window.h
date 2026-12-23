@@ -77,6 +77,13 @@
 /* Primary/shadow centres (3x3 index 4). */
 #define MAP_WINDOW_GRID1_OFF    0x0424u
 #define MAP_WINDOW_GRID2_OFF    0x0664u
+/* 0800:1C12 deep-water direction table (DS:0x4A0, file 0x3A650) and the
+ * 3x3 block-code table 13D9 fills at 0x7A4..0x7AC. */
+#define MAP_WINDOW_DIR_TABLE   0x04A0u
+#define MAP_WINDOW_DIR_TABLE_LEN 16u
+/* 207F:158C/163B/16E3/17C5 refresh queue: 3 x (cell index, table index). */
+#define MAP_WINDOW_QUEUE_OFF    0x09F3u
+#define MAP_WINDOW_QUEUE_COUNT  3
 
 /* 1DF8 results (also mirrored into the segment by map_window_base_1df8):
  * xt = ((cursor_x>>1)&7)+2, yt = ((cursor_y>>1)&7)+2, row = yt*24,
@@ -149,6 +156,32 @@ void map_window_11bb(u8 *seg, size_t seg_len, u16 src_off, u16 dst_off);
  * resolved destination offset explicitly.  Returns the next ramp value. */
 u8 map_window_block_ramp(u8 *seg, size_t seg_len, u16 dst_off,
                          unsigned rows, unsigned cols);
+
+/* --- M2.4 traversal support (verified from UNBTECH_207F.asm/0800.asm) --- */
+
+/* Property-window byte 1DE9:[07AD + idx] with the original 16-bit offset
+ * wrap.  Out-of-range reads return 0 (C guard; the original segment is
+ * full). */
+u8 map_window_prop(const u8 *seg, size_t seg_len, u16 idx);
+
+/* One packed cursor word step (the unit of 207F:158C/163B/16E3/17C5):
+ * low byte 0..0x7F is the position inside a page, the high byte of X is
+ * the X page (0..0x0F) and the high nibble of Y is the Y page
+ * (0x00..0xF0).  delta is +-1.  Returns 1 when the page changed (the
+ * caller must shift/rebuild the block grids), 0 on a plain in-page step
+ * and -1 when the border clamp leaves the word unchanged (X page 0 on a
+ * decrement / 0x0F on an increment, Y page 0 / 0xF0). */
+int map_window_cursor_word_step(u16 *word, int delta, int is_y);
+
+/* 0800:218F movement core: exact 207F scroll semantics for (dx,dy).
+ * Y is stepped first (207F:158C/163B), then X (207F:16E3/17C5), exactly
+ * like the original call order.  On a page change the 3x3 block grid is
+ * shifted and the three new cells rebuilt from the static tile-type table
+ * (18D8 + 0BFB + 1886) and the 0x9F3 refresh queue is written.  Returns a
+ * bitmask: 1 = X page changed, 2 = Y page changed (0 = no page change).
+ * seg may be NULL for a coordinate-only step. */
+int map_window_cursor_step(u8 *seg, size_t seg_len, u16 *cx, u16 *cy,
+                           int dx, int dy);
 
 #endif /* MAP_WINDOW_EMBEDDED */
 

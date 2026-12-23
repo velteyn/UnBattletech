@@ -2,9 +2,11 @@
  * Original: fn0800_2EF0 map loader (field layout), fn0FDC_0008 slot map,
  * fn0FDC_1D30 BLD filename table, fn0800_1C12 building trigger.
  *
- * HARNESS scope: this is the data level only. Movement, tile passability,
- * unit formation, save loading, interior art and the full scancode map are
- * NOT modeled here (see docs/WIP.md "BLD runtime F3 audit").
+ * Scope: the MTP/entry-table data level plus the verified M2.4 traversal
+ * primitives (1631:0006 passability, 0800:1C12 deep-water mask and property
+ * index, 183B:000A formation deltas, 0800:00B3 direction labels). The
+ * cursor/unit step itself lives in map_window.c (207F scroll) and loop.c.
+ * Save loading, interior art and the full scancode map are NOT modeled here.
  *
  * MTP layout (verified 2026-12-19 against original/mtp/MAP1/MAP2/MAP5 and
  * the loader fn0800_2EF0):
@@ -109,9 +111,77 @@ const char *world_bld_for_slot(const WorldMap *m, int slot);
  * [bp+6]/[bp+8] to the stored unit word before comparing; the +-1 window
  * is around that sum). Returns 1 and *slot_out on a match (slot_out may be
  * NULL), 0 otherwise. The first matching slot wins (the original sets the
- * loop index past the end after prompting). Does NOT model [D55C]. */
+ * loop index past the end after prompting). Does NOT model [D55C].
+ * This is the STORY/NPC loop (4004/4036/406A) rule. */
 int world_check_building_trigger(const WorldMap *m, s16 unit_x, s16 unit_y,
                                  int *slot_out);
+
+/* Party-unit trigger rule (fn0800_1C12 first loop 0x1DCA..0x1E63): same
+ * building tables but BOTH words must match exactly (no +-1 window). */
+int world_check_building_trigger_exact(const WorldMap *m, s16 unit_x,
+                                       s16 unit_y, int *slot_out);
+
+/* --- M2.4 traversal rules (verified from UNBTECH_0800/207F/1631 asm) --- */
+
+/* 0800:2DA8 sets [0150] = 0x55 on a normal map load (0x21 for the arena
+ * argument 0x0E); 135D sets 0x8B or 0x21 per location scene. */
+#define WORLD_GATE_DEFAULT 0x55
+/* 1631:0006 passability: the tile property is a magnitude and the check
+ * is STRICT: prop < gate is passable, prop >= gate is blocked. */
+int world_passable(u8 prop, u16 gate);
+
+/* 1DE9:[07AD + idx] property byte (16-bit wrap; 0 out of range). */
+u8 world_tile_prop(const u8 *seg, size_t seg_len, u16 idx);
+
+/* Packed cursor word -> MTP tile (tile = (raw & 0x7F) >> 1). */
+int world_cursor_tile_x(u16 cursor_x);
+int world_cursor_tile_y(u16 cursor_y);
+
+/* 0800:1C12 direction mask: a bit is set only when the movement direction
+ * is positive/negative AND the cursor low nibble is on the matching 8-tile
+ * block edge (right 0xF, left 0x0, down 0xF, up 0x0). Bits: 1 right,
+ * 2 left, 4 down, 8 up. */
+u16 world_deep_mask(int dx, int dy, u16 cursor_x, u16 cursor_y);
+
+/* DS:0x4A0 mask -> 3x3 neighbourhood slot (NW,N,NE / W,C,E / SW,S,SE =
+ * 0..8). Exact table: {0,5,3,0,7,8,6,0,1,2,0,...}. */
+int world_deep_slot(u16 mask);
+
+/* 0800:1C12 deep-water block: when the mask is nonzero, the selected
+ * neighbour block code at 1DE9:07A4+slot is compared with 0x0F ("too
+ * deep"). Returns 1 when blocked. */
+int world_deep_water(const u8 *seg, size_t seg_len, u16 cursor_x,
+                     u16 cursor_y, int dx, int dy);
+
+/* The exact message printed by 1C12 (DS:0x410, file 0x3A5C0). */
+#define WORLD_DEEP_WATER_MESSAGE "The water is too deep that way."
+
+/* 0800:1C12 property-window index for one formation slot: the original
+ * computes x = form_dx + dx + 0x1A, y = form_dy + dy + 0x0C, then
+ * row = (y & ~1)>>1 (DS:0x48C holds row*0x18), col = (x - 0xD)>>1, with
+ * +1 when x is even and the cursor X low bit is set, +0x18 when y is odd
+ * and the cursor Y low bit is set. Added to [09ED] it lands exactly on the
+ * cursor's window cell for form_dx=form_dy=0 (even cursor words; the odd
+ * low bit adds the verified +1 nudge). */
+u16 world_step_prop_index(int form_dx, int form_dy, int dx, int dy,
+                          u16 cursor_x, u16 cursor_y);
+
+/* 0800:1C12 property gate for one formation slot: returns 1 when the
+ * indexed tile property is >= gate (blocked). prop_out may be NULL. */
+int world_step_blocked(const u8 *seg, size_t seg_len, u16 cursor_x,
+                       u16 cursor_y, int form_dx, int form_dy, int dx,
+                       int dy, u16 gate, u8 *prop_out);
+
+/* Formation delta table (183B:000A, file 0x3DBC6 = DS:0x3A16):
+ * story=0 party k=0..7, story=1 story k=0..3. Returns 1 and fills dx/dy
+ * (raw sub-tile units) for a valid index. Slot 0 is always (0,0), so
+ * party unit0 == cursor. */
+int world_formation_delta(int story, int k, int *dx, int *dy);
+
+/* 0800:00B3..00E3 direction label table (DS:0x160 keys, DS:0x1AA far
+ * pointers -> strings below). Returns the exact string (leading CR
+ * included, printed by 1E56:03F5) or NULL for a non-direction key. */
+const char *world_direction_label(u16 key);
 
 /* Latch-aware verified chain: the prompt (and the latch write) only runs
  * while [D55C] == 0. A match sets the latch and records the slot; it stays

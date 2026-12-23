@@ -139,6 +139,7 @@ static int selftest_audio_cues(void);     /* HARNESS: defined below selftest */
 static int selftest_world_panel(void);    /* HARNESS: defined below selftest */
 static int selftest_world_overlay(void);  /* HARNESS: defined below selftest */
 static int selftest_world_anim(void);     /* HARNESS: defined below selftest */
+static int selftest_world_traverse(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -399,6 +400,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 world overlay green)\n");
     if (selftest_world_anim() != 0) return 1;
     printf("selftest: OK (phaseC: M2.3c 1732 facing streams + 240B tile anim + 24C2 NPC wander green)\n");
+    if (selftest_world_traverse() != 0) return 1;
+    printf("selftest: OK (phaseC: M2.4 world traversal passability/deep-water/formation/scroll green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -20169,5 +20172,471 @@ static int selftest_world_anim(void)
                          "wa: no world animation outside the world");
         }
     }
+    return bad;
+}
+
+/* --- M2.4 exact world-map traversal (group 51) --------------------------
+ * Sources (all byte-verified 2026-12-23):
+ *   0800:218F  arrow handler: 1C12 then 207F:158C/163B/16E3/17C5, then the
+ *              2DA8/1DA8 queue drain, then 1314 + 1DF8 (always).
+ *   0800:1C12  deep-water block (DS:0x4A0 -> 1DE9:7A4), party trigger
+ *              (exact X/Y) + property gate, story trigger (X+-1) + gate.
+ *   0800:051B  formation tail (191B with DS:0x464/0x47C/0x45C/0x474).
+ *   0800:191B  packed cursor delta step (wrap masks 0xF7F/0xF07F/0x80/0xF80).
+ *   0800:00B3  direction label table (DS:0x160 keys, DS:0x1AA far pointers).
+ *   207F:1314/1DF8/158C/163B/16E3/17C5/18D8  property window, base words,
+ *              cursor scroll + block-grid shift/rebuild + 0x9F3 queue.
+ *   1631:0006  passability: prop < [0150] is passable (strict).
+ * Data tables from DS (file = DS + 0x3A1B0): 0x160 keys, 0x1AA labels,
+ * 0x410 deep-water message, 0x45C/0x464/0x474/0x47C formation,
+ * 0x48C row offsets, 0x4A0 direction slots.
+ */
+static int selftest_world_traverse(void)
+{
+    static u8 seg[MAP_WINDOW_SEG_BYTES];
+    static u8 seg2[MAP_WINDOW_SEG_BYTES];
+    static u8 seg3[MAP_WINDOW_SEG_BYTES];
+    static const u8 live_tab[9] = { 0x1F, 0x19, 0x07, 0x19, 0x06,
+                                   0x0F, 0x06, 0x0F, 0x0F };
+    u16 cx, cy, w;
+    int i, bad = 0;
+    MapWindowBase b;
+
+    /* (A) 1631:0006 passability is a strict magnitude threshold. */
+    bad |= check(world_passable(0x00, 0x55) && world_passable(0x54, 0x55),
+                 "wt: passable prop<gate");
+    bad |= check(!world_passable(0x55, 0x55) && !world_passable(0x56, 0x55),
+                 "wt: blocked prop>=gate");
+    bad |= check(!world_passable(0x00, 0x00) &&
+                 world_passable(0x8A, 0x8B) && !world_passable(0x8B, 0x8B) &&
+                 !world_passable(0xFF, 0x8B),
+                 "wt: gate magnitude 0x00/0x8B");
+
+    /* (B) property window read + 16-bit offset wrap + guards. */
+    memset(seg, 0, sizeof seg);
+    for (i = 0; i < 0x240; i++)
+        seg[MAP_WINDOW_PROP_OFF + i] = (u8)i;
+    bad |= check(world_tile_prop(seg, sizeof seg, 0) == 0 &&
+                 world_tile_prop(seg, sizeof seg, 0x23) == 0x23,
+                 "wt: prop window read");
+    bad |= check(world_tile_prop(seg, sizeof seg, (u16)(0x10000 - 0x7AD)) ==
+                 seg[0],
+                 "wt: prop 16-bit wrap");
+    bad |= check(world_tile_prop(NULL, sizeof seg, 0) == 0 &&
+                 world_tile_prop(seg, MAP_WINDOW_PROP_OFF, 0) == 0,
+                 "wt: prop NULL/short guard");
+
+    /* (C) 1C12 direction mask: only on the 8-tile block edge. */
+    bad |= check(world_deep_mask(1, 0, 0x000F, 0x0000) == 1 &&
+                 world_deep_mask(1, 0, 0x000E, 0x0000) == 0,
+                 "wt: right mask needs X&0xF==0xF");
+    bad |= check(world_deep_mask(-1, 0, 0x0000, 0x0000) == 2 &&
+                 world_deep_mask(-1, 0, 0x0001, 0x0000) == 0,
+                 "wt: left mask needs X&0xF==0");
+    bad |= check(world_deep_mask(0, 1, 0x0000, 0x000F) == 4 &&
+                 world_deep_mask(0, 1, 0x0000, 0x000E) == 0,
+                 "wt: down mask needs Y&0xF==0xF");
+    bad |= check(world_deep_mask(0, -1, 0x0000, 0x0000) == 8 &&
+                 world_deep_mask(0, -1, 0x0000, 0x0001) == 0,
+                 "wt: up mask needs Y&0xF==0");
+    bad |= check(world_deep_mask(1, -1, 0x000F, 0x0000) == 9 &&
+                 world_deep_mask(-1, 1, 0x0000, 0x000F) == 6 &&
+                 world_deep_mask(1, 1, 0x000F, 0x000F) == 5,
+                 "wt: diagonal masks 9/6/5");
+    bad |= check(world_deep_slot(1) == 5 && world_deep_slot(2) == 3 &&
+                 world_deep_slot(4) == 7 && world_deep_slot(8) == 1 &&
+                 world_deep_slot(5) == 8 && world_deep_slot(6) == 6 &&
+                 world_deep_slot(9) == 2 && world_deep_slot(0xA) == 0 &&
+                 world_deep_slot(0) == 0,
+                 "wt: DS:4A0 slot mapping");
+
+    /* (D) 1C12 deep-water check against the live 3x3 block table
+     * `1f 19 07 19 06 0f 06 0f 0f` (GAME5 coast, cursor 0x034F/0xC044,
+     * block (4,4), Right -> slot 5 = E = 0x0F). */
+    memset(seg, 0, sizeof seg);
+    memcpy(seg + 0x7A4, live_tab, 9);
+    bad |= check(world_deep_water(seg, sizeof seg, 0x034F, 0xC044, 1, 0) == 1,
+                 "wt: live table east is deep");
+    bad |= check(world_deep_water(seg, sizeof seg, 0x034F, 0xC044, -1, 0) == 0 &&
+                 world_deep_water(seg, sizeof seg, 0x034F, 0xC044, 0, 1) == 0 &&
+                 world_deep_water(seg, sizeof seg, 0x034F, 0xC044, 0, -1) == 0,
+                 "wt: off-edge directions skip the check");
+    bad |= check(world_deep_water(seg, sizeof seg, 0x034F, 0xC04F, 0, 1) == 1,
+                 "wt: live table south from Y edge is deep");
+    seg[0x7A4 + 5] = 0x06;
+    bad |= check(world_deep_water(seg, sizeof seg, 0x034F, 0xC044, 1, 0) == 0,
+                 "wt: patched east code is not deep");
+    seg[0x7A4 + 5] = 0x0F;
+    bad |= check(world_deep_water(NULL, sizeof seg, 0x034F, 0xC044, 1, 0) == 0,
+                 "wt: deep NULL segment");
+
+    /* (E) packed cursor word step (207F scroll coordinate rules). */
+    w = 0x0C44;
+    bad |= check(map_window_cursor_word_step(&w, 1, 0) == 0 && w == 0x0C45,
+                 "wt: X in-page step");
+    w = 0x0C7F;
+    bad |= check(map_window_cursor_word_step(&w, 1, 0) == 1 && w == 0x0D00,
+                 "wt: X page carry");
+    w = 0x0D00;
+    bad |= check(map_window_cursor_word_step(&w, -1, 0) == 1 && w == 0x0C7F,
+                 "wt: X page borrow");
+    w = 0x0000;
+    bad |= check(map_window_cursor_word_step(&w, -1, 0) == -1 && w == 0x0000,
+                 "wt: X low page clamp");
+    w = 0x0F7F;
+    bad |= check(map_window_cursor_word_step(&w, 1, 0) == -1 && w == 0x0F7F,
+                 "wt: X high page clamp");
+    w = 0xC07F;
+    bad |= check(map_window_cursor_word_step(&w, 1, 1) == 1 && w == 0xD000,
+                 "wt: Y page carry 0x10");
+    w = 0xC000;
+    bad |= check(map_window_cursor_word_step(&w, -1, 1) == 1 && w == 0xB07F,
+                 "wt: Y page borrow 0x10");
+    w = 0xF07F;
+    bad |= check(map_window_cursor_word_step(&w, 1, 1) == -1 && w == 0xF07F,
+                 "wt: Y high page clamp");
+    w = 0x0000;
+    bad |= check(map_window_cursor_word_step(&w, -1, 1) == -1 && w == 0x0000,
+                 "wt: Y low page clamp");
+
+    /* (F) 207F scroll grid handling.  The static table uses values < 0x40
+     * so the dither index high byte stays 0 (zero dither makes every
+     * adjustment index-independent).  A Y page change rebuilds the BOTTOM
+     * row, which is the last cell row: its 0BFB 9-row write does not feed
+     * another cell, so the result equals a full 104E rebuild for the new
+     * w_arg.  An X page change rebuilds the right column whose 9th row
+     * spills into the next cell, exactly like the original's shift-then-
+     * rebuild order (so only the copied left cells are compared there). */
+    memset(seg, 0, sizeof seg);
+    for (i = 0; i < 0x30 * 0x10; i++)
+        seg[MAP_WINDOW_TILE_TYPES + i] = (u8)((i * 3) & 0x3F);
+    map_window_104e(seg, sizeof seg, 0x44);      /* window at w0 = 0x44 */
+    memcpy(seg2, seg, sizeof seg);
+    cx = 0x0400;
+    cy = 0x407F;
+    bad |= check(map_window_cursor_step(seg2, sizeof seg2, &cx, &cy, 0, 1) == 2,
+                 "wt: Y page change reported");
+    bad |= check(cy == 0x5000 && cx == 0x0400, "wt: Y wraps to page 0x50");
+    memset(seg3, 0, sizeof seg3);
+    for (i = 0; i < 0x30 * 0x10; i++)
+        seg3[MAP_WINDOW_TILE_TYPES + i] = (u8)((i * 3) & 0x3F);
+    map_window_104e(seg3, sizeof seg3, 0x54);
+    bad |= check(memcmp(seg2 + MAP_WINDOW_CELLS_OFF,
+                        seg3 + MAP_WINDOW_CELLS_OFF, 9 * 0x40) == 0,
+                 "wt: Y shift equals 104E rebuild");
+    bad |= check(seg2[MAP_WINDOW_QUEUE_OFF + 0] == 6 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 1] == 7 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 2] == 8 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 3] == 0x63 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 4] == 0x64 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 5] == 0x65,
+                 "wt: down refresh queue 06/07/08 + p+0F/p+10/p+11");
+    /* X page change: cells 0,1 are the old cells 1,2; queue exact. */
+    memset(seg, 0, sizeof seg);
+    for (i = 0; i < 0x30 * 0x10; i++)
+        seg[MAP_WINDOW_TILE_TYPES + i] = (u8)((i * 3) & 0x3F);
+    map_window_104e(seg, sizeof seg, 0x44);
+    memcpy(seg2, seg, sizeof seg);
+    cx = 0x047F;
+    cy = 0x4000;
+    bad |= check(map_window_cursor_step(seg2, sizeof seg2, &cx, &cy, 1, 0) == 1,
+                 "wt: X page change reported");
+    bad |= check(cx == 0x0500 && cy == 0x4000, "wt: X wraps to page 5");
+    bad |= check(memcmp(seg2 + 0x564, seg + 0x5A4, 0x40) == 0 &&
+                 memcmp(seg2 + 0x5A4, seg + 0x5E4, 0x40) == 0,
+                 "wt: X shift keeps the left cells");
+    bad |= check(seg2[MAP_WINDOW_QUEUE_OFF + 0] == 2 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 1] == 5 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 2] == 8 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 3] == 0x36 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 4] == 0x46 &&
+                 seg2[MAP_WINDOW_QUEUE_OFF + 5] == 0x56,
+                 "wt: right refresh queue 02/05/08 + p-0F/p+1/p+11");
+
+    /* (G) 1C12 property index: base+rel is exactly the cursor cell for even
+     * cursor words; an odd cursor X adds the verified +1 parity nudge. */
+    cx = 0x0C44;
+    cy = 0xC018;
+    b = map_window_base_calc(cx, cy);
+    {
+        u16 cursor_cell = (u16)((8 + (((cx & 0x7F) >> 1) & 7)) +
+                               (8 + (((cy & 0x7F) >> 1) & 7)) * 24);
+        bad |= check((u16)(b.base + world_step_prop_index(0, 0, 0, 0, cx, cy)) ==
+                     cursor_cell,
+                     "wt: unit0 prop index is the cursor cell");
+    }
+    cx = 0x0C45;
+    cy = 0xC019;
+    b = map_window_base_calc(cx, cy);
+    {
+        u16 cursor_cell = (u16)((8 + (((cx & 0x7F) >> 1) & 7)) +
+                               (8 + (((cy & 0x7F) >> 1) & 7)) * 24);
+        bad |= check((u16)(b.base + world_step_prop_index(0, 0, 0, 0, cx, cy)) ==
+                     (u16)(cursor_cell + 1),
+                     "wt: odd cursor X parity nudge");
+    }
+    {
+        u16 rel = world_step_prop_index(1, 0, 0, 0, 0x0C44, 0xC018);
+        u16 rel2 = world_step_prop_index(0, 0, 1, 0, 0x0C44, 0xC018);
+        bad |= check(rel == rel2 && rel == (u16)(0x96 + 1),
+                     "wt: formation and pending deltas share the index");
+    }
+
+    /* (H) formation deltas (file 0x3DBC6) and 191B wrap. */
+    {
+        static const s8 px[8] = { 0, 0, 0, 1, -1, 1, -1, 1 };
+        static const s8 py[8] = { 0, -1, 1, 0, 0, -1, 1, 1 };
+        static const s8 sx[4] = { 0, 0, 3, -3 };
+        static const s8 sy[4] = { -2, 4, 1, 1 };
+        int dx, dy;
+        for (i = 0; i < 8; i++) {
+            bad |= check(world_formation_delta(0, i, &dx, &dy) &&
+                         dx == px[i] && dy == py[i],
+                         "wt: party formation deltas");
+        }
+        for (i = 0; i < 4; i++) {
+            bad |= check(world_formation_delta(1, i, &dx, &dy) &&
+                         dx == sx[i] && dy == sy[i],
+                         "wt: story formation deltas");
+        }
+        bad |= check(!world_formation_delta(0, 8, &dx, &dy) &&
+                     !world_formation_delta(1, 4, &dx, &dy) &&
+                     world_formation_delta(0, 0, &dx, &dy) && dx == 0 && dy == 0,
+                     "wt: formation bounds and unit0 origin");
+    }
+    {
+        u16 x = 0x0C45, y = 0xC019;
+        battle_coord_step(&x, &y, 0, 0);
+        bad |= check(x == 0x0C45 && y == 0xC019, "wt: 191B zero delta");
+        battle_coord_step(&x, &y, 1, 0);
+        bad |= check(x == 0x0C46, "wt: 191B X step");
+        x = 0x0C7F;
+        battle_coord_step(&x, &y, 1, 0);
+        bad |= check(x == 0x0D00, "wt: 191B X carry +0x80");
+        x = 0x0C00;
+        battle_coord_step(&x, &y, -1, 0);
+        bad |= check(x == 0x0B7F, "wt: 191B X borrow mask 0xF7F");
+        y = 0xC07F;
+        battle_coord_step(&x, &y, 0, 1);
+        bad |= check(y == 0xD000, "wt: 191B Y carry +0xF80");
+        y = 0xC000;
+        battle_coord_step(&x, &y, 0, -1);
+        bad |= check(y == 0xB07F, "wt: 191B Y borrow mask 0xF07F");
+    }
+
+    /* (I) direction labels (0800:00B3). */
+    bad |= check(world_direction_label(0xFFB8) &&
+                 strcmp(world_direction_label(0xFFB8), "\rNorth") == 0 &&
+                 strcmp(world_direction_label(0xFFB3), "\rEast") == 0 &&
+                 strcmp(world_direction_label(0xFFB0), "\rSouth") == 0 &&
+                 strcmp(world_direction_label(0xFFB5), "\rWest") == 0 &&
+                 strcmp(world_direction_label(0xFFB9), "\rNorthwest") == 0 &&
+                 world_direction_label(0x20) == NULL,
+                 "wt: direction labels");
+
+    /* (J) party trigger is exact X/Y; the story/NPC rule keeps +-1 X. */
+    {
+        WorldMap m;
+        int slot = -1;
+        memset(&m, 0, sizeof m);
+        m.building_x[1] = 0x0C45;
+        m.building_y[1] = 0xC014;
+        bad |= check(world_check_building_trigger_exact(&m, 0x0C45, 0xC014,
+                                                        &slot) && slot == 1,
+                     "wt: exact trigger match");
+        bad |= check(!world_check_building_trigger_exact(&m, 0x0C46, 0xC014,
+                                                         NULL) &&
+                     !world_check_building_trigger_exact(&m, 0x0C45, 0xC015,
+                                                         NULL),
+                     "wt: exact trigger rejects +-1 X and Y");
+        bad |= check(world_check_building_trigger(&m, 0x0C46, 0xC014, NULL) &&
+                     world_check_building_trigger(&m, 0x0C44, 0xC014, NULL) &&
+                     !world_check_building_trigger(&m, 0x0C47, 0xC014, NULL) &&
+                     !world_check_building_trigger(&m, 0x0C45, 0xC015, NULL),
+                     "wt: story trigger +-1 X, exact Y");
+    }
+
+    /* ---- Data-dependent checks (loud skip) ---- */
+    if (!loop_new_game()) {
+        selftest_skip("wt MAP1 traversal", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+
+    /* (K) 5 Up from the fresh start (A44B/A44D = 0xC45/0xC019) reaches the
+     * Citadel prompt at the 5th step; the trigger halts the step, so the
+     * cursor stays one raw unit short (0xC015). */
+    bad |= check(loop_world_render_init(), "wt: MAP1 render segment");
+    {
+        u8 prop = 0;
+        u8 *s = loop_world_segment_mut();
+        bad |= check(!world_step_blocked(s, MAP_WINDOW_SEG_BYTES, 0x0C45,
+                                         0xC019, 0, 0, 0, 0,
+                                         WORLD_GATE_DEFAULT, &prop) &&
+                     prop < WORLD_GATE_DEFAULT,
+                     "wt: MAP1 start tile passable");
+        /* The Citadel entrance tile (Y 0xC014) is passable too: the prompt
+         * fires from the tentative position while the tile itself is open. */
+        bad |= check(!world_step_blocked(s, MAP_WINDOW_SEG_BYTES, 0x0C45,
+                                         0xC015, 0, 0, 0, -1,
+                                         WORLD_GATE_DEFAULT, &prop),
+                     "wt: Citadel entrance tile passable");
+        bad |= check(!world_deep_water(s, MAP_WINDOW_SEG_BYTES, 0x0C45,
+                                       0xC019, 1, 0) &&
+                     !world_deep_water(s, MAP_WINDOW_SEG_BYTES, 0x0C45,
+                                       0xC019, -1, 0) &&
+                     !world_deep_water(s, MAP_WINDOW_SEG_BYTES, 0x0C45,
+                                       0xC019, 0, 1) &&
+                     !world_deep_water(s, MAP_WINDOW_SEG_BYTES, 0x0C45,
+                                       0xC019, 0, -1),
+                     "wt: no deep water at the start");
+    }
+    for (i = 0; i < 5; i++)
+        loop_dispatch_key(KEY_UP);
+    bad |= check(loop_world_prompt_pending() && loop_world_prompt_slot() == 1 &&
+                 loop_world_trigger()->latch_d55c == 1,
+                 "wt: 5 Up Citadel prompt");
+    bad |= check(g.cursor_x == 0x0C45 && g.cursor_y == 0xC015,
+                 "wt: 5 Up cursor one unit short");
+    loop_dispatch_key(KEY_NO);
+    /* Yes on the re-armed prompt stages the Citadel from the exact path. */
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_world_prompt_pending() &&
+                 loop_world_prompt_slot() == 1,
+                 "wt: Citadel prompt re-arms after No");
+    loop_dispatch_key(KEY_YES);
+    bad |= check(loop_bld_active() && loop_world_bld_active(),
+                 "wt: exact prompt Yes stages the Citadel");
+    loop_world_unload();
+
+    /* (L) 23 Left + 89 Down from a fresh start reaches the Training Center
+     * prompt (slot 0) with X 0xC2E and Y 0xC071. */
+    bad |= check(loop_new_game(), "wt: fresh MAP1 reload");
+    for (i = 0; i < 23; i++)
+        loop_dispatch_key(KEY_LEFT);
+    bad |= check(!loop_world_prompt_pending() && g.cursor_x == 0x0C2E,
+                 "wt: 23 Left cursor");
+    for (i = 0; i < 89; i++)
+        loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_world_prompt_pending() && loop_world_prompt_slot() == 0,
+                 "wt: 89 Down Training Center prompt");
+    bad |= check(g.cursor_x == 0x0C2E && g.cursor_y == 0xC071,
+                 "wt: 23L+89D cursor one unit short");
+    loop_dispatch_key(KEY_NO);
+
+    /* (M) deep-water live recipe: cursor 0x034F/0xC044, live 3x3 block table,
+     * Right -> message + no move; patched non-deep code -> moves. */
+    if (!loop_world_render_init()) {
+        selftest_skip("wt MAP1 deep water", "original/exe + icn");
+    } else {
+        u8 *s = loop_world_segment_mut();
+        loop_world_reset_trigger();
+        loop_world_set_cursor(0x034F, 0xC044);
+        memcpy(s + 0x7A4, live_tab, 9);
+        loop_dispatch_key(KEY_RIGHT);
+        bad |= check(g.cursor_x == 0x034F && g.cursor_y == 0xC044,
+                     "wt: deep water does not move");
+        bad |= check(loop_world_deep_latched() == 1,
+                     "wt: deep water latches D55C");
+        bad |= check(loop_world_message() != NULL &&
+                     strcmp(loop_world_message(), WORLD_DEEP_WATER_MESSAGE) == 0,
+                     "wt: deep water message");
+        s = loop_world_segment_mut();
+        s[0x7A4 + 5] = 0x06;
+        loop_dispatch_key(KEY_RIGHT);
+        bad |= check(g.cursor_x == 0x0350 && g.cursor_y == 0xC044,
+                     "wt: east moves when the block is not deep");
+
+        /* (N) [015A] repeat: 4 steps per key; a deep block breaks after 1. */
+        loop_world_reset_trigger();
+        loop_world_set_cursor(0x0C45, 0xC019);
+        loop_world_set_repeat(4);
+        loop_dispatch_key(KEY_RIGHT);
+        bad |= check(g.cursor_x == 0x0C49,
+                     "wt: repeat 4 moves 4 units");
+        loop_world_set_cursor(0x034F, 0xC044);
+        s = loop_world_segment_mut();
+        memcpy(s + 0x7A4, live_tab, 9);
+        loop_dispatch_key(KEY_RIGHT);
+        bad |= check(g.cursor_x == 0x034F && loop_world_deep_latched() == 1,
+                     "wt: repeat breaks on the deep latch");
+        loop_world_set_repeat(1);
+    }
+
+    /* (O) south page wrap through the real scroll path (0xC07F Down ->
+     * 0xD000); the east block is patched clear so no deep check fires. */
+    {
+        u8 *s;
+        loop_world_reset_trigger();
+        loop_world_set_cursor(0x0C45, 0xC07F);
+        s = loop_world_segment_mut();
+        if (s)
+            s[0x7A4 + 7] = 0x06;
+        loop_world_set_gate(0xFF);   /* isolate the wrap from the gate */
+        loop_dispatch_key(KEY_DOWN);
+        loop_world_set_gate(WORLD_GATE_DEFAULT);
+        bad |= check(g.cursor_y == 0xD000 && g.cursor_x == 0x0C45,
+                     "wt: south edge wraps the Y page");
+    }
+
+    /* (P) v2 live fixture: the captured GAME5 segment reproduces the property
+     * window and the cursor cell; the gate flips passability on real data. */
+    {
+        FILE *f = open_repo_file(WORLD_V2_FIXTURE);
+        if (!f) {
+            selftest_skip("wt v2 property window", WORLD_V2_FIXTURE);
+        } else {
+            size_t sn = 0, pn = 0;
+            int got;
+            got = world_fixture_hex_field(f, "\"segment_hex\"", seg2,
+                                          sizeof seg2, &sn);
+            rewind(f);
+            got = got && world_fixture_hex_field(f, "\"props_hex\"", seg3,
+                                                sizeof seg3, &pn);
+            fclose(f);
+            if (check(got && sn == 0x3000 && pn == 0x800,
+                      "wt: v2 fixture fields")) {
+                bad = 1;
+            } else {
+                u8 props[0x800];
+                memcpy(props, seg3, sizeof props);
+                map_window_rebuild_1314(seg2, 0x3000, 0x0215, 0xC033);
+                if (check(memcmp(seg2 + MAP_WINDOW_PROP_OFF, props,
+                                 MAP_WINDOW_PROP_BYTES) == 0,
+                          "wt: v2 1314 window 576/576")) {
+                    bad = 1;
+                } else {
+                    u16 idx = (u16)(map_window_base_calc(0x0215, 0xC033).base +
+                                    world_step_prop_index(0, 0, 0, 0,
+                                                          0x0215, 0xC033));
+                    bad |= check(world_tile_prop(seg2, 0x3000, idx) ==
+                                 props[idx],
+                                 "wt: v2 cursor cell property");
+                    bad |= check(world_deep_water(seg2, 0x3000, 0x0215,
+                                                  0xC033, 1, 0) == 0,
+                                 "wt: v2 cursor has no deep-water block");
+                }
+            }
+        }
+    }
+
+    /* (Q) a real shipped save's cursor words stage and decode. */
+    {
+        static u8 raw[SAVEGAME_TOTAL];
+        size_t len = 0;
+        if (!world_read_file("original/saves/GAME5", raw, sizeof raw, &len)) {
+            selftest_skip("wt GAME5 cursor", "original/saves/GAME5");
+        } else {
+            SaveGame sg;
+            bad |= check(savegame_parse(raw, len, &sg) &&
+                         sg.cursor_x == 0x0215 && sg.cursor_y == 0xC035,
+                         "wt: GAME5 save cursor 0215/C035");
+            loop_world_set_cursor(sg.cursor_x, sg.cursor_y);
+            bad |= check(world_cursor_tile_x(g.cursor_x) == 10 &&
+                         world_cursor_tile_y(g.cursor_y) == 0x1A,
+                         "wt: GAME5 cursor tile 10/26");
+        }
+    }
+
+    loop_world_unload();
     return bad;
 }

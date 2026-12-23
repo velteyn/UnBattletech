@@ -410,20 +410,20 @@ void loop_quiz_tick(void);
  * loop_world_unload frees the map and drops the session; a BLD entered from
  * the world is unstaged too, a directly staged BLD session is left alone.
  *
- * Unit step (HARNESS): loop_world_step adds (dx,dy) to the single staged
- * unit's packed word (plain 16-bit add), checks the MTP bounds only (tile
- * passability / deep-water block / scroll are NOT modeled: OPEN), then runs
- * the verified trigger on the tentative position (unit + pending delta, Y
- * exact, X exact/+-1). The +-1 step size is the one implied by the verified
- * trigger recipe (a 2-unit step cannot match the +-1 window). On a match the
- * prompt starts with [D55C] latched and the unit does NOT move (the original
- * prompt halts the step). No match: the unit commits and the derived cursor
- * follows: unit0 = cursor+(0,-2 sub-tiles) is inverted to cursor =
- * unit+(0,+2), the one formation offset verified by walk-tracking; the rest
- * of the formation is OPEN. An exact new-game session (loop_new_game) sets
- * an internal exact-cursor mode instead: there 400C/403E == A44B/A44D, so
- * the cursor follows the unit with no offset. loop_world_set_unit always
- * returns to the HARNESS display-offset behavior.
+ * Unit step: two modes.
+ *  - HARNESS staged-unit session (loop_world_set_unit): adds (dx,dy) to the
+ *    single staged unit's packed word (plain 16-bit add), checks the MTP
+ *    bounds only, then runs the trigger on the tentative position
+ *    (unit + pending delta, Y exact, X exact/+-1). On a match the prompt
+ *    starts with [D55C] latched and the unit does NOT move. No match: the
+ *    unit commits and cursor = unit+(0,+2) (the one formation offset
+ *    verified by walk-tracking).
+ *  - Exact new-game session (loop_new_game sets cursor == unit0): the
+ *    verified M2.4 traversal runs instead (see world_traverse_exact):
+ *    deep-water block, party/story property gate, exact party trigger and
+ *    +-1 story trigger, exact 207F scroll/wrap, 051B formation recompute
+ *    and 1314/1DF8 refresh. Arrows then honour the [015A] repeat count.
+ * loop_world_set_unit always returns to the HARNESS display-offset behavior.
  *
  * Prompt: 0800:1A13(1) default-Yes semantics via text_yesno_begin/step. The
  * question bytes reuse the verified EXE strings DS:0x430 "Will you enter the"
@@ -450,9 +450,11 @@ void loop_quiz_tick(void);
 typedef enum {
     LOOP_WORLD_STEP_MOVED = 0,
     LOOP_WORLD_STEP_PROMPT,   /* trigger matched; Yes/No prompt pending */
-    LOOP_WORLD_STEP_BLOCKED,  /* out of the MTP bounds (passability OPEN) */
+    LOOP_WORLD_STEP_BLOCKED,  /* out of bounds / property >= [0150] */
     LOOP_WORLD_STEP_LATCHED,  /* [D55C] set / prompt / BLD active */
-    LOOP_WORLD_STEP_NO_MAP
+    LOOP_WORLD_STEP_NO_MAP,
+    LOOP_WORLD_STEP_DEEP_WATER /* 0800:1C12 deep-water block; message shown
+                               * and the transient [D55C] mirror set */
 } LoopWorldStep;
 
 typedef enum {
@@ -479,6 +481,25 @@ LoopWorldStep loop_world_step(int dx, int dy);
 int loop_world_enter_slot(int slot);
 int loop_world_enter_name(const char *name);
 int loop_world_bld_active(void);
+
+/* --- M2.4 exact traversal (see the M2.4 note above selftest_world_traverse) ---
+ * In an exact session (loop_new_game stages the cursor == unit0) the arrow
+ * step runs the verified 0800:1C12 order: deep-water check on the cursor
+ * block edge (DS:0x4A0 -> 1DE9:07A4), then per party slot the exact trigger
+ * and the property gate (prop >= [0150]), then per story slot the property
+ * gate and the +-1 trigger. A blocked step moves nothing; a successful step
+ * applies the exact 207F:158C/163B/16E3/17C5 cursor wrap, recomputes the
+ * 0800:051B formation and refreshes 207F:1314/1DF8. */
+void loop_world_set_cursor(u16 cursor_x, u16 cursor_y);
+u16 loop_world_gate(void);
+void loop_world_set_gate(u16 gate);
+u16 loop_world_repeat(void);
+void loop_world_set_repeat(u16 count);
+int loop_world_deep_latched(void);
+const char *loop_world_message(void);
+/* HARNESS access to the staged 1DE9 render segment (tests patch block
+ * codes / read grids). NULL before the world render page is staged. */
+u8 *loop_world_segment_mut(void);
 
 /* --- M2.2 world paint (HARNESS wiring of the verified render chain) ---
  * loop_world_render_init stages one 64K 1DE9 MapWindow for the loaded map:

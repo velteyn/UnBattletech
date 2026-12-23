@@ -9,6 +9,7 @@
 #include "battle.h"
 #include "combat.h"
 #include "world.h"
+#include "map_window.h"
 #include "world_overlay.h"
 #include "world_anim.h"
 
@@ -35,6 +36,10 @@ static GameKey s_key = KEY_NONE;
 static int bld_dispatch_key(int key);
 static int quiz_dispatch_key(int key);
 static int world_dispatch_key(int key);
+/* M2.4 exact traversal (defined after the world paint block, where the
+ * staged 1DE9 segment lives). */
+static LoopWorldStep world_traverse_exact(int dx, int dy);
+static int loop_world_repeat_key(int dx, int dy);
 /* M2.3c per-spin animation (240B every spin, 24C2 every third); defined with
  * the world subsystems below. */
 static void loop_world_anim_step(void);
@@ -1156,6 +1161,13 @@ static WorldTrigger s_world_trig;
 static int s_world_prompt;
 static int s_world_prompt_slot = -1;
 static int s_world_bld;            /* BLD session entered from the world */
+/* M2.4 traversal fields: [0150] passability gate, [015A] arrow repeat
+ * count, the transient [D55C] mirror used to break the repeat loop and the
+ * last message printed through the world text window. */
+static u16 s_world_gate = WORLD_GATE_DEFAULT;
+static u16 s_world_repeat = 1;
+static int s_world_deep_latch;
+static const char *s_world_message;
 static TextWindowTable s_world_table;
 static TextWindow s_world_window;
 static TextYesNoState s_world_yesno;
@@ -1309,6 +1321,10 @@ void loop_world_unload(void)
     memset(&s_world_yesno, 0, sizeof s_world_yesno);
     memset(&s_world_window, 0, sizeof s_world_window);
     s_world_cursor_exact = 0;
+    s_world_gate = WORLD_GATE_DEFAULT;
+    s_world_repeat = 1;
+    s_world_deep_latch = 0;
+    s_world_message = NULL;
     s_game_bld_valid = 0;
     memset(&s_world_runtime, 0, sizeof s_world_runtime);
     world_overlay_state_reset(&s_world_overlay);
@@ -1496,6 +1512,10 @@ LoopWorldStep loop_world_step(int dx, int dy)
     int slot, tx, ty;
     if (!s_world_loaded)
         return LOOP_WORLD_STEP_NO_MAP;
+    /* Exact new-game session: the cursor is the master (0800:218F/1C12).
+     * The HARNESS staged-unit session keeps the legacy path below. */
+    if (s_world_cursor_exact)
+        return world_traverse_exact(dx, dy);
     if (s_world_prompt || s_world_bld || s_world_trig.latch_d55c != 0)
         return LOOP_WORLD_STEP_LATCHED;
     t = s_world_unit;
@@ -1750,6 +1770,191 @@ u8 loop_world_anim_spin(void)
     return s_world_anim.spin_57fe;
 }
 
+/* --- M2.4 exact traversal (0800:218F/1C12, 207F scroll, 051B formation) --
+ * The original cursor words (1DE9:A44B/A44D) are the master; 218F moves them
+ * through 207F:158C/163B/16E3/17C5 and 051B recomputes the unit formation
+ * from them.  This port keeps the HARNESS staged-unit session (loop.h) and
+ * runs the exact model only when loop_new_game staged cursor == unit0. */
+
+static void world_refresh_window(void)
+{
+    if (!s_world_render_ok)
+        return;
+    /* 0800:218F tail (22FA): 207F:1314 then 207F:1DF8, every key. */
+    map_window_rebuild_1314(s_world_seg, sizeof s_world_seg,
+                            g.cursor_x, g.cursor_y);
+    map_window_base_1df8(s_world_seg, sizeof s_world_seg,
+                         g.cursor_x, g.cursor_y);
+}
+
+static void world_follow_formation(BldState *bs)
+{
+    if (bs)
+        world_overlay_formation(bs, &g);
+    /* Unit0 delta is (0,0): unit0 == cursor. */
+    s_world_unit.x = g.cursor_x;
+    s_world_unit.y = g.cursor_y;
+    s_world_unit.active = 1;
+}
+
+static LoopWorldStep world_traverse_exact(int dx, int dy)
+{
+    BldState *bs = loop_new_game_active() ? loop_new_game_bld_mut() : NULL;
+    int slot = -1;
+    int i, have_render;
+
+    if (!s_world_loaded)
+        return LOOP_WORLD_STEP_NO_MAP;
+    if (s_world_prompt || s_world_bld)
+        return LOOP_WORLD_STEP_LATCHED;
+    if (!s_world_render_inited)
+        (void)loop_world_render_init();
+    have_render = s_world_render_ok;
+
+    /* 0800:1C12 prefix (1C12..1CC7): the 8x8-block deep-water check.  It only
+     * builds a mask on a block edge and reads the 13D9 code table. */
+    if (have_render &&
+        world_deep_water(s_world_seg, sizeof s_world_seg,
+                         g.cursor_x, g.cursor_y, dx, dy)) {
+        size_t n = strlen(WORLD_DEEP_WATER_MESSAGE);
+        s_world_deep_latch = 1;
+        s_world_message = WORLD_DEEP_WATER_MESSAGE;
+        (void)text_03f5_len(&s_world_window,
+                            (const u8 *)WORLD_DEEP_WATER_MESSAGE, n);
+        return LOOP_WORLD_STEP_DEEP_WATER;
+    }
+
+    if (bs != NULL) {
+        /* First loop (1D22..1E6F): party slots 400C/403E gated by 4072;
+         * trigger is exact X/Y, then the property gate. */
+        for (i = 0; i < 8; i++) {
+            int fdx = 0, fdy = 0;
+            if (bs->pos_406a[4 + i] == 0)
+                continue;
+            (void)world_formation_delta(0, i, &fdx, &fdy);
+            if (world_check_building_trigger_exact(
+                    &s_world_map,
+                    (s16)(u16)(bs->pos_4004[4 + i] + (u16)(s16)dx),
+                    (s16)(u16)(bs->pos_4036[4 + i] + (u16)(s16)dy),
+                    &slot))
+                goto trigger;
+            if (have_render &&
+                world_step_blocked(s_world_seg, sizeof s_world_seg,
+                                   g.cursor_x, g.cursor_y, fdx, fdy, dx, dy,
+                                   s_world_gate, NULL))
+                goto blocked;
+        }
+        /* Second loop (1FCF..20DB): story slots 4004/4036 gated by 406A;
+         * the property gate is read first but the trigger still runs. */
+        for (i = 0; i < 4; i++) {
+            int fdx = 0, fdy = 0, blk = 0;
+            if (bs->pos_406a[i] == 0)
+                continue;
+            (void)world_formation_delta(1, i, &fdx, &fdy);
+            if (have_render)
+                blk = world_step_blocked(s_world_seg, sizeof s_world_seg,
+                                         g.cursor_x, g.cursor_y, fdx, fdy,
+                                         dx, dy, s_world_gate, NULL);
+            if (world_check_building_trigger(
+                    &s_world_map,
+                    (s16)(u16)(bs->pos_4004[i] + (u16)(s16)dx),
+                    (s16)(u16)(bs->pos_4036[i] + (u16)(s16)dy),
+                    &slot))
+                goto trigger;
+            if (blk)
+                goto blocked;
+        }
+    }
+
+    (void)map_window_cursor_step(s_world_seg, sizeof s_world_seg,
+                                 &g.cursor_x, &g.cursor_y, dx, dy);
+    world_refresh_window();
+    world_follow_formation(bs);
+    return LOOP_WORLD_STEP_MOVED;
+
+trigger:
+    s_world_trig.latch_d55c = 1;
+    s_world_trig.slot = slot;
+    s_world_prompt_slot = slot;
+    world_prompt_begin(slot);
+    s_world_prompt = 1;
+    world_refresh_window();
+    world_follow_formation(bs);
+    return LOOP_WORLD_STEP_PROMPT;
+
+blocked:
+    world_refresh_window();
+    world_follow_formation(bs);
+    return LOOP_WORLD_STEP_BLOCKED;
+}
+
+/* 0800:0070..009A repeat loop for the exact session: [015A] steps per key
+ * (default 1), broken as soon as [D55C] is set by a prompt or the deep-water
+ * check.  The latch is cleared after the key (0800:00EC). */
+static int loop_world_repeat_key(int dx, int dy)
+{
+    int n = s_world_repeat ? (int)s_world_repeat : 1;
+    int i, steps = 0;
+    if (!s_world_loaded || !s_world_cursor_exact)
+        return -1;
+    /* 0800:00EC clears [D55C] after the previous key. */
+    s_world_deep_latch = 0;
+    for (i = 0; i < n; i++) {
+        LoopWorldStep st = world_traverse_exact(dx, dy);
+        steps++;
+        if (st == LOOP_WORLD_STEP_PROMPT || st == LOOP_WORLD_STEP_DEEP_WATER)
+            break;
+    }
+    return steps;
+}
+
+void loop_world_set_cursor(u16 cursor_x, u16 cursor_y)
+{
+    g.cursor_x = cursor_x;
+    g.cursor_y = cursor_y;
+    s_world_unit.x = cursor_x;
+    s_world_unit.y = cursor_y;
+    s_world_unit.active = 1;
+    s_world_cursor_exact = 1;
+    if (s_world_render_inited)
+        world_refresh_window();
+}
+
+u16 loop_world_gate(void)
+{
+    return s_world_gate;
+}
+
+void loop_world_set_gate(u16 gate)
+{
+    s_world_gate = gate;
+}
+
+u16 loop_world_repeat(void)
+{
+    return s_world_repeat;
+}
+
+void loop_world_set_repeat(u16 count)
+{
+    s_world_repeat = count ? count : 1;
+}
+
+int loop_world_deep_latched(void)
+{
+    return s_world_deep_latch;
+}
+
+const char *loop_world_message(void)
+{
+    return s_world_message;
+}
+
+u8 *loop_world_segment_mut(void)
+{
+    return s_world_render_inited ? s_world_seg : NULL;
+}
+
 /* --- M2.3a left EGA panel + persistent window 4 (see loop.h) ----------- */
 
 static WorldPanel s_world_panel;
@@ -1969,11 +2174,36 @@ static int world_dispatch_key(int key)
         return 1;
     }
     switch (key) {
-    case KEY_UP:    world_facing_key(0); (void)loop_world_step(0, -1); return 1;
-    case KEY_DOWN:  world_facing_key(4); (void)loop_world_step(0, 1); return 1;
-    case KEY_LEFT:  world_facing_key(6); (void)loop_world_step(-1, 0); return 1;
-    case KEY_RIGHT: world_facing_key(2); (void)loop_world_step(1, 0); return 1;
-    default:        return 0;
+    case KEY_UP:
+        world_facing_key(0);
+        if (s_world_cursor_exact)
+            (void)loop_world_repeat_key(0, -1);
+        else
+            (void)loop_world_step(0, -1);
+        return 1;
+    case KEY_DOWN:
+        world_facing_key(4);
+        if (s_world_cursor_exact)
+            (void)loop_world_repeat_key(0, 1);
+        else
+            (void)loop_world_step(0, 1);
+        return 1;
+    case KEY_LEFT:
+        world_facing_key(6);
+        if (s_world_cursor_exact)
+            (void)loop_world_repeat_key(-1, 0);
+        else
+            (void)loop_world_step(-1, 0);
+        return 1;
+    case KEY_RIGHT:
+        world_facing_key(2);
+        if (s_world_cursor_exact)
+            (void)loop_world_repeat_key(1, 0);
+        else
+            (void)loop_world_step(1, 0);
+        return 1;
+    default:
+        return 0;
     }
 }
 

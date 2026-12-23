@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "map_window.h"
+
 /* The 26 BLD names in DS:0x4EC2 table order (EXE file 0x3F072; strings at
  * DS:0x478A..0x48B2 = file 0x3E93A..0x3EA62). Embedded so the table works
  * without original/ present; selftest cross-checks it against the EXE. */
@@ -220,6 +222,173 @@ int world_trigger_unit(WorldTrigger *t, const WorldMap *m,
     if (!t || !unit || unit->active == 0)
         return -1;
     return world_trigger_step(t, m, (s16)unit->x, (s16)unit->y);
+}
+
+int world_check_building_trigger_exact(const WorldMap *m, s16 unit_x,
+                                       s16 unit_y, int *slot_out)
+{
+    int slot;
+    u16 ux = (u16)unit_x;
+    u16 uy = (u16)unit_y;
+    if (!m)
+        return 0;
+    /* fn0800_1C12 first loop: exact word compares for both axes. */
+    for (slot = 0; slot < WORLD_BUILDING_SLOTS; slot++) {
+        if (m->building_y[slot] != uy)
+            continue;
+        if (m->building_x[slot] != ux)
+            continue;
+        if (slot_out)
+            *slot_out = slot;
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- M2.4 traversal rules ---------------------------------------------- */
+
+int world_passable(u8 prop, u16 gate)
+{
+    return prop < gate;
+}
+
+u8 world_tile_prop(const u8 *seg, size_t seg_len, u16 idx)
+{
+    if (!seg)
+        return 0;
+    return map_window_prop(seg, seg_len, idx);
+}
+
+int world_cursor_tile_x(u16 cursor_x)
+{
+    return (int)((cursor_x & 0x7Fu) >> 1);
+}
+
+int world_cursor_tile_y(u16 cursor_y)
+{
+    return (int)((cursor_y & 0x7Fu) >> 1);
+}
+
+u16 world_deep_mask(int dx, int dy, u16 cursor_x, u16 cursor_y)
+{
+    u16 mask = 0;
+    u16 nx = (u16)(cursor_x & 0x0Fu);
+    u16 ny = (u16)(cursor_y & 0x0Fu);
+    /* 1C12 orders the tests: up, down, left, right (bits 8,4,2,1). */
+    if (dy < 0 && ny == 0x00)
+        mask |= 8;
+    if (dy > 0 && ny == 0x0F)
+        mask |= 4;
+    if (dx < 0 && nx == 0x00)
+        mask |= 2;
+    if (dx > 0 && nx == 0x0F)
+        mask |= 1;
+    return mask;
+}
+
+int world_deep_slot(u16 mask)
+{
+    /* DS:0x4A0, file 0x3A650: 00 05 03 00 07 08 06 00 01 02 00 00 00 00 00 00 */
+    static const u8 s_dir[16] = {
+        0, 5, 3, 0, 7, 8, 6, 0, 1, 2, 0, 0, 0, 0, 0, 0
+    };
+    return (int)s_dir[mask & 0x0Fu];
+}
+
+int world_deep_water(const u8 *seg, size_t seg_len, u16 cursor_x,
+                     u16 cursor_y, int dx, int dy)
+{
+    u16 mask = world_deep_mask(dx, dy, cursor_x, cursor_y);
+    u16 off;
+    int slot;
+    if (mask == 0 || !seg)
+        return 0;
+    slot = world_deep_slot(mask);
+    /* 1DE9:07A4+slot (the 13D9 block-code table), NOT the property window. */
+    off = (u16)(0x7A4 + slot);
+    if ((size_t)off >= seg_len)
+        return 0;
+    return seg[off] == 0x0F;
+}
+
+/* Arithmetic shift right by 1 (the original's `sar cx,1`). */
+static int world_sar1(int v)
+{
+    int q = v / 2;
+    if (v < 0 && (v & 1) != 0)
+        q--;
+    return q;
+}
+
+u16 world_step_prop_index(int form_dx, int form_dy, int dx, int dy,
+                          u16 cursor_x, u16 cursor_y)
+{
+    int xw = form_dx + dx + 0x1A;
+    int yw = form_dy + dy + 0x0C;
+    int row = yw >> 1;             /* DS:0x48C word = (yw>>1)*0x18 */
+    int col = world_sar1(xw - 0x0D);
+    u16 idx = (u16)(row * 0x18 + col);
+    if ((xw & 1) == 0 && (cursor_x & 1) != 0)
+        idx = (u16)(idx + 1);
+    if ((yw & 1) != 0 && (cursor_y & 1) != 0)
+        idx = (u16)(idx + 0x18);
+    return idx;
+}
+
+int world_step_blocked(const u8 *seg, size_t seg_len, u16 cursor_x,
+                       u16 cursor_y, int form_dx, int form_dy, int dx,
+                       int dy, u16 gate, u8 *prop_out)
+{
+    MapWindowBase w = map_window_base_calc(cursor_x, cursor_y);
+    u16 rel = world_step_prop_index(form_dx, form_dy, dx, dy,
+                                    cursor_x, cursor_y);
+    u8 prop = world_tile_prop(seg, seg_len, (u16)(w.base + rel));
+    if (prop_out)
+        *prop_out = prop;
+    return !world_passable(prop, gate);
+}
+
+int world_formation_delta(int story, int k, int *dx, int *dy)
+{
+    /* 183B:000A formation deltas, file 0x3DBC6 (DS:0x3A16):
+     * party X {0,0,0,1,-1,1,-1,1}, Y {0,-1,1,0,0,-1,1,1};
+     * story X {0,0,3,-3}, Y {-2,4,1,1}. */
+    static const s8 s_party_x[8] = { 0, 0, 0, 1, -1, 1, -1, 1 };
+    static const s8 s_party_y[8] = { 0, -1, 1, 0, 0, -1, 1, 1 };
+    static const s8 s_story_x[4] = { 0, 0, 3, -3 };
+    static const s8 s_story_y[4] = { -2, 4, 1, 1 };
+    if (k < 0)
+        return 0;
+    if (story) {
+        if (k >= 4)
+            return 0;
+        if (dx) *dx = s_story_x[k];
+        if (dy) *dy = s_story_y[k];
+    } else {
+        if (k >= 8)
+            return 0;
+        if (dx) *dx = s_party_x[k];
+        if (dy) *dy = s_party_y[k];
+    }
+    return 1;
+}
+
+const char *world_direction_label(u16 key)
+{
+    /* DS:0x160 keys -> DS:0x1AA far pointers -> segment 0x36DB strings.
+     * The strings carry a leading CR (0x0D) and are printed with 03F5. */
+    static const u16 s_keys[8] = {
+        0xFFB8, 0xFFB7, 0xFFB3, 0xFFAF, 0xFFB0, 0xFFB1, 0xFFB5, 0xFFB9
+    };
+    static const char *const s_label[8] = {
+        "\rNorth", "\rNortheast", "\rEast", "\rSoutheast",
+        "\rSouth", "\rSouthwest", "\rWest", "\rNorthwest"
+    };
+    int i;
+    for (i = 0; i < 8; i++)
+        if (s_keys[i] == key)
+            return s_label[i];
+    return NULL;
 }
 
 /* ---- HARNESS data-file access (not ported behavior) ---- */

@@ -564,6 +564,16 @@ MW_LINK void map_window_104e_corners(u8 *seg, size_t seg_len, u16 w_arg,
 
 MW_LINK void map_window_1886(u8 *seg, size_t seg_len);
 
+/* 207F:18D8 - stage the four corners of one cell source index (si) into the
+ * 0x2D3/0x2DB/0x31B/0x323 corner block. */
+MW_LINK void mw_18d8(MapSeg *s, u16 si)
+{
+    map_wr(s, MAP_WINDOW_CORNER_OFF, map_rd(s, si));
+    map_wr(s, (u16)(MAP_WINDOW_CORNER_OFF + 8), map_rd(s, (u16)(si + 1)));
+    map_wr(s, (u16)(MAP_WINDOW_CORNER_OFF + 0x48), map_rd(s, (u16)(si + 0x10)));
+    map_wr(s, (u16)(MAP_WINDOW_CORNER_OFF + 0x50), map_rd(s, (u16)(si + 0x11)));
+}
+
 MW_LINK void map_window_104e(u8 *seg, size_t seg_len, u16 w_arg)
 {
     MapSeg s = map_seg(seg, seg_len);
@@ -571,11 +581,7 @@ MW_LINK void map_window_104e(u8 *seg, size_t seg_len, u16 w_arg)
     for (k = 0; k < 9; k++) {
         int r = k / 3, c = k % 3;
         u16 bx = (u16)((u16)(w_arg - 0x11) + (u16)(r * 0x10) + (u16)c);
-        u16 di = MAP_WINDOW_CORNER_OFF;
-        map_wr(&s, (u16)(di + 0), map_rd(&s, (u16)(MAP_WINDOW_TILE_TYPES + bx)));
-        map_wr(&s, (u16)(di + 8), map_rd(&s, (u16)(MAP_WINDOW_TILE_TYPES + bx + 1)));
-        map_wr(&s, (u16)(di + 0x48), map_rd(&s, (u16)(MAP_WINDOW_TILE_TYPES + bx + 0x10)));
-        map_wr(&s, (u16)(di + 0x50), map_rd(&s, (u16)(MAP_WINDOW_TILE_TYPES + bx + 0x11)));
+        mw_18d8(&s, (u16)(MAP_WINDOW_TILE_TYPES + bx));
         map_window_0bfb(seg, seg_len, (u16)(MAP_WINDOW_CELLS_OFF + 0x40u * (u16)k));
     }
     map_window_1886(seg, seg_len);
@@ -762,4 +768,186 @@ MW_LINK u8 map_window_block_ramp(u8 *seg, size_t seg_len, u16 dst_off,
         }
     }
     return v;
+}
+
+/* --- M2.4 traversal support ---------------------------------------------
+ * 207F:158C (up) / 163B (down) / 16E3 (left) / 17C5 (right) decoded from
+ * UNBTECH_207F.asm.  Each routine updates one packed cursor word, and when
+ * the low byte wraps it shifts the 3x3 block grid by one cell, rebuilds the
+ * three newly exposed cells (18D8/0BFB) and re-derives the shadow grid
+ * (1886).  The shift is a flat cell copy, so it is equivalent to rebuilding
+ * every cell from the static table for the new w_arg - except for cells
+ * staged by 0800:2DA8's ramp (the 0x9F3 queue drives those calls in the
+ * original; the C port models the queue bytes but not the 2DA8 body).
+ */
+
+MW_LINK u8 map_window_prop(const u8 *seg, size_t seg_len, u16 idx)
+{
+    MapSeg s = map_seg((u8 *)seg, seg_len);
+    return map_rd(&s, (u16)(MAP_WINDOW_PROP_OFF + idx));
+}
+
+MW_LINK int map_window_cursor_word_step(u16 *word, int delta, int is_y)
+{
+    u16 v;
+    u8 al, ah;
+    if (word == NULL || delta == 0)
+        return 0;
+    v = *word;
+    al = (u8)(v & 0xFF);
+    ah = (u8)(v >> 8);
+    if (delta < 0) {
+        al--;
+        if ((al & 0x80) == 0) {
+            *word = (u16)(((u16)ah << 8) | al);
+            return 0;
+        }
+        if (ah == 0)
+            return -1;
+        ah = (u8)(ah - (is_y ? 0x10 : 1));
+        *word = (u16)(((u16)ah << 8) | 0x7F);
+        return 1;
+    }
+    al++;
+    if ((al & 0x80) == 0) {
+        *word = (u16)(((u16)ah << 8) | al);
+        return 0;
+    }
+    if (ah == (is_y ? 0xF0 : 0x0F))
+        return -1;
+    ah = (u8)(ah + (is_y ? 0x10 : 1));
+    *word = (u16)(((u16)ah << 8) | 0x00);
+    return 1;
+}
+
+/* Flat copy inside the 16-bit segment (the original rep movsw pairs). */
+static void mw_copy(MapSeg *s, u16 dst, u16 src, unsigned n, int backward)
+{
+    unsigned i;
+    if (backward)
+        for (i = n; i-- > 0;)
+            map_wr(s, (u16)(dst + i), map_rd(s, (u16)(src + i)));
+    else
+        for (i = 0; i < n; i++)
+            map_wr(s, (u16)(dst + i), map_rd(s, (u16)(src + i)));
+}
+
+/* Rebuild one cell from the static table and derive the shadow grid. */
+static void mw_rebuild3(MapSeg *s, u16 w_arg, int dir)
+{
+    int k;
+    for (k = 0; k < 3; k++) {
+        u16 si, cell;
+        switch (dir) {
+        case 0: /* up: cells 0,1,2 */
+            si = (u16)(MAP_WINDOW_TILE_TYPES + w_arg - 0x11 + k);
+            cell = (u16)(0x564 + 0x40 * k);
+            break;
+        case 1: /* down: cells 6,7,8 */
+            si = (u16)(MAP_WINDOW_TILE_TYPES + w_arg + 0x0F + k);
+            cell = (u16)(0x6E4 + 0x40 * k);
+            break;
+        case 2: /* left: cells 0,3,6 */
+            si = (u16)(MAP_WINDOW_TILE_TYPES + w_arg - 0x11 + 0x10 * k);
+            cell = (u16)(0x564 + 0x40 * (3 * k));
+            break;
+        default: /* right: cells 2,5,8 */
+            si = (u16)(MAP_WINDOW_TILE_TYPES + w_arg - 0x0F + 0x10 * k);
+            cell = (u16)(0x5E4 + 0x40 * (3 * k));
+            break;
+        }
+        mw_18d8(s, si);
+        map_window_0bfb(s->data, s->len, cell);
+    }
+    map_window_1886(s->data, s->len);
+}
+
+/* One 207F scroll body: shift the grid and rebuild the exposed cells.
+ * dir: 0 up, 1 down, 2 left, 3 right. */
+static void mw_scroll(MapSeg *s, int dir)
+{
+    /* 0800:218F / 207F scroll: ax = [A44D]; or ax, [A44B]; al = ah -> the w
+     * argument is the OR of the two cursor HIGH bytes. */
+    u16 axw = (u16)(map_rd(s, 0x0A44Bu) |
+                    ((u16)map_rd(s, 0x0A44Cu) << 8));
+    u16 ayw = (u16)(map_rd(s, 0x0A44Du) |
+                    ((u16)map_rd(s, 0x0A44Eu) << 8));
+    u16 w_arg = (u16)((axw | ayw) >> 8);
+    switch (dir) {
+    case 0: /* 158C: grid += 3 cells (backward), rebuild top row */
+        mw_copy(s, 0x624, 0x564, 0x180, 1);
+        break;
+    case 1: /* 163B: grid -= 3 cells, rebuild bottom row */
+        mw_copy(s, 0x564, 0x624, 0x180, 0);
+        break;
+    case 2: /* 16E3: per row shift right, rebuild left column */
+        mw_copy(s, 0x5E4, 0x5A4, 0x40, 0);
+        mw_copy(s, 0x5A4, 0x564, 0x40, 0);
+        mw_copy(s, 0x6A4, 0x664, 0x40, 0);
+        mw_copy(s, 0x664, 0x624, 0x40, 0);
+        mw_copy(s, 0x764, 0x724, 0x40, 0);
+        mw_copy(s, 0x724, 0x6E4, 0x40, 0);
+        break;
+    default: /* 17C5: per row shift left (2 cells), rebuild right column */
+        mw_copy(s, 0x564, 0x5A4, 0x80, 0);
+        mw_copy(s, 0x624, 0x664, 0x80, 0);
+        mw_copy(s, 0x6E4, 0x724, 0x80, 0);
+        break;
+    }
+    mw_rebuild3(s, w_arg, dir);
+    /* Queue writes (0800:218F 2DA8/1DA8 drain):
+     *   up    9F3.. = 00 01 02 | p-11 p-10 p-0F
+     *   down  9F3.. = 06 07 08 | p+0F p+10 p+11
+     *   left  9F3.. = 00 03 06 | p-11 p-01 p+0F
+     *   right 9F3.. = 02 05 08 | p-0F p+01 p+11 */
+    {
+        static const u8 cells[4][3] = {
+            { 0x00, 0x01, 0x02 }, { 0x06, 0x07, 0x08 },
+            { 0x00, 0x03, 0x06 }, { 0x02, 0x05, 0x08 }
+        };
+        static const s8 dirs[4][3] = {
+            { -0x11, -0x10, -0x0F }, { 0x0F, 0x10, 0x11 },
+            { -0x11, -0x01, 0x0F }, { -0x0F, 0x01, 0x11 }
+        };
+        int k;
+        for (k = 0; k < 3; k++) {
+            map_wr(s, (u16)(MAP_WINDOW_QUEUE_OFF + k), cells[dir][k]);
+            map_wr(s, (u16)(MAP_WINDOW_QUEUE_OFF + 3 + k),
+                   (u8)((u8)(w_arg + (u8)dirs[dir][k])));
+        }
+    }
+}
+
+MW_LINK int map_window_cursor_step(u8 *seg, size_t seg_len, u16 *cx, u16 *cy,
+                                  int dx, int dy)
+{
+    MapSeg s = map_seg(seg, seg_len);
+    int changed = 0;
+    int r;
+    if (cy != NULL && dy != 0) {
+        r = map_window_cursor_word_step(cy, dy, 1);
+        if (r > 0 && s.data != NULL && cx != NULL) {
+            /* The original routines read/write the cursor words in the
+             * render segment; the C caller owns them, so mirror them
+             * before the grid shift reads w_arg. */
+            map_wr(&s, 0x0A44Bu, (u8)(*cx & 0xFF));
+            map_wr(&s, 0x0A44Cu, (u8)(*cx >> 8));
+            map_wr(&s, 0x0A44Du, (u8)(*cy & 0xFF));
+            map_wr(&s, 0x0A44Eu, (u8)(*cy >> 8));
+            mw_scroll(&s, dy < 0 ? 0 : 1);
+            changed |= 2;
+        }
+    }
+    if (cx != NULL && dx != 0) {
+        r = map_window_cursor_word_step(cx, dx, 0);
+        if (r > 0 && s.data != NULL) {
+            map_wr(&s, 0x0A44Bu, (u8)(*cx & 0xFF));
+            map_wr(&s, 0x0A44Cu, (u8)(*cx >> 8));
+            map_wr(&s, 0x0A44Du, (u8)(*cy & 0xFF));
+            map_wr(&s, 0x0A44Eu, (u8)(*cy >> 8));
+            mw_scroll(&s, dx < 0 ? 2 : 3);
+            changed |= 1;
+        }
+    }
+    return changed;
 }
