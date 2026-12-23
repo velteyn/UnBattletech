@@ -1090,6 +1090,17 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M2.3a world left EGA panel + O15 window persistence landed (`867ac43`, 2026-12-23,
+  group 48):** new `world_panel.c/.h` ports `4CAC/4AA6/4BC1/1FDF/3BD2/1F3D:031C/01FB`
+  (BDC row13, party/pilot rows col1, 6×14 bars col72/80/88 outline0E/fill0A/damage4,
+  C-Bills row22/green row23 width-10), O15 persistent window4 `(8,8)` 88×88; loop
+  `world_paint_full`/`--render-world` include panel; startup panel draw/O15 sync/prompt
+  retained during O15 (matches title_key). FNV gates matched: map_mcp `a50bcf3d`,
+  game5_loaded `76b828f9`, title_key/O15 frame3 `fa254ea7`; walk1 `af82112f` SKIP
+  (direction-label consumer OPEN). New full map+panel pin `C2029B6C` (map-only `85A1485E`
+  kept), fresh left panel `7DF2D70B`; real Xvfb/SDL prompt+O15+panel/MAP1+panel/GAME5
+  load verified. OPEN: direction label, pilot ids>10, CGA branch live, damage overlay
+  capture, other window4 writers. 48 OK data/no-data (38 skips no-data); gates green.
 - **M6.2a sound cue sequencer + `E4` hook landed (`da51c2b`, 2026-12-23, group 47):** new
   `audio.c/.h` loads `DS:0x5008` EXE file `0x3F1B8` (18 entries; starts 0,10,20,30,40,50,71,
   88,112,122,132,156,173,200,252,273,294,304; zero fill word313) + exact 1-based entry

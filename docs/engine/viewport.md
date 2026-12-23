@@ -1495,8 +1495,9 @@ disjoint and from different game states:
   repaints changed frame.
 - **OPEN/HARNESS:** exact fresh MAP1 frame differential vs coherent capture (W3a); `0x9F9`
   dither-index high byte/fill values, B0B 2-D geometry, party-marker bounds / `[53D0]:0x30+si`
-  marker table, left EGA panel cols 0..12 (black placeholder), cursor/unit/marker sprites,
-  tile/NPC animation, palette loader 0525, 0x101D overlap state; A400 cache per session;
+  marker table, left EGA panel cols 0..12 (black placeholder at M2.1/M2.2; closed in M2.3a
+  below), cursor/unit/marker sprites, tile/NPC animation, palette loader 0525, 0x101D
+  overlap state; A400 cache per session;
   static template from EXE image. New selftest group **46** `selftest_world_paint` (46 OK
   data/no-data, 34 skips no-data).
 
@@ -1564,3 +1565,33 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   label consumer; `3092:D582` anim source; `[398E]` descriptor pass; cursor bracket (none
   found); palette DAC; party-marker bounds/`[53D0]:0x30+si`; 400C/403E overlap semantics;
   409A stream sharing across slots; fresh W3a capture.
+
+### M2.3a left EGA panel + O15 window persistence — landed 2026-12-23 (`867ac43`, 48 OK)
+
+- **Code:** new `btech-c/src/world_panel.c/.h`: `WorldPanel` persistent 88×88 window-4
+  interior + latch; `world_panel_init`, `world_panel_set_o15_frame` (ANM 0xF20 → 88×88 via
+  `anm_frame_pixels`), `world_panel_set_win4_pixels/clear_win4`, `world_panel_draw`
+  (`0800:4CAC`), `world_panel_draw_unit` (`0800:4AA6`), `world_panel_draw_bar`
+  (`0800:4BC1`), `world_panel_format_credits` (`207F:3BD2` + `1631:1FDF` width-10 pad),
+  `world_panel_fill_rect` (`1F3D:01FB`), `world_panel_outline_rect` (`1F3D:031C`),
+  `world_panel_pilot_name` (DS:0x1CA 0..10). `loop_world_paint_full` paints map+panel;
+  `phase_render` uses it; `--render-world` stages exact 4DC7 vector and includes panel;
+  panel reset on world unload. `startup.c` runs panel draw after 4DC7/32B3, syncs O15
+  frames, clears window4 after O15 tail; prompt text no longer wiped before O15 (matches
+  live `title_key.png`).
+- **Exact layout:** window 3 `(1,13,11,11)` frame3, optional 0388 clear, `"BDC"` DS:0x0ACA
+  at (9,13) fg15; party loop j=0..7 skip `C614==FF`, max 4 rows rows `0x0E+2i`; pilot name
+  col1; bars at cols `*8` for 9/0x0A/0x0B (x 72/80/88), 6×14 outline 0x0E (CGA3), fill
+  `y+14-value..y+13` colour 0x0A (CGA1), damage overlay x74..76 colour4; `"C-Bills:"`
+  (1,22), green0A width-10 value row23; window4 frame4.
+- **FNV-1a 104×200 gates:** `map_mcp` (fresh 35cr) `a50bcf3d` matched; `game5_loaded`
+  (Jason/Rex/Russ 57cr) `76b828f9` matched; `title_key` (fresh 20cr + O15 frame3;
+  0/7744 differing pixels under fold) `fa254ea7` matched; `walk1` (GAME5 + "South")
+  `af82112f` **SKIP** — direction-label consumer OPEN, not faked.
+- **Pins:** map-only pin `85A1485E` kept; new full map+panel pin `C2029B6C`;
+  `--render-world` output equals it; left-panel fresh pin `7DF2D70B`. Real Xvfb/SDL:
+  prompt+O15+panel matches `title_key`; after O15 MAP1+panel (`C-Bills 35` after allowance
+  tick) matches real layout; GAME5 load shows loaded party/credits.
+- **HARNESS/OPEN:** periodic panel repaint from state (original event-driven); local
+  descriptor table; pilot ids >10; CGA colour branch implemented per ASM not live-tested;
+  wounded-unit damage overlay no capture; direction label/open window4 writers.
