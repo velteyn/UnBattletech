@@ -708,8 +708,9 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 > programmed sequences → `0x5704:0x6C`, `0x5706:0x3776`, `0x5708:0x4312`, `0x570A:0x398A`
 > (+ `0x570C:0`, `0x570E:0x39F4`, `0x5710:0x4000`, `0x5712:0x4034`, `0x5714:0x62`;
 > `0x5716:0x398C`, `0x5718:0x39A2`, `0x571A:0x39F6`, `0x571C:0x3FF2`, `0x571E:0x9C`).
-> Loop bound `DS:0x5006` = 5. Guarded by `DS:[0x15C] ≠ 0` in the `0000:30BF` wrapper
-> (true offset `0000:19BF`).
+> Static word `DS:0x5006` = 5 (file `0x3F1B6`); runtime `0DAB:0C8F` overwrites it with
+> `max((w3FF4-4)/6,1)` (calibrated; C parser uses static 5 HARNESS). Guarded by
+> `DS:[0x15C] ≠ 0` in the `0000:30BF` wrapper (true offset `0000:19BF`).
 
 ## Known Data Tables
 

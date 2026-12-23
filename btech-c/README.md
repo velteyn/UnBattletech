@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (46 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint added). **Render event bridge**
+      with BARRACKS yield integration selftest (47 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -211,7 +211,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       retained for 0x101D; cached A400 BTTLTECH; `--render-world` CLI seeds dither (pixel
       FNV 85a1485e); real Xvfb/SDL title→prompt Yes→O15→visible terrain + Right scrolling;
       `selftest_world_paint` → **46 OK groups**; left panel/cursor/sprites/animation/W3a
-      fresh differential OPEN.
+      fresh differential OPEN. **M6.2a audio (`da51c2b`):** `audio.c/.h` parses `DS:0x5008`
+      EXE 0x3F1B8 (18 cues, command walker, tone events; exact commands/divisors, ops1/3/4/
+      durations HARNESS), BLD `E4` -> `audio_play_cue`, SDL square-wave backend; group 47
+      -> **47 OK groups**; main-loop/README/PLAN/WIP synced.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/
@@ -307,10 +310,10 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `heat_vis`/`heat_range`; A4 halve static audit = scratch-only;
       presentation/flag side effects and live scratch confirmation remain
       optional.)
-- [ ] Ring 6 — sound: **title `WWOODBT.SIF` PC-speaker stream + rudimentary SDL2
-      square-wave backend landed (M1.2, silent-safe/`--mute`)**; decoded `DS:0x5008` cue
-      table/`E4` hooks pending M6.2 (decided 2026-12-22; exact PIT/Tandy timing HARNESS;
-      see `PLAN.md` M6.2 / Decided audio policy).
+- [ ] Ring 6 — sound: **title `WWOODBT.SIF` + `DS:0x5008` cue sequencer/E4 landed
+      (`da51c2b`, group 47; rudimentary SDL2 square-wave, silent-safe/`--mute`)**;
+      remaining cue call-site wiring and leaf/PIT timing HARNESS/OPEN (see PLAN.md
+      M6.2 / Decided audio policy).
 
 ## Build & run
 

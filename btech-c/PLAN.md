@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **46 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **47 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -165,6 +165,10 @@ default and not requiring bit-exact PC-speaker hardware timing.
   terrain in real Xvfb/SDL, scrolling works, CLI `--render-world` fixed to seed dither (pixel
   FNV 85a1485e); 104E list/1314 prop/plane hashes verified; left panel/cursor/sprites/
   animation/fresh W3a differential OPEN.
+  **M6.2a sound cues/E4 (`da51c2b`, group 47):** `audio.c/.h` parses `DS:0x5008`/EXE 0x3F1B8
+  (18 cues, command walker, tone projections; exact cue/order/divisors, ops1/3/4/timing
+  simplified HARNESS); `BLD_EV_SOUND`/E4 -> `audio_play_cue`, main feeds SDL square-wave
+  backend; future combat `19BF` API exposed; 47 OK.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -438,14 +442,10 @@ world: tiles, panels, sprites and animated movement.
   border/cursor/icon assets, tile animations, palette loads/`0525` per
   adapter (fixed EGA path), stats/status View A/B (`1467`/`0DAB`), local-map
   and interior rendering paths.
-- **M6.2 Audio rudimentary SDL implementation:** finish decoding the
-  `WWOODBT.SIF`/`204B:0298` PC-speaker tick→divisor mapping and the `DS:0x5008`
-  cue table walker/leaf durations; implement the SDL2 square-wave audio backend
-  (start/stop, voice queue, `--mute`/silent fallback), hook `204B` title music,
-  `0800:19BF` cues at all call sites and `E4`; add deterministic event-list
-  selftests (SIF parse + cue command walk + frequencies/durations) and real
-  device smoke test. Exact PIT/Tandy/SN76489 hardware waveform and `1FC5`
-  details stay HARNESS/out-of-scope unless needed; audio never blocks gates.
+- **M6.2 Audio rudimentary SDL implementation:** title `WWOODBT.SIF` player and
+  `DS:0x5008` cue sequencer/E4 landed (`da51c2b`, 47 OK); remaining: wire `0800:19BF`
+  cues at actual combat/menu call sites when those slices land, refine ops1/3/4 leaf
+  shapes/runtime `0x5006` calibration, exact PIT/Tandy HARNESS.
 - **M6.3 UI/engine edge cases:** unlabelled helpers reached by game paths,
   EGA edge cases, timing/retrace exactness, input edge cases (ESC/pause,
   ignored keys, repeat, quit), window close/death/ending, deterministic replay

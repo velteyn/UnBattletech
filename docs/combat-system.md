@@ -4999,9 +4999,10 @@ all five queried and mutually consistent). Every worker shares one skeleton —
 | `op ≥ 5` | 1 | — (consumed, no-op) | — |
 
 So `0x3EB` vs `0x3EC` differ **only in the leaf inner** (`0747` vs `07DA`) — same 6-param
-layout. Leaf-level PIT programming (below) is unchanged; the previously noted
-`DS:0x5006 = 5` loop bound, if real, lives inside the leaf inners (the worker-level
-count is the command's own p1). Note the player keeps a dead
+layout. Leaf-level PIT programming (below) is unchanged. **Correction (2026-12-23):** `DS:0x5006 = 5`
+is the static EXE word at file `0x3F1B6` (`05 00`), not a runtime-calibrated bound —
+`0DAB:0C8F` overwrites it at runtime with `max((w3FF4-4)/6, 1)`; C uses the static 5
+(parser HARNESS; runtime calibration OPEN). Note the player keeps a dead
 read of `[0x56FE]` before the `−1000` (status poll or decompiler artifact).
 
 Every command ends with speaker-off (`0x18134` → `187F:0x51`: `and 0x61,0xFC`).
@@ -5061,6 +5062,21 @@ spot-checked vs real bytes, e.g. `lcall 0:0x19BF` at true `1000:43AB`):
 > `0000:30BF`, `1000:1983`, `1000:5847`…) are **Reko-linear** (`phys + 0x1700`) and its segment
 > constants are **unrelocated** (`0x1DDC` = runtime DS `0x1C6C`). True r2 physical addresses are
 > given in brackets where verified. The control-flow logic itself matches the real bytes exactly.
+
+**C implementation (M6.2a `da51c2b`, 2026-12-23, group 47):** new `btech-c/src/audio.c/.h`
+loads `DS:0x5008` from EXE file `0x3F1B8` (18 entries; start word indices 0,10,20,30,40,50,
+71,88,112,122,132,156,173,200,252,273,294,304; zero fill at word 313), implements the
+1-based entry resolver and command walker (`<=0x3E8` tone/op2 sweeps; ops1/3/4 reduced to
+CLICK events keeping their projected count/delay), projects `AudioTone{divisor,hz,ms,op,flags}`
+with `hz=1193182/divisor`. Exact: cue selection/entry map, command order/lengths/operands,
+simple-tone and op-2 sweep divisors (`2386..800 Hz` for cue1; cue6 8 events 596→119 Hz),
+invalid-cue no-ops. HARNESS/APPROX (`AUDIO_EV_APPROX`): duration = busy-loop iterations ×
+1 µs nominal clamped 2–2000 ms, cue normalized to 2 s, ops1/3/4 pitch/envelope/vibrato
+shapes and `DS:0x15C` enable guard, exact 8088/PIT/Tandy timing. `loop.c` `BLD_EV_SOUND`
+(`E4`) calls `audio_play_cue(arg0)`; `main.c` loads cue table at hand-off (`--new-game`/title)
+and forwards projected tones to the existing SDL2 square-wave backend; `audio_play_cue` API
+exposed for future combat/menu `0800:19BF` call sites. 47 OK groups; smoke SDL dummy clean.
+`main-loop.md`/WIP/PLAN/README/wiki synced.
 
 **C11b — the left-panel event animations are `O*.ANM` clips (not MECHSHAP, not the `19EF:18EF`
 sparkle).** The top-left panel is a **generic 88×88 ANM surface**: it shows pilot/cockpit portraits,

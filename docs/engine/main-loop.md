@@ -71,7 +71,8 @@ after the skipped adapter/drive prompts, `0D27` runs:
    plays it through a rudimentary SDL2 square-wave player parsing the original
    `WWOODBT.SIF` stream (`204B:0298` PC tick path; exact PIT/Tandy timing and
    SN76489 path are HARNESS; silent fallback when no audio device/headless);
-   same player handles the decoded `DS:0x5008` cue table/`E4` effects.
+   same player handles the decoded `DS:0x5008` cue table/`E4` effects (cue parser/E4 hook
+   landed M6.2a `da51c2b`, group 47; simplified ops/durations HARNESS).
 4. Key poll (`0800:5126` sets `[5384]:3938=0`, checks `1F3D:002F`; no key → attract
    `0800:51F9`): drain `2A2B` → **`0800:4DC7`** new-game reset → if `[5402]:458C==0`
    window 6 `1E56:0281(6)` + `0388` + frame 0, print copyright (`DS:0B0E/0B4C/0B90/0BE2`)

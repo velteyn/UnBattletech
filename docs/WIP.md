@@ -1068,6 +1068,17 @@ FIXTURE OK).
   wait, planar path (chunky exact indices), live save load (callback stub; menu stays open
   without fake load), MAP1 left-panel background at prompt cleared black until M2. New
   selftest group 44; 44 OK data/no-data (26 skips no-data); gates all green.
+- **M6.2a sound cue sequencer + `E4` hook landed (`da51c2b`, 2026-12-23, group 47):** new
+  `audio.c/.h` loads `DS:0x5008` EXE file `0x3F1B8` (18 entries; starts 0,10,20,30,40,50,71,
+  88,112,122,132,156,173,200,252,273,294,304; zero fill word313) + exact 1-based entry
+  resolver/command walker, projects `AudioTone{divisor,hz=1193182/div,ms,op,flags}`. Exact
+  commands/order/divisors (cue1 sweep 500..1490 step10→2386..800Hz; cue6 8 events 596→119Hz;
+  cues15/16 120/180 events; total 10153; capped 4096 stored). `loop.c` BLD `E4` event
+  calls `audio_play_cue(arg0)`; main loads table at title hand-off/--new-game/--world and
+  feeds SDL square-wave backend; API for future combat `0800:19BF`. HARNESS/APPROX:
+  duration=iterations×1µs nominal clamp2–2000ms / 2s normalization; ops1/3/4 CLICK events
+  simplified; `DS:0x15C` guard; runtime `0x5006=(w3FF4-4)/6 min1` calibration; exact
+  PIT/Tandy timing OPEN. 47 OK data/no-data (35 skips); all gates green.
 - **M2.1/M2.2 block grids + phase_render MAP1 paint landed (`465cf0a`, CLI fix `b95f11f`,
   2026-12-22, group 46):** `map_window.c/.h` explicit-segment dither/104E/0BFB(0D07/0D79/
   0DF8)/1886/11BB/ramp; `render_world_paint` 1314→18EF→06C3/245C/24D7→chunky; loop
