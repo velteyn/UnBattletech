@@ -491,9 +491,14 @@ static void startup_begin_new_game(Startup *s)
 {
     u16 draw = 0;
     if (!s->anm_started) {
-        /* 0000 entry / 48B7 starts a fresh ANM pass on the staged MAP1
-         * screen; clear the prompt/UI leftovers (MAP1 paint lands in M2). */
-        render_clear(0);
+        /* 0000 entry / 48B7 starts a fresh ANM pass on the screen 4DC7/32B3
+         * left: the O15 clip draws only window 4 (8,8 88x88), so the prompt
+         * text and the left panel stay visible (map_mcp/title_key captures).
+         * Repaint the panel from the live state (idempotent after 4DC7) and
+         * keep window 4 persistent state in sync. */
+        if (s->gs != NULL && s->bs != NULL)
+            (void)loop_world_panel_draw(s->gs, s->bs, 1);
+        loop_world_panel_clear_o15();
         (void)loop_new_game_entry_draw(s->gs, &s->rt, &draw);
         s->o15_loaded = anm_load_index(&s->o15, 15, s->anm_buf,
                                        sizeof s->anm_buf);
@@ -515,6 +520,10 @@ static void startup_finish(Startup *s)
      * clear into the loop's staged demo/replay word as well. */
     s->gate_458c = 0;
     loop_set_quiz_ui_flags(0, 0);
+    /* 0800:4A85..4AA2 (mode 0 tail): 1E56:0281(4) + 1E56:0388 clear the
+     * O15 window-4 interior. The last frame stays visible in g_fb until the
+     * main loop repaints the panel. */
+    loop_world_panel_clear_o15();
     s->phase = STARTUP_PHASE_DONE;
 }
 
@@ -560,14 +569,15 @@ static void startup_key_branch(Startup *s, int have_key)
     }
     (void)loop_new_game_restart(s->gs, s->bs, &s->rt);
     (void)loop_new_game_map(s->gs, s->bs, s->map, &s->rt);
+    /* 0800:4FB6..4FC5: 207F:1FBE clears the visible screen, 0800:4CAC(1)
+     * draws the left EGA panel, then 1E56:0388 clears window 4. */
+    render_clear(0);
+    (void)loop_world_panel_draw(s->gs, s->bs, 1);
+    loop_world_panel_clear_o15();
     if (s->gate_458c != 0) {            /* 0D27 gate: skip prompts */
         startup_begin_new_game(s);
         return;
     }
-    /* 4DC7 calls 207F:1FBE (clear visible A000/B800) before 2DA8/18EF;
-     * the MAP1 compose is not committed before the prompt, so the visible
-     * screen behind window 6 is clear (black placeholder until M2). */
-    render_clear(0);
     startup_prompt_first(s);
 }
 
@@ -813,8 +823,14 @@ void startup_present(Startup *s)
         memcpy(g_fb, s->title_px, SCREEN_N);
         return;
     case STARTUP_PHASE_NEW_GAME:
-        if (s->anm_started)
+        if (s->anm_started) {
             (void)anm_player_draw(&s->anm, g_fb, SCREEN_W, SCREEN_H);
+            /* Window 4 holds the current O15 frame until the 48B7 tail
+             * clears it; keep the panel state in sync so a repaint shows
+             * the same pixels. */
+            if (s->anm.have_frame)
+                (void)loop_world_panel_set_o15(s->anm.display);
+        }
         return;
     case STARTUP_PHASE_DONE:
         /* Keep the last O15 frame on screen for a final dump/screenshot. */

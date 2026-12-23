@@ -134,6 +134,7 @@ static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
 static int selftest_audio_cues(void);     /* HARNESS: defined below selftest */
+static int selftest_world_panel(void);    /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -388,6 +389,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M1.4 live GAME1-6 save load + state mapping + capture/write subset green)\n");
     if (selftest_audio_cues() != 0) return 1;
     printf("selftest: OK (phaseC: M6.2a cue table walker + tone projection + E4 audio hook green)\n");
+    if (selftest_world_panel() != 0) return 1;
+    printf("selftest: OK (phaseC: M2.3a world left EGA panel 4CAC/4AA6/4BC1/1FDF + O15 window4 green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -18419,6 +18422,398 @@ static int selftest_save_live(void)
                      "save-live: saved cursor tile exists on MAP1");
         loop_world_unload();
         g.w014A = 1;
+    }
+    return bad;
+}
+
+/* --- M2.3a: world left EGA panel + O15 window-4 persistence ----------
+ * In-code vectors: descriptor layout, credits formatting/alignment, bar
+ * geometry (fill/clamps/negative/CGA), 031C/01FB primitive shape, O15
+ * packing/composite, panel/map column boundary and determinism.
+ * Data gates are FNV-1a over the 104x200 left panel with the verified boot
+ * palette fold (startup_palette_source(0) + startup_palette_map):
+ *   map_mcp       fresh game, 35cr             A50BCF3D
+ *   game5_loaded  GAME5 (Jason/Rex/Russ) 57cr   76B828F9
+ *   title_key     fresh 20cr + O15 frame 3     FA254EA7
+ *   walk1         GAME5 + "South" label         AF82112F -> SKIP (OPEN)
+ * The constants are capture-derived (read-only PNGs under /mnt/data/
+ * opencode, cross-checked with the exact fold); the C side rebuilds each
+ * state from original data (MAP1.MTP / O15.ANM / GAME5), so no PNG decoder
+ * is needed.  map_mcp also equals the 11:55 A000-plane panel hash pinned in
+ * group 46. */
+static u32 wp_left_panel_fnv(const u8 *fb)
+{
+    u8 attrs[16], map[16];
+    u8 buf[WORLD_PANEL_W * WORLD_PANEL_H];
+    int x, y;
+    size_t k = 0;
+    if (!startup_palette_source(0, attrs))
+        memset(attrs, 0, sizeof attrs);
+    startup_palette_map(attrs, map);
+    for (y = 0; y < WORLD_PANEL_H; y++)
+        for (x = 0; x < WORLD_PANEL_W; x++)
+            buf[k++] = map[fb[(size_t)y * SCREEN_W + x] & 0x0F];
+    return s_fnv(buf, sizeof buf);
+}
+
+/* Deterministic synthetic glyph table for the in-code pixel vectors. */
+static void wp_synth_font(void)
+{
+    u8 ft[FONT_TABLE_SIZE];
+    int i;
+    memset(ft, 0, sizeof ft);
+    for (i = 0; i < 128; i++) {
+        ft[i * 8] = (u8)i;
+        ft[i * 8 + 1] = 0xFF;
+        ft[i * 8 + 7] = 0xFF;
+    }
+    font_table_set(ft);
+}
+
+static int selftest_world_panel(void)
+{
+    static u8 fb[SCREEN_W * SCREEN_H];
+    WorldPanel p;
+    TextWindowTable table;
+    TextWindow win;
+    char txt[WORLD_PANEL_CREDIT_CAP];
+    u32 h1;
+    int bad = 0, i, x, y, ok;
+
+    wp_synth_font();
+
+    /* --- Layout: window 3/4 descriptors and geometry constants --------- */
+    text_descriptors_defaults(&table);
+    bad |= check(text_window_select(&table, &win, 3) &&
+                 win.left_x == 1 && win.top_y == 13 &&
+                 win.width == 11 && win.height == 11,
+                 "wpanel: window 3 descriptor (1,13,11,11)");
+    bad |= check(text_window_select(&table, &win, 4) &&
+                 win.left_x == 1 && win.top_y == 1 &&
+                 win.width == 11 && win.height == 11,
+                 "wpanel: window 4 descriptor (1,1,11,11)");
+    bad |= check(WORLD_PANEL_W == 104 && WORLD_PANEL_MAP_X == 104 &&
+                 ANM_DRAW_X == 8 && ANM_DRAW_Y == 8 &&
+                 ANM_FRAME_W == 88 && ANM_FRAME_H == 88,
+                 "wpanel: panel/map/window4 geometry constants");
+    bad |= check(world_panel_pilot_name(0) != NULL &&
+                 strcmp(world_panel_pilot_name(0), "Jason") == 0 &&
+                 strcmp(world_panel_pilot_name(3), "Russ") == 0 &&
+                 strcmp(world_panel_pilot_name(10), "Hawk") == 0 &&
+                 world_panel_pilot_name(11) == NULL &&
+                 world_panel_pilot_name(-1) == NULL,
+                 "wpanel: pilot name table 0..10, OPEN range");
+
+    /* --- 207F:3BD2 base-10 + 1631:1FDF width-10 pad -------------------- */
+    bad |= check(world_panel_format_credits(0, txt) == 10 &&
+                 strcmp(txt, "0         ") == 0,
+                 "wpanel: credits 0 -> width-10");
+    bad |= check(world_panel_format_credits(20, txt) == 10 &&
+                 strcmp(txt, "20        ") == 0,
+                 "wpanel: credits 20 -> width-10");
+    bad |= check(world_panel_format_credits(57, txt) == 10 &&
+                 strcmp(txt, "57        ") == 0,
+                 "wpanel: credits 57 -> width-10");
+    bad |= check(world_panel_format_credits(1234567890u, txt) == 10 &&
+                 strcmp(txt, "1234567890") == 0,
+                 "wpanel: credits 10 digits no pad");
+    bad |= check(world_panel_format_credits(0xFFFFFFFFu, txt) == 10 &&
+                 strcmp(txt, "-1        ") == 0,
+                 "wpanel: credits signed -1 (3BD2 neg path)");
+    bad |= check(world_panel_format_credits(0x80000000u, txt) == 11 &&
+                 strcmp(txt, "-2147483648") == 0,
+                 "wpanel: credits INT_MIN 11 chars");
+
+    /* --- 0800:4BC1 bar geometry --------------------------------------- */
+    memset(fb, 0, sizeof fb);
+    world_panel_draw_bar(fb, SCREEN_W, SCREEN_H, 8, 9, 16, 2);
+    bad |= check(fb[16 * SCREEN_W + 73] == 0x0E &&
+                 fb[16 * SCREEN_W + 72] == 0x00 &&
+                 fb[17 * SCREEN_W + 72] == 0x0E &&
+                 fb[29 * SCREEN_W + 72] == 0x0E &&
+                 fb[30 * SCREEN_W + 73] == 0x0E,
+                 "wpanel: 4BC1 6x14 box outline at col 9");
+    bad |= check(fb[22 * SCREEN_W + 75] == 0x0A &&
+                 fb[21 * SCREEN_W + 75] == 0x00 &&
+                 fb[29 * SCREEN_W + 75] == 0x0A &&
+                 fb[30 * SCREEN_W + 75] == 0x0E,
+                 "wpanel: 4BC1 fill y+14-value..y+13");
+    memset(fb, 0, sizeof fb);
+    world_panel_draw_bar(fb, SCREEN_W, SCREEN_H, 0, 9, 16, 2);
+    ok = 1;
+    for (y = 17; y <= 29; y++)
+        if (fb[y * SCREEN_W + 75] != 0) ok = 0;
+    bad |= check(ok, "wpanel: value 0 draws no fill");
+    memset(fb, 0, sizeof fb);
+    world_panel_draw_bar(fb, SCREEN_W, SCREEN_H, 13, 9, 16, 2);
+    bad |= check(fb[17 * SCREEN_W + 75] == 0x0A,
+                 "wpanel: value 13 fills above the box (no clamp)");
+    memset(fb, 0, sizeof fb);
+    world_panel_draw_bar(fb, SCREEN_W, SCREEN_H, -1, 9, 16, 2);
+    ok = 1;
+    for (y = 0; y < SCREEN_H; y++)
+        for (x = 0; x < SCREEN_W; x++)
+            if (fb[y * SCREEN_W + x] == 0x0A) ok = 0;
+    bad |= check(ok, "wpanel: negative value draws no fill");
+    memset(fb, 0, sizeof fb);
+    world_panel_draw_bar(fb, SCREEN_W, SCREEN_H, 8, 9, 16, 0);
+    bad |= check(fb[16 * SCREEN_W + 73] == 0x03 &&
+                 fb[22 * SCREEN_W + 75] == 0x01,
+                 "wpanel: CGA colours 3/1 when adapter 0");
+
+    /* --- 0800:4CAC layout rows/cols/colours from one staged record ---- */
+    {
+        static BldState bsl;
+        bld_state_reset(&bsl);
+        bsl.units[0] = 0;        /* pilot id 0 = Jason */
+        bsl.units[1] = 8;        /* C615 */
+        bsl.units[2] = 9;        /* C616 */
+        bsl.units[3] = 7;        /* C617 */
+        bsl.units[0x0F] = 0x50;  /* C623 = 10*C615 (healthy, no damage) */
+        memset(&g, 0, sizeof g);
+        g.w4FBA = 2;
+        g.credits = 20;
+        world_panel_init(&p);
+        memset(g_fb, 0, sizeof g_fb);
+        bad |= check(world_panel_draw(&p, &g, &bsl, 1), "wpanel: layout draw");
+        bad |= check(g_fb[(13 * 8 + 1) * SCREEN_W + 9 * 8] == 0x0F,
+                     "wpanel: BDC glyph at cell (9,13) fg 15");
+        bad |= check(g_fb[(14 * 8 + 1) * SCREEN_W + 1 * 8] == 0x0F,
+                     "wpanel: pilot name at cell (1,14) fg 15");
+        bad |= check(g_fb[(22 * 8 + 1) * SCREEN_W + 1 * 8] == 0x0F,
+                     "wpanel: C-Bills text at cell (1,22) fg 15");
+        bad |= check(g_fb[(23 * 8 + 1) * SCREEN_W + 1 * 8] == 0x0A,
+                     "wpanel: credit value row 23 colour 0x0A");
+        bad |= check(g_fb[14 * 8 * SCREEN_W + 73] == 0x0E &&
+                     g_fb[(14 * 8 + 1) * SCREEN_W + 72] == 0x0E,
+                     "wpanel: armour box outline at (73,112)/(72,113)");
+        bad |= check(g_fb[0] != 0 && g_fb[13 * 8 * SCREEN_W + 0] != 0,
+                     "wpanel: window 4/3 frames drawn");
+    }
+
+    /* --- 1F3D:031C / 01FB primitive shape and clamps ------------------- */
+    memset(fb, 0, sizeof fb);
+    world_panel_outline_rect(fb, SCREEN_W, SCREEN_H, -5, 10, -5, 10, 0x0E);
+    bad |= check(fb[10 * SCREEN_W + 0] == 0x0E,
+                 "wpanel: 031C clamps negative x to 0");
+    world_panel_outline_rect(fb, SCREEN_W, SCREEN_H, 319, 199, 400, 400, 0x0E);
+    bad |= check(fb[199 * SCREEN_W + 319] == 0x0E,
+                 "wpanel: 031C clamps high x/y");
+    world_panel_outline_rect(fb, SCREEN_W, SCREEN_H, 10, 10, 20, 20, 0x0E);
+    bad |= check(fb[10 * SCREEN_W + 10] == 0 &&
+                 fb[10 * SCREEN_W + 11] == 0,
+                 "wpanel: 031C draws nothing when both pairs differ");
+    memset(fb, 0, sizeof fb);
+    world_panel_fill_rect(fb, SCREEN_W, SCREEN_H, 2, 3, 4, 5, 0x0A);
+    bad |= check(fb[3 * SCREEN_W + 2] == 0x0A &&
+                 fb[5 * SCREEN_W + 4] == 0x0A &&
+                 fb[3 * SCREEN_W + 1] == 0x00 &&
+                 fb[6 * SCREEN_W + 2] == 0x00,
+                 "wpanel: 01FB inclusive filled rect");
+    memset(fb, 0, sizeof fb);
+    world_panel_fill_rect(fb, SCREEN_W, SCREEN_H, 2, 6, 4, 5, 0x0A);
+    bad |= check(fb[5 * SCREEN_W + 3] == 0x00,
+                 "wpanel: 01FB y2<y1 draws nothing");
+    memset(fb, 0, sizeof fb);
+    world_panel_fill_rect(fb, SCREEN_W, SCREEN_H, -5, -5, 2, 2, 0x0A);
+    bad |= check(fb[0] == 0x0A && fb[2 * SCREEN_W + 2] == 0x0A &&
+                 fb[3 * SCREEN_W + 0] == 0x00,
+                 "wpanel: 01FB clips to the framebuffer");
+
+    /* --- O15 packing + window-4 composite ----------------------------- */
+    memset(&g, 0, sizeof g);
+    g.w4FBA = 2;
+    {
+        static BldState bs0;
+        static u8 packed[ANM_FRAME_BYTES];
+        static u8 px[ANM_FRAME_W * ANM_FRAME_H];
+        bld_state_reset(&bs0);
+        memset(packed, 0x12, sizeof packed);
+        world_panel_init(&p);
+        world_panel_set_o15_frame(&p, packed);
+        bad |= check(p.win4[0] == 1 && p.win4[1] == 2 &&
+                     p.win4[sizeof p.win4 - 1] == 2,
+                     "wpanel: ANM high-nibble-first expansion");
+        for (i = 0; i < (int)sizeof px; i++)
+            px[i] = (u8)(1 + (i % 15));
+        world_panel_set_win4_pixels(&p, px);
+        memset(g_fb, 0x07, sizeof g_fb);
+        bad |= check(world_panel_draw(&p, &g, &bs0, 1),
+                     "wpanel: draw with empty state");
+        ok = 1;
+        for (y = 0; y < ANM_FRAME_H; y++)
+            for (x = 0; x < ANM_FRAME_W; x++)
+                if (g_fb[(size_t)(ANM_DRAW_Y + y) * SCREEN_W +
+                         (size_t)(ANM_DRAW_X + x)] !=
+                    px[(size_t)y * ANM_FRAME_W + (size_t)x])
+                    ok = 0;
+        bad |= check(ok, "wpanel: window4 composite exact 88x88");
+        bad |= check(g_fb[150 * SCREEN_W + 20] == 0,
+                     "wpanel: window3 interior cleared");
+        world_panel_clear_win4(&p);
+        bad |= check(world_panel_draw(&p, &g, &bs0, 1) &&
+                     g_fb[(ANM_DRAW_Y + 40) * SCREEN_W + ANM_DRAW_X + 40] == 0,
+                     "wpanel: window4 clear -> black interior");
+        /* Column boundary: only cols 0..103 are panel territory. */
+        memset(g_fb, 0x0F, sizeof g_fb);
+        bad |= check(world_panel_draw(&p, &g, &bs0, 1), "wpanel: boundary draw");
+        ok = 1;
+        for (y = 0; y < SCREEN_H; y++)
+            for (x = WORLD_PANEL_MAP_X; x < SCREEN_W; x++)
+                if (g_fb[(size_t)y * SCREEN_W + (size_t)x] != 0x0F) ok = 0;
+        bad |= check(ok, "wpanel: cols 104..319 untouched");
+        bad |= check(g_fb[50 * SCREEN_W + 50] == 0,
+                     "wpanel: cols 0..103 rewritten");
+        /* Determinism. */
+        memset(g_fb, 0, sizeof g_fb);
+        (void)world_panel_draw(&p, &g, &bs0, 1);
+        h1 = s_fnv(g_fb, SCREEN_N);
+        (void)world_panel_draw(&p, &g, &bs0, 1);
+        bad |= check(h1 == s_fnv(g_fb, SCREEN_N),
+                     "wpanel: draw deterministic");
+    }
+
+    /* --- Data gates ---------------------------------------------------- */
+    {
+        static u8 fontbuf[FONT_TABLE_SIZE];
+        FILE *ff = open_repo_file("btech-c/testdata/font_live.bin");
+        int have_font = 0;
+        if (ff) {
+            have_font = fread(fontbuf, 1, sizeof fontbuf, ff) == sizeof fontbuf;
+            fclose(ff);
+        }
+        if (!have_font) {
+            selftest_skip("wpanel data gates", "btech-c/testdata/font_live.bin");
+        } else {
+            static u8 anm_buf[65536];
+            AnmFile af;
+            AnmStream ast;
+            size_t consumed = 0;
+            int have_o15 = 0, k;
+            font_table_set(fontbuf);
+            if (anm_load_index(&af, 15, anm_buf, sizeof anm_buf)) {
+                anm_stream_init(&ast, &af);
+                for (k = 0; k <= 3; k++)
+                    if (!anm_stream_next(&ast, &consumed)) { k = 99; break; }
+                have_o15 = (k == 4);
+            }
+            memset(&g, 0, sizeof g);
+            if (!loop_new_game()) {
+                selftest_skip("wpanel fresh/map_mcp/title_key gates",
+                              "original/mtp/MAP1.MTP");
+            } else {
+                static WorldPanel pw;
+                const BldState *bs = loop_new_game_bld();
+                g.w4FBA = 2;
+                world_panel_init(&pw);
+                memset(g_fb, 0, sizeof g_fb);
+                bad |= check(world_panel_draw(&pw, &g, bs, 1),
+                             "wpanel: data fresh draw");
+                bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
+                             "wpanel: fresh 20cr panel pin (HARNESS)");
+                g.credits = 35;   /* one +15 allowance tick (map_mcp) */
+                memset(g_fb, 0, sizeof g_fb);
+                bad |= check(world_panel_draw(&pw, &g, bs, 1),
+                             "wpanel: map_mcp draw");
+                bad |= check(wp_left_panel_fnv(g_fb) == 0xA50BCF3Du,
+                             "wpanel: map_mcp gate A50BCF3D");
+                if (!have_o15) {
+                    selftest_skip("wpanel title_key gate", "original/anm/O15.ANM");
+                } else {
+                    g.credits = 20;
+                    world_panel_set_o15_frame(&pw, ast.frame);
+                    memset(g_fb, 0, sizeof g_fb);
+                    bad |= check(world_panel_draw(&pw, &g, bs, 1),
+                                 "wpanel: title_key draw");
+                    bad |= check(wp_left_panel_fnv(g_fb) == 0xFA254EA7u,
+                                 "wpanel: title_key gate FA254EA7");
+                }
+                /* walk1 = GAME5 state + the direction label "South"; the
+                 * label consumer is OPEN (not faked). */
+                fprintf(stderr, "selftest: SKIP wpanel walk1 gate "
+                        "(GAME5 + \"South\" direction label): consumer "
+                        "OPEN, not faked\n");
+                g_selftest_skipped++;
+                loop_world_unload();
+            }
+            g.w014A = 1;
+            g.w4FBA = 2;
+
+            /* GAME5 loaded panel (window 4 black). */
+            {
+                static GameState gs;
+                static BldState bs5;
+                static WorldPanel p5;
+                saveload_session_reset();
+                memset(&gs, 0, sizeof gs);
+                gs.w4FBA = 2;
+                gs.w014A = 1;
+                bld_state_reset(&bs5);
+                if (!saveload_load_path("original/saves/GAME5", &gs, &bs5)) {
+                    selftest_skip("wpanel GAME5 gate", "original/saves/GAME5");
+                } else {
+                    bad |= check(gs.credits == 57u,
+                                 "wpanel: GAME5 credits 57");
+                    world_panel_init(&p5);
+                    memset(g_fb, 0, sizeof g_fb);
+                    bad |= check(world_panel_draw(&p5, &gs, &bs5, 1),
+                                 "wpanel: GAME5 draw");
+                    bad |= check(wp_left_panel_fnv(g_fb) == 0x76B828F9u,
+                                 "wpanel: game5_loaded gate 76B828F9");
+                }
+            }
+
+            /* Real panel through loop_new_game + world paint; map-only pin
+             * unchanged, full-frame pin new, window 4 survives scrolling. */
+            memset(&g, 0, sizeof g);
+            if (!loop_new_game()) {
+                selftest_skip("wpanel loop paint", "original/mtp/MAP1.MTP");
+            } else {
+                g.w4FBA = 2;
+                bad |= check(loop_world_paint(), "wpanel: map paint");
+                bad |= check(s_fnv(g_fb, SCREEN_N) == 0x85A1485Eu,
+                             "wpanel: map-only frame pin 85A1485E");
+                bad |= check(loop_world_paint_full(), "wpanel: full paint");
+                bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
+                             "wpanel: loop full left panel == fresh");
+                h1 = s_fnv(g_fb, SCREEN_N);
+                bad |= check(h1 == 0xC2029B6Cu,
+                             "wpanel: full map+panel frame pin C2029B6C");
+                if (have_o15) {
+                    static u8 o15px[ANM_FRAME_W * ANM_FRAME_H];
+                    anm_frame_pixels(ast.frame, o15px);
+                    bad |= check(loop_world_panel_set_o15(ast.frame),
+                                 "wpanel: stage O15 frame");
+                    bad |= check(loop_world_paint_full(),
+                                 "wpanel: paint with O15");
+                    ok = 1;
+                    for (y = 0; y < ANM_FRAME_H; y++)
+                        for (x = 0; x < ANM_FRAME_W; x++)
+                            if (g_fb[(size_t)(ANM_DRAW_Y + y) * SCREEN_W +
+                                     (size_t)(ANM_DRAW_X + x)] !=
+                                o15px[(size_t)y * ANM_FRAME_W + (size_t)x])
+                                ok = 0;
+                    bad |= check(ok, "wpanel: window4 O15 exact after paint");
+                    g.cursor_x = (u16)(g.cursor_x + 0x40);
+                    bad |= check(loop_world_paint_full(),
+                                 "wpanel: paint after scroll");
+                    ok = 1;
+                    for (y = 0; y < ANM_FRAME_H; y++)
+                        for (x = 0; x < ANM_FRAME_W; x++)
+                            if (g_fb[(size_t)(ANM_DRAW_Y + y) * SCREEN_W +
+                                     (size_t)(ANM_DRAW_X + x)] !=
+                                o15px[(size_t)y * ANM_FRAME_W + (size_t)x])
+                                ok = 0;
+                    bad |= check(ok, "wpanel: window4 survives map scroll");
+                    loop_world_panel_clear_o15();
+                    bad |= check(loop_world_paint_full() &&
+                                 g_fb[ANM_DRAW_Y * SCREEN_W + ANM_DRAW_X] == 0,
+                                 "wpanel: window4 clear after O15");
+                }
+                loop_world_unload();
+            }
+            g.w014A = 1;
+        }
     }
     return bad;
 }

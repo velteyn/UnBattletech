@@ -11,6 +11,7 @@
 #include "font.h"
 #include "world.h"
 #include "training.h"
+#include "world_panel.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -493,8 +494,28 @@ int loop_world_render_init(void);
 int loop_world_paint(void);
 u32 loop_world_paint_frames(void);
 
-/* `--render-world MAP1 --out FILE.ppm`: load, stage, paint one deterministic
- * frame at the fresh new-game cursor (0xC45/0xC019) and write it. */
+/* --- M2.3a left EGA panel + persistent window 4 -----------------------
+ * loop_world_panel_draw runs 0800:4CAC (window 3 frame/clear, BDC, party
+ * rows, C-Bills, window 4 frame) over g_fb columns 0..103 and repaints the
+ * persistent window-4 interior from WorldPanel state.  clear = the
+ * 4CAC [bp+6] argument.  loop_world_panel_set_o15 stages one decoded ANM
+ * frame as window-4 content (mid-animation); loop_world_panel_clear_o15 is
+ * the 1E56:0388 clear at 0800:4DC7 / the 0800:48B7 O15 tail.
+ * loop_world_paint_full = loop_world_paint (map, cols 104..319) followed by
+ * the panel, so the map repaint never wipes the left panel. */
+int loop_world_panel_draw(GameState *gs, const BldState *bs, int clear);
+int loop_world_panel_set_o15(const u8 frame[ANM_FRAME_BYTES]);
+void loop_world_panel_clear_o15(void);
+void loop_world_panel_reset(void);
+const WorldPanel *loop_world_panel(void);
+WorldPanel *loop_world_panel_mut(void);
+int loop_world_paint_full(void);
+
+/* `--render-world MAP1 --out FILE.ppm`: load, stage the exact 0800:4DC7
+ * fresh-new-game vector (seed 04 03 02 dither, party/credits, cursor
+ * 0xC45/0xC019), paint the MAP1 frame and the left EGA panel, and write it.
+ * The output is the same frame as loop_world_paint_full after
+ * loop_new_game(): full-frame FNV C2029B6C, left panel 7DF2D70B. */
 int loop_render_world_cli(const char *map_name, const char *out_path);
 
 /* Drive one key through phase_dispatch exactly like phase_input would

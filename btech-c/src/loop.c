@@ -256,6 +256,10 @@ int loop_new_game_seed(GameState *gs, BldState *bs)
         return 0;
     memset(gs, 0, sizeof *gs);
     bld_state_reset(bs);
+    /* C startup platform policy (docs/engine/main-loop.md): the hardware
+     * prompts are skipped and EGA/VGA is fixed, so the boot adapter constant
+     * is 2 from cold boot (the original 0D27 sets it before any drawing). */
+    gs->w4FBA = 2;
     /* Menu 0x17's row count is live memory shared with 1E56:0B5E; a fresh
      * game starts from the static record value (loop_stage_bld seeds the
      * staged session the same way). */
@@ -603,7 +607,7 @@ void phase_render(void)
          * HARNESS-wired here (left panel/overlays still OPEN). */
         if (!loop_quiz_active() && loop_bld_state() == NULL &&
             !loop_world_prompt_pending()) {
-            if (loop_world_paint())
+            if (loop_world_paint_full())
                 return;
             /* Fallback heartbeat while no world session is renderable. */
             g_fb[(g.frames / 30) % SCREEN_N] =
@@ -1276,6 +1280,9 @@ void loop_world_unload(void)
     s_world_cursor_exact = 0;
     s_game_bld_valid = 0;
     memset(&s_world_runtime, 0, sizeof s_world_runtime);
+    /* A new world session starts with a fresh window-4 interior (the panel
+     * state is repainted by 0800:4CAC and cleared by 0800:4DC7). */
+    loop_world_panel_reset();
 }
 
 int loop_world_load(const char *name_or_path)
@@ -1607,28 +1614,97 @@ u32 loop_world_paint_frames(void)
     return s_world_paint_frames;
 }
 
+/* --- M2.3a left EGA panel + persistent window 4 (see loop.h) ----------- */
+
+static WorldPanel s_world_panel;
+static int s_world_panel_ready;
+
+void loop_world_panel_reset(void)
+{
+    world_panel_init(&s_world_panel);
+    s_world_panel_ready = 1;
+}
+
+WorldPanel *loop_world_panel_mut(void)
+{
+    if (!s_world_panel_ready)
+        loop_world_panel_reset();
+    return &s_world_panel;
+}
+
+const WorldPanel *loop_world_panel(void)
+{
+    return loop_world_panel_mut();
+}
+
+int loop_world_panel_draw(GameState *gs, const BldState *bs, int clear)
+{
+    if (!gs)
+        return 0;
+    return world_panel_draw(loop_world_panel_mut(), gs, bs, clear);
+}
+
+int loop_world_panel_set_o15(const u8 frame[ANM_FRAME_BYTES])
+{
+    if (!frame)
+        return 0;
+    world_panel_set_o15_frame(loop_world_panel_mut(), frame);
+    return 1;
+}
+
+void loop_world_panel_clear_o15(void)
+{
+    world_panel_clear_win4(loop_world_panel_mut());
+}
+
+int loop_world_paint_full(void)
+{
+    if (!loop_world_paint())
+        return 0;
+    (void)loop_world_panel_draw(&g, loop_new_game_bld(), 1);
+    return 1;
+}
+
 int loop_render_world_cli(const char *map_name, const char *out_path)
 {
+    static BldState bs;
     int rc;
     if (!map_name || !out_path || !loop_world_load(map_name))
         return 1;
     /* Deterministic fresh new-game diagnostic frame: first the exact 50C8
      * 256-draw dither from the image seed 04 03 02 (without it block grids
-     * derive from a zero table and paint garbage), then the exact fresh
-     * new-game cursor (A44B/A44D = 0xC45/0xC019, MAP1 tile 34,12). */
+     * derive from a zero table and paint garbage), then the exact 0800:4DC7
+     * new-game vector (fresh party/credits, cursor A44B/A44D = 0xC45/0xC019,
+     * MAP1 tile 34,12), the map chain and the left EGA panel. */
     memset(&g, 0, sizeof g);
     g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
     if (!loop_new_game_dither(&g, &s_world_runtime)) {
         loop_world_unload();
         return 1;
     }
-    g.cursor_x = 0xC45;
-    g.cursor_y = 0xC019;
+    bld_state_reset(&bs);
+    if (!loop_new_game_restart(&g, &bs, &s_world_runtime)) {
+        loop_world_unload();
+        return 1;
+    }
+    g.w4FBA = 2;   /* EGA adapter (constant in-game; cf. state.h) */
+    /* Panel text needs the live 8x8 glyph table; the SDL app loads it too.
+     * The vendored table is the live 2048-byte render-seg image (256
+     * entries); font_table_set keeps the first FONT_TABLE_SIZE bytes.
+     * Missing file = blank text (frames/bars still render). */
+    {
+        static u8 fontbuf[2048];
+        size_t flen = 0;
+        if (world_read_file("btech-c/testdata/font_live.bin", fontbuf,
+                            sizeof fontbuf, &flen) && flen == sizeof fontbuf)
+            font_table_set(fontbuf);
+    }
     if (!loop_world_render_init()) {
         loop_world_unload();
         return 1;
     }
     (void)loop_world_paint();
+    (void)loop_world_panel_draw(&g, &bs, 1);
     rc = render_save_ppm(out_path) == 0 ? 0 : 1;
     loop_world_unload();
     return rc;
