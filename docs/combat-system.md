@@ -4767,7 +4767,7 @@ grades at the end** (not grade-only). Jump table `0FDC:086F` file `0xBA2F`:
   1314/18EF/051B/06C3, 4-slot selection loop using `[547A]:014A`, cursor `Y==0x702D`,
   X=`0xD14+i*4`; three selections (`[bp-24]`) → `48B7(0,0)` + grade; `11B8:16B2` per pick.
 - **Common gate/loop (`0x0883..0x0BF2`):** `[bp-10]=3772`; if not grading, gate inside
-  cursor region `A44B∈(0xC3C,0xC3C? verify], A44D∈[0xC049..0xC04F]`; completing mission sets
+  cursor region `A44B > 0xC3C` and `A44D ∈ [0xC049..0xC04F]` (`0xC3C`/`0xC049`/`0xC04F` tests); completing mission sets
   `[bp-2]=1`; `0x0E` gate-warning text `DS:0x146B` *"Don't come back here until you complete
   your mission!"* once. Key path via `1F3D:002F/0259`, `1E56:0D1D`, `0800:2A2B` drain,
   `0800:231D`, `0800:218F`; no-key path waits 1 retrace and decrements idle counter `[bp-1E]`
