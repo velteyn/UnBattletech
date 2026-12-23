@@ -10,6 +10,7 @@
 #include "combat.h"
 #include "world.h"
 #include "world_overlay.h"
+#include "world_anim.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -20,12 +21,27 @@ GameState g;
  * [5390]:006A); marker arrays and D55E live in the session BldState. */
 static WorldOverlayState s_world_overlay;
 
+/* M2.3c world animation state: 1732 stream pointers/markers/ids (1F6/396C/
+ * 409A/3920), 240B phase w5800 and the 57FE every-third-spin counter. */
+static WorldAnimState s_world_anim;
+/* 0x2892:D582 animation source (10 tiles x 3 frames x 0x80) derived from
+ * ANIMATE.ICN at world render init (0800:320B chain). */
+static u8 s_world_anim_src[WORLD_ANIM_SRC_BYTES];
+static int s_world_anim_src_ok;
+
 static GameKey s_key = KEY_NONE;
 
 /* F4 key routing helpers (defined with their subsystems below). */
 static int bld_dispatch_key(int key);
 static int quiz_dispatch_key(int key);
 static int world_dispatch_key(int key);
+/* M2.3c per-spin animation (240B every spin, 24C2 every third); defined with
+ * the world subsystems below. */
+static void loop_world_anim_step(void);
+/* Reset the lazily staged world render page (defined with the world
+ * statics below; called when a world session is dropped so a later map
+ * gets a fresh 1DE9 segment/A400 atlas instead of the previous one). */
+static void world_render_reset(void);
 /* D320 (D30C[0x14]) is shared by the main-loop timer and the quiz gate;
  * the alias helper lives with the new-game state below. */
 static void d320_alias_from_timer(void);
@@ -366,6 +382,13 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
     memcpy(bs->npc_name, m->npc_names, sizeof bs->npc_name);
     memcpy(bs->bldg_name, m->building_names, sizeof bs->bldg_name);
     memcpy(bs->map4602, m->slot_map, sizeof bs->map4602);
+    /* 0800:2DA8 also reads the MTP 0x20-byte X/Y tables into 3092:4564/
+     * 4596 and the 8-byte tail into 3092:3768 (the alt X/Y pair at
+     * 39B4/39D4 is not modelled in BldState). The 24C2 NPC wander reads
+     * 4564/4596/3768, so stage the three verified copies here. */
+    memcpy(bs->pos_x_table, m->building_x, sizeof m->building_x);
+    memcpy(bs->pos_y_table, m->building_y, sizeof m->building_y);
+    memcpy(bs->pos_cell_lookup, m->tail8, sizeof m->tail8);
 
     /* 0800:051B state projection. Party records occupy the 400C/403E/4072
      * words (= pos_4004/4036/406a indices 4..11), story slots 0..3 use
@@ -612,6 +635,9 @@ void phase_render(void)
          * HARNESS-wired here (left panel/overlays still OPEN). */
         if (!loop_quiz_active() && loop_bld_state() == NULL &&
             !loop_world_prompt_pending()) {
+            /* 0800:044A..0467 run before the map composition:
+             * 240B every spin, 24C2 when [57FE] hits its third value. */
+            loop_world_anim_step();
             if (loop_world_paint_full())
                 return;
             /* Fallback heartbeat while no world session is renderable. */
@@ -1286,6 +1312,9 @@ void loop_world_unload(void)
     s_game_bld_valid = 0;
     memset(&s_world_runtime, 0, sizeof s_world_runtime);
     world_overlay_state_reset(&s_world_overlay);
+    world_anim_reset(&s_world_anim);
+    s_world_anim_src_ok = 0;
+    world_render_reset();
     /* A new world session starts with a fresh window-4 interior (the panel
      * state is repainted by 0800:4CAC and cleared by 0800:4DC7). */
     loop_world_panel_reset();
@@ -1531,6 +1560,13 @@ static int s_world_render_ok;
 static int s_world_paint_w = -1;
 static u32 s_world_paint_frames;
 
+static void world_render_reset(void)
+{
+    s_world_render_inited = 0;
+    s_world_render_ok = 0;
+    s_world_paint_w = -1;
+}
+
 /* Original 1DE9 EXE image base in UNBTECH.exe (runtime_phys = file - 0x1C30). */
 #define WORLD_SEG_EXE_BASE 0x1FAC0u
 
@@ -1593,6 +1629,17 @@ int loop_world_render_init(void)
     if (world_read_file("original/cmp/MECHSHAP.CMP", mech, sizeof mech,
                         &mech_len))
         (void)mechshap_load(mech, mech_len);
+    /* 0800:320B boot chain: ANIMATE.ICN -> 1F3D:049D nibble image ->
+     * 207F:0572 permutation -> 0x2892:D582 (207F:0A76). The live A400 page
+     * is reproduced exactly by phase 0 of this source (see world_anim.h). */
+    s_world_anim_src_ok = 0;
+    if (world_read_file("original/icn/ANIMATE.ICN", icn, sizeof icn,
+                        &icn_len)) {
+        static u8 nib[ASSET_FULL];
+        if (render_icn_load(icn, icn_len, nib))
+            s_world_anim_src_ok = world_anim_source_from_animate(
+                nib, ASSET_FULL, s_world_anim_src);
+    }
     world_overlay_state_reset(&s_world_overlay);
     w = (u16)((g.cursor_x | g.cursor_y) >> 8);
     map_window_104e(s_world_seg, sizeof s_world_seg, w);
@@ -1654,6 +1701,53 @@ int loop_world_paint_overlay(BldState *bs)
 u32 loop_world_paint_frames(void)
 {
     return s_world_paint_frames;
+}
+
+/* M2.3c 0800:240B/24C2 per-spin step.  The original calls both
+ * unconditionally; this port runs them on the live world-render path with
+ * the same gates as the paint.  24C2's 1631:0006 pathfinder is not ported
+ * (move callback NULL keeps unit positions; OPEN). */
+static u16 world_anim_rng(void *ctx)
+{
+    (void)ctx;
+    return rng_draw();
+}
+
+static void loop_world_anim_step(void)
+{
+    BldState *bs;
+    if (!s_world_loaded || !s_world_render_ok)
+        return;
+    if (s_world_anim_src_ok)
+        (void)world_anim_tile_240b(&s_world_anim, s_world_anim_src,
+                                  sizeof s_world_anim_src, s_world_a400,
+                                  0, (int)g.w4FBA);
+    /* 0800:0455: al = [57FE]; inc [57FE]; if al == 2 -> 24C2, [57FE] = 0. */
+    if (s_world_anim.spin_57fe == 2) {
+        bs = loop_new_game_active() ? loop_new_game_bld_mut() : NULL;
+        world_anim_npc_24c2(bs, &g, &s_world_anim, NULL, NULL,
+                            world_anim_rng, NULL);
+        s_world_anim.spin_57fe = 0;
+    } else {
+        s_world_anim.spin_57fe++;
+    }
+}
+
+const u8 *loop_world_a400_plane(int plane)
+{
+    if (plane < 0 || plane >= 4)
+        return NULL;
+    return s_world_a400[plane];
+}
+
+u16 loop_world_anim_phase(void)
+{
+    return s_world_anim.w5800;
+}
+
+u8 loop_world_anim_spin(void)
+{
+    return s_world_anim.spin_57fe;
 }
 
 /* --- M2.3a left EGA panel + persistent window 4 (see loop.h) ----------- */
@@ -1838,6 +1932,30 @@ static void world_bld_return(void)
     g.w014A = 1;
 }
 
+/* 0800:231D facing step for one arrow direction: advance the stream of the
+ * active party/story slots and copy the ids the 051B overlay reads into the
+ * persistent BldState (pos_396c/pos_409a). */
+static void world_facing_key(int dir)
+{
+    BldState *bs;
+    int i;
+    if (!s_world_loaded || dir < 0)
+        return;
+    bs = loop_new_game_active() ? loop_new_game_bld_mut() : NULL;
+    if (bs) {
+        /* 396C/409A are single arrays in the original; the port splits them
+         * between BldState and WorldAnimState, so mirror the live values in
+         * before advancing (a BLD session may have changed them). */
+        for (i = 0; i < (int)BLD_RESTART_SLOTS; i++) {
+            s_world_anim.marker_396c[i] = bs->pos_396c[i];
+            s_world_anim.sprite_409a[i] = bs->pos_409a[i];
+        }
+    }
+    (void)world_anim_facing_key(&s_world_anim, bs, dir);
+    if (bs)
+        world_anim_sync_party(&s_world_anim, bs);
+}
+
 /* Prompt / movement key routing for a staged world session. Returns 1 when
  * the key was consumed. */
 static int world_dispatch_key(int key)
@@ -1851,10 +1969,10 @@ static int world_dispatch_key(int key)
         return 1;
     }
     switch (key) {
-    case KEY_UP:    (void)loop_world_step(0, -1); return 1;
-    case KEY_DOWN:  (void)loop_world_step(0, 1); return 1;
-    case KEY_LEFT:  (void)loop_world_step(-1, 0); return 1;
-    case KEY_RIGHT: (void)loop_world_step(1, 0); return 1;
+    case KEY_UP:    world_facing_key(0); (void)loop_world_step(0, -1); return 1;
+    case KEY_DOWN:  world_facing_key(4); (void)loop_world_step(0, 1); return 1;
+    case KEY_LEFT:  world_facing_key(6); (void)loop_world_step(-1, 0); return 1;
+    case KEY_RIGHT: world_facing_key(2); (void)loop_world_step(1, 0); return 1;
     default:        return 0;
     }
 }

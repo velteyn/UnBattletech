@@ -17,6 +17,7 @@
 #include "bld.h"
 #include "world.h"
 #include "world_overlay.h"
+#include "world_anim.h"
 #include "savegame.h"
 #include "saveload.h"
 #include "anm.h"
@@ -137,6 +138,7 @@ static int selftest_save_live(void);      /* HARNESS: defined below selftest */
 static int selftest_audio_cues(void);     /* HARNESS: defined below selftest */
 static int selftest_world_panel(void);    /* HARNESS: defined below selftest */
 static int selftest_world_overlay(void);  /* HARNESS: defined below selftest */
+static int selftest_world_anim(void);     /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -395,6 +397,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M2.3a world left EGA panel 4CAC/4AA6/4BC1/1FDF + O15 window4 green)\n");
     if (selftest_world_overlay() != 0) return 1;
     printf("selftest: OK (phaseC: M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 world overlay green)\n");
+    if (selftest_world_anim() != 0) return 1;
+    printf("selftest: OK (phaseC: M2.3c 1732 facing streams + 240B tile anim + 24C2 NPC wander green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -19650,6 +19654,519 @@ static int selftest_world_overlay(void)
                 else
                     bad |= check(0, "wo: CLI PPM read");
             }
+        }
+    }
+    return bad;
+}
+
+/* --- M2.3c world animation: 1732 streams, 240B tiles, 24C2 wander ------- */
+static u16 wa_scripted_rng(void *ctx)
+{
+    unsigned *n = (unsigned *)ctx;
+    (*n)++;
+    return 0x15u;
+}
+
+struct WaMoveRec {
+    int calls;
+    int unit;
+    u16 dest_x, dest_y;
+    s16 dx, dy;
+    u16 flag;
+};
+
+static int wa_capture_move(void *ctx, int unit, u16 dest_x, u16 dest_y,
+                           s16 dx, s16 dy, u16 flag, u16 *out_x, u16 *out_y)
+{
+    struct WaMoveRec *r = (struct WaMoveRec *)ctx;
+    r->calls++;
+    r->unit = unit;
+    r->dest_x = dest_x;
+    r->dest_y = dest_y;
+    r->dx = dx;
+    r->dy = dy;
+    r->flag = flag;
+    *out_x = dest_x;
+    *out_y = dest_y;
+    return 1;
+}
+
+static int selftest_world_anim(void)
+{
+    int bad = 0;
+    int i;
+
+    /* ---------------- in-code: 0800:1732 stream reader -------------- */
+    {
+        WorldAnimStream s;
+        u8 marker = 0xAA;
+        int id = -1;
+        world_anim_stream_init(&s, NULL, 0);
+        bad |= check(!world_anim_stream_next(&s, &marker, &id),
+                     "wa: 1732 NULL stream ends");
+        bad |= check(!world_anim_stream_next(NULL, &marker, &id),
+                     "wa: 1732 NULL state");
+        world_anim_stream_init(&s, WORLD_ANIM_STREAMS_BYTES[0],
+                               WORLD_ANIM_STREAM_LEN);
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 0 &&
+                     marker == 0, "wa: 1732 FD 00 marker then id 0");
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 1 &&
+                     world_anim_stream_next(&s, &marker, &id) && id == 2 &&
+                     world_anim_stream_next(&s, &marker, &id) && id == 3,
+                     "wa: 1732 slot0 dir0 cycles 1,2,3");
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 0,
+                     "wa: 1732 FE 05 rewinds to 0");
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 1,
+                     "wa: 1732 cycle re-entered at 1");
+    }
+    {
+        /* 0xFE n rewinds n from the byte after the count. */
+        static const u8 S[] = { 0x05, 0x06, 0x07, 0xFE, 0x02 };
+        WorldAnimStream s;
+        u8 marker = 0;
+        int id = -1;
+        world_anim_stream_init(&s, S, sizeof S);
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 5 &&
+                     world_anim_stream_next(&s, &marker, &id) && id == 6 &&
+                     world_anim_stream_next(&s, &marker, &id) && id == 7,
+                     "wa: 1732 literal run 5,6,7");
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 7 &&
+                     s.pos == 3, "wa: 1732 FE 02 pointer 4->2");
+        /* 0xFE underflow is an API guard (16-bit offset would wrap). */
+        {
+            static const u8 BAD[] = { 0xFE, 0x09 };
+            WorldAnimStream b;
+            world_anim_stream_init(&b, BAD, sizeof BAD);
+            bad |= check(!world_anim_stream_next(&b, &marker, &id),
+                         "wa: 1732 FE underflow guarded");
+        }
+    }
+    {
+        /* 0x80..0xFC ignored; 0xFF cannot progress (latent ASM loop). */
+        static const u8 S[] = { 0x80, 0xFC, 0x07 };
+        static const u8 F[] = { 0xFF, 0x05 };
+        WorldAnimStream s;
+        u8 marker = 0;
+        int id = -1;
+        world_anim_stream_init(&s, S, sizeof S);
+        bad |= check(world_anim_stream_next(&s, &marker, &id) && id == 7,
+                     "wa: 1732 0x80/0xFC ignored");
+        world_anim_stream_init(&s, F, sizeof F);
+        bad |= check(!world_anim_stream_next(&s, &marker, &id) && s.pos == 0,
+                     "wa: 1732 0xFF rewind-one loop bounded");
+    }
+    {
+        /* Every shipped stream: FD marker, four ids, FE rewind. */
+        int ok = 1;
+        for (i = 0; i < WORLD_ANIM_STREAMS; i++) {
+            WorldAnimStream s;
+            u8 marker = 0xFF;
+            int id = -1, k;
+            world_anim_stream_init(&s, WORLD_ANIM_STREAMS_BYTES[i],
+                                   WORLD_ANIM_STREAM_LEN);
+            if (!world_anim_stream_next(&s, &marker, &id) ||
+                marker != (u8)(i & 7))
+                ok = 0;
+            for (k = 0; k < 4; k++)
+                if (!world_anim_stream_next(&s, &marker, &id) || id > 0x1F)
+                    ok = 0;
+            if (!world_anim_stream_next(&s, &marker, &id))
+                ok = 0;
+        }
+        bad |= check(ok, "wa: 16 streams FD+4 ids+FE cycle");
+    }
+
+    /* ---------------- in-code: 0800:231D facing dispatch ------------- */
+    {
+        WorldAnimState st;
+        BldState bs;
+        int n;
+        bld_state_reset(&bs);
+        world_anim_reset(&st);
+        bs.room.story[0][0] = 0x4C;   /* slot 0 active; 1..3 stay 0xFF */
+        n = world_anim_facing_key(&st, &bs, 4);
+        bad |= check(n == 9, "wa: 231D advances slot0 + slots 4..B");
+        bad |= check(st.sprite_409a[0] == 8 && st.marker_396c[0] == 4,
+                     "wa: 231D slot0 south id 8");
+        bad |= check(st.sprite_409a[4] == 0x10 && st.marker_396c[4] == 4,
+                     "wa: 231D slot4 south id 0x10");
+        bad |= check(st.sprite_409a[0xB] == 0x10,
+                     "wa: 231D slot0xB south id 0x10");
+        world_anim_sync_party(&st, &bs);
+        bad |= check(bs.pos_409a[0] == 8 && bs.pos_396c[0] == 4 &&
+                     bs.pos_409a[4] == 0x10,
+                     "wa: 231D sync pos_409a/pos_396c");
+        (void)world_anim_facing_key(&st, &bs, 4);
+        bad |= check(st.sprite_409a[0] == 9, "wa: 231D slot0 next id 9");
+        (void)world_anim_facing_key(&st, &bs, 6);
+        bad |= check(st.sprite_409a[0] == 0x0F && st.marker_396c[0] == 6,
+                     "wa: 231D west resets to stream 6");
+        bs.room.story[0][0] = 0xFF;
+        st.sprite_409a[0] = 0x55;
+        (void)world_anim_facing_key(&st, &bs, 2);
+        bad |= check(st.sprite_409a[0] == 0x55 && st.marker_396c[0] == 6,
+                     "wa: 231D story FF gate skips slot0");
+        bad |= check(world_anim_direction_stream(0, 4) ==
+                     WORLD_ANIM_STREAMS_BYTES[4] &&
+                     world_anim_direction_stream(4, 4) ==
+                     WORLD_ANIM_STREAMS_BYTES[12] &&
+                     world_anim_direction_stream(0xB, 0) ==
+                     WORLD_ANIM_STREAMS_BYTES[8],
+                     "wa: direction stream slot groups");
+        bad |= check(world_anim_direction_for_key(KEY_UP) == 0 &&
+                     world_anim_direction_for_key(KEY_RIGHT) == 2 &&
+                     world_anim_direction_for_key(KEY_DOWN) == 4 &&
+                     world_anim_direction_for_key(KEY_LEFT) == 6 &&
+                     world_anim_direction_for_key(KEY_PGDN) == 3 &&
+                     world_anim_direction_for_key(KEY_ENTER) == -1,
+                     "wa: DS:0x160 key -> direction");
+    }
+
+    /* ---------------- in-code: 207F:0572 / 0A9F / 240B -------------- */
+    {
+        u8 v[8] = { 0x10, 0x20, 0x40, 0x80, 0xAA, 0xBB, 0xCC, 0xDD };
+        bad |= check(world_anim_expand_0572(v, 8) == 8,
+                     "wa: 0572 processes 8 bytes");
+        bad |= check(v[0] == 0x80 && v[1] == 0x20 && v[2] == 0x08 &&
+                     v[3] == 0x02, "wa: 0572 10 20 40 80 -> 80 20 08 02");
+        bad |= check(world_anim_expand_0572(v, 6) == 4,
+                     "wa: 0572 complete groups only");
+        bad |= check(world_anim_expand_0572(NULL, 4) == 0,
+                     "wa: 0572 NULL");
+    }
+    {
+        static u8 src[WORLD_ANIM_SRC_BYTES];
+        u8 page[4][RENDER_PLANE_BYTES];
+        u8 frame[128];
+        WorldAnimState st;
+        unsigned base = 0x57u * WORLD_ANIM_TILE_PLANE;
+        for (i = 0; i < 128; i++)
+            frame[i] = (u8)i;
+        memset(page, 0, sizeof page);
+        world_anim_tile_0a9f(page, 0x57, frame);
+        bad |= check(page[0][base] == 0 && page[1][base] == 1 &&
+                     page[2][base] == 2 && page[3][base] == 3 &&
+                     page[0][base + 1] == 4 && page[3][base + 1] == 7,
+                     "wa: 0A9F plane interleave");
+        bad |= check(page[0][base + 2] == 8 && page[0][base + 31] == 0x7C &&
+                     page[3][base + 31] == 0x7F && page[0][base + 32] == 0,
+                     "wa: 0A9F 32 B/plane, bounded");
+        for (i = 0; i < (int)sizeof src; i++)
+            src[i] = (u8)(i * 13 + 1);
+        memset(page, 0, sizeof page);
+        bad |= check(world_anim_tile_apply(src, sizeof src, 1, page),
+                     "wa: tile apply phase 1");
+        bad |= check(page[0][0x57 * 32] == src[0x80] &&
+                     page[1][0x57 * 32] == src[0x81] &&
+                     page[0][0x58 * 32] == src[0x80 + 0x180],
+                     "wa: tile phase offset + 0x180 stride");
+        bad |= check(!world_anim_tile_apply(src, 0x100, 0, page),
+                     "wa: tile short source rejected before writes");
+        bad |= check(!world_anim_tile_apply(src, sizeof src, 3, page),
+                     "wa: tile phase 3 rejected");
+        world_anim_reset(&st);
+        bad |= check(st.w5800 == 0, "wa: 240B phase starts 0");
+        bad |= check(world_anim_tile_240b(&st, src, sizeof src, page, 0, 2) &&
+                     st.w5800 == 1, "wa: 240B phase 0->1");
+        bad |= check(world_anim_tile_240b(&st, src, sizeof src, page, 0, 2) &&
+                     st.w5800 == 2, "wa: 240B phase 1->2");
+        bad |= check(world_anim_tile_240b(&st, src, sizeof src, page, 0, 2) &&
+                     st.w5800 == 0, "wa: 240B phase 2->0 wrap");
+        bad |= check(!world_anim_tile_240b(&st, src, sizeof src, page, 1, 2) &&
+                     st.w5800 == 0, "wa: 240B 3988 guard no phase");
+        bad |= check(!world_anim_tile_240b(&st, src, sizeof src, page, 0, 0) &&
+                     st.w5800 == 1, "wa: 240B non-EGA phase only");
+        bad |= check(!world_anim_tile_240b(NULL, src, sizeof src, page, 0, 2),
+                     "wa: 240B NULL state");
+    }
+
+    /* ---------------- in-code: 0800:24C2 NPC wander ----------------- */
+    {
+        BldState bs;
+        GameState gs;
+        WorldAnimState st;
+        bld_state_reset(&bs);
+        memset(&gs, 0, sizeof gs);
+        world_anim_reset(&st);
+        world_anim_npc_24c2(NULL, &gs, &st, NULL, NULL, NULL, NULL);
+        world_anim_npc_24c2(&bs, &gs, &st, NULL, NULL, NULL, NULL);
+        bad |= check(gs.cursor_x == 0 && gs.cursor_y == 0,
+                     "wa: 24C2 cursor restored");
+        /* Timer decrement, expiry staging and the D339 forced expiry. */
+        bs.pos_rec[0].b9 = 2;
+        bs.pos_rec[0].b8 = 0x30;
+        bs.pos_x_table[3] = 0x1234;
+        bs.pos_y_table[3] = 0x2345;
+        world_anim_npc_24c2(&bs, &gs, &st, NULL, NULL, NULL, NULL);
+        bad |= check(bs.pos_rec[0].b9 == 1, "wa: 24C2 timer decrement");
+        world_anim_npc_24c2(&bs, &gs, &st, NULL, NULL, NULL, NULL);
+        bad |= check(bs.pos_rec[0].b9 == 0 && bs.pos_save_x[0] == 0x1234 &&
+                     bs.pos_save_y[0] == 0x2345,
+                     "wa: 24C2 timer expiry stages waypoints");
+        bs.pos_rec[0].b9 = 1;
+        bs.state[0x2D] = 1;
+        world_anim_npc_24c2(&bs, &gs, &st, NULL, NULL, NULL, NULL);
+        bad |= check(bs.pos_rec[0].b9 == 0xFE,
+                     "wa: 24C2 D339 forces slot0 expiry");
+    }
+    {
+        /* Visibility window, captured 1631 args, arrival RNG and retarget. */
+        BldState bs;
+        GameState gs;
+        WorldAnimState st;
+        struct WaMoveRec rec;
+        unsigned rng_calls = 0;
+        int j;
+        bld_state_reset(&bs);
+        memset(&gs, 0, sizeof gs);
+        world_anim_reset(&st);
+        memset(&rec, 0, sizeof rec);
+        bs.pos_rec[0].b8 = 0x03;
+        bs.pos_rec[0].b9 = 0;
+        bs.pos_rec[0].w4 = 0x100;
+        bs.pos_rec[0].w6 = 0x108;
+        for (j = 1; j < 8; j++)
+            bs.pos_rec[j].w4 = 0x7777;   /* no arrival for the other slots */
+        bs.pos_4004[0x10] = 0x100;
+        bs.pos_4036[0x10] = 0x108;
+        bs.pos_cell_lookup[3] = 6;
+        bs.pos_x_table[6] = 0x210;
+        bs.pos_y_table[6] = 0x310;
+        gs.cursor_x = 0x100;
+        gs.cursor_y = 0x100;
+        st.facing_3920[0x10] = 4;
+        st.marker_396c[0x10] = 0;
+        world_anim_npc_24c2(&bs, &gs, &st, wa_capture_move, &rec,
+                            wa_scripted_rng, &rng_calls);
+        bad |= check(rec.calls == 1 && rec.unit == 0x10 &&
+                     rec.dest_x == 0x100 && rec.dest_y == 0x108 &&
+                     rec.flag == 1, "wa: 24C2 1631 call unit/dest/flag");
+        bad |= check(rec.dx == 0x9A && rec.dy == 0x14,
+                     "wa: 24C2 1631 dx/dy wrap + 0x1A/0x0C");
+        bad |= check(rng_calls == 1 && bs.pos_rec[0].b9 == 0x15,
+                     "wa: 24C2 arrival RNG&0x1F timer");
+        bad |= check(bs.pos_4004[0x10] == 0 && bs.pos_4036[0x10] == 0,
+                     "wa: 24C2 arrival clears position");
+        bad |= check(bs.pos_rec[0].b8 == 0x36 && bs.pos_rec[0].w4 == 0x210 &&
+                     bs.pos_rec[0].w6 == 0x310,
+                     "wa: 24C2 arrival remaps facing/waypoints");
+        bad |= check(st.sprite_409a[0x10] == 0x10 &&
+                     st.marker_396c[0x10] == 4,
+                     "wa: 24C2 advances 1732 stream");
+        bad |= check(st.npc_visible[0] == 1, "wa: 24C2 42F6 visible set");
+        bad |= check(gs.cursor_x == 0x100 && gs.cursor_y == 0x100,
+                     "wa: 24C2 cursor restore after arrival");
+    }
+    {
+        /* No arrival while the unit is away from its destination. */
+        BldState bs;
+        GameState gs;
+        WorldAnimState st;
+        unsigned rng_calls = 0;
+        bld_state_reset(&bs);
+        memset(&gs, 0, sizeof gs);
+        world_anim_reset(&st);
+        bs.pos_rec[0].w4 = 0x140;
+        bs.pos_rec[0].w6 = 0x140;
+        bs.pos_4004[0x10] = 0x100;
+        bs.pos_4036[0x10] = 0x108;
+        gs.cursor_x = 0x100;
+        gs.cursor_y = 0x100;
+        world_anim_npc_24c2(&bs, &gs, &st, NULL, NULL,
+                            wa_scripted_rng, &rng_calls);
+        bad |= check(rng_calls == 0 && bs.pos_rec[0].b9 == 0,
+                     "wa: 24C2 no arrival away from destination");
+    }
+
+    /* ---------------- data: EXE tables (loud skip) ------------------ */
+    {
+        static u8 exe[0x40000];
+        FILE *f = open_repo_file("original/exe/UNBTECH.exe");
+        if (!f) {
+            selftest_skip("wa EXE tables", "original/exe/UNBTECH.exe");
+        } else {
+            size_t exe_len = fread(exe, 1, sizeof exe, f);
+            fclose(f);
+            if (check(exe_len == 260528u, "wa: EXE size")) return 1;
+            bad |= check(memcmp(exe + 0x2B4F0, WORLD_ANIM_STREAMS_BYTES,
+                                WORLD_ANIM_STREAMS *
+                                WORLD_ANIM_STREAM_LEN) == 0,
+                         "wa: facing streams == EXE 0x2B4F0");
+            bad |= check(memcmp(exe + 0x3A660, WORLD_ANIM_TILES,
+                                WORLD_ANIM_TILE_COUNT) == 0,
+                         "wa: 240B tile ids == DS:0x4B0");
+            {
+                static const int KEYS[5] = { KEY_UP, KEY_RIGHT, KEY_DOWN,
+                                             KEY_LEFT, KEY_PGDN };
+                static const int DIRS[5] = { 0, 2, 4, 6, 3 };
+                int ok = 1;
+                for (i = 0; i < 5; i++) {
+                    u16 k = (u16)(exe[0x3A310 + DIRS[i] * 2] |
+                                  (exe[0x3A311 + DIRS[i] * 2] << 8));
+                    if (k != (u16)(s16)(s8)(u8)KEYS[i] ||
+                        world_anim_direction_for_key(KEYS[i]) != DIRS[i])
+                        ok = 0;
+                }
+                bad |= check(ok, "wa: DS:0x160 key words == GameKey mapping");
+            }
+            {
+                int ok = 1;
+                for (i = 0; i < 8; i++) {
+                    u16 o0 = (u16)(exe[0x3A40A + i * 4] |
+                                   (exe[0x3A40B + i * 4] << 8));
+                    u16 o1 = (u16)(exe[0x3A42A + i * 4] |
+                                   (exe[0x3A42B + i * 4] << 8));
+                    u16 g0 = (u16)(exe[0x3A40C + i * 4] |
+                                   (exe[0x3A40D + i * 4] << 8));
+                    u16 g1 = (u16)(exe[0x3A42C + i * 4] |
+                                   (exe[0x3A42D + i * 4] << 8));
+                    if (o0 != 0x270 + i * 8 || o1 != 0x2B0 + i * 8 ||
+                        g0 != 0x27E8 || g1 != 0x27E8)
+                        ok = 0;
+                }
+                bad |= check(ok, "wa: DS:0x25A/0x27A point at stream table");
+            }
+        }
+    }
+
+    /* ---------------- data: ANIMATE source vs live A400 ------------- */
+    {
+        static u8 raw[65536];
+        static u8 nib[ASSET_FULL];
+        static u8 src[WORLD_ANIM_SRC_BYTES];
+        static u8 page[4][RENDER_PLANE_BYTES];
+        static u8 live[65536];
+        size_t len = 0;
+        int have = 1, p;
+        for (p = 0; p < 4; p++) {
+            char path[160];
+            FILE *f;
+            snprintf(path, sizeof path, "%s/map_plane%d.bin",
+                     WORLD_LIVE_A400_DIR, p);
+            f = fopen(path, "rb");
+            if (!f) { have = 0; break; }
+            fclose(f);
+        }
+        memset(page, 0, sizeof page);
+        if (!world_read_file("original/icn/BTTLTECH.ICN", raw, sizeof raw,
+                             &len)) {
+            selftest_skip("wa ANIMATE source", "original/icn/BTTLTECH.ICN");
+        } else if (!have) {
+            selftest_skip("wa live A400",
+                          WORLD_LIVE_A400_DIR "/map_plane*.bin");
+        } else if (check(render_a400_from_icn(raw, len, page),
+                         "wa: BTTLTECH A400 for live diff")) {
+            if (!world_read_file("original/icn/ANIMATE.ICN", raw,
+                                 sizeof raw, &len) ||
+                !render_icn_load(raw, len, nib) ||
+                !world_anim_source_from_animate(nib, ASSET_FULL, src)) {
+                bad |= check(0, "wa: ANIMATE source derivation");
+            } else {
+                bad |= check(world_anim_tile_apply(src, sizeof src, 0, page),
+                             "wa: ANIMATE phase 0 applies");
+                for (p = 0; p < 4; p++) {
+                    char path[160];
+                    FILE *f;
+                    size_t n;
+                    snprintf(path, sizeof path, "%s/map_plane%d.bin",
+                             WORLD_LIVE_A400_DIR, p);
+                    f = fopen(path, "rb");
+                    n = fread(live, 1, sizeof live, f);
+                    fclose(f);
+                    if (n != sizeof live) {
+                        bad |= check(0, "wa: live plane size 64K");
+                        break;
+                    }
+                    bad |= check(memcmp(live + 0x4000, page[p], 0x1F40) == 0,
+                                 "wa: ANIMATE phase 0 == live A400 plane");
+                }
+            }
+        }
+    }
+
+    /* ---------------- data: fresh pins + movement repaint ----------- */
+    {
+        static u8 basefb[SCREEN_N];
+        memset(&g, 0, sizeof g);
+        g.w014A = 1;
+        g.w4FBA = 2;
+        if (!loop_new_game()) {
+            selftest_skip("wa fresh MAP1 pins", "original/mtp/MAP1.MTP");
+        } else {
+            bad |= check(loop_world_paint(), "wa: base paint");
+            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x85A1485Eu,
+                         "wa: fresh map-only pin unchanged");
+            bad |= check(loop_world_paint_overlay(loop_new_game_bld_mut()),
+                         "wa: overlay paint");
+            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x6508C370u,
+                         "wa: fresh overlay pin unchanged");
+            bad |= check(loop_world_paint_full(), "wa: full paint");
+            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x2D44F422u,
+                         "wa: fresh full pin unchanged");
+            bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
+                         "wa: fresh panel pin unchanged");
+            /* D55E context bases after the 4DC7 vector: party slot0 is the
+             * port's 0 (M2.3b pin), D55E+4 = D562 = 0x96, and the random
+             * fill leaves 0xD/0xF at 0x92 (verified live). */
+            bad |= check(loop_new_game_bld()->d55e[0] == 0 &&
+                         loop_new_game_bld()->d55e[4] == 0x96 &&
+                         loop_new_game_bld()->d55e[0xD] == 0x92 &&
+                         loop_new_game_bld()->d55e[0xF] == 0x92,
+                         "wa: fresh D55E context bases");
+            memcpy(basefb, g_fb, sizeof basefb);
+            /* 0800:231D gates party slots 0..3 on story byte0 != 0xFF; the
+             * fresh 4DC7 vector leaves every story slot 0xFF, so the party
+             * stream stays idle while the ungated slots 4..0xB advance. */
+            loop_dispatch_key(KEY_DOWN);
+            bad |= check(loop_new_game_bld()->pos_409a[4] == 0x10 &&
+                         loop_new_game_bld()->pos_396c[4] == 4,
+                         "wa: Down advances slot4 stream");
+            bad |= check(loop_new_game_bld()->pos_409a[0] == 0 &&
+                         loop_new_game_bld()->pos_396c[0] == 0xFF,
+                         "wa: 231D story FF gate keeps party idle");
+            loop_dispatch_key(KEY_DOWN);
+            bad |= check(loop_new_game_bld()->pos_409a[4] == 0x11,
+                         "wa: second Down advances slot4 to 0x11");
+            /* Stage one story slot (HARNESS) to exercise the party path. */
+            loop_new_game_bld_mut()->room.story[0][0] = 0x4C;
+            loop_dispatch_key(KEY_DOWN);
+            bad |= check(loop_new_game_bld()->pos_409a[0] == 8 &&
+                         loop_new_game_bld()->pos_396c[0] == 4,
+                         "wa: Down updates party facing/sprite id");
+            bad |= check(loop_world_paint_full(), "wa: walk repaint");
+            bad |= check(s_fnv(g_fb, SCREEN_N) != 0x2D44F422u,
+                         "wa: walk repaint differs");
+            /* phase_render runs 240B every spin and 24C2 every third: the
+             * A400 animated tile must change with the phase and the 57FE
+             * counter must wrap 2 -> 0. */
+            {
+                u8 before[32];
+                u16 ph = loop_world_anim_phase();
+                memcpy(before, loop_world_a400_plane(0) + 0x57 * 32,
+                       sizeof before);
+                phase_render();
+                bad |= check(loop_world_anim_phase() ==
+                             (u16)((ph + 1u) % WORLD_ANIM_PHASES),
+                             "wa: phase_render advances 240B phase");
+                bad |= check(memcmp(before,
+                                    loop_world_a400_plane(0) + 0x57 * 32,
+                                    sizeof before) != 0,
+                             "wa: phase_render rewrites animated tile");
+                bad |= check(loop_world_anim_spin() == 1,
+                             "wa: 57FE counts spins");
+                phase_render();
+                phase_render();
+                bad |= check(loop_world_anim_spin() == 0,
+                             "wa: 57FE wraps after the third spin");
+            }
+            (void)basefb;
+            loop_world_unload();
+            /* Outside the world no animation runs: phase_render keeps the
+             * cleared framebuffer (only the heartbeat pixel may change). */
+            render_clear(0x05);
+            phase_render();
+            bad |= check(g_fb[1] == 0x05,
+                         "wa: no world animation outside the world");
         }
     }
     return bad;

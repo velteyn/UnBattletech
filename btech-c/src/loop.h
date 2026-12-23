@@ -516,6 +516,14 @@ const WorldPanel *loop_world_panel(void);
 WorldPanel *loop_world_panel_mut(void);
 int loop_world_paint_full(void);
 
+/* --- M2.3c world animation (HARNESS accessors for tests) -------------
+ * loop_world_anim_step is the per-spin 0800:240B/24C2 step phase_render
+ * runs; these accessors expose the live A400 page, the 240B phase word
+ * (w5800) and the 57FE spin counter without changing any pinned frame. */
+const u8 *loop_world_a400_plane(int plane);
+u16 loop_world_anim_phase(void);
+u8 loop_world_anim_spin(void);
+
 /* `--render-world MAP1 --out FILE.ppm`: load, stage the exact 0800:4DC7
  * fresh-new-game vector (seed 04 03 02 dither, party/credits, cursor
  * 0xC45/0xC019), paint the MAP1 frame (with the 051B/2A93 overlay) and the
