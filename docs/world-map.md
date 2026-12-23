@@ -310,6 +310,21 @@ cursor stayed at `0x034F`. The **per-tile property** `0x0F` (`tile ids 0x0F/0x48
 starting region's block grids contain no `0x0F` blocks (`0x3e/0x3c/0x3f/0x90–0x9f`); the
 coastal/sea grids do.
 
+**M2.4 C implementation (`1dcc5ba`, 2026-12-23):** `world.c/.h` exposes `world_passable(prop,gate)`
+(strict `prop < gate`), `world_tile_prop`, `world_cursor_tile_x/y`, `world_deep_mask/slot/water`
+(`WORLD_DEEP_WATER_MESSAGE`), `world_step_prop_index` (exact window-cell identity: `x =
+form_dx+dx+0x1A`, `y = form_dy+dy+0x0C`, row `((y&~1)>>1)*0x18` from `DS:0x48C`, col
+`sar(x-0xD,1)`, parity `+1/+0x18`, added to `[09ED]` lands the cursor window cell for even
+cursor words), `world_step_blocked`, `world_formation_delta` (file `0x3DBC6` party/story
+tables, slot0 `(0,0)`), `world_direction_label` (`DS:0x160` → `DS:0x1AA` `"\rNorth"`..`"\rNorthwest"`,
+segment `0x36DB`; print wiring OPEN), `world_check_building_trigger_exact` (party loop X/Y exact;
+the older `world_check_building_trigger` is the story/NPC ±1 helper). `map_window.c/.h` adds
+`map_window_prop`, `map_window_cursor_word_step/step` (exact `207F` wrap/page change/3×3
+shift/3-cell rebuild/`1886`/queue). `loop.c` stages exact traversal, `[015A]` repeat
+(`loop_world_repeat_key`), deep latch/message and gate/cursor accessors. The `2DA8/1DA8` queue
+drain body (`[53D0]+0x30` ramp start) is still HARNESS/OPEN; the 9-byte `ES:7A4` table is
+refreshed by the scroll rebuild.
+
 ---
 
 ## 8. ASCII Map (64x64)

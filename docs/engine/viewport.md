@@ -1568,6 +1568,9 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   capture OPEN), `24C2` NPC wander; **M2.4** traversal/passability/deep-water (8×8 blocks
   code 0x0F + DS:4A0/tables), cursor/formation update `191B/17BB/186F`, `[015A]` repeat,
   scroll/wrap, 2DA8/1DA8 refresh, building entry/return; optional `2C50`/direction label.
+  **M2.4 landed below (`1dcc5ba`, 51 OK):** exact traversal/passability/deep-water/
+  formation/wrap, `[015A]` repeat, trigger-loop split; `2C50` action menu and
+  direction-label print wiring remain OPEN.
 - **OPEN:** marker cull borrow interpretation; 070A extraction/walk frame roles; direction
   label consumer (now pinned to `0800:00B3..00E3` printing DS:0x1AA strings; UI print wiring
   still OPEN); anim source CLOSED (ANIMATE/0572/0A76); `[398E]` descriptor pass; cursor bracket (none
@@ -1676,3 +1679,47 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   4DC7 early D55E-by-story block not ported (M2.3b pin id0 depends); 4DC7 initial stream
   pointer segment 0x27E8 raw runtime alias OPEN. Group 50 `selftest_world_anim`: 50 OK
   data/no-data (86 skips no-data).
+
+### M2.4 world traversal: passability, deep water, formation, scroll/wrap — landed 2026-12-23 (`1dcc5ba`, 51 OK)
+
+- **Code:** `world.c/.h`: `world_passable(prop,gate)` (strict `prop < gate`), `world_tile_prop`,
+  `world_cursor_tile_x/y`, `world_deep_mask/slot/water` + `WORLD_DEEP_WATER_MESSAGE`,
+  `world_step_prop_index`, `world_step_blocked`, `world_formation_delta` (file `0x3DBC6`),
+  `world_direction_label` (`DS:0x160` → `DS:0x1AA` `"\rNorth"`..`"\rNorthwest"`, segment
+  `0x36DB`), `world_check_building_trigger_exact` (party loop), `WORLD_GATE_DEFAULT 0x55`.
+  `map_window.c/.h`: `map_window_prop`, `map_window_cursor_word_step`, `map_window_cursor_step`
+  (exact `207F:158C/163B/16E3/17C5`: Y stepped before X; X page high byte ±1 clamp `0`/`0xF`;
+  Y page high nibble ±0x10 clamp `0`/`0xF0`; page change flat-shifts 3×3 grid, rebuilds 3
+  cells, re-derives `1886` shadow, writes `2DA8` queue; `mw_18d8`, `104E` refactored onto it).
+  `loop.c/.h`: exact traversal (`world_traverse_exact`), `[015A]` repeat
+  (`loop_world_repeat_key`, `LOOP_WORLD_STEP_DEEP_WATER`), `loop_world_set_cursor/gate/repeat`,
+  `loop_world_deep_latched/message/segment_mut`.
+- **Verified ASM findings/corrections:** passability `1631:0006` `cmp ax,[0150]; jc pass` and
+  `1C12` `cmp [bp-10],ax; jge blocked` → `prop < gate`. **Party trigger loop**
+  (`400C/403E/4072`, 1DCA..1E63) compares X **exact** and Y exact; the X±1 window is only the
+  **story/NPC** loop (`4004/4036/406A`, 201D..20CF). Order differs: party runs trigger → gate;
+  story runs gate → trigger (blocked story step can still prompt). Property index identity:
+  `x=form_dx+dx+0x1A`, `y=form_dy+dy+0x0C`, row `((y&~1)>>1)*0x18` from `DS:0x48C`, col
+  `sar(x-0xD,1)`, parity `+1/+0x18`, added to `[09ED]` lands the cursor window cell for even
+  cursor words. Deep water mask only on 8-tile edges (`X&0xF==0xF/0`, Y `0xF/0`), `DS:0x4A0`
+  `{0,5,3,0,7,8,6,0,1,2…}` slot, `1DE9:7A4+slot == 0x0F` from `13D9` `grid1|grid2` (not
+  per-tile property). `191B` masks `0xF7F/0x80/0xF07F/0xF80`; formation tables `0x464/0x47C`
+  (party), `0x45C/0x474` (story), slot0 `(0,0)` so unit0 == cursor. Repeat `[015A]` default 1
+  iterations of `218F+051B`, breaks only on `D55C` latch (prompt/deep), not property block;
+  `00EC` clears `D55C` after the key.
+- **Pins:** all prior pins unchanged (`85A1485E` map-only, `6508C370` overlay, `2D44F422`
+  full, `7DF2D70B` panel). Group 51 checks fresh map paint, 5U Citadel, 23L+89D Training
+  Center, south-edge Y wrap, v2 fixture window, GAME5 save cursor, deep-water captured table
+  at `0x034F/0xC044`, repeat/D55C.
+- **Real play (Xvfb/SDL):** `--new-game` 5×Up → Citadel prompt (`Return` opens Citadel menu);
+  23×Left+89×Down → `"Will you enter the / Training Center?"` (`Return` starts written quiz).
+  Default title → MAP1 same prompt. One Right moved 22,359 map px, left panel 0 px identical,
+  idle 0 px. Deep water not reachable on fresh MAP1 (no `0x0F` block code anywhere on MAP1;
+  only GAME5-era coastal grids have it).
+- **HARNESS/OPEN:** `2DA8/1DA8` queue drain body (`[53D0]+0x30` ramp start) not ported (bytes
+  queued only; `18EF/06C3` commit stays on existing paint path); direction-label print not
+  wired; `2C50` action menu remains SPACE stub; per-scene `t0150` writes from `135D` not
+  wired (accessor only); exact-mode prompt uses deferred Yes/No model; `[D55C]` transient
+  deep latch separate from `WorldTrigger` prompt latch; interactive GAME5 load not re-run in
+  this slice (covered by group 45). Group 51 `selftest_world_traverse`: 51 OK data/no-data
+  (43 skips no-data).

@@ -577,7 +577,8 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   (MTP parser verified offsets 0x00 header/0x03 w/0x04 h/0x05 NPC 0x80/0x85 names 0x100/
   0x185 X/0x1A5 Y/0x1C5+0x1E5 alt cursor/0x205 slot map/0x215 tail/0x21D tiles
   `(raw&0x7F)>>1`; 26-name BLD table EXE file 0x3F072 strings 0x3E93A..0x3EA63; slot
-  resolve 0x12/>=0x16 bypass; building trigger Y exact X exact/±1 scan 0..0xB; D55C latch;
+  resolve 0x12/>=0x16 bypass; building trigger Y exact (M2.4 split: party X exact, story/NPC
+  X±1, scan 0..0xB); D55C latch;
   WorldUnit gate; loop_enter_bld_slot/name + LoopBldEnterStatus; CLI --bld/--map --enter).
   TRAINING via loader pin HALT_FF text FNV `ec9bc5ab` trace FNV `3a8baee2` events
   `8 4 6 2 0 4 2 1 0 0 0 0 0`; `selftest_bld_world` → **26 OK groups** (data and no-data
@@ -586,8 +587,8 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   world session APIs (`loop_world_load/unload/map/set_unit/unit/trigger/reset_trigger/
   prompt_pending/prompt_slot/prompt_answer/step/enter_slot/enter_name/bld_active`,
   `LoopWorldStep`, `loop_dispatch_key`); `phase_dispatch` routes arrows to HARNESS
-  one-unit step (bounds only; passability/scroll OPEN), runs verified trigger Y exact/X
-  exact±1 + D55C latch, `0800:1A13` Yes/No prompt (text_yesno; verified strings + MTP
+  one-unit step (F4 bounds only; exact traversal/passability/deep-water/formation/scroll
+  landed M2.4 `1dcc5ba`), runs trigger + D55C latch, `0800:1A13` Yes/No prompt (text_yesno; verified strings + MTP
   name + '?', order inferred), Yes enters BLD configured interactive ON/game RNG link/
   bld_dispatch_state/headless number callback; BLD-active keys go to
   `loop_bld_input_push`; terminal restores world (unit/cursor preserved, latch cleared

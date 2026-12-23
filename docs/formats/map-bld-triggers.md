@@ -23,32 +23,27 @@ fn0FDC_0008(building_index) ──► BLD file (MTP building-name list → .BLD)
    indirection resolves via the **main DS**: `[0x3858:0x53CA] = 0x2A0F` (live-verified
    2026-12-13; reading under `0x2A0F`/`0x1DE9` as ds gives garbage). Position is the
    packed cursor format — `tile = (word & 0x7F) >> 1` (same as the map cursor `A44B/A44D`).
-2. **Trigger compares UNIT positions, not the cursor** (decoded 2026-12-13, reko
-   `UNBTECH_0800.c:1833-1838`, live-verified): per step, for unit slots with
-   `0x406A≠0`, `0x4004[di]+[bp+6]` vs `0x4564[si]` (±1 X tolerance) **and**
-   `0x4036[di]+[bp+8]` vs `0x4596[si]` (Y exact). Gates: `wD55C==0` (set to 1 on
-   match). **Units follow the cursor** with formation offsets (walk-tracked:
-   **unit0 = cursor+(0,−2 sub-tiles), unit1 = cursor+(0,+4)**). **The check runs
-   only on steps INTO walkable tiles** (2026-12-14 correction from ASM
-   `0800:201D`: `[bp-4]==0` required; blocked steps set `[bp-12]=8` and skip the
-   unit loop — earlier "blocked steps fire" readings were prompt-frozen walkable
-   steps, the prompt halting the cursor mid-step). **TABLE-STAGING shortcut**
-   (2026-12-14, verified): the comparison is symmetric — write the table entry
-   to the unit (`slot := unit0 words`) instead of walking, then step; fires
-   identically (Weapons Shop entered this way; restore the table after).
-   **UNIT-STAGING variant** (2026-12-14, verified): write the unit instead
-   (`unit0 := table words` + `0x406A[di]=1` to arm the slot gate), then step
-   IMMEDIATELY — staged unit words evaporate back to `FFFF` within seconds
-   when no follow loop maintains them, so verify-then-step in one script.
-   Practical recipe: place cursor so formation lands unit0 exactly on the table
-   words (verify via live read), take a step into walkability → `wD55C=1` →
-   prompt (verified 5x). Cursor teleports + word-PUTs are safe (teleporting onto
-   walls boxes movement — stage tables or teleport to verified-walkable tiles);
-   `bD310=0` suppresses encounters without blocking entry; `wD55C` stays 1 after
-   entry (PUT 0 before each new attempt); unit-follow frozen indoors.
-   (Corrects the earlier "standing on a building's tile" note and the "blocked
-   steps count" note: standing never fires; only walkable steps evaluate, and
-   they test unit — not cursor — coordinates.)
+2. **Trigger compares UNIT positions, not the cursor** (decoded 2026-12-13; **exact loop
+   split verified M2.4 `1dcc5ba`**):
+   - **Party loop** (`0800:1C12` 1DCA..1E63, arrays `400C/403E/4072`): for active party
+     positions, `400C[i]+delta` vs `0x4564[slot]` is **X exact** and `4036` vs `0x4596` is
+     **Y exact**; this loop runs **before** the passability check.
+   - **Story/NPC loop** (201D..20CF, arrays `4004/4036/406A`, `0x406A≠0`): X **±1**, Y exact;
+     this loop checks the passability gate **before** the trigger, so a blocked story step can
+     still prompt.
+   Both scan slots 0..0xB first-match-wins and set `wD55C=1`. **Formation** (file `0x3DBC6`;
+   party X `0x464`/Y `0x47C`, story X `0x45C`/`0x474`; party X `{0,0,0,1,-1,1,-1,1}`, Y
+   `{0,-1,1,0,0,-1,1,1}`, story X `{0,0,3,-3}`, Y `{-2,4,1,1}`) has slot0 `(0,0)` so
+   **unit0 == cursor** (the old "unit0 = cursor+(0,−2)" note was wrong); `191B` masks
+   `0xF7F/0x80/0xF07F/0xF80` for X−/X+/Y−/Y+. **The check runs only on steps INTO walkable
+   tiles** (blocked steps skip the loop). **TABLE-STAGING shortcut** (2026-12-14, verified):
+   the comparison is symmetric — write the table entry to the unit (`slot := unit0 words`) or
+   stage the table; fires identically. **UNIT-STAGING variant**: write the unit (`unit0 := table
+   words` + `0x406A[di]=1` to arm the slot gate), then step IMMEDIATELY. Practical recipe:
+   place cursor so formation lands unit0 exactly on the table words (verify via live read), take
+   a step into walkability → `wD55C=1` → prompt. Cursor teleports + word-PUTs are safe;
+   `bD310=0` suppresses encounters without blocking entry; `wD55C` stays 1 after entry (PUT 0
+   before each new attempt); unit-follow frozen indoors.
 2. **Slot → building index.** When the player is on a building's tile, the game shows the
    `fn0800_1A13(1)` **Yes/No** prompt (the same routine as BLD opcode `0xF6`). On **Yes** it calls
    `fn0FDC_0008(slot)`. That function maps the slot through the table at **`[0x5460]:0x4602`**
@@ -147,8 +142,8 @@ storage quirk — the meaningful name is the trailing full form):
   `world_bld_index_for_slot` applies `slot_map[slot]` when `slot != 0x12 && slot < 0x16`
   else uses slot directly; original over-reads for slots 16/17/19/20/21 (C returns -1
   guard, OPEN). Trigger: `world_check_building_trigger` scans slots 0..0xB in order (Y
-  exact, X exact or ±1 around tentative unit position; first wins; original does not gate
-  on active slot; pending move delta / ±1 window detail OPEN); `world_trigger_step`
+  exact; M2.4 split: party X exact via `world_check_building_trigger_exact`, story/NPC X±1;
+  first wins; original does not gate on active slot); `world_trigger_step`
   applies `[D55C]` latch (`[0x5386]:0xD55C`); `world_trigger_unit` adds `0x406A` gate.
   `loop_enter_bld_slot(map,slot)` / `loop_enter_bld_name(name)` + `LoopBldEnterStatus`/
   `loop_bld_enter_str` resolve/load/decrypt and stage a BLD; CLI `--bld NAME` and
@@ -169,10 +164,10 @@ storage quirk — the meaningful name is the trailing full form):
   game RNG link + `bld_dispatch_state` dispatcher + headless number callback; latch stays
   set after entry; BLD terminal restore preserves unit/cursor, clears latch (HARNESS
   re-arm), sets `w014A=1`; BLD-active key routing sends every key to
-  `loop_bld_input_push`. HARNESS: one unit instead of 24, 1-word arrow step bounds-only,
-  prompt window 0/geometry inferred, latch re-arm/restore sites OPEN. OPEN: exact
-  `207F:158C/163B/16E3/17C5` step/scroll/wrap, formation beyond unit0, tile
-  passability/deep-water, save loading, original latch-clear/exit restore sites, world
+  `loop_bld_input_push`. HARNESS: one unit instead of 24, prompt window 0/geometry inferred,
+  latch re-arm/restore sites OPEN. Exact `207F:158C/163B/16E3/17C5` step/scroll/wrap,
+  formation, passability/deep-water and trigger-loop split landed M2.4 `1dcc5ba` (see
+  world-map.md §7b). OPEN: save loading, original latch-clear/exit restore sites, world
   tile rendering/interior art/ANM wiring. New `selftest_bld_world_loop` → **27 OK groups**
   at F4 (29 OK now after C6a + BLD UI small; data and no-data; 22 skips no-data): Citadel prompt N→Y→CITADEL run pin `HALT_FF` text
   FNV `6E147638` (217 B) trace FNV `D8E087D7` (405 B) events `1 1 1 1 0 0 0 1 0 0 0 0 0`,

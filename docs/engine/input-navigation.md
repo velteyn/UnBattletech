@@ -27,11 +27,15 @@ Walking onto a building's **entrance tile** triggers a popup:
 - Example (GAME5 city): unit-formation alignment onto slot4 `(17,27)` → `Will you enter the
   Hospital?` → interior with heal/seminar/records/talk/kit/leave menu.
 - Movement is blocked by building walls except at these entrance gaps.
-- Mechanism (reko `UNBTECH_0800.c:1833`, live-verified): each movement step tests
-  **party-unit** positions (`0x2A0F:0x4004/0x4036`, slots gated by `0x406A≠0`) against the
-  building tables (Y exact, X ±1, plus the step delta). Units trail the cursor in formation
-  (**unit0 = cursor+(0,−2 sub-tiles)**), so the cursor must lead unit0 onto the table tile;
-  standing still never fires, blocked steps count. Full recipe in
+- Mechanism (reko `0800:1C12`, live-verified; **exact loop split verified M2.4 `1dcc5ba`**):
+  each movement step into a walkable tile runs two trigger loops: the **party** loop
+  (`400C/403E/4072`, 1DCA..1E63) compares party-unit positions against the building tables
+  `0x4564/0x4596` with **X exact and Y exact** (then checks passability); the **story/NPC**
+  loop (`4004/4036/406A`, 201D..20CF, `0x406A` gate) uses **X ±1 / Y exact** and checks the
+  gate before the trigger (a blocked story step can still prompt). First slot 0..0xB match
+  latches `D55C`. Formation tables (file `0x3DBC6`; party X/Y `0x464/0x47C`, story `0x45C/0x474`)
+  have slot0 `(0,0)`, so **unit0 == cursor** (`191B` masks `0xF7F/0x80/0xF07F/0xF80`); the old
+  "unit0 = cursor+(0,−2)" note was wrong. Full recipe in
   [`formats/map-bld-triggers.md`](formats/map-bld-triggers.md).
 
 ## Trigger-spot quirk
@@ -61,6 +65,11 @@ training-center entrance. Other buildings: Weapons, Armor, Lounge, Mechit-Lube.
   **`fn1E56_021D` does not exist** (0x021D is inside `01E7` shape stamper).
 - **Coordinate packing** (used in combat targeting): X = `(val & 0xF00) >> 1 | (val & 0x7F)`,
   Y = `(val & 0xF000) >> 5 | (val & 0x7F)`; masks `0xF7F`/`0xF07F` for grid/sub-pixel precision.
+- **Step/wrap (`207F:158C/163B/16E3/17C5`, M2.4):** low byte `0..0x7F`; X page in high byte
+  (`±1`, clamp `0`/`0xF`), Y page in high nibble (`±0x10`, clamp `0`/`0xF0`); Y is stepped
+  before X; on page change the 3×3 grid window flat-shifts, 3 cells rebuild, shadow `1886`
+  re-derives and the `2DA8`/`1DA8` refresh queue is written. `1631:0006` passability is strict
+  `prop < t0150`.
 
 ## Keyboard / menu input (`fn1F3D_0259` + `207F:0B8A`)
 
@@ -86,7 +95,19 @@ retrace ticks — NOT the Up arrow), waits 1 tick via `1F3D:0006` for other keys
 
 The arrow-key handler (`fn0800_218F`) loops 3 times over world tile entries at offset `0x09F3`,
 refreshing units via `fn0800_2DA8()` (encounter-unit refresh/setup) and rendering tiles
-beneath the cursor via `fn207F_1DA8()`.
+beneath the cursor via `fn207F_1DA8()`. Per-step repeat count is `[015A]` (default 1) and
+breaks only when `[D55C]` is latched by a prompt/deep-water block, not on a property-blocked
+step; `00EC` clears `[D55C]` after the key (M2.4 `1dcc5ba`).
+
+**Verified traversal mechanics (M2.4, `1dcc5ba`):** passability (`1631:0006`) is strict
+`tile_prop < t0150` (same `> tile_prop` direction as §world-map §7a); gate `0x55` from `2DA8`,
+`0x8B`/`0x21` from `135D`. Blocked steps do not move cursor/units and do not run the trigger.
+Cursor words `0xA44B/0xA44D` step through `207F:158C/163B/16E3/17C5`: low byte `0..0x7F`, X page
+in high byte (`±1`, clamp `0`/`0xF`), Y page in high nibble (`±0x10`, clamp `0`/`0xF0`), Y stepped
+before X; on page change the 3×3 window flat-shifts, rebuilds 3 cells, re-derives the `1886`
+shadow and queues a `2DA8` update. Deep-water check `0800:1C12` (world-map §7b): block-edge-only
+mask → `DS:0x4A0` slot → `ES:0x7A4` 9-byte 8×8-block neighbourhood `OR`; neighbour `0x0F` sets
+`D55C=1` and prints `DS:0x410`.
 
 ## Data notes
 - World/local map cursor: `0x1DE9:0xA44B` (X) / `0xA44D` (Y); tile = `(raw>>1)&0x7F`.

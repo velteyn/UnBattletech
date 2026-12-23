@@ -1084,12 +1084,41 @@ FIXTURE OK).
   bracket/player appears next spin; left panel windows3/4 + `4CAC/4AA6/4BC1/1FDF/3BD2`,
   layout rows (BDC row13, names col1, C-Bills row22/green value row23), FNV gates left
   `a50bcf3d`/`76b828f9`/`fa254ea7`/`af82112f`; MECHSHAP `070A` extraction 376 ids
-  (0x92..0x9D = 12×24×24), facing stream `1732` table file 2B4F0 is a 4-id cycle not
-  2-frame walk, `D55E` context bases; tile anim `240B` 10 tiles 3 phases×128B at `3092:D582`
+  (0x92..0x9D = 12×24×24), facing stream `1732` table file 2B4F0 is a 4-id cycle (audit
+  called it 2-frame; corrected by M2.3c), `D55E` context bases; tile anim `240B` 10 tiles 3 phases×128B at `3092:D582`
   (source OPEN), `24C2` NPC wander; direction label consumer OPEN; `2C50` menu map region;
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M2.4 world traversal passability/deep-water/formation/scroll landed (`1dcc5ba`, 2026-12-23,
+  group 51):** `world.c/.h` `world_passable` (strict `prop < gate`), `world_tile_prop`,
+  `world_cursor_tile_x/y`, `world_deep_mask/slot/water` + `WORLD_DEEP_WATER_MESSAGE`,
+  `world_step_prop_index`, `world_step_blocked`, `world_formation_delta`,
+  `world_direction_label`, `world_check_building_trigger_exact`, `WORLD_GATE_DEFAULT 0x55`
+  (`2DA8` gate 0x55, `135D` 0x8B/0x21). `map_window.c/.h` `map_window_prop`,
+  `map_window_cursor_word_step/step` (exact `207F:158C/163B/16E3/17C5`: Y before X; X page
+  high byte ±1 clamp 0/0xF; Y page high nibble ±0x10 clamp 0/0xF0; page change flat-shifts
+  3×3 grid, rebuilds 3 cells, re-derives 1886 shadow, writes 2DA8 queue; `104E` refactored on
+  `mw_18d8`). `loop.c/.h` exact traversal `world_traverse_exact`, `[015A]` repeat
+  (`loop_world_repeat_key`, breaks only on D55C, not property block; 00EC clears D55C),
+  `loop_world_set_cursor/gate/repeat`, deep latch/message/segment_mut.
+  **Corrections:** party trigger loop (`400C/403E/4072`, 1DCA..1E63) compares X **exact** and
+  Y exact; the old X±1 window is only the story/NPC loop (`4004/4036/406A`, 201D..20CF), which
+  checks gate before trigger (party does trigger → gate). Formation tables 0x464/0x47C party,
+  0x45C/0x474 story, file 0x3DBC6, slot0 (0,0) → **unit0 == cursor** (old cursor+(0,−2)
+  wrong); 191B masks 0xF7F/0x80/0xF07F/0xF80. Property index identity proven: x=
+  form_dx+dx+0x1A, y=form_dy+dy+0x0C, row ((y&~1)>>1)*0x18 DS:48C, col sar(x-0xD,1), parity
+  +1/+0x18 added to [09ED] lands cursor window cell. Deep water (`1C12`): block-edge-only mask
+  bits 1/2/4/8, `DS:4A0` {0,5,3,0,7,8,6,0,1,2…} slot, `1DE9:7A4+slot == 0x0F` from `13D9`
+  grid1|grid2 (not per-tile property). Direction labels `DS:160` → `DS:1AA` `"\rNorth"`..
+  `"\rNorthwest"` (seg 0x36DB); print wiring OPEN. Pins unchanged (85A1485E/6508C370/
+  2D44F422/7DF2D70B). Real SDL: 5U Citadel prompt → Citadel; 23L+89D Training Center prompt →
+  quiz; Right moves 22359 map px, left panel 0 px identical; deep water not reachable on fresh
+  MAP1 (no 0x0F block code; GAME5-era coastal grids only). OPEN/HARNESS: 2DA8/1DA8 queue drain
+  body ([53D0]+30 ramp) not ported; direction-label print; 2C50 SPACE stub; per-scene t0150
+  writer; exact-mode prompt deferred Yes/No; D55C transient deep latch vs WorldTrigger latch;
+  interactive GAME5 load not re-run (group 45 covers). Group 51; 51 OK data/no-data (43 skips);
+  gates green.
 - **M2.3c 1732 facing/walk streams + 240B tile animation + 24C2 NPC wander landed
   (`4e90ba0`, 2026-12-23, group 50):** new `world_anim.c/.h`; corrected 1732 semantics
   (`0xFD n` stores n at 396C+slot direction marker & returns next byte—no skip; `0xFE n`
@@ -1636,7 +1665,7 @@ FIXTURE OK).
   0x48B2 file 0x3E93A..0x3EA62: TRAINING,CITADEL,COMSTAR,WEAPON,ARMOR,REPAIR,BARRACKS,LOUNGE,
   GARAGE,HOSPITAL,ARENA,PARTY,CLOTHES,JAIL,MAYOR,WEAPON2,THEATER,FROB,VIEWDISK,BARRACK2,ENTRANCE,
   HUT,ENDMECH,INSTRUCT,FINDIT,WINSCENE; entry26+ garbage unchecked); entry chain 0800:1C12
-  position check (X ±1/Y exact, D55C latch) → 1A13(1) → 0FDC:0008 slot map → 1D30 table →
+  position check (Y exact; M2.4 split: party X exact / story±1; D55C latch) → 1A13(1) → 0FDC:0008 slot map → 1D30 table →
   1F3D:063B open → BLD; MTP layout 0x21D (see map-bld-triggers) verified; block4=[0x4602] on
   MAP1/MAP5; tile `(raw&0x7F)>>1` (Godot MapLoader masks before shift bug). Missing C: MTP
   parser, unit positions/formation, tile map/passability, save-state loading, world key dispatch,
@@ -2110,6 +2139,12 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- Traversal (M2.4): passability `1631:0006` strict `prop < t0150` (gate `0x55`/`0x8B`/`0x21`);
+  party trigger loop X/Y exact, story/NPC loop X±1/Y exact, unit0 == cursor (formation slot0
+  `(0,0)`); cursor wrap `207F` Y before X, X page high byte ±1 clamp 0/0xF, Y page high nibble
+  ±0x10 clamp 0/0xF0; deep water is 8×8-block `0x0F` at block edges only; `[015A]` default-1
+  repeat breaks on D55C only — [`world-map.md`](world-map.md) §7b,
+  [`engine/input-navigation.md`](engine/input-navigation.md).
 - RNG = 3-byte rotate-through-carry, not an LFSR — [`combat-system.md`](combat-system.md) §16.
 - Start-map building entrances (Citadel `(34,10)`, ComStar `(51,10)`) live in
   [`world-map.md`](world-map.md) §3.

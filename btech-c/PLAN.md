@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **50 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **51 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -186,6 +186,12 @@ default and not requiring bit-exact PC-speaker hardware timing.
   ANIMATE→0572→0A76→2892:D582 source closed (11:55 A400 0 diffs phase0), 240B 10 tiles
   3-phase cadence, 24C2 NPC wander; pins unchanged; real arrows scroll, tile/walk anim
   gated by story slots/no shipped map tile hits (exact behavior); group 50.
+  **M2.4 traversal (`1dcc5ba`, group 51):** `world.c/.h` strict passability `prop<gate`,
+  deep-water mask/slot/water, property-index identity, formation table helpers, direction
+  labels; `map_window.c/.h` exact `207F` cursor wrap/page shift/3-cell rebuild/queue; `loop`
+  exact traversal + `[015A]` repeat/D55C; trigger split corrected (party X exact, story/NPC
+  X±1, unit0==cursor); pins unchanged; real SDL 5U Citadel prompt, 23L+89D Training prompt,
+  scroll without panel damage; group 51.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -341,7 +347,7 @@ world: tiles, panels, sprites and animated movement.
   heartbeat/blank-clear exceptions; wire `--render-world`/capture diff and
   screenshot comparison against original captures (chunky/plane FNV).
 - **M2.3 World sprites and animation:** `MECHSHAP` sprite atlas/extraction
-  descriptors, two-frame mech walk/run animation and travel direction, wreck
+  descriptors, 4-id facing/walk stream (not 2-frame; table 16×8 B at file 0x2B4F0), wreck
   sprite, cursor/party markers, NPC sprites, tile animation (`240B` page swap,
   `24C2`/`5800`), ANM title/scene overlays where applicable; verify frames
   against live captures and sprite sheets.
@@ -349,7 +355,9 @@ world: tiles, panels, sprites and animated movement.
   passability tile gate (`t0150`/tile property), terrain costs/16AB adjacency,
   deep-water/block rules, scroll/wrap, `051B`/`218F` state/marker rules,
   building trigger/entry/return, map transitions and tile mutations
-  (MAP1→post-attack maps), encounter-roll hook to spawner.
+  (MAP1→post-attack maps), encounter-roll hook to spawner. (Landing `1dcc5ba`: passability,
+  deep-water block, formation/unit0==cursor, cursor scroll/wrap, `[015A]` repeat, trigger
+  split; remaining U-R8 map transitions/tile mutations.)
 - **M2 gate:** fresh default boot shows MAP1 with visible Citadel/Training
   Center terrain/palace, cursor and player walking animation; walking to the
   Citadel and Training Center triggers prompts with visible map; map frame
@@ -558,7 +566,7 @@ column** is the minimum proof required to close.
 | U-R1 | W3a complete same-frame 64K capture fixture | Build capture tool (M0), commit/verify fixture with hashes |
 | U-R2 | `104E/0BFB/0D07/0D79/0DF8/1886/11BB` ring-walk and block-grid geometry (`B0B` 768 B, `0x9F9`, `0x101D`, party-marker bounds) | Exact C replica vs captured fixture + deterministic seed reference; selftest |
 | U-R3 | `ANIMATE.ICN`/`240B`/`24C2`/`w5800` tile animation timing/pages | Static replay + captured frame/plane hashes |
-| U-R4 | `MECHSHAP` sprite descriptors/extraction, player 2-frame walk/direction, wreck/NPC/cursor/party sprites | Static `070A`/atlas decode + live captures + SDL frame diff |
+| U-R4 | `MECHSHAP` sprite descriptors/extraction, player 4-id facing/walk stream (file 0x2B4F0), wreck/NPC/cursor/party sprites (landed M2.3b/M2.3c; marker cull borrow/[398E] remain) | Static `070A`/atlas decode + live captures + SDL frame diff |
 | U-R5 | Left-panel/map/border geometry, palette, overlay ordering, cursor parity | Same-frame capture differential + real-play screenshot |
 | U-R6 | `051B` party/marker overlay geometry and `0x7C` ring behavior | Live watchpoint/capture + selftest |
 | U-R7 | Traversal: 8-unit formation, passability/tile gate, terrain cost/16AB adjacency, deep water, scroll/wrap | Live move captures vs C; deterministic movement corpus |
@@ -635,8 +643,9 @@ column** is the minimum proof required to close.
 5. **M2.1 + M2.2** exact block grids (`104E/0BFB/0DF8`) + `phase_render`
    world paint (`1314→18EF→06C3→245C/24D7`), visible MAP1 tiles/palace/border/
    cursor; real-play start→Citadel/Training Center.
-6. **M2.3 + M2.4** map sprites/2-frame player walk/tile animations + exact
-   formation/passability/scroll/map transitions.
+6. **M2.3 + M2.4** map sprites, 4-id facing/walk streams + tile animations + exact
+   formation/passability/scroll/map transitions (M2.3a–c + M2.4 landed; map transitions
+   U-R8 remain).
 7. **M4.1** `0FDC:0629` grading + TRAINING mission loop through all eight
    missions/Citadel attack trigger.
 8. **M3.1 + M3.2** C1b/28DB natural spawner integration + combat executor
@@ -769,7 +778,8 @@ live runs where stateful, corpus records always):
   phase-gate/waits comments; strict dispatch pause OPEN). Combat audit slice landed
   (`2a577ca`: 3986 setter/0D76 clear, 42F6 pre-refresh gate, 1E46 marker ring, SRM2 skew pin;
   v35/v37/v39/v40). World entry F3b landed (`c0e1faa`: world.c/.h MTP parser verified
-  offsets, 26-name BLD table EXE 0x3F072, building trigger Y exact X±1, D55C latch, slot
+  offsets, 26-name BLD table EXE 0x3F072, building trigger Y exact (M2.4: party X exact,
+  story/NPC X±1), D55C latch, slot
   resolver, loop_enter_bld_slot/name, CLI --bld/--map --enter, TRAINING pin; selftest_bld_world
   → 26 OK groups). World/loop F4 landed (`46d0488`: world session, key dispatch, building
   prompt/entry, restore, `--world MAP1`, Citadel/Training pins; selftest_bld_world_loop →

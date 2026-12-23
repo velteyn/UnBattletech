@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (50 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation added). **Render event bridge**
+      with BARRACKS yield integration selftest (51 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation + M2.4 traversal/passability/deep-water/formation/scroll added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -113,7 +113,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       wiring, MTP header byte semantics. **World entry F3b (`c0e1faa`):**
       `world.c/.h` MTP parser (verified offsets 0x00/0x03/0x04/0x05/0x85/0x185/0x1A5/0x1C5/
       0x1E5/0x205/0x215/0x21D), 26-name BLD table EXE 0x3F072, slot resolver (0x12/>=0x16
-      bypass), building trigger (Y exact, X ±1, D55C latch), `loop_enter_bld_slot/name` +
+      bypass), building trigger (Y exact; M2.4: party X exact / story X±1; D55C latch), `loop_enter_bld_slot/name` +
       CLI `--bld`/`--map --enter`, TRAINING pin (text FNV ec9bc5ab, trace 3a8baee2),
       `selftest_bld_world` → 26 OK groups data/no-data (21 skips no-data).
       **World/loop F4 (`46d0488`):** loop world session APIs (`loop_world_load/unload/
@@ -227,6 +227,13 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       FE subtract/FF bounded), 16×8B facing table 0x2B4F0, ANIMATE→0572→0A76 source closed
       (live A400 0 diffs phase0), 240B 10 tiles 3-phase, 24C2 NPC wander; pins unchanged;
       group 50 -> **50 OK groups**.
+      **M2.4 traversal (`1dcc5ba`):** `world.c/.h` strict `prop < gate` passability, deep-water
+      mask/slot/water (`DS:4A0`/`ES:7A4` 8×8 blocks), property-index identity, formation
+      helpers, direction labels; `map_window.c/.h` exact `207F` cursor wrap/page shift/3-cell
+      rebuild/queue; `loop` exact traversal + `[015A]` repeat/D55C; corrected trigger split
+      (party X/Y exact, story/NPC X±1/Y exact, unit0 == cursor); pins unchanged; real SDL 5U
+      Citadel prompt + 23L+89D Training Center prompt + scroll/panel intact; group 51 ->
+      **51 OK groups**.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/
