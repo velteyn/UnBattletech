@@ -1540,13 +1540,20 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **Sprites/animation:** `MECHSHAP.CMP` exact format 0x02 `2368`; `1F3D:070A` extracts
   376 ids ranges into `[56FC]:39FA`; 0x92..0x9D = 12 sprites of 24×24 at staging
   `(24*i,48)`. Pixel extraction not yet implemented (not actually blocked; `startup_decode_cmp`
-  routes 2368). Facing streams `0800:1732` (byte RLE 0xFD skip/0xFE rewind/0xFF rewind-one)
-  table `16×8×8` at file 0x2B4F0; slot0 dir0 cycles ids 0,1,2,3 — "2-frame walk" is not
-  supported by the bytes (4-id cycle incl. stand; roles OPEN until extraction). `D55E`
-  context base (0x92 world party, 0xFE NPC, 0 interaction, 0x96 alternate). Tile animation
-  `0800:240B`: guard `3988!=0`; w5800=(w5800+1)%3; 10 tiles `{57,58,59,5A,5B,69,6A,6B,6F,
-  71}` each 3×128B frames stride 0x180 at `3092:D582` (source live-only OPEN; 11:55 A400
-  differs from static exactly at tiles 105/111/113). NPC wander `0800:24C2`: 8 slots,
+  routes 2368). Facing streams `0800:1732` table **16 streams × 8 bytes = 128 B** at file
+  0x2B4F0; slot0 dir0 cycles ids 0,1,2,3 (`FD 00 / 00 01 02 03 / FE 05`), dir2=6,7,4,5 etc.
+  **Stream ops corrected (M2.3c):** `0xFD n` stores n into `[53BE]:396C+slot` (direction
+  marker) and returns the next byte — it does NOT skip n bytes; `0xFE n` subtracts n from
+  `[1F6]` at the count byte (no advance); `0xFF` is `dec [1F6]` then re-read (latent
+  infinite loop; no shipped stream contains it, C bounded returns 0). "2-frame walk" is
+  wrong (4-id cycle incl. stand; roles per id OPEN). `D55E` context base (0x92 world party,
+  0xFE NPC, 0 interaction, 0x96 alternate). Tile animation `0800:240B`: guard `3988!=0`;
+  w5800=(w5800+1)%3; 10 tiles `{57,58,59,5A,5B,69,6A,6B,6F,71}` (DS:4B0 file 0x3A660) each
+  3×128B frames stride 0x180 at `0x2892:D582`; **source identity CLOSED:** Reko prints
+  segment immediates +0x800 high; raw 0800:320B is `mov dx,0x2892`; ANIMATE.ICN → 049D
+  nibble → `207F:0572` in place (len arg words 0x780 → 0xF00 B) → `207F:0A76` 0xF00 B to
+  `0x2892:D582`; phase0 via 0A9F on BTTLTECH A400 reproduces 11:55 live A400 **0 diffs**
+  in all 4 planes (0x1F40 each). NPC wander `0800:24C2`: 8 slots,
   D399 timer, D398 hi=npc/lo=facing, waypoint tables 4564/4596, movement 191B, stream
   advance 1732, RNG&0x1F arrival. `2C50` action menu is map-region window1/menu1 (rows7/8),
   not traversal; optional M2.4b.
@@ -1562,7 +1569,8 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   code 0x0F + DS:4A0/tables), cursor/formation update `191B/17BB/186F`, `[015A]` repeat,
   scroll/wrap, 2DA8/1DA8 refresh, building entry/return; optional `2C50`/direction label.
 - **OPEN:** marker cull borrow interpretation; 070A extraction/walk frame roles; direction
-  label consumer; `3092:D582` anim source; `[398E]` descriptor pass; cursor bracket (none
+  label consumer (now pinned to `0800:00B3..00E3` printing DS:0x1AA strings; UI print wiring
+  still OPEN); anim source CLOSED (ANIMATE/0572/0A76); `[398E]` descriptor pass; cursor bracket (none
   found); palette DAC; party-marker bounds/`[53D0]:0x30+si`; 400C/403E overlap semantics;
   409A stream sharing across slots; fresh W3a capture.
 
@@ -1635,3 +1643,36 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **HARNESS/OPEN:** fresh W3a capture differential; marker cull borrow interpretation;
   `[398E]` pass producer/coords/`[3C42]` treated as descriptor 0x92; D1F9 writer; `409A`
   slots beyond 12-slot BldState model treated 0; CGA `28EB` path; GAME5 marker pin.
+
+### M2.3c world animation: 1732 streams + 240B tile animation + 24C2 NPC wander — landed 2026-12-23 (`4e90ba0`, 50 OK)
+
+- **Code:** new `world_anim.c/.h`: `world_anim_stream_init/next`, `WorldAnimState` (1F6
+  streams, 396C marker, 409A id, 3920 facing, 42F6, w5800, 57FE), `world_anim_reset`,
+  `world_anim_direction_stream`, `world_anim_facing_key`, `world_anim_sync_party`,
+  `world_anim_direction_for_key`, `WORLD_ANIM_STREAMS_BYTES`/`WORLD_ANIM_TILES`;
+  `world_anim_expand_0572`, `world_anim_source_from_animate`, `world_anim_tile_0a9f`,
+  `world_anim_tile_apply`, `world_anim_tile_240b`; `WorldAnimMoveFn`/`WorldAnimRngFn`,
+  `world_anim_npc_24c2` (BldState pos_rec/pos_save/pos_4004/4036/tables, cursor
+  saved/restored via `battle_coord_step` = 191B). Loop per-spin animation step, arrow
+  facing dispatch, ANIMATE source staging, MTP table staging; accessors
+  `loop_world_a400_plane`, `loop_world_anim_phase`, `loop_world_anim_spin`.
+- **Verified bytes:** `1732` at file 0x4B32; facing table 16×8 B file 0x2B4F0; DS:0x25A
+  offsets `0x270+8d` slots 0..3 (and init 0xC..0xF), DS:0x27A `0x2B0+8d` slots 4..0xB; 4DC7
+  pointer init `0x270/0x27E8` (not 0x2FE8); direction-label consumer `fn0800_0000`
+  `0800:00B3..00E3` printing DS:0x1AA strings (UI wiring OPEN). DS:0x160 key words verified.
+- **Pins:** M2.3b pins unchanged (`85A1485E` map-only, `6508C370` overlay, `2D44F422` full,
+  `7DF2D70B` panel) because `240B/24C2` run in `phase_render` not paint. Group 50 checks
+  fresh D55E bases (0/0x96/0x92), 240B phase cadence 1→2→0 on real A400, 57FE every-third-
+  spin wrap, arrows advance stream/repaint when a story slot staged.
+- **Real play:** arrows scroll map (one Left 249156 px changed), title/prompt/panel fine.
+  Tile animation not observable on any shipped world map: exhaustive 128×128 cursor scan
+  over all 14 MTPs finds no composed prop equals an animated A400 id, though 240B rewrites
+  A400 every spin. Walk-frame change needs an active story slot; fresh 4DC7 leaves all story
+  byte0=FF, so fresh MAP1 party sprite does not walk-animate (exact behavior).
+- **HARNESS/OPEN:** `1631:0006` pathfinder host callback (NULL keeps position); D1F9 writer
+  unmapped; 240B/24C2 only on world-render path (original unconditional); 3988 guard passed
+  0 (producer OPEN); non-EGA `207F:28A8` CGA/Tandy path not ported; party facing slots 0..3
+  gated story byte0!=FF; 409A tail slots 0x10..0x17 read 0 in 051B; 0xFF bounded retry;
+  4DC7 early D55E-by-story block not ported (M2.3b pin id0 depends); 4DC7 initial stream
+  pointer segment 0x27E8 raw runtime alias OPEN. Group 50 `selftest_world_anim`: 50 OK
+  data/no-data (86 skips no-data).

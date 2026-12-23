@@ -1090,6 +1090,25 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M2.3c 1732 facing/walk streams + 240B tile animation + 24C2 NPC wander landed
+  (`4e90ba0`, 2026-12-23, group 50):** new `world_anim.c/.h`; corrected 1732 semantics
+  (`0xFD n` stores n at 396C+slot direction marker & returns next byte—no skip; `0xFE n`
+  subtracts n from [1F6]; `0xFF` latent loop bounded in C); facing table 16 streams×8B
+  (128B) file 0x2B4F0, DS:25A 0x270+8d slots0..3 / DS:27A 0x2B0+8d slots4..B; 4DC7 ptr
+  0x270/0x27E8. **3092:D582 identity closed:** Reko segment immediates +0x800 high; raw
+  0800:320B dx=0x2892; ANIMATE.ICN→049D nibble→0572 in place (0x780 words→0xF00B)→0A76
+  to 2892:D582; phase0 0A9F on BTTLTECH A400 matches live 11:55 A400 0 diffs all planes.
+  DS:4B0 tiles verified file 0x3A660; direction-label consumer pinned 0800:00B3..00E3
+  printing DS:1AA strings (UI wiring OPEN). `world_anim_expand_0572/source_from_animate/
+  tile_0a9f/apply/240b`, `world_anim_stream_init/next`, `world_anim_facing_key/
+  direction_for_key/sync_party`, `world_anim_npc_24c2`; loop per-spin/arrow/ANIMATE/MTP
+  staging. Pins unchanged (85A1485E/6508C370/2D44F422/7DF2D70B) as anim runs in
+  phase_render. Real SDL arrows scroll (Left 249156 px changed); tile anim not observable on
+  any shipped MTP (no composed prop matches animated A400 id); fresh party sprite doesn't
+  walk-animate because 4DC7 leaves story byte0 FF (exact). OPEN/HARNESS: 1631:0006 host cb,
+  D1F9 writer, 240B/24C2 world-path only, 3988 guard 0 producer, CGA 28A8, party facing
+  slots story-gated, 409A tail slots read0, 0xFF bounded, 4DC7 D55E-by-story block/0x27E8
+  runtime alias. Group 50; 50 OK data/no-data (86 skips); gates green.
 - **M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 overlay landed (`160141e`,
   2026-12-23, group 49):** new `world_overlay.c/.h`: `mechshap_load(_sheet)/desc/reset`,
   `MechshapDesc`, `world_overlay_blit` 0377 (4-plane/bit/clip/row_trim), `marker_add`

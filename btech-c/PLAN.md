@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **49 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **50 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -181,6 +181,11 @@ default and not requiring bit-exact PC-speaker hardware timing.
   fresh sprite id **0** (not 0x92) at (208,96), diff 24×24; pins map-only 85A1485E,
   map+overlay 6508C370, full 2D44F422 (CLI md5 4309a26b…), panel 7DF2D70B; real SDL
   mech visible/scrolling; group 49.
+  **M2.3c animation (`4e90ba0`, group 50):** `world_anim.c/.h` 1732 streams corrected
+  (0xFD marker/no-skip, 0xFE subtract, 0xFF bounded), 16×8B facing table 0x2B4F0,
+  ANIMATE→0572→0A76→2892:D582 source closed (11:55 A400 0 diffs phase0), 240B 10 tiles
+  3-phase cadence, 24C2 NPC wander; pins unchanged; real arrows scroll, tile/walk anim
+  gated by story slots/no shipped map tile hits (exact behavior); group 50.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
