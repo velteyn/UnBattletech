@@ -373,7 +373,7 @@ world: tiles, panels, sprites and animated movement.
 
 **Slices**
 
-- **M4.1 `0FDC:0629` mission grading engine:** implement all grading cases:
+- **M4.1 `0FDC:0629` mission grading engine (audit complete 2026-12-23; see `docs/combat-system.md` §25.6.12 full flow/spawn/134B/routing/plan):** implement all grading cases:
   timed mission (`C724==0x4C`, corner reach + tick threshold `0xD7`), rubble
   (`C724!=0x4C`), gunnery args 2..7 with `C61B/C61C` RNG coin flips, hands
   check (`C724!=0x4C` texts), invasion trigger words (`3772`, `D310`, `D311`),

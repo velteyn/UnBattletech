@@ -4745,6 +4745,75 @@ binary has it neutered with a **one-byte patch**.
   "world map active flag" alias audit OPEN (8 byte-readers `es:[0D310]`
   consistent with invasion flag; no word access located).
 
+**M4.1 `fn0FDC_0629` mission engine — full audit (2026-12-23 read-only):** module base
+`0FDC` file `0xB1C0` (`0FDC:0629` file `0xB7E9`, prologue `55 8B EC B8 24 00 9A DC 2F 7F 18`);
+callers `1CD3:017C` (file `0x182AC`, case 0x01 tail, arg `(s8)D30C[0]`), `1CD3:10E2` (arena,
+arg 8), `11B8:15D0` (arg 9). `0629` **sets up the mission, runs the world-map inner loop and
+grades at the end** (not grade-only). Jump table `0FDC:086F` file `0xBA2F`:
+0→0650, 1→0678, 2→06F8, 3→074D, 4→0765, 5/6/7→0770, 8→07F7, 9→0814, >9→0883.
+- **Per-arg setup/loop:** arg0 timed walk (`[bp-14]++`, `+32AE>>3`, SE corner gate X≥0xC78/
+  Y≥0xC07C → *"You've made it to the southeast corner… get back to the training center!"*;
+  Locust `C724==0x4C` gives −50 ticks; pass iff corner reached && ticks <0xD7 (215)).
+  arg1 rubble: 1 raw RNG draw `&7` selects `DS:0x1632` X table / `DS:0x163A` Y table
+  (files `0x3B7E2/0x3B7EA`), saves tile byte `[5470]:101D[idx]` and writes 0x50; target
+  X∈{X-1,X}, Y==Y+1; Locust (`C724==0x4C`) prints `DS:0x14EF` no-hands text and never
+  restores tile (fail); Wasp/Chameleon prints `DS:0x152A`, restores tile (pass).
+  arg2: `0D49(0,1)` + clears slots `C93D/C93C`, `C918[0x27..0x30]`, `C94A/C949`, then
+  `183B:000A(1)` + `134B`. arg3: **1 raw RNG `&3`+3** → `0D49(3..6,0)`, `183B:000A(1)`.
+  args4..7: `arg4` sets `[5472]:0090=1`; arg6 **1 RNG `&1`** arms `[5474]:3772` (arg7 arms
+  unconditionally); if 3772 nonzero fill tile/cells `0xFF0..0xFFF` in `101D` window with
+  0x40; `0D49(0,arg-3)`; `183B:000A(1)`; `134B`; clear `0090`. arg8: `0D49(0,0x81)` +
+  `183B:000A(2)` and forced immediate grade (no inner loop). arg9: clears `398E=1`, redraws
+  1314/18EF/051B/06C3, 4-slot selection loop using `[547A]:014A`, cursor `Y==0x702D`,
+  X=`0xD14+i*4`; three selections (`[bp-24]`) → `48B7(0,0)` + grade; `11B8:16B2` per pick.
+- **Common gate/loop (`0x0883..0x0BF2`):** `[bp-10]=3772`; if not grading, gate inside
+  cursor region `A44B∈(0xC3C,0xC3C? verify], A44D∈[0xC049..0xC04F]`; completing mission sets
+  `[bp-2]=1`; `0x0E` gate-warning text `DS:0x146B` *"Don't come back here until you complete
+  your mission!"* once. Key path via `1F3D:002F/0259`, `1E56:0D1D`, `0800:2A2B` drain,
+  `0800:231D`, `0800:218F`; no-key path waits 1 retrace and decrements idle counter `[bp-1E]`
+  to force redraw `240B/24C2` (counter `0x5802` &3), `18EF`, `051B`, `06C3`.
+- **Grading switch (`0x0BF2..0x0D1D`):** first clears **`D30D` = `D30C[1]` pass flag**.
+  arg0: Locust −0x32 ticks, pass iff `[bp-2]!=0 && ticks <0xD7`; restore `[5470]:200A`.
+  arg1: restore `[5470]:101D[idx]`; pass iff `C724[0]!=0x4C`; **`C61C` (`C614+8`) +=1 when
+  <3** (fail-count/stat write!). args2..7: pass iff **`C724[0]!=0xFF && [547C]:3992==0`**;
+  if arg>4, **`C61B` (+7) and `C61C` (+8) each += `RNG&1` when signed value <4** (0–2 draws);
+  if `3772!=0`: `D30C[4] (D310)=1`, and if mech!=FF `D30C[5] (D311)=1`, then `3772=0`.
+  arg8/9/other: no grading case (epilogue only; args>9 hang in loop). Epilogue clears
+  `[5476]:398E`, optionally calls `0FDC:1D30([5480]:3FF8)` if `[547E]:4594!=0`.
+- **`0D49(a,b)` spawn setup:** clears 24 entries `393C=0,406A=0,4036=FFFF,4004=FFFF`; `a<0x80`
+  sets 406A[0]=1 else 4072=1; `b&0x80` bit7 branch; `b&=0x7F` (forced 4 if 3772);
+  first group i<b uses story copy to `story[4+i]`, fail-count `D30C[3]` clamp 0..6,
+  table `DS:0x165A` `{0,1,3,5,10,14,20}` subtractions, N=`D30F` 5/3 draw crit bytes for
+  count>4/>5, display arrays `D56A/40A6/226/392C/3978/4082/401C/404E/40A7/D56B/22A/22C/
+  392D/3979/401E/4050`, unit records slot `8+i` with byte+0xC=i+4. Reserve group `a!=0`:
+  limit `min((a&0x7F)+8,0x10)` slots with byte0=0/+0xC=i+4, `D566[i]=FE`, `40A2=1C`,
+  `216/218=2E0/2FE8`, `3928/3974=6`, `407A=1`, `4014/4046=DS:1642/164E + bp-10/bp-14`,
+  6 RNG draws for bytes +4..+9, `19DD` for byte+1 and `+0xF=10*byte1`, 1 draw `%14` for +0xB.
+  `0D49(0,0x81)` special spawn; `0D49` can OOB beyond shipped 8-story/16-unit arrays (OPEN).
+  `19F3` draws `RNG&7` until <=5 (rejection RNG), returns +1; `19DD` = 19F3+19F3.
+  `134B`: if `C620[0]!=8`, cursor=4004[0]/4036[0]+2 with 0x80→+0xF80 wrap; else cursor=
+  400C[4]/403E[4]; then 1314/18EF/051B/06C3.
+- **TRAINING.BLD routing after `F5 01` (payload 0xA87; payload offset = file-2):**
+  `0xA89 state[20]=FF; 0xA8C FE04/FD/FE03/FD; 0xA92 F7 04→0x171F` (invasion/raid) else
+  `0xA9B F7 01→0x0FDB` (pass) else `0xA9F ADD 03+=1` → fail table 0xAA4
+  `{0AB4,0C17,0C91,0DB8,0EBA,0F44,0F44,0F44}`; pass table 0xFE0
+  `{0FF0,10B3,1142,1318,13E8,167D,167D,167D}`; pass epilogue `0x1C66` increments `state[0]`
+  then `0x1C69`; fail `0x1C69` retries same mission. Briefing table 0x219
+  `{229,40E,4F3,6F1,812,9AB,9AB,9AB}`; mech menu at 0xA3F (Locust leaves state[2]
+  uncleared; Wasp/Chameleon set 1/2). Raid 0x171F texts + `EA 09 01` (48B7(9,1)) + `SET 24=3F`
+  (D330=3F) + `SET 13=0` + exit.
+- **Corrections:** §25.6.12 claim "timed/rubble/gunnery missions have no stat writes" is wrong
+  (arg1 writes C61C; arg>4 increments C61B/C61C via RNG&1 gated <4); "combat-mission wins
+  feed C61B/C61C" is wrong (random coin flips); pass condition for args2..7 is
+  `C724[0]!=FF && [3992]==0`; D30C[3] fail count is consumed/clamped by 0D49.
+- **M4.1 implementation plan:** new `mission.c/.h` (`MissionHost` callbacks for RNG/key/drain/
+  move/refresh/scene_setup/398E/reload; `Mission` state; `mission_begin/step/grade/spawn/
+  place_cursor`); `bld.c` F5 case 0x01 calls it and yields until done; `loop.c` runs
+  mission_step with real world/key host; exact RNG draws per arg and 19F3 rejection; unit
+  tests + independent Python reference + BLD script test. OPEN/HARNESS: 183B:000A/48B7 body
+  and RNG, 3992 source, 32AE/398E/3772/0090 roles, arg9 geometry/third pick, OOB guards,
+  display-array semantics, post-raid Citadel BLD, IVT/458C.
+
 **E9 operand = specialty preset (S1 follow-up, 2026-11-04).** `fn11B8_0D58` takes
 the game-`E9` operand at `[BP+6]` and writes `C618[slot·0x11 + handler] = 3`
 (`11B8:0D58` body) — with handler ∈ {2 ARENA, 4 JAIL, 5 REPAIR, 6 HOSPITAL,

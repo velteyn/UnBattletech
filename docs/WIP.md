@@ -1068,6 +1068,14 @@ FIXTURE OK).
   wait, planar path (chunky exact indices), live save load (callback stub; menu stays open
   without fake load), MAP1 left-panel background at prompt cleared black until M2. New
   selftest group 44; 44 OK data/no-data (26 skips no-data); gates all green.
+- **M4.1 `0FDC:0629` mission engine audit (read-only, 2026-12-23):** appended to
+  `combat-system.md` §25.6.12. Full `0FDC:0629` is setup+world loop+grade (jump table
+  `0FDC:086F` file 0xBA2F; args0..9 flow, 0D49 spawn, 134B cursor, 19F3 rejection RNG,
+  19DD stats, gate text 146B, corner/rubble/gunnery/tired/invasion/hands checks, exact RNG
+  draws, state writes D30C[1]/[3]/[4]/[5], C61B/C61C, 3772/398E/3992/32AE); TRAINING.BLD
+  routing after F5 01 (fail/pass tables, state[0] increment, raid trigger 0x171F/48B7(9,1)/
+  D330=3F, per-mission epilogues) fully mapped; corrections to §25.6.12 stat-write/pass
+  claims; suggested `mission.c/.h` API/callback plan/tests/OPEN list. No code changed.
 - **M2.3/M2.4 map visual audit (read-only, 2026-12-23):** added canonical section to
   `engine/viewport.md`. Corrected `1CD3:17C6` (BLD dispatcher, not renderer); exact per-spin
   order `1314→18EF→051B→06C3`, `240B`/`24C2` cadence; `2A93` marker arrays/formulas/cull/
