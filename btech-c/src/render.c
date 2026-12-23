@@ -357,6 +357,16 @@ void render_world_paint(u8 fb[SCREEN_N],
                         const u8 a400[4][RENDER_PLANE_BYTES],
                         u16 cursor_x, u16 cursor_y)
 {
+    render_world_paint_overlay(fb, seg, seg_len, a400, cursor_x, cursor_y,
+                               NULL, NULL);
+}
+
+void render_world_paint_overlay(u8 fb[SCREEN_N],
+                                u8 seg[MAP_WINDOW_SEG_BYTES], size_t seg_len,
+                                const u8 a400[4][RENDER_PLANE_BYTES],
+                                u16 cursor_x, u16 cursor_y,
+                                RenderOverlayFn overlay, void *user)
+{
     static u8 ac00[4][RENDER_PLANE_BYTES];
     static u8 a000[4][RENDER_PLANE_BYTES];
 
@@ -365,6 +375,10 @@ void render_world_paint(u8 fb[SCREEN_N],
     map_window_rebuild_1314(seg, seg_len, cursor_x, cursor_y);
     render_world_compose(ac00, a400, seg + MAP_WINDOW_PROP_OFF,
                          cursor_x, cursor_y);
+    /* 0800:051B (which itself calls 2A93 first) paints into the same AC00
+     * composition before the 06C3 commit (docs/engine/viewport.md order). */
+    if (overlay != NULL)
+        overlay(ac00, user);
     memset(a000, 0, sizeof a000);
     render_world_commit(a000, ac00);
     render_planar_to_chunky(fb, a000);

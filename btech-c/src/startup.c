@@ -11,8 +11,9 @@
  *    chunky framebuffer equivalent (verified index images, no palette);
  *  - DEMOFILE attract replay (51F9) is not implemented: a music-end without
  *    key redraws the title and restarts the music (counted in attract_count);
- *  - MECHSHAP pixel extraction (1F3D:070A/0931) is OPEN; the 27 descriptor
- *    ranges (id spans, cols, rows) are recorded as metadata;
+ *  - MECHSHAP pixel extraction (1F3D:070A/0931) is implemented in
+ *    world_overlay.c (M2.3b); the 17 descriptor ranges (id spans, cols,
+ *    rows) are kept here as metadata;
  *  - SIF playback timing is the original IRQ tick clock approximated on the
  *    retrace clock; Tandy/SN76489 and exact PIT waveform are HARNESS.
  */

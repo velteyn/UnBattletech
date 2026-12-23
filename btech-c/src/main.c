@@ -16,6 +16,7 @@
 #include "scene.h"
 #include "bld.h"
 #include "world.h"
+#include "world_overlay.h"
 #include "savegame.h"
 #include "saveload.h"
 #include "anm.h"
@@ -135,6 +136,7 @@ static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
 static int selftest_audio_cues(void);     /* HARNESS: defined below selftest */
 static int selftest_world_panel(void);    /* HARNESS: defined below selftest */
+static int selftest_world_overlay(void);  /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -391,6 +393,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M6.2a cue table walker + tone projection + E4 audio hook green)\n");
     if (selftest_world_panel() != 0) return 1;
     printf("selftest: OK (phaseC: M2.3a world left EGA panel 4CAC/4AA6/4BC1/1FDF + O15 window4 green)\n");
+    if (selftest_world_overlay() != 0) return 1;
+    printf("selftest: OK (phaseC: M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 world overlay green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -18777,8 +18781,10 @@ static int selftest_world_panel(void)
                 bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
                              "wpanel: loop full left panel == fresh");
                 h1 = s_fnv(g_fb, SCREEN_N);
-                bad |= check(h1 == 0xC2029B6Cu,
-                             "wpanel: full map+panel frame pin C2029B6C");
+                /* M2.3b: the full frame now includes the 051B/2A93 overlay
+                 * (map-only pin 85A1485E stays in selftest_world_paint). */
+                bad |= check(h1 == 0x2D44F422u,
+                             "wpanel: full map+overlay+panel frame pin");
                 if (have_o15) {
                     static u8 o15px[ANM_FRAME_W * ANM_FRAME_H];
                     anm_frame_pixels(ast.frame, o15px);
@@ -19160,6 +19166,491 @@ static int selftest_audio_cues(void)
         plat_audio_shutdown();
         plat_audio_play(pt, 2);   /* after shutdown: silent no-op */
         SDL_ResetHint(SDL_HINT_AUDIODRIVER);
+    }
+    return bad;
+}
+
+/* --- M2.3b: MECHSHAP 376 sprites + 207F:0377 blit + 0800:051B/2A93 -----
+ * In-code vectors use a synthetic 32000-byte expanded sheet so extraction
+ * geometry, blit clipping/plane order, marker ring/cull/toggle and the 191B
+ * formation mapping gate without game data.  The data half (real
+ * MECHSHAP.CMP + MAP1) is a loud skip when original/ is absent. */
+
+/* PPM (P6) -> 320x200 chunky EGA indices via the canonical palette. */
+static int wo_read_ppm(const char *path, u8 *out)
+{
+    FILE *f = fopen(path, "rb");
+    int w = 0, h = 0, maxv = 0, i, k;
+    u8 rgb[SCREEN_N * 3];
+    if (!f)
+        return 0;
+    if (fscanf(f, "P6 %d %d %d", &w, &h, &maxv) != 3 ||
+        w != SCREEN_W || h != SCREEN_H || maxv != 255) {
+        fclose(f);
+        return 0;
+    }
+    (void)fgetc(f);
+    if (fread(rgb, 1, sizeof rgb, f) != sizeof rgb) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    for (i = 0; i < SCREEN_N; i++) {
+        int hit = -1;
+        for (k = 0; k < 16; k++) {
+            if (EGA_PALETTE[k][0] == rgb[i * 3] &&
+                EGA_PALETTE[k][1] == rgb[i * 3 + 1] &&
+                EGA_PALETTE[k][2] == rgb[i * 3 + 2]) {
+                hit = k;
+                break;
+            }
+        }
+        if (hit < 0)
+            return 0;
+        out[i] = (u8)hit;
+    }
+    return 1;
+}
+
+/* FNV-1a of the map region (x >= 104) of a chunky framebuffer. */
+static u32 wo_map_region_fnv(const u8 *fb)
+{
+    static u8 region[SCREEN_H * (SCREEN_W - 104)];
+    int y, x;
+    for (y = 0; y < SCREEN_H; y++)
+        for (x = 104; x < SCREEN_W; x++)
+            region[(size_t)y * (SCREEN_W - 104) + (size_t)(x - 104)] =
+                fb[(size_t)y * SCREEN_W + (size_t)x];
+    return s_fnv(region, sizeof region);
+}
+
+static int selftest_world_overlay(void)
+{
+    int bad = 0;
+    int i;
+    static u8 sheet[MECHSHAP_SHEET_BYTES];
+    static u8 page[4][RENDER_PLANE_BYTES];
+    static u8 sprite[16];
+
+    /* ---------------- in-code: 1F3D:070A extraction ---------------- */
+    bad |= check(!mechshap_load_sheet(NULL, 0), "wo: NULL sheet rejected");
+    for (i = 0; i < (int)MECHSHAP_SHEET_BYTES; i++)
+        sheet[i] = (u8)(0x40u + (((unsigned)i * 7u +
+                                  ((unsigned)i >> 8) * 3u) & 0x3Fu));
+    bad |= check(mechshap_load_sheet(sheet, sizeof sheet),
+                 "wo: synthetic sheet load");
+    bad |= check(mechshap_loaded() && mechshap_desc(MECHSHAP_IDS) == NULL &&
+                 mechshap_desc(0) != NULL, "wo: table bounds/loaded");
+    {
+        const MechshapDesc *d = mechshap_desc(0x92);
+        bad |= check(d && d->rows == 24 && d->cols == 3 &&
+                     d->data[0] == sheet[0x30 * 0xA0 + 0] &&
+                     d->data[4] == sheet[0x30 * 0xA0 + 4],
+                     "wo: 0x92 24x24 at (0,0x30)");
+        d = mechshap_desc(0x9D);
+        bad |= check(d && d->rows == 24 && d->cols == 3 &&
+                     d->data[0] == sheet[0x30 * 0xA0 + 0x21 * 4],
+                     "wo: 0x9D 24x24 at (0x21,0x30)");
+        d = mechshap_desc(0x18);   /* column loop 0x10..0x23 */
+        bad |= check(d && d->rows == 8 && d->cols == 1 &&
+                     d->data[0] == sheet[0x18 * 0xA0 + 0x14 * 4],
+                     "wo: 0x18 from column loop");
+        d = mechshap_desc(0x24);   /* first write of the 0x24..0x77 grid */
+        bad |= check(d && d->rows == 8 && d->cols == 1 &&
+                     d->data[0] == sheet[0x48 * 0xA0 + 0x0C * 4],
+                     "wo: 0x24 first grid entry");
+        d = mechshap_desc(0x17);   /* column loop */
+        bad |= check(d && d->rows == 8 && d->cols == 1 &&
+                     d->data[0] == sheet[0x18 * 0xA0 + 0x13 * 4],
+                     "wo: 0x17 from column loop");
+        d = mechshap_desc(0x77);
+        bad |= check(d && d->data[0] == sheet[0x78 * 0xA0 + 0x17 * 4],
+                     "wo: 0x77 grid last entry");
+        d = mechshap_desc(0x121);
+        bad |= check(d && d->data[0] == sheet[0x28 * 0xA0 + 0x1F * 4],
+                     "wo: 0x121 i=0x11D");
+        d = mechshap_desc(0x122);
+        bad |= check(d && d->data[0] == sheet[0x80 * 0xA0 + 0x0C * 4],
+                     "wo: 0x122 first of last grid");
+        d = mechshap_desc(0x175);
+        bad |= check(d && d->data[0] == sheet[0xB0 * 0xA0 + 0x17 * 4],
+                     "wo: 0x175 last of last grid");
+        d = mechshap_desc(0x176);
+        bad |= check(d && d->rows == 11 && d->cols == 2 &&
+                     d->data[0] == sheet[0x90 * 0xA0],
+                     "wo: 0x176 16x11");
+    }
+    {
+        int all = 1;
+        for (i = 0; i < (int)MECHSHAP_IDS; i++) {
+            const MechshapDesc *d = mechshap_desc((unsigned)i);
+            if (!d || d->rows <= 0 || d->cols <= 0 || d->data == NULL)
+                all = 0;
+        }
+        bad |= check(all, "wo: all 376 ids extracted");
+    }
+
+    /* ---------------- in-code: 207F:0377 blit ---------------- */
+    {
+        MechshapDesc d;
+        memset(page, 0, sizeof page);
+        sprite[0] = 0x80; sprite[1] = 0x40; sprite[2] = 0x20;
+        sprite[3] = 0x10;
+        sprite[4] = 0xFF; sprite[5] = 0x00; sprite[6] = 0x00;
+        sprite[7] = 0x00;
+        d.rows = 2; d.cols = 1; d.data = sprite;
+        world_overlay_blit(page, &d, 0, 0, 0);
+        bad |= check(page[0][0] == 0x80 && page[1][0] == 0x40 &&
+                     page[2][0] == 0x20 && page[3][0] == 0x10,
+                     "wo: 0377 plane bytes");
+        bad |= check(page[0][40] == 0xFF && page[1][40] == 0 &&
+                     page[2][40] == 0 && page[3][40] == 0,
+                     "wo: 0377 row 2 mask");
+        /* Bit offset 3 spans two bytes; di+1 is OR'ed without a mask. */
+        memset(page, 0, sizeof page);
+        sprite[0] = 0xFF; sprite[1] = 0xFF; sprite[2] = 0xFF;
+        sprite[3] = 0xFF;
+        d.rows = 1;
+        world_overlay_blit(page, &d, 3, 1, 0);
+        bad |= check(page[0][40] == 0x1F && page[0][41] == 0xE0 &&
+                     page[3][40] == 0x1F && page[3][41] == 0xE0,
+                     "wo: 0377 bit offset 3 spans 2 bytes");
+        /* Mask clears only the combined-mask bits. */
+        memset(page, 0xAA, sizeof page);
+        sprite[0] = 0x0F; sprite[1] = 0; sprite[2] = 0; sprite[3] = 0;
+        world_overlay_blit(page, &d, 0, 0, 0);
+        bad |= check(page[0][0] == 0xAF && page[1][0] == 0xA0,
+                     "wo: 0377 transparent mask");
+        /* y clip */
+        memset(page, 0, sizeof page);
+        sprite[0] = 0x11; sprite[1] = 0; sprite[2] = 0; sprite[3] = 0;
+        sprite[4] = 0x22; sprite[5] = 0; sprite[6] = 0; sprite[7] = 0;
+        d.rows = 2;
+        world_overlay_blit(page, &d, 0, -1, 0);
+        bad |= check(page[0][0] == 0x22 && page[0][40] == 0,
+                     "wo: 0377 y=-1 skips first row");
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, 0, -2, 0);
+        bad |= check(page[0][0] == 0, "wo: 0377 y=-rows draws nothing");
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, 0, 199, 0);
+        bad |= check(page[0][199 * 40] == 0x11,
+                     "wo: 0377 y=199 clips to 1 row");
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, 0, 200, 0);
+        bad |= check(page[0][0] == 0 && page[0][199 * 40] == 0,
+                     "wo: 0377 y=200 draws nothing");
+        /* x clip (cols = 2: row 0 is 0x11 then 0x22) */
+        d.cols = 2;
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, -8, 0, 0);
+        bad |= check(page[0][0] == 0x22, "wo: 0377 x=-8 drops first column");
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, -16, 0, 0);
+        bad |= check(page[0][0] == 0, "wo: 0377 x=-16 aborts");
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, 312, 0, 0);
+        bad |= check(page[0][39] == 0x11, "wo: 0377 x=312 clips to col 39");
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, 320, 0, 0);
+        bad |= check(page[0][0] == 0 && page[0][39] == 0,
+                     "wo: 0377 x=320 draws nothing");
+        /* row trim = the 051B header byte edit */
+        d.cols = 1;
+        memset(page, 0, sizeof page);
+        world_overlay_blit(page, &d, 0, 0, 1);
+        bad |= check(page[0][0] == 0x11 && page[0][40] == 0,
+                     "wo: 0377 row trim 1 draws one row");
+        /* NULL arguments are no-ops */
+        world_overlay_blit(NULL, &d, 0, 0, 0);
+        world_overlay_blit(page, NULL, 0, 0, 0);
+    }
+
+    /* ---------------- in-code: 183B:27C9 marker writer ---------------- */
+    {
+        static BldState bs;
+        bld_state_reset(&bs);
+        bs.d557 = 0;
+        world_overlay_marker_add(&bs, 0x10, 0x1234, 0x0567);
+        bad |= check(bs.d457[0] == 0x10 && bs.d497[0] == 0x17 &&
+                     bs.d4d7[0] == 0x34 && bs.d517[0] == 0x67 &&
+                     bs.d557 == 1, "wo: 27C9 fields");
+        bs.d557 = 0x3F;
+        world_overlay_marker_add(&bs, 0x11, 0, 0);
+        bad |= check(bs.d457[0x3F] == 0x11 && bs.d557 == 0,
+                     "wo: 27C9 ring wraps 3F->0");
+    }
+
+    /* ---------------- in-code: 0800:2A93 marker layer ---------------- */
+    {
+        static BldState bs;
+        static GameState gs;
+        bld_state_reset(&bs);
+        memset(&gs, 0, sizeof gs);
+        gs.cursor_x = 0x00F0;
+        gs.cursor_y = 0x1000;
+        bs.d457[0] = 0x00;
+        bs.d497[0] = 0x01;   /* X high nibble 1, Y high nibble 0 */
+        bs.d4d7[0] = 0x70;   /* X = 0x170 */
+        bs.d517[0] = 0x74;   /* Y = 0x074: relY = -0xF80 -> masked 0 */
+        memset(page, 0, sizeof page);
+        world_overlay_markers(page, &bs, gs.cursor_x, gs.cursor_y);
+        bad |= check(page[0][26] != 0 || page[1][26] != 0 ||
+                     page[2][26] != 0 || page[3][26] != 0,
+                     "wo: 2A93 marker paints at (0xD0,0)");
+        bs.d457[0] = 0x7C;
+        memset(page, 0, sizeof page);
+        world_overlay_markers(page, &bs, gs.cursor_x, gs.cursor_y);
+        bad |= check(bs.d457[0] == 0x7D, "wo: 2A93 0x7C->0x7D");
+        memset(page, 0, sizeof page);
+        world_overlay_markers(page, &bs, gs.cursor_x, gs.cursor_y);
+        bad |= check(bs.d457[0] == 0x7C, "wo: 2A93 0x7D->0x7C");
+        /* The walk reaches entry 63 too. */
+        bs.d457[0] = 0x00;
+        bs.d457[BLD_MARK_N - 1] = 0x7C;
+        bs.d497[BLD_MARK_N - 1] = 0x01;
+        bs.d4d7[BLD_MARK_N - 1] = 0x70;
+        bs.d517[BLD_MARK_N - 1] = 0x74;
+        memset(page, 0, sizeof page);
+        world_overlay_markers(page, &bs, gs.cursor_x, gs.cursor_y);
+        bad |= check(bs.d457[BLD_MARK_N - 1] == 0x7D,
+                     "wo: 2A93 reaches entry 63");
+
+        /* Window passes but the borrow-flag compare rejects. */
+        bld_state_reset(&bs);
+        bs.d457[0] = 0x00;
+        bs.d497[0] = 0x00;
+        bs.d4d7[0] = 0xB8;   /* X = 0x0B8 */
+        bs.d517[0] = 0x80;   /* Y = 0x080 */
+        gs.cursor_x = 0x0045;
+        gs.cursor_y = 0x1000;
+        memset(page, 0, sizeof page);
+        world_overlay_markers(page, &bs, gs.cursor_x, gs.cursor_y);
+        bad |= check(page[0][0x60 * 40 + 13] == 0 &&
+                     page[1][0x60 * 40 + 13] == 0,
+                     "wo: 2A93 borrow flag culls");
+    }
+
+    /* ---------------- in-code: formation 191B tables ---------------- */
+    {
+        static BldState bs;
+        static GameState gs;
+        bld_state_reset(&bs);
+        memset(&gs, 0, sizeof gs);
+        gs.cursor_x = 0x0080;
+        gs.cursor_y = 0x0080;
+        bs.units[0] = 0;
+        bs.units[0x0C] = 8;
+        bs.units[0x11] = 0;
+        bs.units[0x11 + 0x0C] = 8;
+        bs.units[0x22] = 0;
+        bs.units[0x22 + 0x0C] = 8;
+        bs.room.story[0][0] = 0x4C;
+        world_overlay_formation(&bs, &gs);
+        bad |= check(bs.pos_4004[4] == 0x80 && bs.pos_4036[4] == 0x80 &&
+                     bs.pos_406a[4] == 1,
+                     "wo: formation party0 no delta");
+        bad |= check(bs.pos_4004[5] == 0x80 && bs.pos_4036[5] == 0x7F,
+                     "wo: formation party1 dy=-1");
+        bad |= check(bs.pos_4004[6] == 0x80 && bs.pos_4036[6] == 0x1001,
+                     "wo: formation party2 dy=+1 packed carry");
+        bad |= check(bs.pos_4004[0] == 0x80 && bs.pos_4036[0] == 0x7E &&
+                     bs.pos_406a[0] == 1, "wo: formation story0 dy=-2");
+    }
+
+    /* ---------------- in-code: 0800:051B gating/layers ---------------- */
+    {
+        static BldState bs;
+        static GameState gs;
+        static WorldOverlayState st;
+        WorldOverlayCounts cnt;
+        bld_state_reset(&bs);
+        memset(&gs, 0, sizeof gs);
+        gs.cursor_x = 0x0F0;
+        gs.cursor_y = 0x1000;
+        world_overlay_state_reset(&st);
+        memset(page, 0, sizeof page);
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.party == 0 && st.unit_count == 0,
+                     "wo: 051B empty party");
+        bs.units[0] = 0;
+        bs.units[0x0C] = 8;
+        bs.pos_409a[0] = 0;
+        bs.d55e[0] = 0x92;
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.party == 1 && st.unit_count == 1 &&
+                     st.frame_32b2[0] == 0, "wo: 051B party0 drawn");
+        bs.units[0x0C] = 7;
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.party == 0 && st.unit_count == 0,
+                     "wo: 051B C620<8 gate");
+        bld_state_reset(&bs);
+        world_overlay_state_reset(&st);
+        bs.room.story[0][0] = 0x4C;
+        st.d1f9[0] = 1;
+        bs.pos_4004[0x10] = 0x170;
+        bs.pos_4036[0x10] = 0x0080;
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.story == 1, "wo: 051B story slot drawn");
+        bad |= check(cnt.fade == 1, "wo: 051B fade descriptor drawn");
+        bad |= check(bs.pos_4004[0] == 0x0F0 && bs.pos_4036[0] == 0x007E,
+                     "wo: 051B formation tail rewrites story0");
+        st.d1f9[0] = 0;
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.story == 0 && cnt.fade == 1,
+                     "wo: 051B D1F9 gate");
+        /* D346 suppresses the 2A93 marker layer inside 051B. */
+        bs.d457[0] = 0x7C;
+        bs.d497[0] = 0x01;
+        bs.d4d7[0] = 0x70;
+        bs.d517[0] = 0x74;
+        gs.starmap_flag = 1;
+        (void)world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(bs.d457[0] == 0x7C, "wo: 051B D346 skips 2A93");
+        gs.starmap_flag = 0;
+        (void)world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(bs.d457[0] == 0x7D, "wo: 051B runs 2A93 when D346=0");
+    }
+
+    /* ---------------- in-code: commit never touches the panel --------- */
+    {
+        static u8 ac[4][RENDER_PLANE_BYTES];
+        static u8 a0[4][RENDER_PLANE_BYTES];
+        memset(ac, 0x33, sizeof ac);
+        memset(a0, 0xAA, sizeof a0);
+        render_world_commit(a0, ac);
+        bad |= check(a0[0][0] == 0xAA && a0[0][12] == 0xAA &&
+                     a0[0][13] == 0x33 && a0[0][39] == 0x33 &&
+                     a0[3][199 * 40 + 39] == 0x33,
+                     "wo: commit leaves panel cols 0..12");
+    }
+
+    /* ---------------- data: MECHSHAP + fresh MAP1 frame ------------- */
+    {
+        static u8 raw[65536];
+        size_t len = 0;
+        if (!world_read_file("original/cmp/MECHSHAP.CMP", raw, sizeof raw,
+                             &len)) {
+            selftest_skip("wo MECHSHAP sprites", "original/cmp/MECHSHAP.CMP");
+        } else if (!check(mechshap_load(raw, len), "wo: MECHSHAP load")) {
+            static const u32 SPRITE_FNV[12] = {
+                0xA27BCEB3u, 0x5975933Cu, 0x238852B5u, 0x0F5DB4A0u,
+                0x62498916u, 0x9DD87C5Eu, 0xD4A37CB5u, 0x4D55563Du,
+                0x42F3275Bu, 0x4E98E02Bu, 0xB43A780Bu, 0x0197D600u
+            };
+            int sprites_ok = 1;
+            for (i = 0; i < 12; i++) {
+                const MechshapDesc *d = mechshap_desc((unsigned)(0x92 + i));
+                if (!d || d->rows != 24 || d->cols != 3 ||
+                    s_fnv(d->data, (size_t)d->rows * (size_t)d->cols * 4) !=
+                        SPRITE_FNV[i])
+                    sprites_ok = 0;
+            }
+            bad |= check(sprites_ok,
+                         "wo: 0x92..0x9D 12x 24x24 sprite fnv pins");
+            bad |= check(mechshap_desc(0x176)->rows == 11 &&
+                         mechshap_desc(0x176)->cols == 2 &&
+                         mechshap_desc(0x177)->rows == 11 &&
+                         mechshap_desc(0x177)->cols == 2,
+                         "wo: 0x176/0x177 16x11 geometry");
+        }
+    }
+    {
+        static u8 basefb[SCREEN_N];
+        u32 hbase = 0, hov = 0, hfull = 0;
+        memset(&g, 0, sizeof g);
+        g.w014A = 1;
+        g.w4FBA = 2;
+        if (!loop_new_game()) {
+            selftest_skip("wo fresh MAP1 overlay", "original/mtp/MAP1.MTP");
+        } else {
+            bad |= check(loop_world_paint(), "wo: base paint");
+            memcpy(basefb, g_fb, sizeof basefb);
+            hbase = s_fnv(g_fb, SCREEN_N);
+            bad |= check(hbase == 0x85A1485Eu,
+                         "wo: base frame pin unchanged 85A1485E");
+            bad |= check(loop_world_paint_overlay(loop_new_game_bld_mut()),
+                         "wo: overlay paint");
+            hov = s_fnv(g_fb, SCREEN_N);
+            {
+                int minx = SCREEN_W, miny = SCREEN_H, maxx = -1, maxy = -1;
+                int ndiff = 0;
+                for (i = 0; i < SCREEN_N; i++) {
+                    if (g_fb[i] == basefb[i])
+                        continue;
+                    ndiff++;
+                    if (i % SCREEN_W < minx) minx = i % SCREEN_W;
+                    if (i % SCREEN_W > maxx) maxx = i % SCREEN_W;
+                    if (i / SCREEN_W < miny) miny = i / SCREEN_W;
+                    if (i / SCREEN_W > maxy) maxy = i / SCREEN_W;
+                }
+                bad |= check(ndiff > 0 && minx >= 208 && maxx <= 231 &&
+                             miny >= 96 && maxy <= 119,
+                             "wo: fresh overlay diff inside 24x24 at (208,96)");
+            }
+            /* Exact reconstruction: base frame -> planes -> one 0377 blit of
+             * descriptor 0x92 at (208,96) -> commit -> chunky must equal the
+             * overlay frame byte for byte (proves it is the ONLY sprite and
+             * that no frame trim applies in the fresh state). */
+            {
+                static u8 b0[4][RENDER_PLANE_BYTES];
+                static u8 ac2[4][RENDER_PLANE_BYTES];
+                static u8 cmpfb[SCREEN_N];
+                int y, xx, p;
+                memset(b0, 0, sizeof b0);
+                for (y = 0; y < SCREEN_H; y++) {
+                    for (xx = 0; xx < SCREEN_W; xx++) {
+                        u8 v = basefb[(size_t)y * SCREEN_W + (size_t)xx];
+                        for (p = 0; p < 4; p++)
+                            if ((v & (1u << p)) != 0)
+                                b0[p][(size_t)y * 40 + (size_t)(xx >> 3)] |=
+                                    (u8)(0x80u >> (xx & 7));
+                    }
+                }
+                /* The fresh 4DC7 vector leaves D55E[0] = 0 (the roller's
+                 * first post-dither draw is even), so 051B draws descriptor
+                 * 0 (409A[0] + D55E[0]); id 0x92 needs D55E[0] = 0x92 (e.g.
+                 * the BLD 0x1B tail).  The audit's "id 0x92" is corrected
+                 * here - never fit. */
+                unsigned id0 = (unsigned)(loop_new_game_bld()->pos_409a[0] +
+                                          loop_new_game_bld()->d55e[0]);
+                bad |= check(id0 == 0u, "wo: fresh party sprite id 0");
+                memcpy(ac2, b0, sizeof ac2);
+                world_overlay_blit(ac2, mechshap_desc(id0), 208, 96, 0);
+                render_world_commit(b0, ac2);
+                render_planar_to_chunky(cmpfb, b0);
+                bad |= check(memcmp(cmpfb, g_fb, SCREEN_N) == 0,
+                             "wo: overlay == base + one party blit");
+            }
+            bad |= check(loop_world_paint_overlay(loop_new_game_bld_mut()),
+                         "wo: overlay paint twice");
+            bad |= check(s_fnv(g_fb, SCREEN_N) == hov,
+                         "wo: overlay deterministic");
+            bad |= check(hov == 0x6508C370u,
+                         "wo: overlay frame pin 6508C370");
+            bad |= check(loop_world_paint_full(), "wo: full paint");
+            hfull = s_fnv(g_fb, SCREEN_N);
+            bad |= check(hfull == 0x2D44F422u,
+                         "wo: full map+overlay+panel pin 2D44F422");
+            bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
+                         "wo: panel pin unchanged 7DF2D70B");
+            fprintf(stderr, "selftest: wo base %08X overlay %08X full %08X\n",
+                    (unsigned)hbase, (unsigned)hov, (unsigned)hfull);
+            /* --render-world CLI parity for the map region (last: it
+             * resets the world session). */
+            {
+                static u8 clifb[SCREEN_N];
+                const char *path = "/tmp/opencode/wo_cli.ppm";
+                u32 map_fnv = wo_map_region_fnv(g_fb);
+                bad |= check(loop_render_world_cli("MAP1", path) == 0,
+                             "wo: --render-world CLI");
+                if (wo_read_ppm(path, clifb))
+                    bad |= check(wo_map_region_fnv(clifb) == map_fnv,
+                                 "wo: CLI map region == overlay paint");
+                else
+                    bad |= check(0, "wo: CLI PPM read");
+            }
+        }
     }
     return bad;
 }

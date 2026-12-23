@@ -82,9 +82,8 @@ typedef void (*StartupMusicCb)(void *user, const StartupTone *tones, int count);
 typedef void (*StartupMusicStopCb)(void *user);
 
 /* One 1F3D:070A sprite-descriptor range from the boot loops (metadata only;
- * the pixel extraction 070A/0931 is OPEN, see startup.h notes in main-loop.md
- * and viewport.md). id range is inclusive, x/y are staging cell coordinates,
- * cols/rows are the descriptor header values. */
+ * the pixel extraction 070A/0931 lives in world_overlay.c, M2.3b). id range
+ * is inclusive; cols/rows are the descriptor header values. */
 typedef struct {
     u16 id_first, id_last;
     u16 cols, rows;

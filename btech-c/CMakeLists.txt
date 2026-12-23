@@ -52,6 +52,7 @@ add_executable(btech-c
     src/startup.c
     src/audio.c
     src/world_panel.c
+    src/world_overlay.c
 )
 
 if(MSVC)

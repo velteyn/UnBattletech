@@ -96,6 +96,18 @@ void render_world_paint(u8 fb[SCREEN_N],
                         const u8 a400[4][RENDER_PLANE_BYTES],
                         u16 cursor_x, u16 cursor_y);
 
+/* Overlay hook run on AC00 between the 18EF compose and the 06C3 commit
+ * (the original per-spin order 18EF -> 051B/2A93 -> 06C3).  The callback may
+ * paint anywhere in the 4-plane AC00 page; the commit still copies only
+ * columns 13..39, so the left panel is never affected. */
+typedef void (*RenderOverlayFn)(u8 ac00[4][RENDER_PLANE_BYTES], void *user);
+
+void render_world_paint_overlay(u8 fb[SCREEN_N],
+                                u8 seg[MAP_WINDOW_SEG_BYTES], size_t seg_len,
+                                const u8 a400[4][RENDER_PLANE_BYTES],
+                                u16 cursor_x, u16 cursor_y,
+                                RenderOverlayFn overlay, void *user);
+
 /* --- World render W1a: ICN load chain + 0260 nibble -> 4-plane expander --- */
 
 /* 207F:0260 (adapter 2), exact ASM expansion (EXE file 0x1BE50): 0x1F40

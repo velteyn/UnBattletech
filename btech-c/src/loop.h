@@ -488,10 +488,15 @@ int loop_world_bld_active(void);
  * BTTLTECH.ICN into the A400 atlas.  Returns 1 when ready.
  * loop_world_paint runs 1314 -> 18EF -> 06C3/245C/24D7 -> chunky into g_fb
  * (re-running 104E when the cursor block window changes) and returns 1 when
- * it painted.  The left EGA panel, cursor/marker sprites and palette
- * loader remain OPEN. */
+ * it painted.  loop_world_paint_overlay inserts the 0800:051B/2A93 sprite
+ * overlay (M2.3b) before the commit; the left EGA panel is M2.3a and the
+ * palette loader remains OPEN. */
 int loop_world_render_init(void);
 int loop_world_paint(void);
+/* Same chain with the 0800:051B/2A93 sprite overlay painted into AC00
+ * between 18EF and 06C3 (bs = session BldState; NULL = base map only).
+ * MECHSHAP.CMP must be loaded (loop_world_render_init does when present). */
+int loop_world_paint_overlay(BldState *bs);
 u32 loop_world_paint_frames(void);
 
 /* --- M2.3a left EGA panel + persistent window 4 -----------------------
@@ -501,8 +506,8 @@ u32 loop_world_paint_frames(void);
  * 4CAC [bp+6] argument.  loop_world_panel_set_o15 stages one decoded ANM
  * frame as window-4 content (mid-animation); loop_world_panel_clear_o15 is
  * the 1E56:0388 clear at 0800:4DC7 / the 0800:48B7 O15 tail.
- * loop_world_paint_full = loop_world_paint (map, cols 104..319) followed by
- * the panel, so the map repaint never wipes the left panel. */
+ * loop_world_paint_full = overlay paint (map+sprites, cols 104..319)
+ * followed by the panel, so the map repaint never wipes the left panel. */
 int loop_world_panel_draw(GameState *gs, const BldState *bs, int clear);
 int loop_world_panel_set_o15(const u8 frame[ANM_FRAME_BYTES]);
 void loop_world_panel_clear_o15(void);
@@ -513,9 +518,10 @@ int loop_world_paint_full(void);
 
 /* `--render-world MAP1 --out FILE.ppm`: load, stage the exact 0800:4DC7
  * fresh-new-game vector (seed 04 03 02 dither, party/credits, cursor
- * 0xC45/0xC019), paint the MAP1 frame and the left EGA panel, and write it.
- * The output is the same frame as loop_world_paint_full after
- * loop_new_game(): full-frame FNV C2029B6C, left panel 7DF2D70B. */
+ * 0xC45/0xC019), paint the MAP1 frame (with the 051B/2A93 overlay) and the
+ * left EGA panel, and write it.  The output is the same frame as
+ * loop_world_paint_full after loop_new_game(): full-frame FNV 2D44F422
+ * (M2.3b; was C2029B6C map+panel only), left panel 7DF2D70B. */
 int loop_render_world_cli(const char *map_name, const char *out_path);
 
 /* Drive one key through phase_dispatch exactly like phase_input would

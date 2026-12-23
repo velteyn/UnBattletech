@@ -9,11 +9,16 @@
 #include "battle.h"
 #include "combat.h"
 #include "world.h"
+#include "world_overlay.h"
 
 #include <stdio.h>
 #include <string.h>
 
 GameState g;
+
+/* Runtime-only bytes of the 0800:051B overlay ([D1F9], [32B2], [32AE],
+ * [5390]:006A); marker arrays and D55E live in the session BldState. */
+static WorldOverlayState s_world_overlay;
 
 static GameKey s_key = KEY_NONE;
 
@@ -1280,6 +1285,7 @@ void loop_world_unload(void)
     s_world_cursor_exact = 0;
     s_game_bld_valid = 0;
     memset(&s_world_runtime, 0, sizeof s_world_runtime);
+    world_overlay_state_reset(&s_world_overlay);
     /* A new world session starts with a fresh window-4 interior (the panel
      * state is repainted by 0800:4CAC and cleared by 0800:4DC7). */
     loop_world_panel_reset();
@@ -1567,7 +1573,8 @@ static void world_stage_render_segment(void)
 int loop_world_render_init(void)
 {
     static u8 icn[0x20000];
-    size_t icn_len = 0;
+    static u8 mech[65536];
+    size_t icn_len = 0, mech_len = 0;
     u16 w;
     s_world_render_inited = 1;
     s_world_render_ok = 0;
@@ -1580,6 +1587,13 @@ int loop_world_render_init(void)
     if (world_read_file("original/icn/BTTLTECH.ICN", icn, sizeof icn,
                         &icn_len))
         (void)render_a400_from_icn(icn, icn_len, s_world_a400);
+    /* MECHSHAP.CMP -> [56FC]:39FA 376-sprite descriptor table (1F3D:070A).
+     * Absent data leaves any previously loaded table untouched; overlays
+     * then draw nothing (loud data-test skip). */
+    if (world_read_file("original/cmp/MECHSHAP.CMP", mech, sizeof mech,
+                        &mech_len))
+        (void)mechshap_load(mech, mech_len);
+    world_overlay_state_reset(&s_world_overlay);
     w = (u16)((g.cursor_x | g.cursor_y) >> 8);
     map_window_104e(s_world_seg, sizeof s_world_seg, w);
     s_world_paint_w = (int)w;
@@ -1587,7 +1601,20 @@ int loop_world_render_init(void)
     return 1;
 }
 
-int loop_world_paint(void)
+/* 0800:051B overlay hook on the AC00 composition: 2A93 markers (inside
+ * 051B when [D346]==0), party/story/fade sprite layers, [398E] pass and the
+ * formation recompute.  bs is the session BldState (mutable: marker
+ * animation toggles D457; formation rewrites 4004/4036/406A). */
+static void loop_world_overlay_cb(u8 ac00[4][RENDER_PLANE_BYTES], void *user)
+{
+    BldState *bs = (BldState *)user;
+    if (!bs)
+        return;
+    (void)world_overlay_units(ac00, bs, &g, &s_world_overlay, s_world_seg,
+                              sizeof s_world_seg);
+}
+
+static int world_paint_common(BldState *overlay_bs)
 {
     int w;
     if (!s_world_loaded)
@@ -1603,10 +1630,25 @@ int loop_world_paint(void)
         map_window_104e(s_world_seg, sizeof s_world_seg, (u16)w);
         s_world_paint_w = w;
     }
-    render_world_paint(g_fb, s_world_seg, sizeof s_world_seg, s_world_a400,
-                       g.cursor_x, g.cursor_y);
+    if (overlay_bs != NULL)
+        render_world_paint_overlay(g_fb, s_world_seg, sizeof s_world_seg,
+                                   s_world_a400, g.cursor_x, g.cursor_y,
+                                   loop_world_overlay_cb, overlay_bs);
+    else
+        render_world_paint(g_fb, s_world_seg, sizeof s_world_seg,
+                           s_world_a400, g.cursor_x, g.cursor_y);
     s_world_paint_frames++;
     return 1;
+}
+
+int loop_world_paint(void)
+{
+    return world_paint_common(NULL);
+}
+
+int loop_world_paint_overlay(BldState *bs)
+{
+    return world_paint_common(bs);
 }
 
 u32 loop_world_paint_frames(void)
@@ -1659,9 +1701,10 @@ void loop_world_panel_clear_o15(void)
 
 int loop_world_paint_full(void)
 {
-    if (!loop_world_paint())
+    BldState *bs = loop_new_game_active() ? loop_new_game_bld_mut() : NULL;
+    if (!loop_world_paint_overlay(bs))
         return 0;
-    (void)loop_world_panel_draw(&g, loop_new_game_bld(), 1);
+    (void)loop_world_panel_draw(&g, bs, 1);
     return 1;
 }
 
@@ -1703,7 +1746,7 @@ int loop_render_world_cli(const char *map_name, const char *out_path)
         loop_world_unload();
         return 1;
     }
-    (void)loop_world_paint();
+    (void)loop_world_paint_overlay(&bs);
     (void)loop_world_panel_draw(&g, &bs, 1);
     rc = render_save_ppm(out_path) == 0 ? 0 : 1;
     loop_world_unload();
