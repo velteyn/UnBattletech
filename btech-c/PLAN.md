@@ -164,7 +164,8 @@ default and not requiring bit-exact PC-speaker hardware timing.
   phase_render paints MAP1 when w014A!=0/UI not owning fb; A400 cached BTTLTECH; visible
   terrain in real Xvfb/SDL, scrolling works, CLI `--render-world` fixed to seed dither (pixel
   FNV 85a1485e); 104E list/1314 prop/plane hashes verified; left panel later landed M2.3a;
-  cursor/sprites/animation/fresh W3a differential OPEN.
+  left panel and 051B/2A93 sprites/overlay later closed M2.3a/M2.3b; animation/fresh W3a
+  differential OPEN.
   **M6.2a sound cues/E4 (`da51c2b`, group 47):** `audio.c/.h` parses `DS:0x5008`/EXE 0x3F1B8
   (18 cues, command walker, tone projections; exact cue/order/divisors, ops1/3/4/timing
   simplified HARNESS); `BLD_EV_SOUND`/E4 -> `audio_play_cue`, main feeds SDL square-wave
@@ -174,6 +175,12 @@ default and not requiring bit-exact PC-speaker hardware timing.
   map+panel `world_paint_full`/`--render-world`; FNV gates a50bcf3d/76b828f9/fa254ea7
   matched; new full-frame pin C2029B6C; real SDL prompt+O15+panel+MAP1 and GAME5 load
   verified; walk1 direction label OPEN.
+  **M2.3b sprites/overlay (`160141e`, group 49):** `world_overlay.c/.h` MECHSHAP 376
+  sprite extraction (070A expanded 0572 staging), 0377 AC00 blit, 27C9/2A93 markers,
+  051B party/story/fade + 191B formation; overlay between 18EF and 06C3 commit;
+  fresh sprite id **0** (not 0x92) at (208,96), diff 24×24; pins map-only 85A1485E,
+  map+overlay 6508C370, full 2D44F422 (CLI md5 4309a26b…), panel 7DF2D70B; real SDL
+  mech visible/scrolling; group 49.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -187,7 +194,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `24D7` commit, planar→chunky, `0260` expansion, `063B/049D` ICN decode,
   `BTTLTECH.ICN` A400 atlas, 9-patch windows/text. **`phase_render` now paints MAP1 tiles
   via M2.1/M2.2 (`465cf0a`); left EGA panel landed M2.3a (`867ac43`); cursor/unit/marker
-  sprites and animation remain OPEN (M2.3b/M2.3c).**
+  sprites/overlay landed M2.3b (`160141e`); animation remains OPEN (M2.3c).**
 - **Saves:** 3913-byte container parse/write/anchors; all six `GAME1..6`
   round-trip byte-identically (`savegame.c`). Live load/save UI and state
   mapping are not wired.
