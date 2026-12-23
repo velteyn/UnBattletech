@@ -1557,7 +1557,7 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **Ordered plan:** **M2.3a** `world_panel.c/.h` ports `4CAC/4AA6/4BC1/1FDF` + persistent
   O15 window4, composite left 104px (FNV gates above); **M2.3b** `mechshap_load` 070A
   extraction + `0377` sprite blit + `world_overlay` `2A93`/`051B` (fresh MAP1 expected diff
-  = one 24×24 id 0x92 at (208,96)); **M2.3c** `anim_1732` stream, `240B` tile anim (source
+  = one 24×24 id 0 at (208,96); landed below); **M2.3c** `anim_1732` stream, `240B` tile anim (source
   capture OPEN), `24C2` NPC wander; **M2.4** traversal/passability/deep-water (8×8 blocks
   code 0x0F + DS:4A0/tables), cursor/formation update `191B/17BB/186F`, `[015A]` repeat,
   scroll/wrap, 2DA8/1DA8 refresh, building entry/return; optional `2C50`/direction label.
@@ -1595,3 +1595,43 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **HARNESS/OPEN:** periodic panel repaint from state (original event-driven); local
   descriptor table; pilot ids >10; CGA colour branch implemented per ASM not live-tested;
   wounded-unit damage overlay no capture; direction label/open window4 writers.
+
+### M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 overlay — landed 2026-12-23 (`160141e`, 49 OK)
+
+- **Code:** new `world_overlay.c/.h`: `mechshap_load(cmp_raw,len)`/`mechshap_load_sheet(sheet,len)`)
+  `mechshap_desc(id)`/reset/loaded, `MechshapDesc{rows,cols,data}`;
+  `world_overlay_blit(ac00,desc,x,y,row_trim)` exact `207F:0377` EGA plane/bit/clip;
+  `world_overlay_marker_add(bs,id,wordA,wordB)` = `183B:27C9`; `world_overlay_markers` = `2A93`;
+  `world_overlay_units` = `051B` (2A93 + 3 sprite layers + `[398E]` pass + formation tail);
+  `world_overlay_formation` = `191B` tail; `WorldOverlayState{d1f9[8],frame_32b2[8],
+  frame_32ae[4],unit_count}`. `render_world_paint_overlay(RenderOverlayFn)` runs overlay
+  on AC00 between `18EF` and `06C3` commit; `loop_world_render_init` loads MECHSHAP from
+  `original/cmp/MECHSHAP.CMP`; `loop_world_paint_overlay/loop_world_paint_full/phase_render/
+  --render-world` use it; overlay runtime reset on unload; panel preserved.
+- **Verified geometry:** `070A` args rows,cols,y,x,id; descriptor header +1=rows-1, +2=cols,
+  data +4 = rows×cols×4 B (plane-interleaved per column; +0/+3 uninitialised); staging
+  `246C:244B` is the **expanded** 320×200 4-plane image after `207F:0572` (not nibble buffer),
+  `0931` copies with 0xA0 row pitch. 17 ranges exact contiguous 0x00..0x177 (0x7C-7D 2×14,
+  0x7E-7F 1×8, 0x80-81 2×16, 0x92-9D 3×24, 0x176-177 2×11, others 3×24/1×8 per header table).
+  MECHSHAP.CMP 16918 B, prefix 0x4214, fmt 0x02; expanded sheet FNV `ADBB8393`; 376/376 ids
+  extracted (22736 B payload). Sprite data FNVs: 0x92 A27BCEB3, 0x93 5975933C, 0x94 238852B5,
+  0x95 0F5DB4A0, 0x96 62498916, 0x97 9DD87C5E, 0x98 D4A37CB5, 0x99 4D55563D, 0x9A 42F3275B,
+  0x9B 4E98E02B, 0x9C B43A780B, 0x9D 0197D600.
+- **Fresh MAP1 frame pins:** base map-only `85A1485E` unchanged; map+overlay **`6508C370`**;
+  map+overlay+left panel **`2D44F422`** (CLI PPM md5 `4309a26b3ed796594be3720d0e342df1`);
+  left panel `7DF2D70B` unchanged. Diff base→overlay lies entirely in 24×24 box at (208,96):
+  **fresh sprite id 0** (`409A[0]=0`, `D55E[0]=0`; 4DC7 8 post-dither draws set only
+  D55E[0xD]/[0xF]=0x92); independent reconstruction (base→planes→one descriptor blit→commit
+  →chunky) equals overlay frame byte-for-byte; deterministic. Id 0x92 vector also tested.
+- **Real play:** Xvfb/SDL title→prompt Yes→O15→MAP1+panel; player mech visible at (208,96)
+  pixel-identical to offline pin; Down scrolls (21613 map pixels changed), Up restores map
+  and sprite box to 0 diffs vs pin (separate 176 diffs vs offline frame were the X11 mouse
+  cursor X at (152,92)); credits tick 35→50; prompt/panel intact (overlay only in world paint).
+- **Selftest group 49 `selftest_world_overlay`:** 49 OK data/no-data (83 skips no-data).
+  In-code 070A geometry/bounds, 0377 plane/bit/clip/row_trim, 27C9 append+wrap, 2A93
+  paint/toggle/entry63/borrow cull, formation 191B carry, 051B party/story/fade/D346/D1F9
+  gates/position rewrite; data MECHSHAP hashes, fresh diff/reconstruction/determinism/pins,
+  CLI map parity.
+- **HARNESS/OPEN:** fresh W3a capture differential; marker cull borrow interpretation;
+  `[398E]` pass producer/coords/`[3C42]` treated as descriptor 0x92; D1F9 writer; `409A`
+  slots beyond 12-slot BldState model treated 0; CGA `28EB` path; GAME5 marker pin.

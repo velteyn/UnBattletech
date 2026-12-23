@@ -1090,6 +1090,22 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 overlay landed (`160141e`,
+  2026-12-23, group 49):** new `world_overlay.c/.h`: `mechshap_load(_sheet)/desc/reset`,
+  `MechshapDesc`, `world_overlay_blit` 0377 (4-plane/bit/clip/row_trim), `marker_add`
+  27C9, `world_overlay_markers` 2A93, `world_overlay_units` 051B, `formation/191B`,
+  `WorldOverlayState`. `render_world_paint_overlay` overlays AC00 before 06C3 commit;
+  loop load MECHSHAP/overlay runtime/`--render-world`; panel preserved. Verified 070A
+  header rows/cols/data rows*cols*4 with expanded 0572 staging & 0xA0 pitch, all 17 ranges
+  376 ids contiguous; MECHSHAP 16918B fmt02 sheet FNV ADBB8393; 376 ids extracted; sprite
+  FNVs 0x92..9D pinned. **Correction:** fresh sprite id is 0 (D55E[0]=0/409A[0]=0), not
+  0x92 (D55E=0x92 is BLD 0x1B); 4DC7 post-dither draws only set D55E[D]/[F]=0x92. Fresh
+  pins: map-only 85A1485E unchanged, map+overlay 6508C370, +panel 2D44F422 (CLI md5
+  4309a26b…), panel 7DF2D70B; diff exactly 24x24 at (208,96), reconstruction byte-exact.
+  Real SDL player mech visible/pixel-identical; Down scrolls, Up restores 0 diff (other 176
+  diffs vs offline were X11 mouse cursor); credits 35→50. Group 49; 49 OK data/no-data
+  (83 skips); gates green. OPEN: W3a capture differential, cull borrow, [398E]/[3C42] as
+  desc0x92, D1F9 writer, 409A slots>12 treated0, CGA 28EB, GAME5 marker pin.
 - **M2.3a world left EGA panel + O15 window persistence landed (`867ac43`, 2026-12-23,
   group 48):** new `world_panel.c/.h` ports `4CAC/4AA6/4BC1/1FDF/3BD2/1F3D:031C/01FB`
   (BDC row13, party/pilot rows col1, 6×14 bars col72/80/88 outline0E/fill0A/damage4,
