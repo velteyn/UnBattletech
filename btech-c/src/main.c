@@ -144,6 +144,7 @@ static int selftest_world_anim(void);     /* HARNESS: defined below selftest */
 static int selftest_world_traverse(void); /* HARNESS: defined below selftest */
 static int selftest_mission(void); /* HARNESS: defined below selftest */
 static int selftest_story_hub_buildings(void); /* HARNESS: defined below selftest */
+static int selftest_service_buildings(void);   /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -414,6 +415,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M4.1 0FDC:0629 mission engine args 0-9 + 0D49 spawn + 134B + TRAINING routing green)\n");
     if (selftest_story_hub_buildings() != 0) return 1;
     printf("selftest: OK (phaseB: M4.3a story-hub CITADEL/BARRACKS/BARRACK2/COMSTAR/LOUNGE/PARTY/MAYOR/JAIL branch replay + E9/EA hooks green)\n");
+    if (selftest_service_buildings() != 0) return 1;
+    printf("selftest: OK (phaseB: M4.3b service buildings ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/HOSPITAL/ARENA/THEATER interactive branches green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -6057,7 +6060,17 @@ static int selftest_bld_dispatch_d(void)
               log.ev[1].arg1 == 10u, "bld dispD: 0B D318=9")) return 1;
 
     bld_dispd_begin(&st, &log);
-    st.menu_sel[0x12] = 2u;    /* sel 11 -> idx 10: OPEN */
+    st.menu_sel[0x12] = 2u;    /* sel 11 -> idx 10 -> inferno 1500
+                               * (u32 at DS:0x4F6C = 0x05DC 0x0000) */
+    st.state[0x0C] = 9u;
+    st.credits = 10000u;
+    st.state[0x0B] = 0xAAu;
+    (void)bld_dispatch_state(NULL, 0x0Bu, &st);
+    if (check(st.credits == 8500u && st.state[0x0B] == 1u && log.count == 2 &&
+              log.ev[1].arg1 == 11u, "bld dispD: 0B inferno entry 10")) return 1;
+
+    bld_dispd_begin(&st, &log);
+    st.menu_sel[0x12] = 3u;    /* sel 12 -> idx 11: OPEN (hospital table) */
     st.state[0x0C] = 9u;
     st.credits = 10000u;
     st.state[0x0B] = 0xAAu;
@@ -22664,24 +22677,51 @@ typedef struct {
     u32 credits;
     int check_credits;
     u32 expect_credits;
-    const char *must[4];          /* substrings required in the trace */
+    const char *must[8];          /* substrings required in the trace */
     const HubByte *expect;        /* D30C after the run, {0xFFFF,0} */
     unsigned units;               /* occupied unit slots staged (records
                                    * 0..units-1, byte 0 = slot index) */
-    const HubByte *unit0;         /* unit record 0 byte writes, {0xFFFF,0} */
+    const HubByte *unit0;         /* flat unit-array byte staging, {0xFFFF,0}
+                                   * (applied after the `units` loop, so it
+                                   * can set any field of any record) */
     const HubByte *expect_unit0;  /* unit record 0 after the run */
     u16 w014a;                    /* world-render gate staged for the run */
     unsigned e9, ea;              /* expected hook call counts */
     u8 ea_cond, ea_act;           /* last EA arguments when ea != 0 */
     BldStatus want;
+    /* --- M4.3b service-building extensions (zero keeps group 55 runs
+     * exactly as before) --- */
+    const u8 *rng;                /* scripted raw 207F:0BC0 draws */
+    unsigned rng_len;
+    int check_rng;                /* assert link->rng_draws */
+    unsigned expect_rng;
+    int mirror_menu_sel;          /* the host menu stores its answer in
+                                   * menu_sel[id] like 1E56:0B9B */
+    const HubByte *expect_menu_sel; /* menu_sel word writes, low byte */
+    const HubByte *expect_d55e;   /* D55E bytes after the run */
+    const HubByte *stored;        /* D452 stored party staged */
+    const HubByte *expect_stored; /* D452 stored party after the run */
+    const HubByte *expect_story0; /* room.story[0] bytes after the run */
+    const HubByte *expect_pos0;   /* pos_rec[0]: 0/1 x, 2/3 y, 4 b8, 5 b9 */
+    const HubByte *expect_pos_save0; /* pos_save_x/y[0]: 0/1 x, 2/3 y */
+    u8 training, milestone;       /* D450/D451 staged */
+    u16 w014c;                    /* [014C] staged */
+    unsigned unit_slots;          /* occupied records 0..n-1, byte 0 = slot */
+    u16 cursor_x, cursor_y;       /* tA44B/tA44D staged */
+    const HubByte *story0;         /* room.story[0] byte staging */
 } HubScenario;
 
 typedef struct {
     const HubScenario *sc;
+    BldState *st;                 /* state of the current run */
     size_t mi, yi, ni;
     unsigned menu_calls, yesno_calls, number_calls, e9, ea;
     u8 e9_last, ea_cond, ea_act;
     int mismatch;                 /* a callback was called off-script */
+    /* Scripted raw RNG draws for this run (BldLink.rng_next). */
+    BldLink link;
+    unsigned rng_i;
+    int rng_short;                /* the script ran out of draws */
     /* Concatenated BLD_EV_PRINT / BLD_EV_DRAW_TEXT strings: F5 dispatch text
      * never reaches the legacy trace stream, so branch assertions search
      * both. */
@@ -22701,10 +22741,12 @@ static void hub_event_sink(void *ctx, const BldEvent *ev)
     }
 }
 
-/* Substring in either the legacy trace or the captured dispatch text. */
+/* Substring in the legacy trace, the legacy text stream or the captured
+ * dispatch text. */
 static int hub_has(const HubRun *r, const BldState *st, const char *sub)
 {
     return buf_has(st->trace, st->trace_len, sub) ||
+           buf_has(st->text, st->text_len, sub) ||
            buf_has(r->evtext, r->evlen, sub);
 }
 
@@ -22712,11 +22754,17 @@ static int hub_menu_cb(void *ctx, u8 menu)
 {
     HubRun *r = (HubRun *)ctx;
     const HubMenuStep *m = r->sc->menus;
+    int ans = 0;
     r->menu_calls++;
     if (m != NULL && m[r->mi].menu != 0xFFu && m[r->mi].menu == menu)
-        return m[r->mi++].ans;
-    r->mismatch = 1;
-    return 0;
+        ans = m[r->mi++].ans;
+    else
+        r->mismatch = 1;
+    /* 1E56:0B9B stores the confirmed selection in the descriptor record +8;
+     * service-building scripts read it back through F5 09/0B. */
+    if (r->sc->mirror_menu_sel && r->st != NULL && menu < BLD_MENU_SEL_N)
+        r->st->menu_sel[menu] = (u16)ans;
+    return ans;
 }
 
 static int hub_yesno_cb(void *ctx)
@@ -22760,6 +22808,17 @@ static int hub_ea_cb(void *ctx, u8 cond, u8 action, BldState *st)
     return 0;
 }
 
+/* Scripted 207F:0BC0 raw draw for service-building runs. Running out of
+ * scripted bytes flags the run and returns 0 (never a crash/hang). */
+static u8 hub_rng_next(void *ctx)
+{
+    HubRun *r = (HubRun *)ctx;
+    if (r->rng_i < r->sc->rng_len)
+        return r->sc->rng[r->rng_i++];
+    r->rng_short = 1;
+    return 0u;
+}
+
 /* Install the scripted host side + staged state on a freshly reset state. */
 static void hub_setup(BldState *st, HubRun *r, const HubScenario *sc)
 {
@@ -22777,6 +22836,13 @@ static void hub_setup(BldState *st, HubRun *r, const HubScenario *sc)
     st->cond_action_ctx = r;
     st->event_sink = hub_event_sink;
     st->event_ctx = r;
+    r->st = st;
+    if (sc->rng != NULL) {
+        memset(&r->link, 0, sizeof r->link);
+        r->link.rng_next = hub_rng_next;
+        r->link.rng_ctx = r;
+        st->link = &r->link;
+    }
     if (sc->stage != NULL) {
         for (i = 0; sc->stage[i].idx != 0xFFFFu; i++)
             st->state[sc->stage[i].idx] = sc->stage[i].val;
@@ -22785,11 +22851,27 @@ static void hub_setup(BldState *st, HubRun *r, const HubScenario *sc)
      * stage the occupied records from slot 1. */
     for (i = 0; i < sc->units && i + 1u < BLD_ACTIVE_UNITS; i++)
         st->units[(i + 1u) * BLD_UNIT_STRIDE] = (u8)i;
+    /* Service scripts also occupy slot 0 (unit picker / hospital scan). */
+    for (i = 0; i < sc->unit_slots && i < BLD_ACTIVE_UNITS; i++)
+        st->units[i * BLD_UNIT_STRIDE] = (u8)i;
     if (sc->unit0 != NULL) {
         for (i = 0; sc->unit0[i].idx != 0xFFFFu; i++)
             st->units[sc->unit0[i].idx] = sc->unit0[i].val;
     }
+    if (sc->story0 != NULL) {
+        for (i = 0; sc->story0[i].idx != 0xFFFFu; i++)
+            st->room.story[0][sc->story0[i].idx] = sc->story0[i].val;
+    }
+    if (sc->stored != NULL) {
+        for (i = 0; sc->stored[i].idx != 0xFFFFu; i++)
+            st->room.stored[sc->stored[i].idx] = sc->stored[i].val;
+    }
+    st->training_complete = sc->training;
+    st->milestone = sc->milestone;
     st->w014a = sc->w014a;
+    st->w014c = sc->w014c;
+    st->cursor_x = sc->cursor_x;
+    st->cursor_y = sc->cursor_y;
     st->credits = sc->credits;
 }
 
@@ -22812,6 +22894,45 @@ static BldStatus hub_run_synth(const u8 *payload, size_t n, HubRun *r,
 }
 
 static BldState hub_st2;   /* second run for the determinism twin */
+
+/* Compare a {index,value} expectation list against a byte array. */
+static int hub_expect_bytes(const char *bld, const char *label,
+                            const char *what, const u8 *got,
+                            const HubByte *expect)
+{
+    size_t i;
+    if (expect == NULL)
+        return 0;
+    for (i = 0; expect[i].idx != 0xFFFFu; i++) {
+        u16 idx = expect[i].idx;
+        if (got[idx] != expect[i].val) {
+            fprintf(stderr, "selftest: hub %s/%s: %s[%02X]=%02X want %02X\n",
+                    bld, label, what, idx, got[idx], expect[i].val);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Same for u16 arrays (only the low byte of the expected value is stored). */
+static int hub_expect_words(const char *bld, const char *label,
+                            const char *what, const u16 *got,
+                            const HubByte *expect)
+{
+    size_t i;
+    if (expect == NULL)
+        return 0;
+    for (i = 0; expect[i].idx != 0xFFFFu; i++) {
+        u16 idx = expect[i].idx;
+        if (got[idx] != (u16)expect[i].val) {
+            fprintf(stderr,
+                    "selftest: hub %s/%s: %s[%02X]=%04X want %02X\n",
+                    bld, label, what, idx, got[idx], expect[i].val);
+            return 1;
+        }
+    }
+    return 0;
+}
 
 /* One building scenario: replay twice, compare everything observable. */
 static int hub_check_scenario(const HubScenario *sc)
@@ -22842,6 +22963,15 @@ static int hub_check_scenario(const HubScenario *sc)
     hub_setup(s2, &r2, sc);
     st2 = bld_run(img, staged, s2, 200000);
 
+    /* Iteration aid (no effect on the gates): dump the exact trace and
+     * dispatch text of the first run. */
+    if (getenv("BTECH_HUB_DEBUG") != NULL) {
+        fprintf(stderr, "==== hub %s/%s status %s ====\n%s\n"
+                        "-- dispatch text --\n%.*s\n",
+                sc->bld, sc->label, bld_stname(st1), s1->trace,
+                (int)r1.evlen, r1.evtext);
+    }
+
     if (st1 != sc->want) {
         fprintf(stderr, "selftest: hub %s/%s: status %s want %s\n",
                 sc->bld, sc->label, bld_stname(st1), bld_stname(sc->want));
@@ -22861,16 +22991,25 @@ static int hub_check_scenario(const HubScenario *sc)
               "hub: deterministic callback counts"))
         return 1;
     if (sc->menus != NULL &&
-        check(sc->menus[r1.mi].menu == 0xFFu, "hub: menu script consumed"))
+        check(sc->menus[r1.mi].menu == 0xFFu, "hub: menu script consumed")) {
+        fprintf(stderr, "selftest: hub %s/%s: menu script not consumed\n",
+                sc->bld, sc->label);
         return 1;
+    }
     if (sc->yesnos != NULL &&
-        check(sc->yesnos[r1.yi] == 2, "hub: yesno script consumed"))
+        check(sc->yesnos[r1.yi] == 2, "hub: yesno script consumed")) {
+        fprintf(stderr, "selftest: hub %s/%s: yesno script not consumed\n",
+                sc->bld, sc->label);
         return 1;
+    }
     if (sc->numbers != NULL &&
         check(sc->numbers[r1.ni] == 0xFFFFFFFFu,
-              "hub: number script consumed"))
+              "hub: number script consumed")) {
+        fprintf(stderr, "selftest: hub %s/%s: number script not consumed\n",
+                sc->bld, sc->label);
         return 1;
-    for (i = 0; i < 4u && sc->must[i] != NULL; i++) {
+    }
+    for (i = 0; i < 8u && sc->must[i] != NULL; i++) {
         if (!hub_has(&r1, s1, sc->must[i])) {
             fprintf(stderr, "selftest: hub %s/%s: missing text \"%s\"\n",
                     sc->bld, sc->label, sc->must[i]);
@@ -22906,6 +23045,56 @@ static int hub_check_scenario(const HubScenario *sc)
                 sc->bld, sc->label, s1->credits, sc->expect_credits);
         return 1;
     }
+    if (sc->rng != NULL) {
+        if (r1.rng_short || r2.rng_short) {
+            fprintf(stderr,
+                    "selftest: hub %s/%s: RNG script ran out (%u bytes)\n",
+                    sc->bld, sc->label, sc->rng_len);
+            return 1;
+        }
+        if (sc->check_rng && r1.link.rng_draws != sc->expect_rng) {
+            fprintf(stderr, "selftest: hub %s/%s: RNG draws %lu want %u\n",
+                    sc->bld, sc->label, r1.link.rng_draws, sc->expect_rng);
+            return 1;
+        }
+        if (check(r1.link.rng_draws == r2.link.rng_draws,
+                  "hub: deterministic RNG draws"))
+            return 1;
+    }
+    if (hub_expect_words(sc->bld, sc->label, "menu_sel", s1->menu_sel,
+                         sc->expect_menu_sel))
+        return 1;
+    if (hub_expect_bytes(sc->bld, sc->label, "d55e", s1->d55e,
+                         sc->expect_d55e))
+        return 1;
+    if (hub_expect_bytes(sc->bld, sc->label, "stored", s1->room.stored,
+                         sc->expect_stored))
+        return 1;
+    if (hub_expect_bytes(sc->bld, sc->label, "story0", s1->room.story[0],
+                         sc->expect_story0))
+        return 1;
+    if (sc->expect_pos0 != NULL) {
+        u8 f[6];
+        f[0] = (u8)s1->pos_rec[0].x;
+        f[1] = (u8)(s1->pos_rec[0].x >> 8);
+        f[2] = (u8)s1->pos_rec[0].y;
+        f[3] = (u8)(s1->pos_rec[0].y >> 8);
+        f[4] = s1->pos_rec[0].b8;
+        f[5] = s1->pos_rec[0].b9;
+        if (hub_expect_bytes(sc->bld, sc->label, "pos_rec[0]", f,
+                             sc->expect_pos0))
+            return 1;
+    }
+    if (sc->expect_pos_save0 != NULL) {
+        u8 f[4];
+        f[0] = (u8)s1->pos_save_x[0];
+        f[1] = (u8)(s1->pos_save_x[0] >> 8);
+        f[2] = (u8)s1->pos_save_y[0];
+        f[3] = (u8)(s1->pos_save_y[0] >> 8);
+        if (hub_expect_bytes(sc->bld, sc->label, "pos_save[0]", f,
+                             sc->expect_pos_save0))
+            return 1;
+    }
     if (check(r1.e9 == sc->e9 && r2.e9 == sc->e9, "hub: E9 hook count"))
         return 1;
     if (check(r1.ea == sc->ea && r2.ea == sc->ea, "hub: EA hook count"))
@@ -22927,6 +23116,10 @@ static int hub_check_scenario(const HubScenario *sc)
               "hub: deterministic dispatch text"))
         return 1;
     if (check(memcmp(s1->state, s2->state, sizeof s1->state) == 0 &&
+              memcmp(s1->menu_sel, s2->menu_sel, sizeof s1->menu_sel) == 0 &&
+              memcmp(s1->pos_rec, s2->pos_rec, sizeof s1->pos_rec) == 0 &&
+              memcmp(s1->room.story, s2->room.story,
+                     sizeof s1->room.story) == 0 &&
               s1->credits == s2->credits,
               "hub: deterministic state"))
         return 1;
@@ -23290,5 +23483,686 @@ static int selftest_story_hub_buildings(void)
         selftest_skip("story-hub BLD branch replays",
                       "original/bld/CITADEL.BLD");
     }
+    return 0;
+}
+
+/* ==========================================================================
+ * Group 56 (M4.3b): service/amenity buildings.
+ *
+ * Replays the shipped ARMOR / WEAPON / WEAPON2 / CLOTHES / REPAIR / GARAGE /
+ * HOSPITAL / ARENA / THEATER payloads through the real 0FDC:01C0 interpreter
+ * with scripted F9/F6/number answers, a scripted 207F:0BC0 draw source, staged
+ * D30C/unit/cursor state and the host hooks.  The host menu mirrors 1E56:0B9B
+ * (its confirmed selection lands in the descriptor record +8), so the F5
+ * shop/training cases read back exactly what the on-screen menu selected.
+ * Every scenario runs twice and must be byte-identical (deterministic).
+ *
+ * HARNESS: the scripted answers are the host side of 1E56:0B5E / 0800:1A13 /
+ * 1543:0CDE, and the scripted draw source is 207F:0BC0. The delegated UI
+ * bodies (0FDC:13DE/15E6/1762 screens, 1431:000A presentation, 11B8:0002/
+ * 080A/0925, 207F:104E, 1543:0C72, 0FDC:0629 mission host) stay OPEN as
+ * documented in bld.h; the tests assert the request/trace side.
+ * ========================================================================== */
+static const HubScenario SVC_SCENARIOS[] = {
+    /* ---- ARMOR (menu 0x0C browse/repair/talk/leave; focus 0x0E/0x0D) ---- */
+    { .bld = "ARMOR", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x0C, 3}, {0xFF, 0} },
+      .must = { "proprieter welcomes you to his armor shop" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "buy-vest-yes",
+      .mirror_menu_sel = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 50,
+      .menus = (const HubMenuStep[]){ {0x0C, 0}, {0x0E, 1}, {0x0C, 3},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "Excellent craftmanship", "delighted that you have selected",
+                "HOOK F5 case=09" },
+      .expect = (const HubByte[]){ {0x0B, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "buy-vest-no",
+      .mirror_menu_sel = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x0C, 0}, {0x0E, 1}, {0x0E, 0},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "slightly depressed" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "buy-suit-poor",
+      .mirror_menu_sel = 1,
+      .credits = 10, .check_credits = 1, .expect_credits = 10,
+      .menus = (const HubMenuStep[]){ {0x0C, 0}, {0x0E, 2}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "not quite as well-heeled", "HOOK F5 case=0A" },
+      .expect = (const HubByte[]){ {0x0B, 0}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "buy-ablative-menu-d",
+      .mirror_menu_sel = 1,
+      .stage = (const HubByte[]){ {0x0A, 1}, {0xFFFF, 0} },
+      .credits = 2000, .check_credits = 1, .expect_credits = 1000,
+      .menus = (const HubMenuStep[]){ {0x0C, 0}, {0x0D, 5}, {0x0C, 3},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "black-market items only", "delighted that you have selected" },
+      .expect = (const HubByte[]){ {0x0B, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "buy-heavy-env",
+      .mirror_menu_sel = 1,
+      .credits = 12000, .check_credits = 1, .expect_credits = 2000,
+      .menus = (const HubMenuStep[]){ {0x0C, 0}, {0x0E, 4}, {0x0C, 3},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "warriors such as yourself", "delighted that you have selected" },
+      .expect = (const HubByte[]){ {0x0B, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-brand-new",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0D, 1}, {0x0E, 25}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .must = { "looks brand new to me" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-occupied-no-armor",
+      .unit_slots = 1,
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .must = { "not currently wearing any armor" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-no-armor",
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .must = { "not currently wearing any armor" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-slot0-full-credit",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0D, 2}, {0x0E, 38}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0E, 40}, {0xFFFF, 0} },
+      .credits = 10, .check_credits = 1, .expect_credits = 6,
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "This armor has lost", "good as new" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-slot0-partial",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0D, 4}, {0x0E, 45}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0E, 45}, {0xFFFF, 0} },
+      .credits = 10, .check_credits = 1, .expect_credits = 10,
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "did not have enough C-bills to get your armor patched" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-slot0-refuse",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0D, 2}, {0x0E, 39}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0E, 39}, {0xFFFF, 0} },
+      .credits = 10, .check_credits = 1, .expect_credits = 10,
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "Do you want it repaired?" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "repair-picker-slot1",
+      .unit_slots = 2,
+      .unit0 = (const HubByte[]){ {0x11 + 0x0D, 1}, {0x11 + 0x0E, 0},
+                                  {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x11 + 0x0E, 5}, {0xFFFF, 0} },
+      .credits = 5, .check_credits = 1, .expect_credits = 0,
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x17, 1}, {0x0C, 3},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "Who shall have his armor repaired?" },
+      .expect = (const HubByte[]){ {0x0E, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "talk",
+      .menus = (const HubMenuStep[]){ {0x0C, 2}, {0x0C, 3}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 4}, {0xFFFF, 0} },
+      .must = { "Nobody here seems interested in talking to you." },
+      .want = BLD_HALT_FF },
+    { .bld = "ARMOR", .label = "post-raid",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .must = { "jittery" },
+      .want = BLD_HALT_FF },
+
+    { .bld = "ARMOR", .label = "repair-type5-partial",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0D, 5}, {0x0E, 0}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0E, 5}, {0xFFFF, 0} },
+      .credits = 100, .check_credits = 1, .expect_credits = 0,
+      .menus = (const HubMenuStep[]){ {0x0C, 1}, {0x0C, 3}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "finish the job" },
+      .want = BLD_HALT_FF },
+
+    /* ---- WEAPON (menu 0x1E; categories 0x0F -> 0x10/0x11/0x12) ---- */
+    { .bld = "WEAPON", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x1E, 2}, {0xFF, 0} },
+      .must = { "A mountain of flesh" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "traitor",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .must = { "traitorous self and get out of his shop" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "buy-knife",
+      .mirror_menu_sel = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 98,
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0x0F, 1}, {0x10, 1},
+                                     {0x1E, 2}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "In monosyllabic grunts", "hands you the weapon" },
+      .expect = (const HubByte[]){ {0x0B, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "buy-smg-250",
+      .mirror_menu_sel = 1,
+      .credits = 250, .check_credits = 1, .expect_credits = 0,
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0x0F, 2}, {0x11, 3},
+                                     {0x1E, 2}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "my favorite weapon", "hands you the weapon" },
+      .expect = (const HubByte[]){ {0x0B, 1}, {0x0C, 6}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "buy-srm-poor",
+      .mirror_menu_sel = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0x0F, 3}, {0x12, 1},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "can't afford this weapon" },
+      .expect = (const HubByte[]){ {0x0B, 0}, {0x0C, 9}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "bows-all",
+      .mirror_menu_sel = 1,
+      .credits = 300, .check_credits = 1, .expect_credits = 123,
+      .menus = (const HubMenuStep[]){
+          {0x1E, 0}, {0x0F, 1}, {0x10, 1},
+          {0x1E, 0}, {0x0F, 1}, {0x10, 2},
+          {0x1E, 0}, {0x0F, 1}, {0x10, 3},
+          {0x1E, 0}, {0x0F, 1}, {0x10, 4},
+          {0x1E, 0}, {0x0F, 1}, {0x10, 5},
+          {0x1E, 0}, {0x0F, 1}, {0x10, 6},
+          {0x1E, 2}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 1, 1, 1, 1, 1, 2 },
+      .must = { "knife is more likely", "sword is much better",
+                "VibroBlades are very common", "ranged weapons",
+                "tighter pull of the thing", "stubby little quarrels" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "guns-all",
+      .mirror_menu_sel = 1,
+      .credits = 4000, .check_credits = 1, .expect_credits = 630,
+      .menus = (const HubMenuStep[]){
+          {0x1E, 0}, {0x0F, 2}, {0x11, 1},
+          {0x1E, 0}, {0x0F, 2}, {0x11, 2},
+          {0x1E, 0}, {0x0F, 2}, {0x11, 3},
+          {0x1E, 0}, {0x0F, 3}, {0x12, 1},
+          {0x1E, 0}, {0x0F, 3}, {0x12, 2},
+          {0x1E, 2}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 1, 1, 1, 1, 2 },
+      .must = { "one of the pistols", "wooden rack against the wall",
+                "machinegun ammunition", "SRM launchers", "evil-looking cylinder" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "other-weaponry-loops",
+      .mirror_menu_sel = 1,
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0x0F, 2}, {0x11, 0},
+                                     {0x0F, 0}, {0xFF, 0} },
+      .must = { "rack of pistols", "barks out an interrogative" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "knife-refuse",
+      .mirror_menu_sel = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0x0F, 1}, {0x10, 1},
+                                     {0x0F, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "Will you buy it?" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON", .label = "talk",
+      .menus = (const HubMenuStep[]){ {0x1E, 1}, {0x1E, 2}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 3}, {0xFFFF, 0} },
+      .must = { "Nobody here seems interested" },
+      .want = BLD_HALT_FF },
+
+    /* ---- WEAPON2 (robbery at the weapon shop) ---- */
+    { .bld = "WEAPON2", .label = "robbery-fight",
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 1, 2 },
+      .must = { "shots ring out", "Several robbers emerge",
+                "a laser rifle", "cut the robbers down",
+                "You turn out the lights and lock up the shop" },
+      .expect = (const HubByte[]){ {0x2C, 1}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0B, 0x0D}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON2", .label = "robbery-escape",
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "dive for the door" },
+      .expect = (const HubByte[]){ {0x2C, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON2", .label = "robbery-fight-units",
+      .units = 1,
+      .unit0 = (const HubByte[]){ {0x11 + 0x01, 8}, {0x11 + 0x0F, 10},
+                                  {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x1E, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .rng = (const u8[]){ 4, 4 },
+      .rng_len = 2,
+      .check_rng = 1, .expect_rng = 2,
+      .must = { "some laser weapons" },
+      .expect = (const HubByte[]){ {0x2C, 1}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0B, 0x0D}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON2", .label = "closed-after-robbery",
+      .stage = (const HubByte[]){ {0x2C, 1}, {0xFFFF, 0} },
+      .must = { "weapons shop is closed" },
+      .want = BLD_HALT_FF },
+    { .bld = "WEAPON2", .label = "talk",
+      .menus = (const HubMenuStep[]){ {0x1E, 1}, {0x1E, 2}, {0xFF, 0} },
+      .must = { "everyone else who was in the shop has left" },
+      .want = BLD_HALT_FF },
+
+    /* ---- CLOTHES (menu 0x1D; direct EE/EF credit opcodes) ---- */
+    { .bld = "CLOTHES", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x1D, 1}, {0xFF, 0} },
+      .must = { "clothing store" },
+      .want = BLD_HALT_FF },
+    { .bld = "CLOTHES", .label = "buy",
+      .credits = 100, .check_credits = 1, .expect_credits = 65,
+      .menus = (const HubMenuStep[]){ {0x1D, 0}, {0xFF, 0} },
+      .must = { "dressing room" },
+      .expect = (const HubByte[]){ {0x1E, 1}, {0x24, 0x7F}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "CLOTHES", .label = "buy-poor",
+      .credits = 10, .check_credits = 1, .expect_credits = 10,
+      .menus = (const HubMenuStep[]){ {0x1D, 0}, {0xFF, 0} },
+      .must = { "can't quite afford these clothes" },
+      .want = BLD_HALT_FF },
+    { .bld = "CLOTHES", .label = "second-visit",
+      .stage = (const HubByte[]){ {0x1E, 1}, {0xFFFF, 0} },
+      .must = { "None of the other fashions" },
+      .want = BLD_HALT_FF },
+    { .bld = "CLOTHES", .label = "post-raid",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .must = { "CLOSED sign" },
+      .want = BLD_HALT_FF },
+
+    /* ---- REPAIR / Mechit-Lube (menu 0x15) ---- */
+    { .bld = "REPAIR", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x15, 5}, {0xFF, 0} },
+      .must = { "Mechit-Lube" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "talk",
+      .menus = (const HubMenuStep[]){ {0x15, 4}, {0x15, 5}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 5}, {0xFFFF, 0} },
+      .must = { "Nobody here seems interested" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "apprentice-buy",
+      .credits = 600, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x15, 0}, {0x15, 5}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .expect = (const HubByte[]){ {0x0E, 1}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x09, 1}, {0x10, 1}, {0xFFFF, 0} },
+      .must = { "This course is taught by experience", "grafting armor plate" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "apprentice-poor",
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x15, 0}, {0x15, 5}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .expect = (const HubByte[]){ {0x0E, 0}, {0xFFFF, 0} },
+      .must = { "ComStar says your balance is" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "apprentice-already",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x10, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x15, 0}, {0x15, 5}, {0xFF, 0} },
+      .must = { "already trained you as high as we can" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "speed-shop-no-mech",
+      .menus = (const HubMenuStep[]){ {0x15, 1}, {0x15, 5}, {0xFF, 0} },
+      .must = { "if you did have a 'Mech" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "speed-shop-mod",
+      .stage = (const HubByte[]){ {0x12, 1}, {0x11, 1}, {0xFFFF, 0} },
+      .story0 = (const HubByte[]){ {0, 'L'}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x15, 1}, {0x15, 5}, {0xFF, 0} },
+      .must = { "crush any stock Wasp or Stinger" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "repair-mechs-none",
+      .menus = (const HubMenuStep[]){ {0x15, 2}, {0x15, 5}, {0xFF, 0} },
+      .must = { "laugh at you" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "repair-mechs-stored",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x15, 2}, {0x15, 5}, {0xFF, 0} },
+      .must = { "HOOK F5 case=12" },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "ammo-no-mech",
+      .menus = (const HubMenuStep[]){ {0x15, 3}, {0x15, 5}, {0xFF, 0} },
+      .must = { "too heavy for you to carry" },
+      .want = BLD_HALT_FF },
+
+    { .bld = "REPAIR", .label = "ammo-buy",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .story0 = (const HubByte[]){ {0, 'L'}, {0x33, 0x18}, {0x6B, 10},
+                                   {0x27, 4}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .credits = 100, .check_credits = 1, .expect_credits = 94,
+      .menus = (const HubMenuStep[]){ {0x15, 3}, {0x17, 0}, {0x15, 5},
+                                     {0xFF, 0} },
+      .numbers = (const u32[]){ 3, 0xFFFFFFFFu },
+      .must = { "Buy ammo for:", "could use some ammunition",
+                "How many do you want to buy?" },
+      .expect_story0 = (const HubByte[]){ {0x27, 7}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "REPAIR", .label = "ammo-none",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .story0 = (const HubByte[]){ {0, 'L'}, {0x33, 0x10}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x15, 3}, {0x17, 0}, {0x15, 5},
+                                     {0xFF, 0} },
+      .must = { "don't have any functional weapons that require ammunition" },
+      .want = BLD_HALT_FF },
+
+    /* ---- GARAGE (Starport parking) ---- */
+    { .bld = "GARAGE", .label = "on-foot",
+      .must = { "'Mech parking garage", "Since you are on foot" },
+      .expect = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "park-no",
+      .story0 = (const HubByte[]){ {0, 'L'}, {0xFFFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "leave your vehicles here", "politely tell him no" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "park-yes",
+      .story0 = (const HubByte[]){ {0, 'L'}, {0xFFFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .expect = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .expect_story0 = (const HubByte[]){ {0, 0xFF}, {0xFFFF, 0} },
+      .expect_stored = (const HubByte[]){ {0, 'L'}, {0xFFFF, 0} },
+      .must = { "guide your 'Mechs into the garage" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "exit-on-foot",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .expect = (const HubByte[]){ {0x18, 0}, {0xFFFF, 0} },
+      .must = { "pass through the parking garage" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "pay-fee",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .credits = 200, .check_credits = 1, .expect_credits = 50,
+      .yesnos = (const int[]){ 1, 2 },
+      .expect = (const HubByte[]){ {0x18, 0}, {0xFFFF, 0} },
+      .must = { "pay the fee of 150 C-bills", "You pay the leech in full" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "pay-no",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "You'll be back" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "pay-poor",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "account only has", "won't release your 'Mechs" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "rampage",
+      .stage = (const HubByte[]){ {0x37, 1}, {0xFFFF, 0} },
+      .must = { "rampage of slaughter" },
+      .want = BLD_HALT_FF },
+    { .bld = "GARAGE", .label = "kurita",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .must = { "don't park Kurita 'Mechs here" },
+      .want = BLD_HALT_FF },
+
+    /* ---- HOSPITAL (menus 0x19/0x1B/0x1C by party medical skill, 0x1A) ---- */
+    { .bld = "HOSPITAL", .label = "rich-leave",
+      .stage = (const HubByte[]){ {0x18, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x19, 4}, {0xFF, 0} },
+      .must = { "Polished steel beams" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "poor-leave",
+      .menus = (const HubMenuStep[]){ {0x19, 4}, {0xFF, 0} },
+      .must = { "loosely be described as a hospital" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "heal-nobody",
+      .menus = (const HubMenuStep[]){ {0x19, 0}, {0x19, 4}, {0xFF, 0} },
+      .must = { "Nobody is wounded" },
+      .expect = (const HubByte[]){ {0x19, 0}, {0x29, 0}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "heal-doctor-no",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x01, 8}, {0x0A, 2}, {0x0F, 10},
+                                  {0xFFFF, 0} },
+      .credits = 500, .check_credits = 1, .expect_credits = 475,
+      .menus = (const HubMenuStep[]){ {0x1B, 0}, {0x1B, 5}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .rng = (const u8[]){ 3, 4 }, .rng_len = 2,
+      .check_rng = 1, .expect_rng = 2,
+      .must = { "flat fee of 25", "healing" },
+      .expect = (const HubByte[]){ {0x29, 0x3F}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0F, 19}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "heal-paid-physician",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x01, 8}, {0x0A, 1}, {0x0F, 10},
+                                  {0xFFFF, 0} },
+      .credits = 500, .check_credits = 1, .expect_credits = 325,
+      .menus = (const HubMenuStep[]){ {0x1B, 0}, {0x1A, 2}, {0x1B, 5},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .rng = (const u8[]){ 3 }, .rng_len = 1,
+      .check_rng = 1, .expect_rng = 1,
+      .must = { "The doctor", "Hospital Facilities" },
+      .expect = (const HubByte[]){ {0x1A, 3}, {0x29, 0x3F}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0F, 50}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "heal-poor",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x01, 8}, {0x0F, 10}, {0xFFFF, 0} },
+      .credits = 10, .check_credits = 1, .expect_credits = 10,
+      .menus = (const HubMenuStep[]){ {0x19, 0}, {0x19, 4}, {0xFF, 0} },
+      .must = { "does not have enough in it" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "seminar-buy",
+      .credits = 600, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x19, 1}, {0x19, 4}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .expect = (const HubByte[]){ {0x0E, 1}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0A, 1}, {0x10, 2}, {0xFFFF, 0} },
+      .must = { "fascinating display of technology" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "seminar-poor",
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x19, 1}, {0x19, 4}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "registrar stops you at the door" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "seminar-unit-slot1",
+      .units = 1,
+      .credits = 600, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x19, 1}, {0x17, 0}, {0x1B, 5},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .expect = (const HubByte[]){ {0x0E, 1}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x11 + 0x0A, 1}, {0x11 + 0x10, 2},
+                                        {0xFFFF, 0} },
+      .must = { "Who wants to attend the seminar?",
+                "fascinating display of technology" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "heal-post-raid-scorn",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x01, 8}, {0x0F, 10}, {0xFFFF, 0} },
+      .credits = 100, .check_credits = 1, .expect_credits = 75,
+      .menus = (const HubMenuStep[]){ {0x19, 0}, {0x19, 4}, {0xFF, 0} },
+      .rng = (const u8[]){ 2 }, .rng_len = 1,
+      .check_rng = 1, .expect_rng = 1,
+      .must = { "doctors all look at you scornfully", "fumbles with some bandages" },
+      .expect_unit0 = (const HubByte[]){ {0x0F, 13}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "heal-flags-treat3",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x01, 8}, {0x0A, 5}, {0x0F, 10},
+                                  {0xFFFF, 0} },
+      .training = 1, .milestone = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 75,
+      .menus = (const HubMenuStep[]){ {0x1C, 0}, {0x1C, 6}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .rng = (const u8[]){ 1, 1 }, .rng_len = 2,
+      .check_rng = 1, .expect_rng = 2,
+      .must = { "Hospital Surgery" },
+      .expect_unit0 = (const HubByte[]){ {0x0F, 42}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "records-none",
+      .menus = (const HubMenuStep[]){ {0x19, 2}, {0x19, 4}, {0xFF, 0} },
+      .must = { "nobody registered here by that name" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "records-agent",
+      .units = 1,
+      .menus = (const HubMenuStep[]){ {0x19, 2}, {0x19, 4}, {0xFF, 0} },
+      .must = { "Congratulations!  You have found one of the Crescent Hawk"
+                " agents!" },
+      .ea = 1, .ea_cond = 6, .ea_act = 1,
+      .e9 = 1,
+      .expect = (const HubByte[]){ {0x1B, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "medkit-buy",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0A, 1}, {0xFFFF, 0} },
+      .credits = 100, .check_credits = 1, .expect_credits = 25,
+      .menus = (const HubMenuStep[]){ {0x1B, 4}, {0x1B, 4}, {0x1B, 5},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "able to heal your people", "You already have one of those" },
+      .want = BLD_HALT_FF },
+    { .bld = "HOSPITAL", .label = "surgery-buy",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x0A, 3}, {0xFFFF, 0} },
+      .credits = 400, .check_credits = 1, .expect_credits = 25,
+      .menus = (const HubMenuStep[]){ {0x1C, 5}, {0x1C, 5}, {0x1C, 6},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "You hand the kit to your doctor", "You already have one" },
+      .want = BLD_HALT_FF },
+
+    /* ---- ARENA (entry bout, rent/own, win/lose/steal) ---- */
+    { .bld = "ARENA", .label = "post-raid",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .must = { "only for Pacifica residents" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARENA", .label = "no-try",
+      .yesnos = (const int[]){ 0, 2 },
+      .expect = (const HubByte[]){ {0x0D, 0x0A}, {0xFFFF, 0} },
+      .must = { "Nobody here seems interested" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARENA", .label = "own-win",
+      .stage = (const HubByte[]){ {0x21, 1}, {0xFFFF, 0} },
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .w014a = 1,
+      .credits = 0, .check_credits = 1, .expect_credits = 500,
+      .menus = (const HubMenuStep[]){ {0x17, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 0, 2 },
+      .rng = (const u8[]){ 0, 0 }, .rng_len = 2,
+      .check_rng = 1, .expect_rng = 2,
+      .must = { "cackles out a feeble congratulations",
+                "five hundred C-bills" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARENA", .label = "own-lose-mech",
+      .stored = (const HubByte[]){ {0, 'A'}, {0xFFFF, 0} },
+      .w014a = 1,
+      .menus = (const HubMenuStep[]){ {0x17, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 0, 2 },
+      .rng = (const u8[]){ 0, 0 }, .rng_len = 2,
+      .check_rng = 1, .expect_rng = 2,
+      .must = { "lost your 'Mech" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARENA", .label = "rent-win",
+      .stage = (const HubByte[]){ {0x21, 1}, {0xFFFF, 0} },
+      .w014a = 1,
+      .credits = 300, .check_credits = 1, .expect_credits = 550,
+      .yesnos = (const int[]){ 1, 2 },
+      .rng = (const u8[]){ 0, 0 }, .rng_len = 2,
+      .check_rng = 1, .expect_rng = 2,
+      .must = { "taken 50 C-bills from your account",
+                "entire 250 C-bill deposit" },
+      .want = BLD_HALT_FF },
+    { .bld = "ARENA", .label = "rent-poor",
+      .w014a = 1,
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "don't have enough cash on hand" },
+      .want = BLD_HALT_FF },
+
+    /* ---- THEATER (show, credits gate, 0x2A position save) ---- */
+    { .bld = "THEATER", .label = "no-stay",
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "continuous adventure holos" },
+      .want = BLD_HALT_FF },
+    { .bld = "THEATER", .label = "poor",
+      .credits = 3, .check_credits = 1, .expect_credits = 3,
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "can't pay your own way" },
+      .want = BLD_HALT_FF },
+    { .bld = "THEATER", .label = "show",
+      .credits = 10, .check_credits = 1, .expect_credits = 10,
+      .cursor_x = 0x0A39, .cursor_y = 0x805D,
+      .yesnos = (const int[]){ 1, 2 },
+      .ea = 9, .ea_cond = 1, .ea_act = 2,
+      .expect_pos0 = (const HubByte[]){ {0, 0x39}, {1, 0x0A}, {2, 0x5D},
+                                        {3, 0x80}, {4, 0x77}, {5, 0},
+                                        {0xFFFF, 0} },
+      .expect_pos_save0 = (const HubByte[]){ {0, 0x39}, {1, 0x0A},
+                                            {2, 0x5D}, {3, 0x80},
+                                            {0xFFFF, 0} },
+      .must = { "The lights dim", "Bleep!  Twang!", "film would break",
+                "HOOK F5 case=2A" },
+      .want = BLD_HALT_FF },
+};
+
+static int selftest_service_buildings(void)
+{
+    static const u8 SAVEV[] = { 0xF4, 0x18, 0x01, 0xF5, 0x2A, 0xFF };
+    static u8 img[BLD_BASE + 64u];
+    BldState *vs = &hub_st2;
+    HubScenario vsc;
+    HubRun vr;
+    BldStatus s;
+    size_t i;
+    int data_available = 1;
+
+    /* --- F5 2A: save eight cursor positions, then ONE cursor_y increment --- */
+    memset(img, 0, sizeof img);
+    memcpy(img + BLD_BASE, SAVEV, sizeof SAVEV);
+    memset(&vsc, 0, sizeof vsc);
+    memset(&vr, 0, sizeof vr);
+    vr.sc = &vsc;
+    bld_state_reset(vs);
+    hub_setup(vs, &vr, &vsc);
+    vs->cursor_x = 0x0A39;
+    vs->cursor_y = 0x805D;
+    s = bld_run(img, BLD_BASE + sizeof SAVEV, vs, 1000);
+    if (check(s == BLD_HALT_FF, "svc: save status")) return 1;
+    if (check(vs->pos_rec[0].x == 0x0A39 && vs->pos_rec[0].y == 0x805D &&
+              vs->pos_rec[0].b8 == 0x77u && vs->pos_rec[0].b9 == 0u &&
+              vs->pos_rec[7].b9 == 7u && vs->pos_save_x[7] == 0x0A39 &&
+              vs->pos_save_y[7] == 0x805D && vs->cursor_y == 0x805E,
+              "svc: 2A position save + one cursorY++")) return 1;
+
+    /* --- invalid/NULL: dispatcher bounds and interpreter arguments --- */
+    if (check(bld_dispatch_state(NULL, 0x00, vs) == 0 &&
+              bld_dispatch_state(NULL, 0x30, vs) == 0 &&
+              bld_dispatch_state(NULL, 0x2A, NULL) == 0,
+              "svc: NULL/out-of-range dispatch")) return 1;
+    if (check(bld_run(NULL, 16, vs, 10) == BLD_ERR_NULL &&
+              bld_run(SAVEV, sizeof SAVEV, NULL, 10) == BLD_ERR_NULL,
+              "svc: NULL run args")) return 1;
+
+    /* --- data: the nine service buildings through their real branches --- */
+    for (i = 0; i < sizeof SVC_SCENARIOS / sizeof SVC_SCENARIOS[0]; i++) {
+        int rc = hub_check_scenario(&SVC_SCENARIOS[i]);
+        if (rc == -1) {
+            data_available = 0;
+            break;
+        }
+        if (rc != 0)
+            return 1;
+    }
+    if (!data_available)
+        selftest_skip("service-building BLD branch replays",
+                      "original/bld/ARMOR.BLD");
     return 0;
 }

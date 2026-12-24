@@ -947,11 +947,15 @@ static const u32 s_armor_price[BLD_ARMOR_PRICE_N] = {
 static const u8 s_armor_max[BLD_ARMOR_PRICE_N] = {
     0u, 25u, 40u, 30u, 50u, 50u
 };
-/* DS:0x4F44 (file 0x3F0F4) 32-bit weapon prices indexed by sel-1. Entry 10
- * onward overlaps the hospital word table at DS:0x4F6E: OPEN. */
-#define BLD_WEAPON_PRICE_N 10u
+/* DS:0x4F44 (file 0x3F0F4) 32-bit weapon prices indexed by sel-1.
+ * Entry 10 (inferno, menu 0x12 selection 2 -> sel 11) reads the u32 at
+ * DS:0x4F6C = 0x05DC 0x0000 = 1500 (EXE file 0x3F11C), matching the
+ * payload text "it costs 1500 C-bills". Entry 11 onward overlaps the
+ * hospital word table at DS:0x4F6E (0x4F70 = 50, 0x4F72 = 100, ... as the
+ * high word): no menu reaches them, OPEN. */
+#define BLD_WEAPON_PRICE_N 11u
 static const u32 s_weapon_price[BLD_WEAPON_PRICE_N] = {
-    2u, 10u, 100u, 10u, 20u, 35u, 40u, 80u, 250u, 1500u
+    2u, 10u, 100u, 10u, 20u, 35u, 40u, 80u, 250u, 1500u, 1500u
 };
 
 /* --- F5 dispatch slice D2 text tables (verified EXE data 2026-12-19) ---

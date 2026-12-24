@@ -1401,8 +1401,9 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   [0x11]+6; ==9 sel=menu_sel[0x12]+9; idx=sel-1;
  *                   state[0x0B]=0; price=u32 DS:0x4F44[idx*4]; if
  *                   credits >= price: credits-=price; state[0x0B]=1;
- *                   UI 1631:1FDF; UI 0FDC:15E6(idx+1). Out-of-table idx is
- *                   OPEN (adjacent DS memory).
+ *                   UI 1631:1FDF; UI 0FDC:15E6(idx+1). Table entries 0..10
+ *                   are modelled (entry 10 = inferno = 1500, the u32 at
+ *                   DS:0x4F6C); idx > 10 is OPEN (adjacent DS memory).
  *   0x0D 1CD3:0B26  run case 0x0E (count into state[0x0E]); zero an 8-byte
  *                   list; menu17_top=text_y ([374E]); menu17_rows=
  *                   state[0x0E]+1; menu_sel[0x17]=0; for slots 0..7 occupied:
