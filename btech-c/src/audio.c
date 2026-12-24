@@ -31,6 +31,12 @@ static int s_last_count;
 
 static AudioPlayCb s_play_cb;
 static void *s_play_user;
+static AudioCueCb s_cue_cb;
+static void *s_cue_user;
+/* [015C] sound guard. The shipped image initializes the word to 1
+ * (DS:0x15C, file 0x3A30C `01 00`), so default enabled. */
+static int s_enabled = 1;
+static int s_last_cue = -1;
 
 /* Command length in words: header + operands (verified from 1FC5:002F). */
 static u16 cmd_len(u16 w)
@@ -397,15 +403,44 @@ void audio_set_play_cb(AudioPlayCb cb, void *user)
     s_play_user = cb ? user : NULL;
 }
 
+void audio_set_cue_cb(AudioCueCb cb, void *user)
+{
+    s_cue_cb = cb;
+    s_cue_user = cb ? user : NULL;
+}
+
+void audio_set_enabled(int on)
+{
+    s_enabled = on ? 1 : 0;
+}
+
+int audio_enabled(void)
+{
+    return s_enabled;
+}
+
 int audio_play_cue(int cue)
 {
     int trunc;
-    int n = audio_cue_events(cue, s_last, AUDIO_MAX_EVENTS, &trunc);
+    int n;
+    s_last_cue = cue;
+    if (!s_enabled) {           /* 0800:19BF: cmp [015C],0 / jz ret */
+        s_last_count = 0;
+        return 0;
+    }
+    n = audio_cue_events(cue, s_last, AUDIO_MAX_EVENTS, &trunc);
     (void)trunc;
     s_last_count = n;
     if (n > 0 && s_play_cb)
         s_play_cb(s_play_user, s_last, n);
+    if (s_cue_cb)
+        s_cue_cb(s_cue_user, cue, s_last, n);
     return n;
+}
+
+int audio_last_cue(void)
+{
+    return s_last_cue;
 }
 
 const AudioTone *audio_last_tones(int *count)

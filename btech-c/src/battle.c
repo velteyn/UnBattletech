@@ -89,6 +89,24 @@ static u8 battle_draw_raw(u8 rng[3], int site)
     return v;
 }
 
+/* Optional host sound hook (battle.h): exact 0800:19BF cue ids at modeled
+ * sites, no audio dependency in this TU (differential tools link battle.c
+ * without audio.c). */
+static BattleSoundCb s_sound_cb;
+static void *s_sound_ctx;
+
+void battle_set_sound_cb(BattleSoundCb cb, void *ctx)
+{
+    s_sound_cb = cb;
+    s_sound_ctx = cb ? ctx : NULL;
+}
+
+static void battle_play_cue(int cue)
+{
+    if (s_sound_cb)
+        s_sound_cb(s_sound_ctx, cue);
+}
+
 static u8 battle_draw_die(u8 rng[3], int site)
 {
     u8 before[3], shadow[3], v;
@@ -1321,7 +1339,19 @@ static void battle_present_shot(BattleState *b, int attacker, int target,
     int slot;
     u8 target_visible;
     u16 saved_x = b->cursor_x, saved_y = b->cursor_y;
-    if (!b || !b->combat_graphics)
+    if (!b)
+        return;
+    /* 1AE8:1A10-1A14: on a hit the original plays cue 4 (0800:19BF) before
+     * the weapon-index / 42F6 checks. Wired exactly here; the remaining
+     * 19BF combat sites are presentation paths this C model does not run
+     * (audit: 1AE8:1527/154B/155D/1575/158D range cues 0D/03/05/06/0B,
+     * 19FE cue 9-or-2, 1C7A cue 8, 1CA3 cue 7 room UI, 0800:4A7A cue 0C
+     * 48B7(0,0), 11B8:1739 cue 0E, 135D:0977/0A33/0A58/0C6B cues
+     * 0F/10/11/0A, 1631:1A13 cue 12), so they stay OPEN. Cue playback is
+     * sound-only (0 RNG draws). */
+    if (hit)
+        battle_play_cue(4);
+    if (!b->combat_graphics)
         return;
     if (target_killed && target >= 0 && target < BATTLE_UNITS) {
         b->units[target].x = (int)pre_x;

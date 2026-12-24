@@ -679,6 +679,15 @@ static unsigned s_bld_post_ff_count; /* outer 0FDC:0008 1CD3:0004(0x0E) */
 static int s_bld_post_ff_done;
 static int s_bld_post_ff_result;    /* recorded AX of that outer 0x0E call */
 
+/* Opt-in strict dispatch pause (HARNESS extension, loop.h): when enabled a
+ * BLD_YIELD_DISPATCH waits for loop_bld_complete_dispatch instead of
+ * auto-resuming, and the post-FF outer 0x0E call is deferred the same way. */
+static int s_bld_dispatch_wait;
+static int s_bld_dispatch_pending;
+static int s_bld_dispatch_outer;   /* pending is the post-FF outer 0x0E */
+static int s_bld_dispatch_case = -1;
+static int s_bld_dispatch_result;
+
 /* Outer 0FDC:0008 epilogue (0FDC:015D..01BA): ordered ledger of the
  * window/UI steps plus the once-per-session guard (see loop.h). */
 #define LOOP_BLD_OUTER_STEPS 4u
@@ -936,6 +945,11 @@ static void bld_bridge_reset(void)
     s_bld_post_ff_count = 0;
     s_bld_post_ff_done = 0;
     s_bld_post_ff_result = 0;
+    s_bld_dispatch_wait = 0;
+    s_bld_dispatch_pending = 0;
+    s_bld_dispatch_outer = 0;
+    s_bld_dispatch_case = -1;
+    s_bld_dispatch_result = 0;
     s_bld_outer_n = 0;
     s_bld_outer_runs = 0;
     s_bld_outer_done = 0;
@@ -2025,6 +2039,14 @@ static u8 loop_mission_rng(void *ctx)
     return (u8)rng_draw();
 }
 
+/* Host sound hook for modeled combat 0800:19BF sites (battle.h); the cue
+ * sequencer is audio.c. Sound-only: consumes no RNG. */
+static void loop_battle_sound_cb(void *ctx, int cue)
+{
+    (void)ctx;
+    (void)audio_play_cue(cue);
+}
+
 static int loop_mission_key_ready(void *ctx)
 {
     (void)ctx;
@@ -2775,6 +2797,22 @@ unsigned long loop_bld_wait_ticks(void)
     return s_bld_link ? s_bld_link->frames_waited : 0u;
 }
 
+int loop_bld_set_wait_phase(int phase)
+{
+    if (!s_bld_link)
+        return 0;
+    s_bld_link->wait_phase = phase ? 1 : 0;
+    return s_bld_link->wait_phase;
+}
+
+void loop_bld_wait_phases(unsigned long *phase0, unsigned long *phase1)
+{
+    if (phase0)
+        *phase0 = s_bld_link ? s_bld_link->frames_phase0 : 0u;
+    if (phase1)
+        *phase1 = s_bld_link ? s_bld_link->frames_phase1 : 0u;
+}
+
 unsigned loop_bld_post_ff_dispatches(void)
 {
     return s_bld_post_ff_count;
@@ -2783,6 +2821,70 @@ unsigned loop_bld_post_ff_dispatches(void)
 int loop_bld_post_ff_result(void)
 {
     return s_bld_post_ff_result;
+}
+
+/* --- strict dispatch pause (HARNESS extension; loop.h) --- */
+static int s_bld_run_outer_dispatch(void);
+int loop_bld_set_dispatch_wait(int enable)
+{
+    if (!s_bld_active)
+        return 0;
+    s_bld_dispatch_wait = enable ? 1 : 0;
+    if (!s_bld_dispatch_wait && s_bld_dispatch_pending) {
+        /* Cancelling returns to the faithful auto path: a walk dispatch was
+         * already executed (just resume), the outer 0x0E was deferred and
+         * must run exactly once now. */
+        int outer = s_bld_dispatch_outer;
+        s_bld_dispatch_pending = 0;
+        s_bld_dispatch_outer = 0;
+        s_bld_dispatch_case = -1;
+        if (outer)
+            (void)s_bld_run_outer_dispatch();
+    }
+    return 1;
+}
+
+int loop_bld_dispatch_wait(void)
+{
+    return s_bld_dispatch_wait;
+}
+
+int loop_bld_dispatch_pending(void)
+{
+    return s_bld_dispatch_pending;
+}
+
+int loop_bld_dispatch_case(void)
+{
+    return s_bld_dispatch_pending ? s_bld_dispatch_case : -1;
+}
+
+int loop_bld_dispatch_is_outer(void)
+{
+    return s_bld_dispatch_pending ? s_bld_dispatch_outer : 0;
+}
+
+int loop_bld_dispatch_result(void)
+{
+    return s_bld_dispatch_result;
+}
+
+int loop_bld_complete_dispatch(int result)
+{
+    if (!s_bld_active || !s_bld_dispatch_pending)
+        return 0;
+    s_bld_dispatch_pending = 0;
+    s_bld_dispatch_result = result;
+    if (s_bld_dispatch_outer) {
+        s_bld_dispatch_outer = 0;
+        s_bld_dispatch_case = -1;
+        s_bld_post_ff_done = 1;
+        s_bld_post_ff_result = result;
+        s_bld_post_ff_count++;
+        return 1;
+    }
+    s_bld_dispatch_case = -1;
+    return 1;
 }
 
 unsigned loop_bld_outer_ledger(const LoopBldOuterStep **steps)
@@ -2815,6 +2917,7 @@ int loop_bld_entry_index(void)
 static int bld_bridge_enter_pause(void);
 static int bld_bridge_process_pause(void);
 static void bld_bridge_after_status(void);
+static int s_bld_run_outer_dispatch(void);
 
 void loop_bld_set_interactive(int on)
 {
@@ -3115,13 +3218,21 @@ static void bld_bridge_after_status(void)
         }
         return;
     }
-    if (s_bld_status == BLD_YIELD_DISPATCH)
-        return;   /* F5 dispatcher asked to wait: the next phase_bld call
-                   * resumes after the F5. The original F5 is a plain
-                   * synchronous far call that ignores AX (0FDC:01C0
-                   * 0x355-0x363); the nonzero-return yield is a HARNESS
-                   * extension of resumable walks, so no host completion is
-                   * required (strict-pause API is documented OPEN in loop.h). */
+    if (s_bld_status == BLD_YIELD_DISPATCH) {
+        /* F5 dispatcher asked to wait. Faithful default: the next
+         * phase_bld call resumes after the F5 (the original F5 is a plain
+         * synchronous far call that ignores AX, 0FDC:01C0 0x355-0x363).
+         * Opt-in strict pause: record the pending case and wait for
+         * loop_bld_complete_dispatch. A mission-owned dispatch is a real
+         * host-driven wait already (loop_mission_step resumes it), so it
+         * keeps that path and is not double-paused. */
+        if (s_bld_dispatch_wait && !s_mission_active) {
+            s_bld_dispatch_pending = 1;
+            s_bld_dispatch_outer = 0;
+            s_bld_dispatch_case = (int)s_bld_state.yield_dispatch_case;
+        }
+        return;
+    }
     s_bld_done = 1;
     /* Outer 0FDC:0008: after fn0FDC_01C0 returns on the FF exit flag it
      * calls 1CD3:0004(0x0E) once (file 0xb274: mov ax,0Eh; push ax;
@@ -3129,16 +3240,32 @@ static void bld_bridge_after_status(void)
      * (window/room post-processing) is out of scope. The original ignores
      * this call's AX; loop_bld_post_ff_result records it for audit only. */
     if (s_bld_status == BLD_HALT_FF && !s_bld_post_ff_done) {
-        int ax;
-        s_bld_post_ff_done = 1;
-        if (s_bld_state.dispatch_cb)
-            ax = s_bld_state.dispatch_cb(s_bld_state.dispatch_ctx, 0x0Eu,
-                                         &s_bld_state);
-        else
-            ax = bld_dispatch_state(NULL, 0x0Eu, &s_bld_state);
-        s_bld_post_ff_result = ax;
-        s_bld_post_ff_count++;
+        if (s_bld_dispatch_wait) {
+            /* Strict pause: defer the outer call until the host completes
+             * it (the epilogue also waits; see phase_bld). */
+            s_bld_dispatch_pending = 1;
+            s_bld_dispatch_outer = 1;
+            s_bld_dispatch_case = 0x0E;
+            return;
+        }
+        s_bld_run_outer_dispatch();
     }
+}
+
+/* 0FDC:0008 outer 1CD3:0004(0x0E) call, exactly once per terminal FF.
+ * Returns the dispatcher AX (recorded for audit; the original discards it). */
+static int s_bld_run_outer_dispatch(void)
+{
+    int ax;
+    s_bld_post_ff_done = 1;
+    if (s_bld_state.dispatch_cb)
+        ax = s_bld_state.dispatch_cb(s_bld_state.dispatch_ctx, 0x0Eu,
+                                     &s_bld_state);
+    else
+        ax = bld_dispatch_state(NULL, 0x0Eu, &s_bld_state);
+    s_bld_post_ff_result = ax;
+    s_bld_post_ff_count++;
+    return ax;
 }
 
 /* Apply one outer-cleanup window step to the bridge window and append it to
@@ -3215,6 +3342,11 @@ void phase_bld(void)
      * walk waits in BLD_YIELD_DISPATCH.  Step it once per phase; only when
      * it grades do we resume the script after the F5. */
     if (s_mission_active && loop_mission_step())
+        return;
+    /* Strict dispatch pause: the F5 dispatcher (or the deferred post-FF
+     * outer 0x0E) is waiting for loop_bld_complete_dispatch. Do not resume
+     * and do not run the outer epilogue yet. */
+    if (s_bld_dispatch_pending)
         return;
     if (s_bld_done) {
         /* F4: a world-entered session is restored on the call AFTER its
@@ -3600,6 +3732,7 @@ void phase_combat(void)
     d330_in = b.d330; /* post-staging: only the 0CA1 cleanup writes it back */
     if (s_combat_plan == LOOP_COMBAT_PLAN_AI) {
         s_combat_start = b;
+        battle_set_sound_cb(loop_battle_sound_cb, NULL);
         /* 183B:000A round loop shape: plan -> paths -> 1AE8:000C executor,
          * then the [014A] guard, 183B:08A0 traitor gate and 0CDB..0ED2
          * remainder-rout. The original outer loop also walks presentation/
@@ -3626,6 +3759,7 @@ void phase_combat(void)
                                               * plan is caller-staged) */
         }
         s_combat_start = b;
+        battle_set_sound_cb(loop_battle_sound_cb, NULL);
         /* Harness round cap 64. battle_run_round is the legacy single-stage
          * wrapper over battle_run_round_staged's 12-pass engine (commands are
          * placed at stage 0); the original 0x3800 target/weapon producer and
@@ -3642,6 +3776,7 @@ void phase_combat(void)
                 battle_traitor_cleanup(&b);
         }
     }
+    battle_set_sound_cb(NULL, NULL);
     /* Outcome (183B finish conditions): fled -> ELUDE; [014A]==0 ->
      * PARTY_WIPE; else VICTORY. The 0800:0496 death prompt/0800:4DC7
      * restart subset lives in loop_death_prompt/loop_restart_new_game

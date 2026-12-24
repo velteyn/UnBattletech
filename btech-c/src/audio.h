@@ -112,9 +112,28 @@ int audio_cue_events(int cue, AudioTone *out, int cap, int *truncated);
 typedef void (*AudioPlayCb)(void *user, const AudioTone *tones, int count);
 void audio_set_play_cb(AudioPlayCb cb, void *user);
 
+/* Cue-aware host hook (optional): invoked by audio_play_cue with the exact
+ * 1-based cue id and the projected events. Lets the host record which cue the
+ * interpreter requested (BLD E4 operand, combat 19BF constant) without
+ * changing the tone playback contract. */
+typedef void (*AudioCueCb)(void *user, int cue, const AudioTone *tones,
+                           int count);
+void audio_set_cue_cb(AudioCueCb cb, void *user);
+
+/* [015C] sound enable guard used by 0800:19BF (the image initializes it to 1;
+ * the options menu toggles it with xor byte [015C],1). Disabled: no events
+ * are built or played. */
+void audio_set_enabled(int on);
+int audio_enabled(void);
+
 /* Build the cue's events into the internal log and invoke the play callback
- * when one is installed. Returns the event count (0 for invalid cues). */
+ * when one is installed. Returns the event count (0 for invalid cues or when
+ * [015C] is off). */
 int audio_play_cue(int cue);
+
+/* Last cue requested through audio_play_cue (-1 before any call), and its
+ * event count (0 when invalid/guarded). */
+int audio_last_cue(void);
 
 /* Last event list built by audio_play_cue (valid until the next call). */
 const AudioTone *audio_last_tones(int *count);

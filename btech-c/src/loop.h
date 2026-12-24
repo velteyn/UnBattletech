@@ -158,14 +158,24 @@ int loop_bld_set_event_hook(LoopBldEventHook hook, void *ctx);
  * The same callback serves F5 during the walk and the single outer 0x0E
  * call after the FF exit flag.
  *
- * DISPATCH AUTO-RESUME (faithful): the original F5 is a plain synchronous
- * far call and IGNORES the dispatcher's AX (0FDC:01C0, 0x355-0x363). A
- * nonzero BldDispatchCb return only makes a RESUMABLE walk yield
- * BLD_YIELD_DISPATCH as a HARNESS extension; phase_bld then resumes on the
- * next call without waiting for any host completion. A strict-pause API
- * (loop_bld_set_dispatch_wait / loop_bld_dispatch_case /
- * loop_bld_complete_dispatch) is NOT implemented: it would be a harness
- * extension with no original counterpart and is documented OPEN.
+ * DISPATCH AUTO-RESUME (faithful default): the original F5 is a plain
+ * synchronous far call and IGNORES the dispatcher's AX (0FDC:01C0,
+ * 0x355-0x363). A nonzero BldDispatchCb return only makes a RESUMABLE walk
+ * yield BLD_YIELD_DISPATCH as a HARNESS extension; phase_bld then resumes
+ * on the next call without waiting for any host completion.
+ *
+ * STRICT DISPATCH PAUSE (opt-in HARNESS extension, default OFF): after
+ * loop_bld_set_dispatch_wait(1) a BLD_YIELD_DISPATCH waits for an explicit
+ * loop_bld_complete_dispatch(value) instead of auto-resuming, and the
+ * post-FF outer 1CD3:0004(0x0E) call is deferred the same way (the outer
+ * epilogue waits for it). loop_bld_dispatch_case() reports the pending
+ * case (0x0E for the outer call) or -1; loop_bld_dispatch_is_outer()
+ * distinguishes the post-FF call; loop_bld_dispatch_result() is the last
+ * supplied value. The supplied value is recorded (for the outer call it
+ * becomes loop_bld_post_ff_result) but the interpreter ignores it, exactly
+ * like the original AX. Disabling while pending cancels the pause (the
+ * deferred outer call then runs once). Everything resets on stage/unstage.
+ * The M4.1 mission path keeps its own host-driven wait (not double-paused).
  *
  * loop_bld_post_ff_dispatches reports how many post-FF outer dispatches ran
  * for the staged session (0 when unstaged or before the terminal).
@@ -176,6 +186,17 @@ int loop_bld_set_event_hook(LoopBldEventHook hook, void *ctx);
 int loop_bld_set_dispatcher(BldDispatchCb cb, void *ctx);
 unsigned loop_bld_post_ff_dispatches(void);
 int loop_bld_post_ff_result(void);
+
+/* Strict dispatch pause controls (see the DISPATCH AUTO-RESUME note above).
+ * All return 0 when no session is staged (set_dispatch_wait/complete) or
+ * report the documented neutral value (-1 case, 0 outer/pending/wait). */
+int loop_bld_set_dispatch_wait(int enable);
+int loop_bld_dispatch_wait(void);
+int loop_bld_dispatch_pending(void);
+int loop_bld_dispatch_case(void);
+int loop_bld_dispatch_is_outer(void);
+int loop_bld_dispatch_result(void);
+int loop_bld_complete_dispatch(int result);
 
 /* --- Outer 0FDC:0008 post-FF cleanup (0FDC:015D..01BB) ---
  * The original runs this synchronously after fn0FDC_01C0 returns on the FF
@@ -236,14 +257,21 @@ int loop_bld_entry_index(void);
  * WAIT MODEL (B11, verified): 1F3D:0006(n) loops n times over 207F:0B40, one
  * full display retrace per iteration; [32AC] only selects the retrace entry
  * phase (set 0 at 0DAB:0B95, 1 at 0DAB:0C7E; F2's 1F3D:086A does not set
- * it). BldLink.wait_frames therefore models a frame COUNT only, with no
- * [32AC] phase and no multi-phase state machine; phase_bld's RNG link
- * installs no blocking wait_frames, so waits are count-only
- * (loop_bld_wait_ticks) plus the WAIT_DELAY/WAIT_KEY audit events. A
- * wait_phase field would only be needed with a real retrace host. */
+ * it). BldLink.wait_phase mirrors it (0 = wait through the current retrace,
+ * 1 = wait for the next start) and frames are counted per phase
+ * (frames_phase0/1). phase_bld's RNG link installs no blocking wait_frames,
+ * so waits are count-only (loop_bld_wait_ticks) plus the WAIT_DELAY/WAIT_KEY
+ * audit events; the actual 207F:0B40 hardware retrace is host-only (OPEN,
+ * no real retrace host here). loop_bld_set_wait_phase stages [32AC] on the
+ * loop-owned link and loop_bld_wait_phases reads the per-phase counts. */
 int loop_bld_set_link(BldLink *link);
 int loop_bld_link_game_rng(int on);
 unsigned long loop_bld_wait_ticks(void);
+/* [32AC] retrace entry phase staged on the attached link (0/1; returns 0
+ * when no link is installed). loop_bld_wait_phases returns the link's
+ * per-phase frame counts (0 without a link). */
+int loop_bld_set_wait_phase(int phase);
+void loop_bld_wait_phases(unsigned long *phase0, unsigned long *phase1);
 
 /* Install the 1543:0CDE numeric-editor callback on the staged session
  * (HARNESS staging, not ported behavior). F5 dispatch cases 0x07/0x08 (stock

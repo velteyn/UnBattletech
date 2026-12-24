@@ -1040,4 +1040,13 @@ int battle_run_round(BattleState *b, const BattleOrder orders[BATTLE_UNITS],
  * Returns 0 green. */
 int selftest_battle(void);
 
+/* Optional host sound hook for the verified 0800:19BF call sites modeled in
+ * battle.c. `cue` is the exact 1-based DS:0x5008 cue id pushed at the site
+ * (currently 1AE8:1A14 cue 4 on a hit); the host wires it to audio_play_cue.
+ * Default NULL: battle.c stays free of any audio dependency and the
+ * differential tools linking battle.c + combat.c are unaffected. Cue
+ * playback is sound-only and consumes no RNG. */
+typedef void (*BattleSoundCb)(void *ctx, int cue);
+void battle_set_sound_cb(BattleSoundCb cb, void *ctx);
+
 #endif /* BTECH_BATTLE_H */

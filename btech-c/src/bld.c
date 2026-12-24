@@ -23,6 +23,7 @@
  *   FD CLEAR_WINDOW 1E56:0388, FE SELECT_WINDOW 1E56:0281, FF exit flag.
  */
 #include "bld.h"
+#include "audio.h"
 #include "combat.h"
 
 #include <string.h>
@@ -3622,20 +3623,30 @@ static u8 bld_rng_draw(BldState *st)
 }
 
 /* 1F3D:0006(n): n display retraces via 207F:0B40 (one full vertical-retrace
- * cycle each). The count is always accumulated; the host callback performs
+ * cycle each). [32AC] selects the retrace entry phase (0 = wait through the
+ * current retrace, 1 = wait for the next start); it is constant during the
+ * synchronous loop, so frames are counted per phase and the host callback is
+ * invoked once. The count is always accumulated; the host callback performs
  * the actual wait when installed (NULL = headless count-only no-op). */
 static void bld_wait_frames(BldState *st, unsigned frames)
 {
     if (!st->link)
         return;
     st->link->frames_waited += frames;
+    if (st->link->wait_phase)
+        st->link->frames_phase1 += frames;
+    else
+        st->link->frames_phase0 += frames;
     if (st->link->wait_frames)
         st->link->wait_frames(st->link->wait_ctx, frames);
 }
 
-/* One 1F3D:0259 key acquisition (no [458C] recorder path, OPEN).
- * Interactive ([3938] == 0): int 16h read; the original blocks, the callback
- * returns < 0 instead so headless walks never hang.
+/* One 1F3D:0259 key acquisition.
+ * Interactive ([3938] == 0): int 16h read (207F:0B8A); the original blocks,
+ * the callback returns < 0 instead so headless walks never hang. When the
+ * demo recorder is armed ([458C] != 0, BldLink.demo_recorder) the key is
+ * stored through key_record and 0x68 ('h') is rewritten to 0x48 ('H');
+ * a stored 0x48 makes the original re-read immediately (delay marker).
  * Scripted buffer ([3938] != 0): read the staged byte; 0x48 is a delay
  * marker (0x1E retraces, then read the next byte, never returned); a real
  * pending key is discarded with [0152] = 1; one retrace is waited; 0x50
@@ -3670,15 +3681,30 @@ static int bld_link_key(BldState *st)
         lk->last_key = key;
         return key;
     }
-    key = lk->key_read ? lk->key_read(lk->key_ctx) : -1;
-    if (key < 0) {
-        lk->key_timeouts++;
-        lk->last_key = -1;
-        return -1;
+    for (;;) {
+        key = lk->key_read ? lk->key_read(lk->key_ctx) : -1;
+        if (key < 0) {
+            lk->key_timeouts++;
+            lk->last_key = -1;
+            return -1;
+        }
+        lk->keys_read++;
+        if (lk->demo_recorder) {
+            u8 rec = (u8)key;
+            if (rec == 0x68u) {          /* 'h' -> 'H' (NOT F10) */
+                rec = 0x48u;
+                lk->demo_h_remaps++;
+            }
+            if (lk->key_record)
+                lk->key_record(lk->key_ctx, rec);
+            lk->demo_keys_recorded++;
+            key = (int)rec;
+            if (rec == 0x48u)            /* delay marker: re-read at once */
+                continue;
+        }
+        lk->last_key = key;
+        return key;
     }
-    lk->keys_read++;
-    lk->last_key = key;
-    return key;
 }
 
 /* 0800:2A2B: after F2's 50 retraces, drain pending keys through the FB
@@ -3788,6 +3814,14 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             ob = rd8(img, ip + 1u);
             emit_event(st, BLD_EV_SOUND, b, ip, (u16)ob, 0, NULL, 0);
+            /* 0FDC:0599 pushes the signed operand and calls 0800:19BF
+             * synchronously. The event bridge owns the cue when a sink is
+             * installed (loop.c calls audio_play_cue for BLD_EV_SOUND);
+             * without a sink (legacy one-shot/scripted runs) the
+             * interpreter calls the same sequencer directly so E4 is never
+             * silently dropped. 0800:19BF consumes no RNG. */
+            if (!st->event_sink)
+                (void)audio_play_cue((int)ob);
             if (!tr_op(st, ip, b) || !tr_s(st, " ch=") ||
                 !tr_u8h(st, ob) || !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
@@ -4166,6 +4200,7 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                 if (wait && resumable) {
                     st->ip = ip;
                     st->yield_op = b;
+                    st->yield_dispatch_case = c;
                     st->yield_text_off = st->text_len;
                     st->yield_text_len = 0;
                     return BLD_YIELD_DISPATCH;

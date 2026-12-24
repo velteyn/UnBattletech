@@ -117,6 +117,7 @@ static int selftest_bld_outer(void); /* HARNESS: defined below selftest */
 static int selftest_bld_roster_w1(void); /* HARNESS: defined below selftest */
 static int selftest_bld_104e(void); /* HARNESS: defined below selftest */
 static int selftest_bld_helpers(void); /* HARNESS: defined below selftest */
+static int selftest_bld_runtime_m42b(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -374,6 +375,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD 11B8:104E party generation prefix+RNG green, tail delegated)\n");
     if (selftest_bld_helpers() != 0) return 1;
     printf("selftest: OK (phaseB: M4.2a BLD helper bodies 137F/1441/152F/1762/1467/0CDE/135D/183B/0C green)\n");
+    if (selftest_bld_runtime_m42b() != 0) return 1;
+    printf("selftest: OK (phaseB: M4.2b BLD strict dispatch pause + 458C recorder/32AC phase + E4/19BF sound hooks green)\n");
     if (selftest_world_compose() != 0) return 1;
     printf("selftest: OK (phaseB: world W0 64K map window + W1 18EF composer/commit/chunky green)\n");
     if (selftest_world_icn() != 0) return 1;
@@ -11813,6 +11816,662 @@ static int selftest_bld_helpers(void)
                   bld_helpers_ev_count(&log, BLD_EV_CLEAR, 0u) == 1u &&
                   ks.reads == 0,
                   "helpers: 0C cancel row")) return 1;
+    }
+
+    return 0;
+}
+/* --- M4.2b group 54 helpers (file scope: C has no nested functions) --- */
+typedef struct {
+    u8 k[16];
+    unsigned n;
+} M42bRec;
+
+typedef struct {
+    int keys[8];
+    unsigned n, i;
+    int fill;   /* returned when exhausted (<0 = no key) */
+} M42bKeys;
+
+/* One context serves both key source callbacks and the demo recorder store
+ * (BldLink has a single key_ctx). */
+typedef struct {
+    M42bKeys keys;
+    M42bRec rec;
+    int pendings;   /* [0152] sets observed */
+} M42bKeyCtx;
+
+static void m42b_record(void *ctx, u8 key)
+{
+    M42bRec *r = &((M42bKeyCtx *)ctx)->rec;
+    if (r->n < sizeof r->k)
+        r->k[r->n] = key;
+    r->n++;
+}
+
+static int m42b_key_read(void *ctx)
+{
+    M42bKeys *k = &((M42bKeyCtx *)ctx)->keys;
+    if (k->i < k->n)
+        return k->keys[k->i++];
+    return k->fill;
+}
+
+static int m42b_key_ready(void *ctx)
+{
+    M42bKeys *k = &((M42bKeyCtx *)ctx)->keys;
+    return k->i < k->n || k->fill >= 0;
+}
+
+static void m42b_key_pending(void *ctx)
+{
+    ((M42bKeyCtx *)ctx)->pendings++;
+}
+
+typedef struct {
+    int cue;
+    int count;
+    int calls;
+    u16 divisor[8];
+} M42bCue;
+
+static M42bCue s_m42b_cue;
+
+static void m42b_cue_cb(void *user, int cue, const AudioTone *tones, int count)
+{
+    M42bCue *c = (M42bCue *)user;
+    int i;
+    c->calls++;
+    c->cue = cue;
+    c->count = count;
+    for (i = 0; i < count && i < 8; i++)
+        c->divisor[i] = tones[i].divisor;
+}
+
+static unsigned s_m42b_sink_n;
+
+static void m42b_sink(void *ctx, const BldEvent *ev)
+{
+    (void)ctx;
+    (void)ev;
+    s_m42b_sink_n++;
+}
+
+/* Counts calls and waits: the first `waits` dispatch calls return 1. */
+static int s_m42b_calls;
+static int s_m42b_waits;
+static u8 s_m42b_last_case;
+
+static int bld_m42b_dispatch(void *ctx, u8 case_id, BldState *st)
+{
+    (void)ctx;
+    s_m42b_calls++;
+    s_m42b_last_case = case_id;
+    (void)bld_dispatch_state(NULL, case_id, st);
+    if (s_m42b_waits > 0) {
+        s_m42b_waits--;
+        return 1;
+    }
+    return 0;
+}
+
+/* --- M4.2b BLD runtime hardening + sound hooks (group 54) ---
+ * In-code: strict dispatch pause (walk + deferred post-FF outer 0x0E,
+ * default auto-resume unchanged, cancel, invalid/NULL states), the 458C
+ * demo key recorder with the exact 0x68('h')->0x48('H') remap, [32AC]
+ * retrace phase 0/1 wait counts, and the E4/19BF sound hooks with the
+ * [015C] guard. Data: the shipped DS:0x5008 cue table and the unchanged
+ * THEATER/FROB replay pins (loud skip when original data is absent). */
+static int selftest_bld_runtime_m42b(void)
+{
+    static u8 img[BLD_BASE + 8];
+    static u8 wstage[BLD_BASE + 0x2400];
+    static const u8 FF_ONLY[1] = { 0xFFu };
+    static const u8 WAIT_FF[2] = { 0xF2u, 0xFFu };
+    static const u8 KEY_FF[2] = { 0xFBu, 0xFFu };
+    static const u16 SYNTH[] = {
+        2, 0x3E8, 3, 1, 0, 0,       /* cue 1: simple tone */
+        1, 0x1F4, 2, 1, 0, 0,       /* cue 2 */
+        0
+    };
+    BldState st;
+    BldLink lk;
+    M42bKeyCtx kc;
+    BldStatus s;
+    int guard;
+
+    memset(img, 0, sizeof img);
+
+    /* ================= 1. strict dispatch pause ================= */
+    loop_unstage_bld();
+    if (check(loop_bld_set_dispatch_wait(1) == 0 &&
+              loop_bld_dispatch_wait() == 0 &&
+              loop_bld_dispatch_pending() == 0 &&
+              loop_bld_dispatch_case() == -1 &&
+              loop_bld_dispatch_is_outer() == 0 &&
+              loop_bld_complete_dispatch(1) == 0,
+              "m42b: strict unstaged invalid")) return 1;
+    img[BLD_BASE + 0] = 0xF5u;
+    img[BLD_BASE + 1] = 0x0Eu;
+    img[BLD_BASE + 2] = 0xFFu;
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "m42b: strict stage")) return 1;
+    s_m42b_calls = 0;
+    s_m42b_waits = 1;
+    s_m42b_last_case = 0;
+    if (check(loop_bld_set_dispatcher(bld_m42b_dispatch, NULL) == 1 &&
+              loop_bld_set_dispatch_wait(1) == 1 &&
+              loop_bld_dispatch_wait() == 1,
+              "m42b: strict install")) return 1;
+    phase_bld();
+    if (check(loop_bld_dispatch_pending() == 1 &&
+              loop_bld_dispatch_case() == 0x0E &&
+              loop_bld_dispatch_is_outer() == 0 &&
+              s_m42b_calls == 1 && s_m42b_last_case == 0x0E,
+              "m42b: strict walk pending")) return 1;
+    /* Repeated phase calls neither resume nor re-run the case. */
+    phase_bld();
+    phase_bld();
+    if (check(loop_bld_dispatch_pending() == 1 && s_m42b_calls == 1,
+              "m42b: strict no auto resume")) return 1;
+    if (check(loop_bld_complete_dispatch(0x1234) == 1 &&
+              loop_bld_dispatch_pending() == 0 &&
+              loop_bld_dispatch_case() == -1 &&
+              loop_bld_dispatch_result() == 0x1234 &&
+              loop_bld_complete_dispatch(0) == 0,
+              "m42b: strict complete once")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() && s_m42b_calls == 1 &&
+              loop_bld_dispatch_pending() == 1 &&
+              loop_bld_dispatch_case() == 0x0E &&
+              loop_bld_dispatch_is_outer() == 1 &&
+              loop_bld_post_ff_dispatches() == 0 &&
+              loop_bld_outer_runs() == 0,
+              "m42b: strict outer deferred")) return 1;
+    phase_bld();
+    if (check(loop_bld_outer_runs() == 0 &&
+              loop_bld_post_ff_dispatches() == 0,
+              "m42b: strict outer blocks epilogue")) return 1;
+    if (check(loop_bld_complete_dispatch(9) == 1 &&
+              loop_bld_post_ff_result() == 9 &&
+              loop_bld_post_ff_dispatches() == 1 &&
+              loop_bld_dispatch_pending() == 0,
+              "m42b: strict outer result")) return 1;
+    phase_bld();
+    if (check(loop_bld_outer_runs() == 1 &&
+              loop_bld_post_ff_dispatches() == 1,
+              "m42b: strict epilogue after complete")) return 1;
+    /* Unstage resets the wait mode and pending state. */
+    loop_unstage_bld();
+    if (check(loop_bld_dispatch_wait() == 0 &&
+              loop_bld_dispatch_pending() == 0,
+              "m42b: strict reset on unstage")) return 1;
+
+    /* Default (OFF) auto-resume is the faithful behavior: the waiting F5 is
+     * resumed on the next phase call, no host completion needed. */
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "m42b: default stage")) return 1;
+    s_m42b_calls = 0;
+    s_m42b_waits = 1;
+    if (check(loop_bld_set_dispatcher(bld_m42b_dispatch, NULL) == 1,
+              "m42b: default install")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    phase_bld(); /* deferred epilogue */
+    if (check(!loop_bld_active() && s_m42b_calls == 2 &&
+              loop_bld_post_ff_dispatches() == 1 &&
+              loop_bld_outer_runs() == 1,
+              "m42b: default auto-resume unchanged")) return 1;
+    loop_unstage_bld();
+
+    /* Cancel while a walk dispatch is pending: back to auto-resume. */
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "m42b: cancel stage")) return 1;
+    s_m42b_calls = 0;
+    s_m42b_waits = 1;
+    (void)loop_bld_set_dispatcher(bld_m42b_dispatch, NULL);
+    (void)loop_bld_set_dispatch_wait(1);
+    phase_bld();
+    if (check(loop_bld_dispatch_pending() == 1 &&
+              loop_bld_set_dispatch_wait(0) == 1 &&
+              loop_bld_dispatch_pending() == 0,
+              "m42b: cancel pending")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(!loop_bld_active() && s_m42b_calls == 2,
+              "m42b: cancel resumes")) return 1;
+    loop_unstage_bld();
+
+    /* Cancel while the outer 0x0E is deferred runs it exactly once. */
+    memset(img, 0, sizeof img);
+    memcpy(img + BLD_BASE, FF_ONLY, sizeof FF_ONLY);
+    if (check(loop_stage_bld(img, BLD_BASE + sizeof FF_ONLY, 1000) == 1,
+              "m42b: outer cancel stage")) return 1;
+    s_m42b_calls = 0;
+    s_m42b_waits = 0;
+    (void)loop_bld_set_dispatcher(bld_m42b_dispatch, NULL);
+    (void)loop_bld_set_dispatch_wait(1);
+    phase_bld(); /* FF text yield */
+    phase_bld(); /* HALT_FF -> deferred outer */
+    if (check(loop_bld_dispatch_pending() == 1 &&
+              loop_bld_dispatch_is_outer() == 1 &&
+              loop_bld_post_ff_dispatches() == 0,
+              "m42b: outer cancel pending")) return 1;
+    (void)loop_bld_set_dispatch_wait(0);
+    if (check(loop_bld_dispatch_pending() == 0 &&
+              loop_bld_post_ff_dispatches() == 1 && s_m42b_calls == 1,
+              "m42b: outer cancel runs once")) return 1;
+    loop_unstage_bld();
+
+    /* NULL dispatcher: the outer 0x0E still resolves (bld_dispatch_state). */
+    if (check(loop_stage_bld(img, BLD_BASE + sizeof FF_ONLY, 1000) == 1,
+              "m42b: null dispatcher stage")) return 1;
+    (void)loop_bld_set_dispatch_wait(1);
+    phase_bld();
+    phase_bld();
+    if (check(loop_bld_dispatch_pending() == 1 &&
+              loop_bld_dispatch_is_outer() == 1 &&
+              loop_bld_complete_dispatch(3) == 1 &&
+              loop_bld_post_ff_result() == 3,
+              "m42b: null dispatcher outer")) return 1;
+    loop_unstage_bld();
+
+    /* Deterministic twice: identical script/staging -> identical text and
+     * trace (no hidden state in the new wait/recorder paths). */
+    {
+        unsigned long tf1, rf1, tf2, rf2;
+        size_t tl1, rl1;
+        s_m42b_waits = 0;
+        bld_state_reset(&st);
+        st.dispatch_cb = bld_m42b_dispatch;
+        s = bld_run(img, BLD_BASE + sizeof FF_ONLY, &st, 1000);
+        tl1 = st.text_len;
+        rl1 = st.trace_len;
+        tf1 = bld_fnv((const u8 *)st.text, st.text_len);
+        rf1 = bld_fnv((const u8 *)st.trace, st.trace_len);
+        if (check(s == BLD_HALT_FF, "m42b: twice first run")) return 1;
+        bld_state_reset(&st);
+        st.dispatch_cb = bld_m42b_dispatch;
+        s = bld_run(img, BLD_BASE + sizeof FF_ONLY, &st, 1000);
+        tf2 = bld_fnv((const u8 *)st.text, st.text_len);
+        rf2 = bld_fnv((const u8 *)st.trace, st.trace_len);
+        if (check(s == BLD_HALT_FF && st.text_len == tl1 &&
+                  st.trace_len == rl1 && tf1 == tf2 && rf1 == rf2,
+                  "m42b: deterministic twice")) return 1;
+    }
+
+    /* ================= 2. 458C demo key recorder ================= */
+    memcpy(img + BLD_BASE, KEY_FF, sizeof KEY_FF);
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.rec.n = 0;
+    kc.keys.keys[0] = 0x68;   /* 'h' */
+    kc.keys.keys[1] = 0x41;   /* 'A' */
+    kc.keys.n = 2;
+    kc.keys.fill = -1;
+    lk.key_read = m42b_key_read;
+    lk.key_record = m42b_record;
+    lk.demo_recorder = 1;
+    lk.key_ctx = &kc;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x41 && lk.keys_read == 2u &&
+              lk.demo_keys_recorded == 2u && lk.demo_h_remaps == 1u &&
+              kc.rec.n == 2u && kc.rec.k[0] == 0x48u && kc.rec.k[1] == 0x41u &&
+              lk.frames_waited == 0u,
+              "m42b: 458C record h->H then key")) return 1;
+    /* Recorder off: the raw 0x68 key is returned, nothing stored. */
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.rec.n = 0;
+    kc.keys.keys[0] = 0x68;
+    kc.keys.n = 1;
+    kc.keys.fill = -1;
+    lk.key_read = m42b_key_read;
+    lk.key_record = m42b_record;
+    lk.key_ctx = &kc;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x68 && kc.rec.n == 0u &&
+              lk.demo_keys_recorded == 0u && lk.demo_h_remaps == 0u,
+              "m42b: 458C off no record")) return 1;
+    /* A stored 0x48 re-reads immediately (delay marker) and is recorded. */
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.rec.n = 0;
+    kc.keys.keys[0] = 0x48;
+    kc.keys.keys[1] = 0x42;
+    kc.keys.n = 2;
+    kc.keys.fill = -1;
+    lk.key_read = m42b_key_read;
+    lk.key_record = m42b_record;
+    lk.demo_recorder = 1;
+    lk.key_ctx = &kc;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x42 && lk.demo_keys_recorded == 2u &&
+              kc.rec.n == 2u && kc.rec.k[0] == 0x48u && kc.rec.k[1] == 0x42u &&
+              lk.demo_h_remaps == 0u,
+              "m42b: 458C 0x48 marker recorded")) return 1;
+    /* No key: a timeout, not a hang, and nothing recorded. */
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.keys.fill = -1;
+    lk.key_read = m42b_key_read;
+    lk.key_record = m42b_record;
+    lk.demo_recorder = 1;
+    lk.key_ctx = &kc;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == -1 && lk.key_timeouts == 1u &&
+              lk.demo_keys_recorded == 0u,
+              "m42b: 458C timeout no hang")) return 1;
+    /* Recorder without a store callback: counted, silent-safe. */
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.keys.keys[0] = 0x68;
+    kc.keys.keys[1] = 0x41;
+    kc.keys.n = 2;
+    kc.keys.fill = -1;
+    lk.key_read = m42b_key_read;
+    lk.demo_recorder = 1;
+    lk.key_ctx = &kc;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x41 && lk.demo_keys_recorded == 2u,
+              "m42b: 458C NULL store safe")) return 1;
+    /* Scripted mode ignores the recorder ([3938] is checked first). */
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.rec.n = 0;
+    kc.keys.keys[0] = 0x41;
+    kc.keys.n = 1;
+    kc.keys.fill = -1;
+    lk.key_buffer_read = m42b_key_read;
+    lk.key_record = m42b_record;
+    lk.key_ctx = &kc;
+    lk.scripted = 1;
+    lk.demo_recorder = 1;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x41 && kc.rec.n == 0u &&
+              lk.demo_keys_recorded == 0u && lk.frames_waited == 1u,
+              "m42b: scripted skips recorder")) return 1;
+    /* Scripted pending key discard sets [0152]; a 0x50 byte sets it too. */
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.keys.keys[0] = 0x41;
+    kc.keys.keys[1] = 0x99;
+    kc.keys.n = 2;
+    kc.keys.fill = -1;
+    lk.key_buffer_read = m42b_key_read;
+    lk.key_read = m42b_key_read;
+    lk.key_ready = m42b_key_ready;
+    lk.key_pending = m42b_key_pending;
+    lk.key_ctx = &kc;
+    lk.scripted = 1;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x41 && lk.buffer_keys_read == 1u &&
+              lk.keys_read == 1u && kc.pendings == 1 &&
+              lk.frames_waited == 1u,
+              "m42b: scripted pending key [0152]")) return 1;
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.keys.keys[0] = 0x50;
+    kc.keys.keys[1] = 0x77;
+    kc.keys.n = 2;
+    kc.keys.fill = -1;
+    lk.key_buffer_read = m42b_key_read;
+    lk.key_read = m42b_key_read;
+    lk.key_ready = m42b_key_ready;
+    lk.key_pending = m42b_key_pending;
+    lk.key_ctx = &kc;
+    lk.scripted = 1;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.last_key == 0x50 && kc.pendings == 2,
+              "m42b: scripted 0x50 [0152]")) return 1;
+
+    /* ================= 3. [32AC] retrace phase ================= */
+    memcpy(img + BLD_BASE, WAIT_FF, sizeof WAIT_FF);
+    memset(&lk, 0, sizeof lk);
+    lk.wait_phase = 0;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.frames_waited == 50u && lk.frames_phase0 == 50u &&
+              lk.frames_phase1 == 0u,
+              "m42b: 32AC phase 0 wait")) return 1;
+    memset(&lk, 0, sizeof lk);
+    lk.wait_phase = 1;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof WAIT_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.frames_waited == 50u && lk.frames_phase0 == 0u &&
+              lk.frames_phase1 == 50u,
+              "m42b: 32AC phase 1 wait")) return 1;
+    /* FB scripted marker 0x48 = 0x1E frames in the current phase + 1. */
+    memcpy(img + BLD_BASE, KEY_FF, sizeof KEY_FF);
+    memset(&lk, 0, sizeof lk);
+    memset(&kc, 0, sizeof kc);
+    kc.keys.keys[0] = 0x48;
+    kc.keys.keys[1] = 0x41;
+    kc.keys.n = 2;
+    kc.keys.fill = -1;
+    lk.key_buffer_read = m42b_key_read;
+    lk.key_ctx = &kc;
+    lk.scripted = 1;
+    lk.wait_phase = 1;
+    bld_state_reset(&st);
+    st.link = &lk;
+    if (check(bld_run(img, BLD_BASE + sizeof KEY_FF, &st, 1000) ==
+                  BLD_HALT_FF &&
+              lk.frames_waited == 0x1Eu + 1u &&
+              lk.frames_phase1 == 0x1Eu + 1u && lk.frames_phase0 == 0u,
+              "m42b: 32AC FB marker phase")) return 1;
+    /* Loop APIs: phase staged on the loop-owned link, counts readable. */
+    memcpy(img + BLD_BASE, WAIT_FF, sizeof WAIT_FF);
+    loop_unstage_bld();
+    if (check(loop_stage_bld(img, BLD_BASE + sizeof WAIT_FF, 1000) == 1 &&
+              loop_bld_link_game_rng(1) == 1 &&
+              loop_bld_set_wait_phase(1) == 1,
+              "m42b: 32AC loop stage")) return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    {
+        unsigned long p0 = 1u, p1 = 0u;
+        loop_bld_wait_phases(&p0, &p1);
+        if (check(loop_bld_wait_ticks() == 50u && p0 == 0u && p1 == 50u,
+                  "m42b: 32AC loop counts")) return 1;
+    }
+    loop_unstage_bld();
+
+    /* ================= 4. E4 / 19BF sound hooks ================= */
+    if (check(audio_enabled() == 1, "m42b: 015C initial on")) return 1;
+    audio_set_enabled(1);
+    memset(&s_m42b_cue, 0, sizeof s_m42b_cue);
+    audio_set_cue_cb(m42b_cue_cb, &s_m42b_cue);
+    audio_set_play_cb(NULL, NULL);
+    (void)audio_set_cue_table(SYNTH, (int)(sizeof SYNTH / sizeof SYNTH[0]));
+    if (check(audio_play_cue(1) == 2 && s_m42b_cue.calls == 1 &&
+              s_m42b_cue.cue == 1 && s_m42b_cue.count == 2 &&
+              s_m42b_cue.divisor[0] == 0x3E8 &&
+              s_m42b_cue.divisor[1] == 0x3E8 && audio_last_cue() == 1,
+              "m42b: 19BF valid cue hook")) return 1;
+    if (check(audio_play_cue(0) == 0 && s_m42b_cue.cue == 0 &&
+              s_m42b_cue.count == 0 && audio_last_cue() == 0,
+              "m42b: 19BF invalid cue 0")) return 1;
+    if (check(audio_play_cue(99) == 0 && s_m42b_cue.cue == 99 &&
+              s_m42b_cue.count == 0,
+              "m42b: 19BF invalid cue 99")) return 1;
+    {
+        int calls = s_m42b_cue.calls;
+        audio_set_enabled(0);   /* [015C] off: 0800:19BF skips the player */
+        if (check(audio_play_cue(1) == 0 && s_m42b_cue.calls == calls &&
+                  audio_last_cue() == 1,
+                  "m42b: 015C guard off")) return 1;
+        if (check(audio_enabled() == 0, "m42b: 015C off state")) return 1;
+        audio_set_enabled(1);
+    }
+    /* No device/callback: the event list is still built safely. */
+    audio_set_play_cb(NULL, NULL);
+    if (check(audio_play_cue(2) == 1 && audio_last_cue() == 2,
+              "m42b: no-device safe")) return 1;
+    /* Legacy (no event sink) BLD E4 calls the sequencer directly. */
+    memset(img, 0, sizeof img);
+    img[BLD_BASE + 0] = 0xE4u;
+    img[BLD_BASE + 1] = 0x02u;
+    img[BLD_BASE + 2] = 0xFFu;
+    bld_state_reset(&st);
+    if (check(bld_run(img, BLD_BASE + 3u, &st, 1000) == BLD_HALT_FF &&
+              audio_last_cue() == 2 && s_m42b_cue.cue == 2,
+              "m42b: BLD E4 legacy cue")) return 1;
+    /* With an event sink the bridge owns the cue (bld.c must not double). */
+    {
+        BldState st2;
+        int calls = s_m42b_cue.calls;
+        bld_state_reset(&st2);
+        st2.event_sink = m42b_sink;
+        st2.event_ctx = NULL;
+        s_m42b_sink_n = 0;
+        (void)audio_play_cue(1);
+        if (check(bld_run(img, BLD_BASE + 3u, &st2, 1000) == BLD_HALT_FF &&
+                  s_m42b_sink_n > 0u && s_m42b_cue.calls == calls + 1 &&
+                  s_m42b_cue.cue == 1,
+                  "m42b: BLD E4 sink no double")) return 1;
+    }
+    /* Loop bridge E4 -> audio_play_cue and 0 RNG draws (E4/19BF). */
+    loop_unstage_bld();
+    if (check(loop_stage_bld(img, BLD_BASE + 3u, 1000) == 1,
+              "m42b: E4 loop stage")) return 1;
+    g.rng_s0 = 0x25;
+    g.rng_s1 = 0x13;
+    g.rng_s2 = 0x90;
+    if (check(loop_bld_link_game_rng(1) == 1, "m42b: E4 loop link"))
+        return 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 100)
+        phase_bld();
+    if (check(s_m42b_cue.cue == 2 && g.rng_s0 == 0x25 &&
+              g.rng_s1 == 0x13 && g.rng_s2 == 0x90,
+              "m42b: E4 bridge cue + 0 RNG")) return 1;
+    loop_unstage_bld();
+    audio_set_cue_cb(NULL, NULL);
+    audio_set_play_cb(NULL, NULL);
+    audio_clear_cue_table();
+    audio_set_enabled(1);
+
+    /* ================= 5. Data: shipped cue table + replay pins ===== */
+    {
+        u8 *exe = (u8 *)malloc(0x40000);
+        size_t len = 0;
+        if (!exe || !world_read_file("original/exe/UNBTECH.exe", exe,
+                                     0x40000, &len)) {
+            free(exe);
+            selftest_skip("M4.2b shipped cue table",
+                          "original/exe/UNBTECH.exe");
+        } else {
+            static const u16 WANT_FIRST[8] = {
+                0x03EA, 1, 0x03E8, 0x1F4, 0x64, 1, 0x0A, 1
+            };
+            int i, ok = 1;
+            if (check(len > (size_t)AUDIO_CUE_TABLE_FILE_OFF + 16u,
+                      "m42b: EXE size")) {
+                free(exe);
+                return 1;
+            }
+            for (i = 0; i < 8; i++)
+                ok = ok &&
+                     (u16)(exe[AUDIO_CUE_TABLE_FILE_OFF + 2 * i] |
+                           ((u16)exe[AUDIO_CUE_TABLE_FILE_OFF + 2 * i + 1]
+                            << 8)) == WANT_FIRST[i];
+            ok = ok && audio_load_cue_table(exe, len) == AUDIO_CUE_COUNT;
+            ok = ok && audio_cue_count() == AUDIO_CUE_COUNT;
+            ok = ok && audio_cue_entry(1) == 0 &&
+                 audio_cue_entry(18) >= 0 && audio_cue_entry(19) == -1;
+            ok = ok && audio_cue_commands(1, NULL, 0) > 0;
+            audio_clear_cue_table();
+            free(exe);
+            if (check(ok, "m42b: shipped cue table")) return 1;
+        }
+    }
+    /* THEATER and FROB replay pins unchanged (same staging as group 25). */
+    {
+        static const int THEATER_KEYS[] = { 'n' };
+        BldRtKeys ks;
+        size_t wlen = 0;
+        if (!bld_rt_load("THEATER", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("M4.2b THEATER replay",
+                          "original/bld/THEATER.BLD");
+        } else {
+            if (check(bld_rt_stage(wstage, wlen), "m42b: THEATER stage"))
+                return 1;
+            loop_bld_state_mut()->credits = 100u;
+            ks.keys = THEATER_KEYS;
+            ks.n = 1u;
+            ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 200) && ks.pos == ks.n &&
+                      loop_bld_status() == BLD_HALT_FF &&
+                      loop_bld_last_yesno_answer() == 0,
+                      "m42b: THEATER walk")) return 1;
+            {
+                const BldState *ps = loop_bld_state();
+                if (check(bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                              0xfa67682eu &&
+                          bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                              0x1b5fc80bu,
+                          "m42b: THEATER pin unchanged")) return 1;
+            }
+        }
+        loop_unstage_bld();
+        wlen = 0;
+        if (!bld_rt_load("FROB", wstage, sizeof wstage, &wlen)) {
+            selftest_skip("M4.2b FROB replay", "original/bld/FROB.BLD");
+        } else {
+            static const int FROB_KEYS[] = { KEY_ENTER, KEY_ENTER, 'y' };
+            if (check(bld_rt_stage(wstage, wlen), "m42b: FROB stage"))
+                return 1;
+            loop_bld_state_mut()->credits = 10000u;
+            ks.keys = FROB_KEYS;
+            ks.n = 3u;
+            ks.pos = 0u;
+            if (check(bld_rt_walk(&ks, 300), "m42b: FROB walk")) return 1;
+            {
+                const BldState *ps = loop_bld_state();
+                if (check(loop_bld_status() == BLD_HALT_FF &&
+                          ks.pos == ks.n && ps->credits == 3000u &&
+                          ps->state[0x30] == 1u &&
+                          bld_fnv((const u8 *)ps->text, ps->text_len) ==
+                              0x80f72c3au &&
+                          bld_fnv((const u8 *)ps->trace, ps->trace_len) ==
+                              0xae5e72c5u,
+                          "m42b: FROB pin unchanged")) return 1;
+            }
+        }
+        loop_unstage_bld();
     }
 
     return 0;

@@ -329,21 +329,40 @@ typedef int (*BldCombatSetupCb)(void *ctx, struct BldState *st, int arg);
  *   scripted    mirror of [5384]:3938 (nonzero = scripted key-buffer mode):
  *               F2 skips its pending-key drain and FB reads the staged
  *               buffer instead of the interactive key source.
- * OPEN: the [56F2]:458C demo key-recorder branch of the FB interactive
- * path (only ever written 0 at 0800:51E0) and the 0x48 marker's F10 mapping
- * are not linked. */
+ * Demo key recorder ([56F2]:458C, nonzero = record): the interactive FB
+ * path stores every key it reads at [56F4]:39F8 into the buffer at
+ * [56F6]:0A0. ASCII 'h' (0x68) is rewritten to 'H' (0x48) before storing
+ * (this is NOT F10: 207F:0B8A already turned an extended key into -AH, so
+ * F10 is 0xFFBC) and another key is read immediately; a stored 0x48 is the
+ * playback delay marker. The only writer in the shipped image sets 458C=0
+ * (0800:51E0), so this is a dormant author/debug path; 1E56:0B5E also
+ * forces its menu cursor to 0 when [3938]|[458C] is nonzero (host menu
+ * cursor, HARNESS here). demo_recorder mirrors 458C, key_record is the host
+ * buffer store, and the library counts recorded bytes and 0x68->0x48
+ * rewrites. wait_phase mirrors [32AC], the retrace entry phase consumed by
+ * 1F3D:0006: 0 = wait through the current retrace (start then end),
+ * 1 = wait for the next retrace start (207F:0B40). It is set 0 at
+ * 0DAB:0B95 and 1 at 0DAB:0C7E (timing calibration); F2's 1F3D:086A does
+ * not touch it, so every wait (F2 50, FB marker 0x1E, FB buffer 1) uses the
+ * current value. The host owns the real retrace; frames are counted per
+ * phase here.
+ * OPEN: exact 207F:0B40 hardware timing (host-only), and the 1E56:0B5E
+ * cursor reset lives in the host menu. */
 typedef struct BldLink {
     u8 (*rng_next)(void *ctx);            /* 207F:0BC0 raw byte */
     void *rng_ctx;
     void (*wait_frames)(void *ctx, unsigned frames); /* 1F3D:0006 */
     void *wait_ctx;
+    int wait_phase;                      /* [32AC] retrace entry phase 0/1 */
     int (*key_ready)(void *ctx);          /* 1F3D:002F */
     int (*key_read)(void *ctx);           /* 1F3D:0259, 0..255 or <0 */
     int (*key_buffer_read)(void *ctx);    /* scripted [39F8] buffer, 0..255
                                           * or <0 when exhausted */
     void (*key_pending)(void *ctx);       /* [0152] = 1 */
+    void (*key_record)(void *ctx, u8 key);/* demo buffer store [39F8]:0A0 */
     void *key_ctx;
     int scripted;                        /* [3938] key-buffer mode */
+    int demo_recorder;                   /* [458C] demo key recording */
     /* 0FDC:0629 mission host (see BldMissionCb). */
     BldMissionCb mission;
     void *mission_ctx;
@@ -353,11 +372,15 @@ typedef struct BldLink {
     /* Outputs (interpreter-accumulated): */
     unsigned long rng_draws;    /* E8 draws taken through rng_next */
     unsigned long frames_waited;/* display retraces requested */
+    unsigned long frames_phase0;/* retraces requested with [32AC] == 0 */
+    unsigned long frames_phase1;/* retraces requested with [32AC] != 0 */
     unsigned long keys_read;    /* real key_read calls that returned a byte */
     unsigned long buffer_keys_read; /* scripted buffer bytes consumed */
     unsigned long keys_drained; /* keys consumed by F2's 0800:2A2B loop */
     unsigned long key_timeouts; /* key source had nothing (no-hang exits) */
     unsigned long drain_overflows; /* F2 drain guard trips */
+    unsigned long demo_keys_recorded; /* bytes stored by the 458C recorder */
+    unsigned long demo_h_remaps; /* 0x68 -> 0x48 rewrites (not F10) */
     int last_key;               /* last FB result: 0..255, -1 none/timeout */
 } BldLink;
 
@@ -1083,6 +1106,8 @@ struct BldState {
     u8 halt_pending;        /* FF flushed/traced; next resume returns HALT_FF */
     u8 resumable_active;    /* between bld_run_yield and terminal status */
     u8 yield_op;            /* opcode byte that caused the last yield */
+    u8 yield_dispatch_case; /* F5 case operand when BLD_YIELD_DISPATCH
+                             * (the callback already ran; 0 otherwise) */
     u16 yield_input_arg;    /* input-site operand captured at a resumable
                              * F9/F6 yield: F9 menu id byte (cbw low byte,
                              * 0..255); F6 = 1 (verified 0800:1A13(1)
@@ -1142,9 +1167,10 @@ typedef enum {
                              * the callback runs on the next bld_resume. */
     BLD_YIELD_DISPATCH = 10 /* resumable F5 dispatcher callback returned
                              * nonzero ("wait"): the case operand is already
-                             * consumed (ip is past F5), yield_text_len is 0,
-                             * and bld_resume continues after the F5 without
-                             * calling the callback again. */
+                             * consumed (ip is past F5), yield_dispatch_case
+                             * holds it, yield_text_len is 0, and bld_resume
+                             * continues after the F5 without calling the
+                             * callback again. */
 } BldStatus;
 
 /* Decrypt a staged image's payload in place from BLD_BASE (bound
