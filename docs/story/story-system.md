@@ -1088,8 +1088,9 @@ drives the market through shop cases `0x06/0x07/0x08/0x0C`. Open economy questio
 Canonical decoded model: [`economy.md`](../economy.md) (allowance tick, stock-holdings change
 tick, saved threshold, pre-entry gate). Summary:
 
-- **Allowance:** every `D323` 256-pass wrap, while `bD310 == 0` (pre-entry only; one writer
-  `0FDC:1075` sets 1 on world-map entry), `wealth = D370+D374+D378+D37C`; if `wealth <
+- **Allowance:** every `D323` 256-pass wrap, while `bD310 == 0` (pre-invasion only; sole
+  writer is `0FDC:0629` mission grading (r2 0x8ABE) setting `D310=1` when `3772` is armed,
+  not `0FDC:1075`/world-map entry — corrected M3.1 `5ff15cd`), `wealth = D370+D374+D378+D37C`; if `wealth <
   threshold` (`D340:D33F`; **50** at new-game init, **3000** in GAME5), `+15` to `D370`.
   New-game init credits = **20** (observed 35 at map entry → 50 cap).
 - **Stock change:** same block, when `wealth >= threshold`: holdings update formula in

@@ -45,7 +45,7 @@
 | `D390` | 8×26 B | Shared per-slot table (stride `0x1A`): `Price(w+0) / PC(w+2) / DF1(w+4) / DF2(w+6) / Trend(b+8) / Flag(b+9)` + 16 zero bytes. Rows 0–2 = the three stocks; rows 3–7 = scratch/other (e3==e0 copy, e7 has live `FF FF FF FF 01 00` tail) |
 | `D55D` | 12+ B | Finance block: mostly zero; byte +5 = 150 (`0x96`), byte +14 = 146 (`0x92`) — stable, meaning open |
 
-Observed rows 0–2 (stable across 30+ min — **no tick while inside ComStar**; the growth branch runs only when `bD310==0`, i.e. pre-entry):
+Observed rows 0–2 (stable across 30+ min — **no tick while inside ComStar**; the growth branch runs only when `bD310==0`, i.e. pre-invasion):
 
 | Stock | Price | PC | DF1 | DF2 | Trend | Flag |
 |-------|-------|----|-----|-----|-------|------|
@@ -143,7 +143,7 @@ Machine-decoded gates (r2 disasm at image `0x329-0x37A`):
   price on those screens.
 - **Open:** `T 50→3000` progression writer; `D378 14806→13326` mid-session dip (credits untouched;
   needs controlled battle pre/post reads); exact growth-tick timestamp during loading/ComStar
-  era; whether any pre-entry flow rewrites `D390` rows mid-game.
+  era; whether any pre-invasion flow rewrites `D390` rows mid-game.
 
 ## Movement-script consumer (decoded 2026-12-11, `fn0800_24C2`)
 
@@ -173,7 +173,7 @@ scripted bytes into map movement.
   new-game init (`0x32`, 50); GAME5 save carries `0x0BB8` (3000) but the scripted writer is unmapped.
 - **`D378` dip** — NasDiv `14806 → 13326` observed mid-session with credits untouched; needs a
   controlled battle with pre/post holding reads.
-- **ComStar-era growth timestamp** — growth was observed on GAME5 load/pre-entry ticks; exact
+- **ComStar-era growth timestamp** — growth was observed on GAME5 load/pre-invasion ticks (`D310==0`); exact
   moment during loading/menu not logged.
 - **Historical −6/+6 anomalies** — one occurrence each inside heavy menu-wandering windows; never
   under isolation, never idle-flat; both +1s were explained as misnavigated sells. Per-keystroke
@@ -182,7 +182,7 @@ scripted bytes into map movement.
 - **Finance block `D55D`** — byte `+5 = 150`, `+14 = 146` (stable; `+14` cleared `146 → 0` during
   the GAME5 growth tick); meaning unknown.
 - **`D390` rows** — identities of the `Price`/`PC`/`DF1`/`DF2` source tables; roles of rows 3–7;
-  whether a mid-game/pre-entry flow can refresh them (0x2A/0x2B are not ComStar; ComStar entry
+  whether a mid-game/pre-invasion flow can refresh them (0x2A/0x2B are not ComStar; ComStar entry
   produced zero diffs).
 - **`fn0DAB_094B` pocket loot (decoded 2026-12-19)** — victory tail `183B:1251`; scans slots
   4..11, returns if all `393C`/`3954` markers zero; N=count of `3954` markers; draws exactly N

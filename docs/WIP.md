@@ -2372,7 +2372,7 @@ FIXTURE OK).
 - Economy: new-game credit init = 20 (35 at map entry, cap 50); no daily reset gate; ComStar uses
   shop cases, **not** `0x2A/0x2B` (`0x2A` = THEATER.BLD only, `0x2B` = TRAINING.BLD only).
   ComStar buys/sells all 3 stocks at 1 cr/unit with clamps/gates; **stock-holdings change tick**
-  runs on D323 wrap only pre-entry (`bD310==0`, `wealth>=threshold`): `cx=RNG&mask[i]` (masks
+  runs on D323 wrap only pre-invasion (`bD310==0`, `wealth>=threshold`): `cx=RNG&mask[i]` (masks
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
