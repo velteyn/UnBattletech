@@ -676,6 +676,16 @@ void battle_present_0e4b(BattleState *b, u16 cursor_x, u16 cursor_y);
 void battle_step_0006(BattleState *b, int slot, u16 tx, u16 ty,
                       u16 trace_x, u16 trace_y, int anim);
 
+/* 183B:28DB setup scan/path trace (see battle.c): centers the cursor on the
+ * C620 unit, traces from (26,12) toward the first active slot 12..23 with a
+ * 0x1E-step budget through 1631:0006, restores the cursor and returns 1 only
+ * when the trace reached the target (immediate match returns 0, the exact
+ * ASM quirk). NULL returns 0. */
+int battle_setup_scan_28db(BattleState *b);
+
+/* 183B:27C9 object-layer marker ring append (D457/D497/D4D7/D517/D557). */
+void battle_marker_27c9(BattleState *b, u8 id, u16 word_a, u16 word_b);
+
 /* 183B:22BC mech MP / 183B:2474 infantry MP (mode 0 Walk, 1 Run, 2 Jump).
  * Uses staged walk_mp/jump_mp/actuators/heat and inf_move_mp/inf_armor;
  * exact formulas per docs/combat-system.md §3.8. Returns MP budget. */

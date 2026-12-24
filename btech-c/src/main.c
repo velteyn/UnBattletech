@@ -38,6 +38,8 @@ static void usage(const char *argv0)
         "                                wrong quiz answers never fail)\n"
         "       %s --new-game          (start the exact MAP1 new game,\n"
         "                                skipping the title/presentation)\n"
+        "       %s --encounter MASK    (HARNESS: stage D310=1 and D330=MASK\n"
+        "                                so world encounters can fire)\n"
         "       %s --mute              (silence the rudimentary SDL audio)\n"
         "                              (no mode argument runs the original title:\n"
         "                               INFOCOM -> BTTITLE/music -> prompts ->\n"
@@ -67,7 +69,7 @@ static void usage(const char *argv0)
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
         argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0,
-        argv0, argv0);
+        argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -134,6 +136,7 @@ static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
+static int selftest_encounter_spawn(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
@@ -392,6 +395,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: L-AI-3b1 death prompt gate + 0800:4DC7 restart vector/8 RNG draws green)\n");
     if (selftest_combat_spawner() != 0) return 1;
     printf("selftest: OK (ring5: C1a enemy spawner 0DAB:0D3D stages + placement green)\n");
+    if (selftest_encounter_spawn() != 0) return 1;
+    printf("selftest: OK (ring5: M3.1 encounter gate + natural 183B:000A setup/spawner/28DB/141A green)\n");
     if (selftest_battle_salvage() != 0) return 1;
     printf("selftest: OK (ring5: L-AI-3b2 04F9 salvage grant + 094B weapons flag/swap subset green)\n");
     if (selftest_new_game() != 0) return 1;
@@ -15495,6 +15500,25 @@ static void audio_attach_game_cues(void)
     audio_set_play_cb(game_cue_play_cb, NULL);
 }
 
+/* HARNESS --encounter MASK: stage D310=1 (encounter gate open) and D330=MASK
+ * on both the live GameState mirrors and the persistent new-game BldState.
+ * This is debug staging for real-play acceptance, not a game behavior. */
+static int s_cli_encounter_mask = -1;
+
+static void stage_encounter_cli(void)
+{
+    BldState *bs;
+    if (s_cli_encounter_mask < 0 || !loop_new_game_active())
+        return;
+    bs = loop_new_game_bld_mut();
+    g.econ_gate = 1;
+    g.rng_mask = (u8)s_cli_encounter_mask;
+    if (bs) {
+        bs->state[0x04] = 1;
+        bs->state[0x24] = (u8)s_cli_encounter_mask;
+    }
+}
+
 static int run_startup_driver(u32 frames, const char *dump, int mute)
 {
     static Startup st;
@@ -15548,6 +15572,7 @@ static int run_startup_driver(u32 frames, const char *dump, int mute)
         audio_attach_game_cues();
         if (!frames || presented < frames) {
             g.max_frames = frames ? frames - presented : 0;
+            stage_encounter_cli();
             loop_run();
         }
     }
@@ -15596,6 +15621,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) anm_out = argv[++i];
         else if (!strcmp(argv[i], "--new-game")) new_game = 1;
         else if (!strcmp(argv[i], "--mute")) mute = 1;
+        else if (!strcmp(argv[i], "--encounter") && i + 1 < argc)
+            s_cli_encounter_mask = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--quiz-cracked")) loop_set_quiz_cracked(1);
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
             enter_slot = atoi(argv[++i]);
@@ -15688,6 +15715,7 @@ int main(int argc, char **argv)
         (void)plat_audio_init();   /* direct --world/--new-game: no title init */
     g.max_frames = frames;
     audio_attach_game_cues();
+    stage_encounter_cli();
     loop_run();
 
     int rc = 0;
@@ -17335,6 +17363,452 @@ static int s45_swap_cb(void *user, const BattleSwapCtx *ctx)
         return l->sel_seq[idx];
     }
     return 8; /* cancel */
+}
+
+/* --- M3.1 natural encounters + spawner integration (group 59) ---------
+ * In-code vectors for the 0800:0287 encounter gate, 183B:28DB scan/trace and
+ * the 183B:000A(0) setup/return path (spawner + D55E/409A/D331.. + 141A).
+ * Data-backed runs use the shipped MAP1 world segment when original/ is
+ * present (loud skip otherwise). */
+static u8 s_es_gate_override;
+
+static void es_bld_fixture(BldState *bs)
+{
+    int i, j;
+    bld_state_reset(bs);
+    for (i = 0; i < 4; i++) {
+        memset(bs->room.story[i], 0, BLD_STORY_STRIDE);
+        bs->room.story[i][0] = 0x4C;
+        bs->room.story[i][0x10] = 20;
+        for (j = 0; j < 11; j++) {
+            bs->room.story[i][0x11 + j] = 20;
+            bs->room.story[i][0x56 + j] = 20;
+        }
+        for (j = 0; j < 8; j++) {
+            bs->room.story[i][0x1C + j] = 5;
+            bs->room.story[i][0x61 + j] = 5;
+        }
+        bs->room.story[i][0x31] = 4;
+        for (j = 0; j < 10; j++)
+            bs->room.story[i][0x27 + j] = 0xFF;
+    }
+    for (i = 0; i < 8; i++) {
+        u8 *r = &bs->units[(size_t)i * BLD_UNIT_STRIDE];
+        memset(r, 0, BLD_UNIT_STRIDE);
+        r[0] = (u8)(i + 1);
+        r[0x0C] = 8;   /* C620 */
+        r[0x0D] = 1;   /* C621 */
+        r[0x0E] = 1;   /* C622 */
+        r[0x0F] = 10;  /* C623 HP */
+        r[0x01] = 4;   /* C615 */
+        r[0x02] = 4;   /* C616 */
+    }
+    for (i = 8; i < 16; i++)
+        bs->units[(size_t)i * BLD_UNIT_STRIDE] = 0xFF;
+    bs->units[0x0C] = 8;      /* C620[0] */
+    bs->state[0x24] = 0x1F;   /* D330 */
+    bs->state[0x25] = 2;      /* D331 traitor record */
+    bs->state[0x26] = 1;      /* D332 armed */
+    bs->state[0x27] = 0;      /* D333 cleanup latch */
+    bs->state[0x29] = 0x3F;   /* D335 cooldown */
+    bs->ui_53ec_374a = 0;
+    for (i = 0; i < (int)BLD_D55E_CAP; i++)
+        bs->d55e[i] = (u8)(i == 5 ? 0x96 : 0x10);
+    for (i = 0; i < (int)BLD_RESTART_SLOTS; i++)
+        bs->pos_409a[i] = (u8)(0x10 + i);
+    for (i = 0; i < 8; i++) {
+        bs->pos_rec[i].x = (u16)(0x100 + i);
+        bs->pos_rec[i].y = (u16)(0x200 + i);
+        bs->pos_save_x[i] = 0xAAAA;
+        bs->pos_save_y[i] = 0xBBBB;
+        bs->pos_397c[i] = 0x11;
+        bs->pos_396c[i] = 0x22;
+        bs->pos_40aa[i] = 0x33;
+    }
+}
+
+static void es_map_fixture(LoopCombatMap *m)
+{
+    int i, k;
+    memset(m, 0, sizeof *m);
+    m->segment_len = BATTLE_MAP_RAW_MAX;
+    m->window_len = BATTLE_MAP_MAX;
+    m->gate = s_es_gate_override ? s_es_gate_override
+                                : BATTLE_SPAWN_TERRAIN_GATE;
+    /* Same crafted block grids as the C1a pin: every window byte 0x20. */
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 3; k++)
+            m->segment[0x674 + i * 8 + k] = 0x30;
+}
+
+static void es_reset_staging(void)
+{
+    loop_stage_combat_map(NULL);
+    loop_stage_combat_story(NULL, 0);
+    loop_stage_combat_orders(NULL);
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_traitor(NULL);
+    loop_stage_combat_setup_cb(NULL, NULL);
+    loop_stage_combat_heal_cb(NULL, NULL);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+    loop_set_combat_source(LOOP_COMBAT_SOURCE_STAGED);
+}
+
+static void es_begin(BldState *bs, LoopCombatMap *m, u8 seed0)
+{
+    static GameState zg;
+    memset(&zg, 0, sizeof zg);
+    es_reset_staging();
+    g = zg;
+    g.w4FBA = 2;
+    g.w014A = 1;
+    g.cursor_x = 0x0215;
+    g.cursor_y = 0xC035;
+    g.rng_s0 = seed0;
+    g.rng_s1 = 0x03;
+    g.rng_s2 = 0x02;
+    g.rng_mask = 0x1F;
+    g.econ_gate = 1;
+    g.starmap_flag = 0;
+    g.cooldown_a = 0x3F;
+    g.encounter_pending = true;
+    if (m) {
+        es_map_fixture(m);
+        loop_stage_combat_map(m);
+    }
+    loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL);
+    es_bld_fixture(bs);
+    loop_stage_natural_bld(bs);
+}
+
+/* Data-backed run: apply a saved GameState/BldState, stage the captured
+ * combat map, latch an encounter and run the natural path. Resets all
+ * HARNESS combat staging first, so runs are independent. */
+static const LoopNaturalResult *es_save_run(const GameState *gs0,
+                                            const BldState *bs0,
+                                            const LoopCombatMap *m,
+                                            u8 seed0)
+{
+    es_reset_staging();
+    g = *gs0;
+    g.cursor_x = 0x0215; /* the captured window's cursor */
+    g.cursor_y = 0xC033;
+    g.rng_s0 = seed0;
+    g.rng_s1 = 0x03;
+    g.rng_s2 = 0x02;
+    g.encounter_pending = true;
+    if (m)
+        loop_stage_combat_map(m);
+    loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL);
+    loop_stage_natural_bld(bs0);
+    phase_combat();
+    return loop_natural_result();
+}
+
+static int selftest_encounter_spawn(void)
+{
+    static BldState bs;
+    LoopCombatMap m;
+    const LoopNaturalResult *nr;
+    u16 draw = 0;
+    int i;
+
+    /* --- A: encounter gate truth table (0800:0287..02B5) --- */
+    memset(&g, 0, sizeof g);
+    g.econ_gate = 1;
+    g.starmap_flag = 0;
+    g.rng_mask = 0x1F;
+    if (check(loop_encounter_gate(&g, 0x00) == 1, "v59 A mask1F 00")) return 1;
+    if (check(loop_encounter_gate(&g, 0x20) == 1, "v59 A mask1F 20")) return 1;
+    if (check(loop_encounter_gate(&g, 0xE0) == 1, "v59 A mask1F E0")) return 1;
+    if (check(loop_encounter_gate(&g, 0x01) == 0, "v59 A mask1F 01")) return 1;
+    if (check(loop_encounter_gate(&g, 0xFF) == 0, "v59 A mask1F FF")) return 1;
+    g.rng_mask = 0x7F;
+    if (check(loop_encounter_gate(&g, 0x80) == 1, "v59 A mask7F 80")) return 1;
+    if (check(loop_encounter_gate(&g, 0x40) == 0, "v59 A mask7F 40")) return 1;
+    g.rng_mask = 0x00;
+    if (check(loop_encounter_gate(&g, 0xFF) == 1, "v59 A mask00 all")) return 1;
+    g.rng_mask = 0x80; /* sign-extended 0xFF80; roller AH=0 */
+    if (check(loop_encounter_gate(&g, 0x00) == 1 &&
+              loop_encounter_gate(&g, 0x7F) == 1 &&
+              loop_encounter_gate(&g, 0x80) == 0 &&
+              loop_encounter_gate(&g, 0xFF) == 0,
+              "v59 A mask80 sign-extend")) return 1;
+    g.rng_mask = 0x1F;
+    g.econ_gate = 0;
+    if (check(loop_encounter_gate(&g, 0x00) == 0, "v59 A D310 gate")) return 1;
+    g.econ_gate = 1;
+    g.starmap_flag = 1;
+    if (check(loop_encounter_gate(&g, 0x00) == 0, "v59 A D346 gate")) return 1;
+    g.starmap_flag = 0;
+    if (check(loop_encounter_gate(NULL, 0x00) == 0, "v59 A NULL")) return 1;
+
+    /* --- B: roll consumes exactly one draw, gates only the result --- */
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.rng_mask = 0xFB; /* first draw 4 -> 4 & FB == 0 */
+    if (check(loop_encounter_roll(&g, &draw) == 1 && draw == 4,
+              "v59 B roll fires")) return 1;
+    if (check(g.rng_s0 != 0x04 || g.rng_s1 != 0x03 || g.rng_s2 != 0x02,
+              "v59 B rolled")) return 1;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    g.econ_gate = 0; /* gate closed: still exactly one draw */
+    if (check(loop_encounter_roll(&g, &draw) == 0 && draw == 4,
+              "v59 B gated result")) return 1;
+    if (check(g.rng_s0 != 0x04, "v59 B gated still rolled")) return 1;
+    g.econ_gate = 1;
+
+    /* --- C: 28DB scan/trace on the open map --- */
+    {
+        static BattleState b;
+        battle_init(&b);
+        b.cursor_x = 0x001A;
+        b.cursor_y = 0x000C;
+        b.step_cursor_x = 26;
+        b.step_cursor_y = 12;
+        b.c620 = 8;
+        b.units[4].x = 0x001A;
+        b.units[4].y = 0x000C;
+        b.units[12].x = 0x001B;
+        b.units[12].y = 0x000C;
+        b.units[12].alive = 1;
+        b.facing[0] = 2; /* east: first 0006 step goes straight to target */
+        if (check(battle_setup_scan_28db(&b) == 1, "v59 C 28DB reaches")) return 1;
+        if (check(b.cursor_x == 0x001A && b.cursor_y == 0x000C,
+                  "v59 C cursor restored")) return 1;
+        b.units[12].x = 0x0070;
+        b.units[12].y = 0x0070;
+        b.step_cursor_x = 26;
+        b.step_cursor_y = 12;
+        if (check(battle_setup_scan_28db(&b) == 0, "v59 C 28DB budget")) return 1;
+        b.units[12].alive = 0;
+        if (check(battle_setup_scan_28db(&b) == 0, "v59 C 28DB no target")) return 1;
+        if (check(battle_setup_scan_28db(NULL) == 0, "v59 C 28DB NULL")) return 1;
+    }
+
+    /* --- D: natural encounter setup + spawner pin + writeback --- */
+    es_begin(&bs, &m, 0x04);
+    phase_combat();
+    nr = loop_natural_result();
+    if (check(nr->ran && nr->spawn, "v59 D ran")) return 1;
+    if (check(nr->spawn_draws == 92 && nr->spawn_rejections == 6,
+              "v59 D 92 draws/6 rej")) return 1;
+    if (check(nr->spawn_rng_end[0] == 0xDB && nr->spawn_rng_end[1] == 0xD6 &&
+              nr->spawn_rng_end[2] == 0x35, "v59 D spawn end RNG")) return 1;
+    if (check(nr->record_mask == 0x00A4 && nr->story_mask == 0x08,
+              "v59 D masks")) return 1;
+    if (check(nr->active_mask == 0xA48000u, "v59 D active slots")) return 1;
+    if (check(nr->engaged == 1 && nr->scan_28db == 1,
+              "v59 D 28DB engaged")) return 1;
+    if (check(loop_combat_last()->map.raw_len == BATTLE_MAP_RAW_MAX,
+              "v59 D map staged")) return 1;
+    if (check(!g.encounter_pending, "v59 D latch cleared")) return 1;
+    if (check(g.cursor_x == 0x0215 && g.cursor_y == 0xC035,
+              "v59 D cursor restored")) return 1;
+    {
+        const BldState *nb = loop_natural_bld();
+        static BldState saved;
+        if (check(nb != NULL, "v59 D natural bld")) return 1;
+        for (i = 0; i < 8; i++) {
+            if (check(nb->pos_save_x[i] == nb->pos_rec[i].x &&
+                      nb->pos_save_y[i] == nb->pos_rec[i].y &&
+                      nb->pos_397c[i] == 0xFF && nb->pos_396c[i] == 0xFF &&
+                      nb->pos_40aa[i] == 0x10, "v59 D 141A restore")) return 1;
+        }
+        if (check(nb->d55e[15] == 0x92, "v59 D D55E[15]")) return 1;
+        for (i = 0; i < (int)BLD_RESTART_SLOTS; i++) {
+            if (check(nb->pos_409a[i] ==
+                      (u8)loop_combat_last()->units[i].display_409a,
+                      "v59 D 409A mirror")) return 1;
+        }
+        if (check(nb->state[0x24] == g.rng_mask &&
+                  nb->state[0x29] == g.cooldown_a,
+                  "v59 D shared mirrors")) return 1;
+        saved = *nb;
+        /* twin determinism */
+        {
+            static BldState bs2;
+            LoopCombatMap m2;
+            es_begin(&bs2, &m2, 0x04);
+            phase_combat();
+            if (check(memcmp(&saved, loop_natural_bld(), sizeof saved) == 0,
+                      "v59 D twin state")) return 1;
+        }
+    }
+    /* --- E: all placements fail -> no engaged battle, writes persist --- */
+    {
+        static BldState be;
+        LoopCombatMap me;
+        s_es_gate_override = 0x10; /* prop 0x20 >= gate: every cell blocked */
+        es_begin(&be, &me, 0x04);
+        s_es_gate_override = 0;
+        phase_combat();
+        nr = loop_natural_result();
+        if (check(nr->ran && nr->spawn && !nr->engaged && nr->scan_28db == 0,
+                  "v59 E no engagement")) return 1;
+        if (check(nr->rounds == 0 && nr->shots == 0,
+                  "v59 E no battle rounds")) return 1;
+        if (check(!g.encounter_pending, "v59 E latch cleared")) return 1;
+        if (check(loop_natural_bld()->pos_save_x[0] ==
+                  loop_natural_bld()->pos_rec[0].x,
+                  "v59 E 141A still runs")) return 1;
+        if (check(loop_natural_bld()->room.story[4][0] == 0xFF &&
+                  loop_natural_bld()->room.story[7][0] == 0xFF,
+                  "v59 E failed story slots FF")) return 1;
+    }
+    /* --- F: 183B:08A0/0CA1 traitor cleanup writes D330=0x7F ------------ */
+    {
+        static BldState tf;
+        LoopCombatMap mf;
+        es_begin(&tf, &mf, 0x04);
+        tf = *loop_natural_bld();
+        tf.state[0x27] = 1;   /* D333 cleanup latch */
+        tf.ui_53ec_374a = 1;  /* 374A gate */
+        loop_stage_natural_bld(&tf);
+        g.rng_mask = 0xFB;
+        g.cooldown_a = 0x3F;
+        phase_combat();
+        nr = loop_natural_result();
+        if (check(nr->engaged && nr->rounds > 0, "v59 F battle ran")) return 1;
+        if (check(nr->d330 == 0x7F && g.rng_mask == 0x7F,
+                  "v59 F cleanup D330 7F")) return 1;
+        if (check(loop_natural_bld()->units[2 * BLD_UNIT_STRIDE] == 0xFF,
+                  "v59 F traitor record cleared")) return 1;
+        if (check(g.cooldown_a == 0x3F, "v59 F no victory tail")) return 1;
+    }
+    /* --- G: HARNESS arena runner (183B arg 1): no spawner, session story --- */
+    {
+        static BldState ab;
+        LoopCombatMap am;
+        u8 rng[3];
+        es_begin(&ab, &am, 0x04);
+        ab = *loop_natural_bld();
+        for (i = 0; i < 4; i++)
+            memcpy(ab.room.story[4 + i], battle_spawn_templates[i % 3],
+                   BATTLE_STORY_STRIDE);
+        for (i = 8; i < 16; i++) {
+            u8 *r = &ab.units[(size_t)i * BLD_UNIT_STRIDE];
+            memset(r, 0, BLD_UNIT_STRIDE);
+            r[0] = 1;
+            r[0x0C] = 8;
+            r[0x0F] = 10;
+            r[0x01] = 4;
+            r[0x02] = 4;
+        }
+        for (i = 12; i < BATTLE_UNITS; i++) {
+            ab.pos_4014[i] = (u16)(0x0215 + i);
+            ab.pos_4046[i] = (u16)(0xC035 + i);
+        }
+        loop_stage_natural_bld(&ab);
+        rng[0] = g.rng_s0;
+        rng[1] = g.rng_s1;
+        rng[2] = g.rng_s2;
+        if (check(loop_combat_arena(1, rng) == 1, "v59 G arena runs")) return 1;
+        nr = loop_arena_result();
+        if (check(nr->spawn == 0 && nr->engaged == 1 &&
+                  nr->scene_arg == 1, "v59 G arena audit")) return 1;
+        if (check(nr->spawn_draws == 0, "v59 G no spawner draws")) return 1;
+        if (check(rng[0] == 0xB3 && rng[1] == 0x07 && rng[2] == 0xB1,
+                  "v59 G arena RNG end")) return 1;
+        if (check(nr->rounds > 0 && nr->shots > 0,
+                  "v59 G arena rounds")) return 1;
+        if (check(!loop_combat_arena(1, NULL), "v59 G arena NULL rng")) return 1;
+    }
+    /* --- H: data-backed GAME5 save + captured live combat map ---------
+     * The tracked full-loop fixture carries the live 1DE9 segment (0x3000)
+     * and property window from a real GAME5 battle; the GAME5 save supplies
+     * the party/story state. This is the full natural path: save state ->
+     * encounter latch -> 0DAB:0D3D spawner -> 183B:28DB -> AI rounds ->
+     * 183B:141A/writeback. No original game data needed for the map. */
+    {
+        FILE *f = open_repo_file("fixtures/runtime/full_loop_game5_v1.json");
+        static u8 seg[0x3000];
+        static GameState gs5;
+        static BldState bs5;
+        static LoopCombatMap hm;
+        char path[SAVELOAD_PATH_CAP];
+        size_t sn = 0, pn = 0;
+        int got = 0;
+        if (!f) {
+            selftest_skip("M3.1 captured combat map",
+                          "fixtures/runtime/full_loop_game5_v1.json");
+        } else {
+            static u8 props[BATTLE_MAP_MAX];
+            got = world_fixture_hex_field(f, "\"segment_hex\"", seg,
+                                          sizeof seg, &sn);
+            rewind(f);
+            got = got && world_fixture_hex_field(f, "\"props_hex\"", props,
+                                                sizeof props, &pn);
+            fclose(f);
+            if (check(got && sn == 0x3000 && pn == BATTLE_MAP_MAX,
+                      "v59 H fixture fields")) return 1;
+            memset(&hm, 0, sizeof hm);
+            memcpy(hm.segment, seg, 0x3000);
+            hm.segment_len = 0x3000;
+            hm.window_len = BATTLE_MAP_MAX;
+            hm.gate = 0x55;
+            /* The captured window corresponds to cursor 0x0215/0xC033. */
+            if (saveload_find_slot(4, path, sizeof path) &&
+                saveload_load_path(path, &gs5, &bs5)) {
+                nr = es_save_run(&gs5, &bs5, &hm, 0x04);
+                if (check(nr->spawn_draws == 91 && nr->spawn_rejections == 6 &&
+                          nr->spawn_rng_end[0] == 0xB6 &&
+                          nr->spawn_rng_end[1] == 0xEB &&
+                          nr->spawn_rng_end[2] == 0x1A &&
+                          nr->record_mask == 0x00A4 &&
+                          nr->story_mask == 0x0000 &&
+                          nr->active_mask == 0xA40000u && !nr->engaged,
+                          "v59 H1 GAME5 abort pin")) return 1;
+                if (check(!g.encounter_pending &&
+                          g.cursor_x == 0x0215 && g.cursor_y == 0xC033,
+                          "v59 H1 latch/cursor")) return 1;
+                if (check(loop_natural_bld()->pos_save_x[0] ==
+                          loop_natural_bld()->pos_rec[0].x &&
+                          loop_natural_bld()->pos_397c[0] == 0xFF &&
+                          loop_natural_bld()->pos_40aa[0] == 0x10,
+                          "v59 H1 141A")) return 1;
+                nr = es_save_run(&gs5, &bs5, &hm, 0x10);
+                if (check(nr->spawn_draws == 43 && nr->spawn_rejections == 3 &&
+                          nr->spawn_rng_end[0] == 0xC0 &&
+                          nr->spawn_rng_end[1] == 0x40 &&
+                          nr->spawn_rng_end[2] == 0x50 &&
+                          nr->record_mask == 0x0004 &&
+                          nr->story_mask == 0x0001 &&
+                          nr->active_mask == 0x00041000u &&
+                          nr->engaged == 1 && nr->scan_28db == 1 &&
+                          nr->rounds == 3 && nr->shots == 3,
+                          "v59 H2 GAME5 battle pin")) return 1;
+                if (check(g.rng_s0 == 0xB9 && g.rng_s1 == 0xD9 &&
+                          g.rng_s2 == 0x6B && g.credits == 60u &&
+                          g.cooldown_a == 0x00,
+                          "v59 H2 post-battle state")) return 1;
+                if (check(loop_natural_bld()->state[0x24] == g.rng_mask &&
+                          loop_natural_bld()->state[0x29] == g.cooldown_a,
+                          "v59 H2 shared mirrors")) return 1;
+            } else {
+                selftest_skip("M3.1 GAME5 save state", "original/saves/GAME5");
+            }
+        }
+    }
+    /* --- I: data-backed BLD suspension of the 0800 body ------------- */
+    if (loop_enter_bld_name("TRAINING") == LOOP_BLD_ENTER_OK) {
+        u8 s0, s1, s2;
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        g.cooldown_a = 5;
+        s0 = g.rng_s0; s1 = g.rng_s1; s2 = g.rng_s2;
+        phase_timer();
+        if (check(g.rng_s0 == s0 && g.rng_s1 == s1 && g.rng_s2 == s2 &&
+                  g.cooldown_a == 5, "v59 I BLD suspends 0800 body")) return 1;
+        loop_unstage_bld();
+        phase_timer();
+        if (check(g.rng_s0 != s0 || g.rng_s1 != s1 || g.rng_s2 != s2,
+                  "v59 I resumes after BLD")) return 1;
+    } else {
+        selftest_skip("M3.1 BLD suspension", "original/bld/TRAINING.BLD");
+    }
+    /* --- J: dropped; GAME5 is covered end-to-end in H. --- */
+    loop_stage_natural_bld(NULL);
+    es_reset_staging();
+    return 0;
 }
 
 static int selftest_battle_salvage(void)

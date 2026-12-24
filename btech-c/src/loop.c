@@ -7,6 +7,7 @@
 #include "platform.h"
 #include "audio.h"
 #include "battle.h"
+#include "spawner.h"
 #include "combat.h"
 #include "world.h"
 #include "map_window.h"
@@ -99,6 +100,44 @@ void loop_dispatch_key(int key)
  * Masks at +0x2A2 (file 0x3A452); price divisors at +0x2A8 (file 0x3A458). */
 static const u16 TICKER_MASK[3]  = { 255, 7, 1 };
 static const u16 TICKER_PRICE[3] = { 96, 90, 48 };
+
+/* Forward: the 0800 main-loop body is suspended while a BLD session, the
+ * training quiz, the world Yes/No prompt or a mission owns the flow (the
+ * original runs those synchronously inside 0800, so its timer/encounter
+ * block does not iterate meanwhile). Defined after the session statics. */
+static int loop_encounter_suspended(void);
+
+/* 0800:0287..02B5 encounter gate, pure: ((RNG & (s16)bD330) == 0) &&
+ * bD310 != 0 && bD346 == 0. The mask byte is sign-extended (cbw) but the
+ * roller returns AH=0 (207F:0BC0 xor ah,ah; al = s0^s1), so the high mask
+ * bits never match. Verified UNBTECH_0800.asm:287-302.
+ * bD310 is D30C[4]: the mission engine's invasion flag (0FDC:0629 sets it
+ * when [3772] is armed; r2 0x8ABE is the only EXE writer). The older
+ * "world-map active flag" label is NOT verified - the encounter gate just
+ * tests the byte. bD346 is the star-map/alternate-view flag (0800:2DA8
+ * arg 0x0E). bD335 (cooldown) is decremented before the roll but never
+ * tested; w014A, D33D, b0057 and D30C[0] are not encounter gates. */
+int loop_encounter_gate(const GameState *gs, u16 draw)
+{
+    if (!gs)
+        return 0;
+    return (u16)(draw & (u16)(s16)(s8)gs->rng_mask) == 0x00 &&
+           gs->econ_gate != 0x00 && gs->starmap_flag == 0x00;
+}
+
+/* One per-iteration 0800:0287 roll: the raw 19FC:0BC0 draw is UNCONDITIONAL
+ * (it happens before every gate), then the gate decides. Returns 1 when the
+ * encounter should fire; the draw is returned via draw_out (optional). */
+int loop_encounter_roll(GameState *gs, u16 *draw_out)
+{
+    u16 draw;
+    if (!gs)
+        return 0;
+    draw = rng_draw_from(gs);
+    if (draw_out)
+        *draw_out = draw;
+    return loop_encounter_gate(gs, draw);
+}
 
 /* Allowance threshold: 16-bit word from bytes bD33F (lo) | bD340<<8, dx = 0.
  * Original: fn0800_29F5 (0800:29F5; new-game init bD33F=0x32, bD340=0x00 = 50). */
@@ -513,6 +552,9 @@ static void format_credits(void)
  * Original: fn0800_0000 timer block (0800:0213..02FB). */
 void phase_timer(void)
 {
+    if (loop_encounter_suspended())
+        return; /* the 0800 body does not iterate while a synchronous
+                 * callee (BLD/quiz/prompt/mission) owns the flow */
     if (g.cooldown_a != 0)            /* 0800:0235: if (bD335 != 0) bD335-- */
         g.cooldown_a--;
     if (g.timer_b_gate != 0) {        /* 0800:0243: 16-bit borrow chain */
@@ -532,13 +574,17 @@ void phase_timer(void)
         }
     }
     {   /* Random-encounter roll: (RNG & (s16)bD330)==0, gated on
-         * bD310!=0 && bD346==0; 0800:0287..02B5. */
-        u16 r = rng_draw();
-        if ((u16)(r & (u16)(s16)(s8)g.rng_mask) == 0x00 &&
-            g.econ_gate != 0x00 && g.starmap_flag == 0x00)
+         * bD310!=0 && bD346==0; 0800:0287..02B5. The draw is unconditional
+         * in the 0800 body; while another owner (BLD/quiz/prompt/mission)
+         * holds the flow the original body does not iterate, so the roll is
+         * skipped entirely (no RNG advance). */
+        u16 r;
+        if (!loop_encounter_suspended() &&
+            loop_encounter_roll(&g, &r)) {
             /* OPEN (ring-1): callee fn183B_000A(0) is combat (ring 5);
              * latch preserves the roll outcome + gate. */
             g.encounter_pending = true;
+        }
     }
     if (g.timer_c != 0)               /* 0800:02B6: bD329 */
         g.timer_c--;
@@ -578,8 +624,9 @@ void phase_economy(void)
      * is the init; the progression writer is unmapped). GAME5 wealth 14863
      * (resp. 16508 at observation time) >= 3000, i.e. firmly on the growth
      * side — exactly where the observed x100/90 ticks land;
-     * (b) bD310 has exactly ONE writer (0FDC:1075 sets =1 on world-map entry;
-     * exhaustive image-wide write grep) — both gates open only PRE-ENTRY
+     * (b) bD310 has exactly ONE writer (0FDC:0629 sets =1 on the armed
+     * invasion flag; see loop_encounter_gate - the old "world-map entry"
+     * reading is unverified); both gates open only PRE-ENTRY
      * (boot/title/load windows), which is when the observed growth ticks
      * fired (load-sequence ticks with the save's holdings already loaded).
      * Fresh-boot allowance (20->35->50, cap holds) runs in the same pre-entry
@@ -1218,6 +1265,25 @@ static int s_quiz_cracked;
 static int s_quiz_ui_3938;
 static int s_quiz_ui_458c;
 
+/* 0800 body suspension for the per-iteration timer/encounter block: while a
+ * BLD session, the training quiz, the world Yes/No prompt or an F5 mission
+ * owns the flow, the original is inside a synchronous callee and does not
+ * spin fn0800_0000, so no encounter draw happens. (The world render gate
+ * w014A and the D33D/D346 marker block are NOT encounter gates: the roll
+ * always runs in the 0800 body and is gated only by RNG&D330, D310, D346.) */
+static int loop_encounter_suspended(void)
+{
+    if (s_bld_active)
+        return 1;
+    if (s_quiz_active)
+        return 1;
+    if (s_world_prompt)
+        return 1;
+    if (loop_mission_active())
+        return 1;
+    return 0;
+}
+
 /* --- Persistent new-game state <-> staged BLD session ---
  * The original interpreter runs directly on the global game memory, so the
  * new-game BldState and the BLD session state are one. This recreation keeps
@@ -1276,6 +1342,15 @@ static void new_game_session_in(void)
     s_game_bld.cursor_y = g.cursor_y;
     s_game_bld.credits = g.credits;
     s_game_bld.state[0x14] = (u8)g.timer_d;   /* D320 alias */
+    /* Shared game-state bytes mirrored in GameState: the original has one
+     * memory image, so the session must see the live values and the live
+     * mirrors must see the session's writes. D310 = D30C[4] (invasion /
+     * encounter gate), D330 = [0x24] encounter mask, D335 = [0x29]
+     * cooldown, D346 = [0x3A] star-map flag. */
+    s_game_bld.state[0x04] = (u8)g.econ_gate;    /* D310 */
+    s_game_bld.state[0x24] = g.rng_mask;         /* D330 */
+    s_game_bld.state[0x29] = g.cooldown_a;       /* D335 */
+    s_game_bld.state[0x3A] = (u8)g.starmap_flag; /* D346 */
     new_game_carry_fields(&s_bld_state, &s_game_bld);
 }
 
@@ -1288,6 +1363,10 @@ static void new_game_session_out(void)
     g.cursor_x = s_game_bld.cursor_x;         /* shared A44B/A44D */
     g.cursor_y = s_game_bld.cursor_y;
     g.timer_d = s_game_bld.state[0x14];       /* shared D320 */
+    g.econ_gate = s_game_bld.state[0x04];     /* D310 */
+    g.rng_mask = s_game_bld.state[0x24];      /* D330 */
+    g.cooldown_a = s_game_bld.state[0x29];    /* D335 */
+    g.starmap_flag = s_game_bld.state[0x3A];  /* D346 */
 }
 
 /* "MAP1"/"MAP1.MTP" -> "original/mtp/MAP1.MTP"; anything with a '/' is used
@@ -2186,7 +2265,8 @@ static void loop_mission_scene_setup(void *ctx, u16 n)
 {
     (void)ctx;
     (void)n;
-    s_mission_scene_setups++;  /* 183B:000A body OPEN */
+    s_mission_scene_setups++;  /* 183B:000A body: arena staging OPEN (see
+                                * loop_combat_arena HARNESS runner) */
 }
 
 static void loop_mission_unit_draw(void *ctx, u16 index)
@@ -3539,21 +3619,21 @@ const LoopCombatResult *loop_combat_result(void)
     return &s_combat_result;
 }
 
-/* Out-of-band story writeback: copy the staged snapshot into a local buffer
- * (never mutate s_combat_story), apply the final BattleState per verified
- * field mapping for slots occupied at staging, then emit 8 slots of stride
- * bytes. See loop.h. */
-void loop_combat_story_out(u8 *story, size_t stride)
+/* Apply the final BattleState to an 8-slot story snapshot per the verified
+ * field mapping (slots occupied at staging only), then emit 8 slots of
+ * stride bytes. snapshot may be NULL (all slots treated as empty). */
+static void combat_storyout_apply(u8 *story, size_t stride,
+                                  const u8 *snapshot, const BattleState *b)
 {
     u8 buf[8 * BATTLE_STORY_STRIDE];
     int i;
-    if (!story || stride == 0)
+    if (!story || stride == 0 || !b)
         return;
     memset(buf, 0, sizeof buf);
-    if (s_combat_has_story)
-        memcpy(buf, s_combat_story, sizeof buf);
+    if (snapshot)
+        memcpy(buf, snapshot, sizeof buf);
     for (i = 0; i < 8; i++) {
-        const BattleUnit *u = &s_combat_last.units[(i < 4) ? i : 12 + (i - 4)];
+        const BattleUnit *u = &b->units[(i < 4) ? i : 12 + (i - 4)];
         u8 *sl = buf + (size_t)i * BATTLE_STORY_STRIDE;
         if (sl[0] == 0x00 || sl[0] == 0xFF)
             continue; /* empty at staging: no unit was set up */
@@ -3572,6 +3652,17 @@ void loop_combat_story_out(u8 *story, size_t stride)
         memcpy(story + (size_t)i * stride, buf + (size_t)i * BATTLE_STORY_STRIDE,
                n);
     }
+}
+
+/* Out-of-band story writeback: copy the staged snapshot into a local buffer
+ * (never mutate s_combat_story), apply the final BattleState per verified
+ * field mapping for slots occupied at staging, then emit 8 slots of stride
+ * bytes. See loop.h. */
+void loop_combat_story_out(u8 *story, size_t stride)
+{
+    combat_storyout_apply(story, stride,
+                          s_combat_has_story ? s_combat_story : NULL,
+                          &s_combat_last);
 }
 
 /* Count alive non-fled units on a side (harness loop predicate). */
@@ -3666,6 +3757,443 @@ static void combat_stage_positions(BattleState *b)
     }
 }
 
+/* --- M3.1 natural encounters + spawner integration -------------------
+ * Decoded from reko/segments/UNBTECH_183B.asm (000A setup 1..0xA1/01B8..0356,
+ * 28DB 4519..4685), UNBTECH_0800.asm (encounter roll 287..302), the 0DAB:0D3D
+ * spawner audit (docs/combat-system.md 20.3e) and docs/world-map.md 17. */
+static LoopCombatSource s_combat_source = LOOP_COMBAT_SOURCE_STAGED;
+static LoopNaturalResult s_natural;
+static LoopNaturalResult s_arena;
+
+void loop_set_combat_source(LoopCombatSource source)
+{
+    s_combat_source = source;
+}
+
+LoopCombatSource loop_combat_source(void)
+{
+    return s_combat_source;
+}
+
+const LoopNaturalResult *loop_natural_result(void)
+{
+    return &s_natural;
+}
+
+int loop_stage_natural_bld(const BldState *bs)
+{
+    if (!bs) {
+        s_game_bld_valid = 0;
+        memset(&s_game_bld, 0, sizeof s_game_bld);
+        return 0;
+    }
+    s_game_bld = *bs;
+    s_game_bld_valid = 1;
+    return 1;
+}
+
+const BldState *loop_natural_bld(void)
+{
+    return s_game_bld_valid ? &s_game_bld : NULL;
+}
+
+const LoopNaturalResult *loop_arena_result(void)
+{
+    return &s_arena;
+}
+
+/* Stage the [1DE9] tile map for a battle: explicit HARNESS staging wins;
+ * otherwise the live world render segment is used, exactly like the original
+ * encounter (183B:000A arg 0 loads no map, it runs on the world renderer's
+ * segment). With neither, battle_init's open-map default stays. */
+static void combat_stage_map(BattleState *b)
+{
+    if (s_combat_has_map) {
+        u16 seg = s_combat_map.segment_len;
+        u16 win = s_combat_map.window_len
+                      ? s_combat_map.window_len : BATTLE_MAP_MAX;
+        memcpy(b->map.raw, s_combat_map.segment, seg);
+        b->map.raw_len = seg;
+        memset(b->map.props, 0, sizeof b->map.props);
+        if (seg > MAP_WINDOW_PROP_OFF) {
+            u16 n = (u16)(seg - MAP_WINDOW_PROP_OFF);
+            if (n > win)
+                n = win;
+            memcpy(b->map.props, s_combat_map.segment + MAP_WINDOW_PROP_OFF, n);
+        }
+        b->map.len = win;
+        b->map.gate = s_combat_map.gate;
+        b->map.base = 0;
+        return;
+    }
+    {
+        u8 *seg = loop_world_segment_mut();
+        if (seg) {
+            memcpy(b->map.raw, seg, BATTLE_MAP_RAW_MAX);
+            b->map.raw_len = BATTLE_MAP_RAW_MAX;
+            memcpy(b->map.props, seg + MAP_WINDOW_PROP_OFF, BATTLE_MAP_MAX);
+            b->map.len = BATTLE_MAP_MAX;
+            b->map.gate = (u8)loop_world_gate(); /* [0150] */
+            b->map.base = 0;
+        }
+    }
+}
+
+/* 183B:000A story staging: slots 0..3 are the party (aC724), slots 4..7 are
+ * enemy room slots (FF for a normal encounter; the spawner fills them).
+ * all_slots=1 is the arena/mission path, which uses all 8 live slots. */
+static void combat_bld_story(u8 *out, const BldState *bs, int all_slots)
+{
+    int i;
+    memset(out, 0xFF, BATTLE_STORY_SLOTS * BATTLE_STORY_STRIDE);
+    if (!bs)
+        return;
+    for (i = 0; i < BATTLE_STORY_SLOTS; i++) {
+        if (!all_slots && i >= 4)
+            continue;
+        memcpy(out + (size_t)i * BATTLE_STORY_STRIDE, bs->room.story[i],
+               BATTLE_STORY_STRIDE);
+    }
+}
+
+/* 183B:000A setup subset (1..0xA1 clear, 01B8..02D2 placement, 02E4 spawner,
+ * 0312..0356 active scan + 28DB). Fills the BattleState from bs and the live
+ * cursor; aud (required) records the observable result. Returns 1 on success.
+ * The cursor is left unchanged (the original restores it with 0800:186F
+ * after each formation unit). */
+static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
+                                 int all_story, u8 rng[3],
+                                 LoopNaturalResult *aud)
+{
+    u8 storybuf[BATTLE_STORY_SLOTS * BATTLE_STORY_STRIDE];
+    BattleSpawnResult sr;
+    int i, k, any;
+
+    if (!b || !bs || !rng || !aud)
+        return 0;
+    memset(aud, 0, sizeof *aud);
+    aud->ran = 1;
+    aud->spawn = spawn;
+    combat_bld_story(storybuf, bs, all_story);
+    {
+        /* battle_setup_story calls battle_init, which zeroes the whole
+         * state including the caller-staged cursor A44B/A44D (183B:000A
+         * saves it at 01B8 and the spawner/28DB read it). */
+        u16 cx = b->cursor_x, cy = b->cursor_y;
+        battle_setup_story(b, storybuf, BATTLE_STORY_STRIDE);
+        b->cursor_x = cx;
+        b->cursor_y = cy;
+    }
+    memcpy(b->infantry_records, bs->units, sizeof b->infantry_records);
+    b->c620 = bs->units[0x0C];
+    b->d346 = (u8)g.starmap_flag;
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        if (i < (int)BLD_D55E_CAP)
+            b->units[i].d55e = bs->d55e[i];
+        if (i < (int)BLD_RESTART_SLOTS)
+            b->units[i].display_409a = bs->pos_409a[i];
+    }
+    /* Records 0..7 occupy combat slots 4..11 (the 4072 gate): alive when the
+     * record is occupied and C620 >= 8, exactly the 183B:01DC filter. */
+    for (i = 0; i < 8; i++) {
+        BattleUnit *u = &b->units[4 + i];
+        const u8 *rec = b->infantry_records[i];
+        u->x = 0xFFFF;
+        u->y = 0xFFFF;
+        if (rec[0] != 0xFF && rec[0x0C] >= 8) {
+            u->alive = 1;
+            u->side = SIDE_PARTY;
+            u->kind = KIND_HUMAN;
+            u->occupied = 1;
+            u->inf_armor = rec[0x0D];
+            u->inf_move_mp = rec[0x02];
+        }
+    }
+    /* Records 8..15 mirror combat slots 16..23 (the spawner clears/replaces
+     * slots 12..23 in a normal encounter; the arena path keeps them). */
+    for (i = 8; i < 16; i++) {
+        BattleUnit *u = &b->units[8 + i];
+        const u8 *rec = b->infantry_records[i];
+        u->x = 0xFFFF;
+        u->y = 0xFFFF;
+        if (rec[0] != 0xFF && rec[0x0C] >= 8) {
+            u->alive = 1;
+            u->side = SIDE_ENEMY;
+            u->kind = KIND_HUMAN;
+            u->occupied = 1;
+            u->inf_armor = rec[0x0D];
+            u->inf_move_mp = rec[0x02];
+        }
+    }
+    {   /* 183B:01B8..02D2 placement with the verified formation tables. */
+        u16 cx = b->cursor_x, cy = b->cursor_y;
+        k = 0;
+        for (i = 0; i < 8; i++) {
+            BattleUnit *u = &b->units[4 + i];
+            u16 x, y;
+            if (!u->alive)
+                continue;
+            x = cx;
+            y = cy;
+            battle_coord_step(&x, &y, FORMATION_RECORD_DX[k],
+                              FORMATION_RECORD_DY[k]);
+            u->x = (int)x;
+            u->y = (int)y;
+            k++;
+        }
+        k = 0;
+        for (i = 0; i < 4; i++) {
+            BattleUnit *u = &b->units[i];
+            u16 x, y;
+            if (!u->alive)
+                continue; /* original tests only byte0 != FF; 00 is unused */
+            x = cx;
+            y = cy;
+            battle_coord_step(&x, &y, FORMATION_STORY_DX[k],
+                              FORMATION_STORY_DY[k]);
+            u->x = (int)x;
+            u->y = (int)y;
+            k++;
+        }
+    }
+    b->d330 = g.rng_mask;
+    b->d335 = g.cooldown_a;
+    b->d331 = bs->state[0x25];
+    b->d332 = bs->state[0x26];
+    b->d333 = bs->state[0x27];
+    b->w374a = bs->ui_53ec_374a;
+    b->credits = g.credits;
+    combat_stage_map(b);
+    if (spawn) {
+        if (battle_spawn_enemies(b, rng, &sr) != 0)
+            return 0;
+        b->death_anim_type = 0x000F; /* 183B:02F4 [55EC]:37FE = 0F */
+        aud->spawn_draws = sr.draws;
+        aud->spawn_rejections = sr.rejections;
+        memcpy(aud->spawn_rng_end, sr.rng_end, 3);
+        aud->record_mask = sr.record_mask;
+        aud->story_mask = sr.story_mask;
+        aud->active_mask = sr.active_mask;
+        memcpy(aud->x, sr.x, sizeof aud->x);
+        memcpy(aud->y, sr.y, sizeof aud->y);
+        memcpy(aud->selector, sr.selector, sizeof aud->selector);
+        aud->cap_hit = sr.cap_hit;
+    }
+    any = 0;
+    for (i = 12; i < BATTLE_UNITS; i++) {
+        if (!spawn) {
+            /* Arena path: the extended slots come from the live 4014/4046
+             * arrays staged before the synchronous 183B call (exact
+             * provenance OPEN; HARNESS uses the session mirrors). */
+            if (b->units[i].alive) {
+                b->units[i].x = (int)bs->pos_4014[i];
+                b->units[i].y = (int)bs->pos_4046[i];
+            }
+        }
+        if (b->units[i].alive && (u16)b->units[i].x != 0xFFFF &&
+            (u16)b->units[i].y != 0xFFFF)
+            any = 1;
+    }
+    aud->active_ext = any;
+    if (spawn) {
+        aud->scan_28db = any ? battle_setup_scan_28db(b) : 0;
+        aud->engaged = aud->scan_28db;
+    } else {
+        aud->engaged = 1; /* 183B:047C: arg != 0 forces [bp-0Ah] = 1 */
+    }
+    return 1;
+}
+
+/* 183B:000A round loop (0x458C shape) with the AI plan. */
+static void combat_run_ai(BattleState *b, u8 rng[3], int *rounds_out,
+                          int *shots_out)
+{
+    int rounds = 0, shots = 0;
+    battle_set_sound_cb(loop_battle_sound_cb, NULL);
+    while (rounds < 64 && b->combat_active &&
+           combat_side_up(b, SIDE_PARTY) > 0 &&
+           combat_side_up(b, SIDE_ENEMY) > 0) {
+        shots += battle_run_round_ai(b, rng, combat_weapons);
+        rounds++;
+        /* 183B:08A0 gate before the rout check; 0CA1 cleanup. */
+        if (b->combat_active && b->d333 != 0 && b->w374a != 0)
+            battle_traitor_cleanup(b);
+        if (battle_post_round_rout(b, rng))
+            break;
+    }
+    battle_set_sound_cb(NULL, NULL);
+    if (rounds_out)
+        *rounds_out = rounds;
+    if (shots_out)
+        *shots_out = shots;
+}
+
+/* 183B finish/outcome subset (see loop.h phase_combat): fled -> ELUDE;
+ * [014A]==0 -> PARTY_WIPE; else VICTORY + 1251 tail. */
+static void combat_apply_outcome(BattleState *b, u8 rng[3])
+{
+    if (b->fled) {
+        battle_wrap_up(b, OUTCOME_ELUDE, rng);
+    } else if (!b->combat_active) {
+        b->party_wipe = 1;
+        battle_wrap_up(b, OUTCOME_PARTY_WIPE, rng); /* no-op */
+    } else {
+        battle_wrap_up(b, OUTCOME_VICTORY, rng);
+        /* 183B:1251 tail subset: 0DAB:094B pocket loot, D335=0 (125A),
+         * missing-HP sum + 1431:000A(0) request (127B..12B4). */
+        battle_pocket_loot(b, rng, &b->loot);
+        b->d335 = 0;
+        b->heal_sum = battle_heal_sum(b);
+        if (b->heal_sum != 0) {
+            b->heal_request = 1;
+            if (s_combat_heal_cb)
+                s_combat_heal_cb(0, s_combat_heal_user);
+        }
+    }
+}
+
+/* 183B:141A epilogue: for i < 8, 4024/4056 <- D390/D392 saved words,
+ * 397C/396C = FF, 40AA = 10. The D390 rows were filled from 4024/4056 at
+ * 183B:0067..00A1 for arg 0 (arena args 1/2 skip the save, so they restore
+ * whatever the rows hold). */
+static void combat_restore_141a(BldState *bs)
+{
+    int i;
+    if (!bs)
+        return;
+    for (i = 0; i < 8; i++) {
+        bs->pos_save_x[i] = bs->pos_rec[i].x;
+        bs->pos_save_y[i] = bs->pos_rec[i].y;
+        bs->pos_397c[i] = 0xFF;
+        bs->pos_396c[i] = 0xFF;
+        bs->pos_40aa[i] = 0x10;
+    }
+}
+
+/* Mirror the battle-mutated shared arrays back into bs (the original runs on
+ * one memory image). story is the post-setup 8x0x7D snapshot so enemy slots
+ * filled by the spawner are written back too. */
+static void combat_bld_return(BattleState *b, BldState *bs,
+                              const u8 *story_snapshot)
+{
+    int i;
+    if (!b || !bs)
+        return;
+    combat_storyout_apply(&bs->room.story[0][0], BLD_STORY_STRIDE,
+                          story_snapshot, b);
+    memcpy(bs->units, b->infantry_records, sizeof bs->units);
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        /* 4004/4036/406A are the story+enemy arrays (slots 0..3 and
+         * 12..23); slots 4..11 use 400C/403E/4072, which BldState does not
+         * model (OPEN). */
+        if (i < 4 || i >= 12) {
+            bs->pos_4004[i] = (u16)b->units[i].x;
+            bs->pos_4036[i] = (u16)b->units[i].y;
+            bs->pos_406a[i] = (u16)(b->units[i].alive ? 1 : 0);
+        }
+        bs->pos_393c[i] = b->units[i].marker_393c;
+        if (i >= 12) {
+            bs->pos_4014[i] = (u16)b->units[i].x;
+            bs->pos_4046[i] = (u16)b->units[i].y;
+            bs->pos_407a[i] = (u16)(b->units[i].alive ? 1 : 0);
+        }
+    }
+    for (i = 0; i < BATTLE_INFANTRY_RECORDS && i < (int)BLD_SPAWN_N; i++)
+        bs->pos_40a2[i] = b->unit_40a2[i];
+    for (i = 0; i < BATTLE_UNITS && i < (int)BLD_D55E_CAP; i++)
+        bs->d55e[i] = b->units[i].d55e;
+    for (i = 0; i < (int)BLD_RESTART_SLOTS && i < BATTLE_UNITS; i++)
+        bs->pos_409a[i] = b->units[i].display_409a;
+    for (i = 0; i < (int)BLD_MARK_N && i < 64; i++) {
+        bs->d457[i] = b->marker_d457[i];
+        bs->d497[i] = b->marker_d497[i];
+        bs->d4d7[i] = b->marker_d4d7[i];
+        bs->d517[i] = b->marker_d517[i];
+    }
+    bs->d557 = (u8)b->marker_d557;
+    bs->state[0x24] = b->d330;             /* D330 */
+    bs->state[0x25] = b->d331;             /* D331 */
+    bs->state[0x26] = b->d332;             /* D332 */
+    bs->state[0x27] = b->d333;             /* D333 */
+    bs->state[0x29] = b->d335;             /* D335 */
+    bs->ui_53ec_374a = b->w374a;           /* [53EC]:374A */
+    combat_restore_141a(bs);              /* 183B:141A */
+}
+
+/* Shared natural/arena driver: stage from bs, run AI rounds, apply the
+ * outcome and mirror back. Returns 1 when a battle ran. */
+static int combat_run_from_bld(BattleState *b, BldState *bs, int spawn,
+                               int all_story, u8 rng[3],
+                               LoopNaturalResult *aud)
+{
+    u8 snapshot[BATTLE_STORY_SLOTS * BATTLE_STORY_STRIDE];
+    u16 saved_cx, saved_cy;
+    if (!b || !bs || !rng || !aud)
+        return 0;
+    saved_cx = b->cursor_x;
+    saved_cy = b->cursor_y;
+    if (!combat_stage_from_bld(b, bs, spawn, all_story, rng, aud))
+        return 0;
+    memcpy(snapshot, b->story, sizeof snapshot);
+    if (aud->engaged) {
+        combat_run_ai(b, rng, &aud->rounds, &aud->shots);
+        combat_apply_outcome(b, rng);
+    }
+    combat_bld_return(b, bs, snapshot);
+    b->cursor_x = saved_cx;
+    b->cursor_y = saved_cy;
+    aud->party_wipe = b->party_wipe;
+    aud->credits = b->credits;
+    aud->d330 = b->d330;
+    aud->d331 = b->d331;
+    aud->d332 = b->d332;
+    aud->d333 = b->d333;
+    aud->d335 = b->d335;
+    aud->w374a = b->w374a;
+    aud->cursor_x = saved_cx;
+    aud->cursor_y = saved_cy;
+    return aud->engaged;
+}
+
+/* Sync the shared D330/D335/credits mirrors after a battle (the original has
+ * one memory word for each). */
+static void combat_sync_shared(BattleState *b, BldState *bs, u8 d330_in)
+{
+    g.credits = b->credits;
+    if (b->d330 != d330_in)
+        g.rng_mask = b->d330; /* only 183B:0CD5 traitor cleanup */
+    g.cooldown_a = b->d335;
+    if (bs) {
+        bs->state[0x24] = g.rng_mask;
+        bs->state[0x29] = g.cooldown_a;
+    }
+}
+
+int loop_combat_arena(int arg, u8 rng[3])
+{
+    BattleState b;
+    BldState *bs;
+    u8 d330_in;
+    if (!rng)
+        return 0;
+    bs = s_bld_active ? &s_bld_state
+                      : (s_game_bld_valid ? &s_game_bld : NULL);
+    if (!bs)
+        return 0;
+    memset(&b, 0, sizeof b);
+    b.cursor_x = g.cursor_x;
+    b.cursor_y = g.cursor_y;
+    d330_in = g.rng_mask;
+    (void)combat_run_from_bld(&b, bs, 0, 1, rng, &s_arena);
+    s_arena.scene_arg = arg;
+    combat_sync_shared(&b, bs, d330_in);
+    s_combat_last = b;
+    s_combat_rounds = s_arena.rounds;
+    s_combat_shots = s_arena.shots;
+    return s_arena.engaged;
+}
+
+
 /* Combat phase (harness-gated on g.encounter_pending).
  * Original: fn183B_000A (combat init) + 1000:458C (combat loop shape);
  * trigger latch 0800:0287..02B5. */
@@ -3678,6 +4206,42 @@ void phase_combat(void)
     int i, rounds = 0, shots = 0;
     if (!g.encounter_pending)
         return;
+    rng[0] = g.rng_s0;
+    rng[1] = g.rng_s1;
+    rng[2] = g.rng_s2;
+    /* M3.1 natural encounter: 183B:000A(0) subset over the persistent
+     * new-game state (spawner + 28DB + AI rounds + 141A epilogue). */
+    if (s_combat_source == LOOP_COMBAT_SOURCE_NATURAL && s_game_bld_valid) {
+        memset(&b, 0, sizeof b);
+        b.cursor_x = g.cursor_x;
+        b.cursor_y = g.cursor_y;
+        d330_in = g.rng_mask;
+        (void)combat_run_from_bld(&b, &s_game_bld, 1, 0, rng, &s_natural);
+        g.rng_s0 = rng[0];
+        g.rng_s1 = rng[1];
+        g.rng_s2 = rng[2];
+        combat_sync_shared(&b, &s_game_bld, d330_in);
+        g.cursor_x = s_natural.cursor_x;
+        g.cursor_y = s_natural.cursor_y;
+        s_combat_last = b;
+        s_combat_rounds = s_natural.rounds;
+        s_combat_shots = s_natural.shots;
+        memset(&s_combat_result, 0, sizeof s_combat_result);
+        s_combat_result.d330 = b.d330;
+        s_combat_result.d331 = b.d331;
+        s_combat_result.d332 = b.d332;
+        s_combat_result.d333 = b.d333;
+        s_combat_result.d335 = b.d335;
+        s_combat_result.w374a = b.w374a;
+        s_combat_result.w014a = b.combat_active;
+        s_combat_result.party_wipe = b.party_wipe;
+        s_combat_result.credits = b.credits;
+        s_combat_result.heal_sum = b.heal_sum;
+        s_combat_result.heal_request = b.heal_request;
+        s_combat_result.loot = b.loot;
+        g.encounter_pending = false;
+        return;
+    }
     battle_init(&b);
     if (s_combat_has_story)
         battle_setup_story(&b, s_combat_story, BATTLE_STORY_STRIDE);
@@ -3689,33 +4253,14 @@ void phase_combat(void)
      * the 0DAB:0D3D spawner read it (via 207F:1314/1DF8 and 0800:17BB). */
     b.cursor_x = g.cursor_x;
     b.cursor_y = g.cursor_y;
-    /* Host-staged [1DE9] map segment (HARNESS; the original encounter runs
-     * on the live world map segment). base stays 0: arg-0 183B:000A does
-     * not call 207F:1314/1DF8; 1BFE/spawner/28DB do. No staged map keeps
-     * battle_init's open-map default (raw_len 0, len 0x800, gate 1). */
-    if (s_combat_has_map) {
-        u16 seg = s_combat_map.segment_len;
-        u16 win = s_combat_map.window_len
-                      ? s_combat_map.window_len : BATTLE_MAP_MAX;
-        memcpy(b.map.raw, s_combat_map.segment, seg);
-        b.map.raw_len = seg;
-        memset(b.map.props, 0, sizeof b.map.props);
-        if (seg > 0x7AD) {
-            u16 n = (u16)(seg - 0x7AD);
-            if (n > win)
-                n = win;
-            memcpy(b.map.props, s_combat_map.segment + 0x7AD, n);
-        }
-        b.map.len = win;
-        b.map.gate = s_combat_map.gate;
-        b.map.base = 0;
-    }
+    /* Host-staged [1DE9] map segment (HARNESS), else the live world segment;
+     * base stays 0: arg-0 183B:000A does not call 207F:1314/1DF8;
+     * 1BFE/spawner/28DB do. No map keeps battle_init's open-map default
+     * (raw_len 0, len 0x800, gate 1). */
+    combat_stage_map(&b);
     /* D370:D372 is one 32-bit word shared by the fight and the game state;
      * battle_wrap_up's A7 scrap adds to b->credits. */
     b.credits = g.credits;
-    rng[0] = g.rng_s0;
-    rng[1] = g.rng_s1;
-    rng[2] = g.rng_s2;
     /* Shared [558E] game-state bytes + staged traitor fields. d330 is only
      * written back when something changed it (183B:0CD5), d335 always
      * mirrors the final byte (victory tail 183B:125A clears it). */
@@ -3732,23 +4277,12 @@ void phase_combat(void)
     d330_in = b.d330; /* post-staging: only the 0CA1 cleanup writes it back */
     if (s_combat_plan == LOOP_COMBAT_PLAN_AI) {
         s_combat_start = b;
-        battle_set_sound_cb(loop_battle_sound_cb, NULL);
         /* 183B:000A round loop shape: plan -> paths -> 1AE8:000C executor,
          * then the [014A] guard, 183B:08A0 traitor gate and 0CDB..0ED2
          * remainder-rout. The original outer loop also walks presentation/
          * story branches; the C loop stops on combat_active, a wiped side,
          * rout or the harness cap. */
-        while (rounds < 64 && b.combat_active &&
-               combat_side_up(&b, SIDE_PARTY) > 0 &&
-               combat_side_up(&b, SIDE_ENEMY) > 0) {
-            shots += battle_run_round_ai(&b, rng, combat_weapons);
-            rounds++;
-            /* 183B:08A0 gate before the rout check; 0CA1 cleanup. */
-            if (b.combat_active && b.d333 != 0 && b.w374a != 0)
-                battle_traitor_cleanup(&b);
-            if (battle_post_round_rout(&b, rng))
-                break;
-        }
+        combat_run_ai(&b, rng, &rounds, &shots);
     } else {
         if (s_combat_has_orders) {
             memcpy(orders, s_combat_orders, sizeof orders);
@@ -3778,28 +4312,11 @@ void phase_combat(void)
     }
     battle_set_sound_cb(NULL, NULL);
     /* Outcome (183B finish conditions): fled -> ELUDE; [014A]==0 ->
-     * PARTY_WIPE; else VICTORY. The 0800:0496 death prompt/0800:4DC7
-     * restart subset lives in loop_death_prompt/loop_restart_new_game
-     * (not wired into loop_run); g.w014A (world-render gate) is not
-     * touched by combat. */
-    if (b.fled) {
-        battle_wrap_up(&b, OUTCOME_ELUDE, rng);
-    } else if (!b.combat_active) {
-        b.party_wipe = 1;
-        battle_wrap_up(&b, OUTCOME_PARTY_WIPE, rng); /* no-op */
-    } else {
-        battle_wrap_up(&b, OUTCOME_VICTORY, rng);
-        /* 183B:1251 tail subset: 0DAB:094B pocket loot, D335=0 (125A),
-         * missing-HP sum + 1431:000A(0) request (127B..12B4). */
-        battle_pocket_loot(&b, rng, &b.loot);
-        b.d335 = 0;
-        b.heal_sum = battle_heal_sum(&b);
-        if (b.heal_sum != 0) {
-            b.heal_request = 1;
-            if (s_combat_heal_cb)
-                s_combat_heal_cb(0, s_combat_heal_user);
-        }
-    }
+     * PARTY_WIPE; else VICTORY + 1251 tail. The 0800:0496 death
+     * prompt/0800:4DC7 restart subset lives in
+     * loop_death_prompt/loop_restart_new_game (not wired into loop_run);
+     * g.w014A (world-render gate) is not touched by combat. */
+    combat_apply_outcome(&b, rng);
     g.rng_s0 = rng[0];
     g.rng_s1 = rng[1];
     g.rng_s2 = rng[2];
@@ -3832,6 +4349,7 @@ void phase_combat(void)
 void loop_run(void)
 {
     loop_mission_set_enabled(1);   /* real play drives F5 01 missions */
+    loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL); /* 183B:000A(0) */
     g.w014A = 1;    /* suspended-refresh off: render path active, as in-game */
     g.w4FBA = 2;    /* EGA/VGA adapter (constant; cf. state.h) */
     while (!g.quit && g.w0152 == 0) {

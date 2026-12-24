@@ -770,6 +770,77 @@ typedef struct {
 
 const LoopCombatResult *loop_combat_result(void);
 
+/* --- M3.1 natural encounters + spawner integration -------------------
+ * phase_combat has two sources. LOOP_COMBAT_SOURCE_STAGED (default) is the
+ * HARNESS path above: caller-staged story/records/map/orders, byte-identical
+ * to all prior groups. LOOP_COMBAT_SOURCE_NATURAL is the 183B:000A(0)
+ * normal encounter subset: it reads the persistent new-game BldState
+ * (s_game_bld: party story 0..3 at aC724, C614 records, C620, D55E, 409A,
+ * D330/D331/D332/D333/D335/374A), stages the battle from the live cursor,
+ * calls the 0DAB:0D3D spawner, runs the 183B:28DB setup scan/path trace, and
+ * runs the 0x458C round loop with the AI plan. On return it mirrors the
+ * combat arrays back into the persistent state, runs the 183B:141A epilogue
+ * (4024/4056 restored from D390/D392, 397C/396C=FF, 40AA=0x10) and restores
+ * the world cursor. loop_run selects NATURAL; selftests that need the
+ * legacy pins keep STAGED (or set NATURAL explicitly).
+ *
+ * HARNESS/OPEN in the natural subset: the interactive menus, message text and
+ * animation calls of 183B:000A are replaced by the AI plan; the exact
+ * 0x400C/0x403E party position arrays are only mirrored inside BattleState
+ * (BldState keeps 4004/4036/406A/393C/40A2/407A); 27C9 prop-overlay call
+ * sites stay with the combat presentation. */
+typedef enum {
+    LOOP_COMBAT_SOURCE_STAGED = 0,
+    LOOP_COMBAT_SOURCE_NATURAL = 1
+} LoopCombatSource;
+
+void loop_set_combat_source(LoopCombatSource source);
+LoopCombatSource loop_combat_source(void);
+
+typedef struct {
+    int ran;          /* staging executed */
+    int spawn;        /* 0DAB:0D3D called (natural) vs arena scene */
+    int scene_arg;    /* 183B:000A argument (arena 1/2) */
+    int engaged;      /* battle entered (natural: 28DB nonzero) */
+    int active_ext;   /* any active slot 12..23 with X/Y != FFFF */
+    int scan_28db;    /* 183B:28DB return (natural only) */
+    u32 spawn_draws;  /* 0DAB:0D3D raw draws */
+    u32 spawn_rejections;
+    u8 spawn_rng_end[3];
+    u16 record_mask;
+    u16 story_mask;
+    u32 active_mask;
+    u16 x[BATTLE_UNITS];
+    u16 y[BATTLE_UNITS];
+    u8 selector[4];
+    int cap_hit;
+    int rounds;
+    int shots;
+    int party_wipe;
+    u32 credits;
+    u8 d330, d331, d332, d333, d335;
+    u16 w374a;
+    u16 cursor_x, cursor_y; /* restored world cursor */
+} LoopNaturalResult;
+
+const LoopNaturalResult *loop_natural_result(void);
+
+/* HARNESS staging of the persistent new-game BldState used by the natural
+ * encounter path (not ported behavior): copies bs into s_game_bld and marks
+ * it valid; NULL clears it. Returns 1 when staged, 0 when cleared. The
+ * natural path reads party story/records/C620/D55E/409A/D330.. from it and
+ * mirrors the combat results back. loop_natural_bld returns the staged state
+ * or NULL. */
+int loop_stage_natural_bld(const BldState *bs);
+const BldState *loop_natural_bld(void);
+
+/* Run one arena/mission scene (183B:000A arg 1/2): no spawner, story slots
+ * 0..7 and C614 records come from the active BLD session (or the persistent
+ * new-game state when none is staged), the battle runs with the AI plan and
+ * the result is mirrored back. Returns 1 when a battle ran. rng advances. */
+int loop_combat_arena(int arg, u8 rng[3]);
+const LoopNaturalResult *loop_arena_result(void);
+
 /* HARNESS out-of-band story writeback (not ported behavior; 183B:141A
  * epilogue is the state-restore shape): writes 8 final story slots of stride
  * bytes each from the staged s_combat_story snapshot, then applies the final
@@ -937,5 +1008,16 @@ void loop_run(void);
  * restart subset uses it); rng_draw is the &g convenience the game uses. */
 u16 rng_draw_from(GameState *st);
 u16 rng_draw(void);
+
+/* --- M3.1 natural encounter roll (0800:0287..02B5) -------------------
+ * loop_encounter_gate is the pure gate: ((draw & (s16)bD330) == 0) &&
+ * bD310 != 0 && bD346 == 0. The mask byte is sign-extended exactly like
+ * the ASM cbw, but the roller returns AH=0, so only the low 8 bits can
+ * match. loop_encounter_roll consumes exactly one 19FC:0BC0 draw
+ * (unconditionally, before the gates) and returns 1 when the encounter
+ * fires; draw_out (optional) receives the raw draw. Neither function
+ * touches the game state. */
+int loop_encounter_gate(const GameState *gs, u16 draw);
+int loop_encounter_roll(GameState *gs, u16 *draw_out);
 
 #endif /* BTECH_LOOP_H */

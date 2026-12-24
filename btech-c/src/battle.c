@@ -1117,6 +1117,83 @@ void battle_step_0006(BattleState *b, int slot, u16 tx, u16 ty,
     }
 }
 
+/* 183B:28DB setup scan/path trace (verified UNBTECH_183B.asm:4519-4685).
+ * Called by 183B:000A after the spawner when some extended slot is active;
+ * its return value REPLACES the "enemies active" flag, so a trace that does
+ * not reach the first active unit aborts the encounter.
+ *   1. save cursor A44B/A44D;
+ *   2. unit = slot 4 X/Y, or slot (s8)C620 when C620 != 8 (17BB seek copies
+ *      the coordinate into the cursor, 1314 rebuilds the window, 1DF8 the
+ *      base words); [5614]:E486/E488 = cursor (= step_cursor);
+ *   3. first active slot 12..23 gives the trace target; no target -> 0;
+ *   4. budget [561A]:3770 = 0x1E; trace origin (26,12); each iteration
+ *      calls 1631:0006(0x80, targetX, targetY, originX, originY, 0),
+ *      adds [561C]:458E/[561E]:4590 to the origin, decrements the budget;
+ *      reaching the target sets budget 0 and returns 1;
+ *   5. restore cursor (2AA3 = 17BB + 1314) and return [bp-2].
+ * Quirk kept exactly: an immediate match at the loop top returns 0 (the
+ * [bp-2] flag is cleared at 29F5 before the loop; only the in-loop reach at
+ * 2A6F sets it). Out-of-range C620 indexes read outside the array in the
+ * original; C clamps to 0xFFFF coordinates (OPEN). */
+int battle_setup_scan_28db(BattleState *b)
+{
+    u16 saved_x, saved_y, ux, uy, tx = 0, ty = 0, mx, my;
+    int i, slot, budget, ret = 0, found = 0;
+
+    if (!b)
+        return 0;
+    saved_x = b->cursor_x;
+    saved_y = b->cursor_y;
+    ux = (u16)b->units[4].x;
+    uy = (u16)b->units[4].y;
+    slot = (s8)b->c620;
+    if (slot != 8) {
+        if (slot >= 0 && slot < BATTLE_UNITS) {
+            ux = (u16)b->units[slot].x;
+            uy = (u16)b->units[slot].y;
+        } else {
+            ux = 0xFFFF; /* original reads before/after the array (OPEN) */
+            uy = 0xFFFF;
+        }
+    }
+    b->cursor_x = ux;
+    b->cursor_y = uy;
+    battle_map_rebuild_1314(b); /* 207F:1314 */
+    battle_map_update_base(b);  /* 207F:1DF8 */
+    b->step_cursor_x = b->cursor_x;
+    b->step_cursor_y = b->cursor_y;
+    for (i = 12; i < BATTLE_UNITS; i++) {
+        if (b->units[i].alive) {
+            tx = (u16)b->units[i].x;
+            ty = (u16)b->units[i].y;
+            found = 1;
+            break;
+        }
+    }
+    if (found) {
+        budget = 0x1E;
+        mx = 0x1A;
+        my = 0x0C;
+        while (budget > 0) {
+            if (b->step_cursor_x == tx && b->step_cursor_y == ty)
+                break; /* 2A0B: immediate match returns the cleared flag */
+            battle_step_0006(b, 0x80, tx, ty, mx, my, 0);
+            mx = (u16)(mx + (u16)b->step_dx);
+            my = (u16)(my + (u16)b->step_dy);
+            budget--;
+            if (b->step_cursor_x == tx && b->step_cursor_y == ty) {
+                budget = 0;
+                ret = 1;
+            }
+        }
+    }
+    /* 2AA3: restore the saved cursor (17BB seek), then 1314. */
+    b->cursor_x = saved_x;
+    b->cursor_y = saved_y;
+    battle_map_rebuild_1314(b);
+    return ret;
+}
+
 /* 0800:1732 animation stream scripts (16 x 8 bytes at file 0x2B4F0 =
  * runtime seg 0x2965 offsets 0x270..0x2EF; pointer table at 0x3858:0x25A
  * selects stream idx 0..7 for mechs (dir) or 8..15 for infantry (dir+8)).
@@ -2233,6 +2310,14 @@ static void battle_marker_append(BattleState *b, u8 id, u16 word_a, u16 word_b)
     story_marker_append(b->marker_d457, b->marker_d497, b->marker_d4d7,
                         b->marker_d517, &b->marker_d557, id, word_a,
                         word_b);
+}
+
+/* 183B:27C9 object-layer marker append (public wrapper over the verified
+ * ring writer used by the combat epilogue). */
+void battle_marker_27c9(BattleState *b, u8 id, u16 word_a, u16 word_b)
+{
+    if (b)
+        battle_marker_append(b, id, word_a, word_b);
 }
 
 /* Consume one tail 2D6 and run the 1E46 marker epilogue (EXE 0x180C6):
