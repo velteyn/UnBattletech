@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN; 0629 later landed M4.1 `e03ac64`).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (53 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation + M2.4 traversal/passability/deep-water/formation/scroll + M4.1 mission engine/TRAINING routing + M4.2a BLD helpers/tails/contracts added). **Render event bridge**
+      with BARRACKS yield integration selftest (54 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation + M2.4 traversal/passability/deep-water/formation/scroll + M4.1 mission engine/TRAINING routing + M4.2a BLD helpers/tails/contracts + M4.2b BLD runtime/sound hooks added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -107,8 +107,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       test hook, real THEATER(F6 N)/ENDMECH(0x2D w4FBC)/ARMOR/COMSTAR/FROB replay pins (all
       25 OK groups then, 26 after F3b, WEAPON legacy pin unchanged). Open: remaining delegated
       UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` tail `183B:000A(0xFFFF)` after prefix landed, live arena fixture),
-      2DA8 graphics/host tables, record +2 top sync, E4 sound (deferred), FB [458C]
-      demo-recorder + 0x48↔F10 mapping, wait `[32AC]` phase, BLD outer 135D graphics/4CAC
+      2DA8 graphics/host tables; record +2 top sync/E4 hooks/FB [458C] recorder/'h'→'H'
+      (not F10)/wait `[32AC]` phase/4CAC body later landed M4.2a/M4.2b; BLD outer 135D graphics
       body/D118/3248 identities, strict
       dispatch pause API, full world movement/formation/passability/save loading/interior
       wiring, MTP header byte semantics. **World entry F3b (`c0e1faa`):**
@@ -252,6 +252,16 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `BldCombatSetupCb`; `text_menu_set_top` +2 sync; `4CAC(1)` body via
       `world_panel_draw(clear=arg)`; `135D:0004` tail; `selftest_bld_helpers` -> **53 OK
       groups**; real SDL regression clean; residual HARNESS/OPEN in bld-bytecode.md.
+      **M4.2b BLD runtime + sound hooks (`54bbcbc`):** `loop` strict dispatch pause HARNESS APIs
+      (`loop_bld_set_dispatch_wait`/`dispatch_*`/`complete_dispatch`, default OFF keeps faithful
+      auto-resume) + `BldState.yield_dispatch_case`; wait phase `BldLink.wait_phase`/
+      `frames_phase0/1` + `loop_bld_set_wait_phase`/`wait_phases` (`[32AC]` 0/1); `[56F2]:458C`
+      demo recorder `BldLink.demo_recorder`/`key_record` + `demo_keys_recorded`/`demo_h_remaps`;
+      correction `1F3D:0287` remaps `'h'(0x68)→'H'(0x48)` (F10 extended `0xFFBC`), `[0152]`/
+      `0x48` marker/`0x50`/buffer paths; `audio_set_cue_cb`/`audio_set_enabled`/`audio_last_cue`
+      + `BattleSoundCb`/`battle_set_sound_cb`; E4 bridge+direct play, 19BF hit cue 4, `[015C]`
+      guard, 0 RNG; `selftest_bld_runtime_m42b` -> **54 OK groups**; pins unchanged; real SDL
+      regression clean; HARNESS/OPEN documented.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

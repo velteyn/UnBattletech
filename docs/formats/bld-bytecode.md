@@ -293,8 +293,9 @@ Works as:
 > legacy-named `bld_rng_seed_new_game` helper (attract/demo seed; first draw 0xB5, state
 > 92 27 20)); default NULL link keeps
 > private `BldState.rng` and all 26 pins unchanged; 25 OK selftest groups (all 47 F5 cases have bodies + runtime F1/F2). Remaining OPEN:
-> `[56F2]:458C` demo key-recorder branch of FB and `0x48`↔F10 mapping; wait_frames models
-> full frames only (`[32AC]` phase omitted).
+> `[56F2]:458C` demo key-recorder branch of FB and `0x48` mapping (later M4.2b correction: `'h'(0x68)→'H'(0x48)`, not F10); wait_frames models
+> full frames only (`[32AC]` phase omitted; later resolved M4.2b `54bbcbc`: wait phase APIs +
+> `BldLink.wait_phase`, recorder `458C`, `'h'→'H'` (not F10) mapping — see M4.2b landing).
 
 ### Operand Encoding
 
@@ -564,11 +565,16 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
 - **B9:** `BLD_YIELD_DISPATCH` auto-resume documented as faithful to original F5 ignoring AX
   (`0FDC:01C0` 0x355-0x363); `loop_bld_post_ff_result()` records outer 0x0E AX (audit only;
   original discards; reset on stage/unstage; selftest default 0 and custom 7 still terminal/
-  dispatched once). Optional strict-pause API documented **OPEN**, not implemented.
-- **B11 waits / phase gate:** `BldLink.wait_frames` documented as count-only (no `[32AC]`
-  phase; loop RNG link installs no blocking wait); `phase_bld` verified comment that it
-  intentionally has no `w014A==0 || w01A8!=0` gate (models synchronous `0FDC:01C0`; case
-  0x25 clears `w014A` inside script; `w01A8` deferred outer UI phase).
+  dispatched once). M4.2b `54bbcbc` implemented the opt-in strict-pause API (`loop_bld_set_dispatch_wait`,
+  `loop_bld_dispatch_pending/case/is_outer/result`, `loop_bld_complete_dispatch`); default OFF keeps
+  faithful auto-resume and all pins. Strict wait is a HARNESS extension (no original counterpart).
+- **B11 waits / phase gate:** M4.2b `54bbcbc` added `BldLink.wait_phase` + `frames_phase0/1`
+  and `loop_bld_set_wait_phase`/`loop_bld_wait_phases`; `1F3D:0006` reads `[32AC]` (set 0 at
+  0DAB:0B95, 1 at 0DAB:0C7E; F2 `1F3D:086A` does not set it); phase 0 waits retrace-active→
+  inactive, phase 1 inactive→active; F2=50 frames, FB marker=30, buffer=1. `phase_bld` keeps
+  its verified no-`w014A` gate comment (models synchronous `0FDC:01C0`; case 0x25 clears
+  `w014A` inside script; `w01A8` deferred outer UI phase). Hardware retrace `207F:0B40` is
+  host-only; boot phase calibration/source OPEN.
 - Gates: clean make 0 warnings; selftest 25 OK with data and 25 OK + 15 skips without data;
   ASan+UBSan selftest clean 25 OK (at F3a; F3b adds group 26, see below); combat_diff 209/209; ai_diff OK; full_loop strict
   0 known-open/10 controls; round_ledger 0 known-open/4 controls; live_shots 141/141
@@ -720,7 +726,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     editor landed `cb0b264`; outer `0FDC:0008` cleanup landed `7234fbc`; remaining:
     `11B8:104E` tail `183B:000A(0xFFFF)` (prefix landed `1b08411`) → `0FDC:0629`/`0D49` only
     with live capture.
-- Remaining OPEN (after F4 + C6a + UI small): strict dispatch pause API, full world movement
+- Remaining OPEN (after F4 + C6a + UI small; strict dispatch pause later landed M4.2b `54bbcbc`): full world movement
   step/scroll/wrap/formation/passability/deep-water/save loading (container exists, loop load
   not wired)/tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602
   copy mechanism, remaining delegated UI bodies/variable RNG (landed M4.2a `2a8b323`: 104E tail/137F/152F/1762/1467:0002/17B9/0CDE geometry/135D tail/4CAC(1); `2DA8`/`1441` state done, graphics OPEN;
@@ -770,6 +776,51 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   identity; 1762 party-menu pilot/mech formatter + damaged-weapon OOB; 1467 interactive
   assignment loop/nested `0FDC:0008(0x17)`; 135D graphics chain/nested 0008(0x17)/0AB6;
   D118/3248 identities; 0x0C runtime `4602/A461/A561` buffers, `D319>15`, menu-0x14 host window;
-  0CDE source-table identities `39A0/39A4/3990`/host rendering; strict dispatch pause. Gates:
+  0CDE source-table identities `39A0/39A4/3990`/host rendering; strict dispatch pause (later landed
+  M4.2b `54bbcbc`). Gates:
   make/CMake 0 warnings, ASan/UBSan/LSan clean, combat_diff 209/209, ai_diff OK, full-loop strict
   0/10, ledger 0/4, live shots 141/141 (4 notes/7 controls), fixture/BLD tools green.
+
+- **M4.2b BLD runtime hardening + sound hooks landed (`54bbcbc` cherry-pick `9b1b407`, 2026-12-24, 54 OK):**
+  `loop.c/.h`: strict dispatch pause HARNESS API `loop_bld_set_dispatch_wait(int)`,
+  `loop_bld_dispatch_wait/pending/case/is_outer/result`, `loop_bld_complete_dispatch(int result)`;
+  default OFF preserves faithful auto-resume and 26 pins; `BldState.yield_dispatch_case`.
+  Wait phase APIs `loop_bld_set_wait_phase`/`loop_bld_wait_phases` + `BldLink.wait_phase`,
+  `frames_phase0/1` (F2 50, FB marker 30, FB buffer 1; per phase). Demo recorder:
+  `BldLink.demo_recorder` (`[56F2]:458C`), `key_record(ctx,key)`, counters
+  `demo_keys_recorded`/`demo_h_remaps`. `audio.c/.h`: `audio_set_cue_cb`, `audio_set_enabled`/
+  `audio_enabled` (`[015C]`), `audio_last_cue`; `battle.c/.h`: `BattleSoundCb`/`battle_set_sound_cb`.
+  **Corrections:** `0x48↔F10` was wrong — `1F3D:0287` compares AX to `0x68` ASCII `'h'` and
+  rewrites to `0x48` ASCII `'H'`; `207F:0B8A` already negates extended keys (`AL=0 → AL=−AH`),
+  so F10 is `0xFFBC`, not `0x68`. `1F3D:0259`: `[3938]!=0` → scripted buffer `[39F8]`/`[0A0]`;
+  `0x48` → `1F3D:0006(0x1E)` then next byte; `207F:3BDC` ready → `[0152]=1` + consume real key;
+  one retrace; `0x50`→`[0152]=1`; `[3938]==0` → `207F:0B8A`; if `[458C]!=0` store at `[39F8]++`,
+  repeat while stored byte `0x48`. `[458C]` only ever written 0 (`0800:51E0`); `1E56:0B5E`
+  forces menu cursor 0 when `[3938]|[458C]` (host menu HARNESS). `[32AC]` read only by
+  `1F3D:0006` (pushed into `207F:0B40`), set 0 at `0DAB:0B95` and 1 at `0DAB:0C7E`; phase 0
+  waits retrace-active→inactive, phase 1 inactive→active; F2 `1F3D:086A` = `0006(0x32)` +
+  `0800:2A2B` and does not set it; FB marker `0006(0x1E)`, FB buffer `0006(1)`. E4 `0FDC:0599`
+  → `0800:19BF` guards `[015C]` (image initial word 1 at DS:0x15C/file 0x3A30C) then calls
+  `1000:7C52` (`1FC5:0002`), 0 RNG; `[015C]` toggled by options menu (`xor byte [015C],1`,
+  `0800:3CE4`); 19BF sites audited: `0800:4A7A`=0C, E4=operand, `11B8:1739`=0E,
+  `135D`=0F/10/11/0A, `1631:1A13`=12, `1AE8`=0D/03/05/06/0B/01/09-or-02/04/08/07. E4 event
+  bridge plays cue when sink installed; without sink (legacy/one-shot/scripted) interpreter calls
+  `audio_play_cue` directly so E4 never drops; hit cue 4 (`1AE8:1A14`) wired via
+  `battle_set_sound_cb`. Strict pause defers F5 dispatch and post-FF outer 0x0E; complete supplies
+  recorded value -> `loop_bld_post_ff_result`; cancel restores faithful path once; mission dispatch
+  keeps own wait; reset on stage/unstage. **Tests/real play:** group 54
+  `selftest_bld_runtime_m42b` (**54 OK** data/no-data; 53 prior/26 BLD pins unchanged; pins
+  `85A1485E`/`6508C370`/`2D44F422`/`7DF2D70B` unchanged): strict enable/disable/complete/resume/
+  global return/reset/NULL/invalid, default auto-resume, 458C on/off/0x48/NULL-store/timeout/
+  scripted-skip, `[0152]` discard+0x50, phase 0/1 + FB counts, E4/19BF valid/invalid/guard/
+  no-device/bridge/no-double/0-RNG, deterministic twice; data shipped cue table 18 entries and
+  THEATER `fa67682e/1b5fc80b` / FROB `80f72c3a/ae5e72c5` pins unchanged. Real SDL default title
+  → prompt Yes→O15→MAP1+loop_run; `--new-game` MAP1 terrain/panel/sprite; `--world MAP1` Right/Down
+  movement/prompt/enter BLD; `--bld TRAINING` pin `EC9BC5AB/3A8BAEE2` events unchanged; no audio
+  device safe. **HARNESS/OPEN:** strict pause is a HARNESS extension (no original counterpart);
+  `207F:0B40` hardware retrace host-only, phase defaults 0 (boot calibration not modeled);
+  `1E56:0B5E` cursor reset in host menu; other 19BF combat/presentation sites not run by this C
+  model (range cues, 19FE, 1C7A, 1CA3, 48B7(0,0), 11B8/135D/1631 UI) OPEN; cue leaf/PIT timing
+  HARNESS; SDL options-menu toggle of `[015C]` not wired (`audio_set_enabled` hook). Gates: make/
+  CMake 0 warnings, ASan/UBSan/LSan clean, combat_diff 209/209, ai_diff OK, full-loop strict 0/10,
+  ledger 0/4, live shots 141/141 (4 notes/7 controls), fixture/BLD tools green.
