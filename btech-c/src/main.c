@@ -140,6 +140,7 @@ static int selftest_world_panel(void);    /* HARNESS: defined below selftest */
 static int selftest_world_overlay(void);  /* HARNESS: defined below selftest */
 static int selftest_world_anim(void);     /* HARNESS: defined below selftest */
 static int selftest_world_traverse(void); /* HARNESS: defined below selftest */
+static int selftest_mission(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -402,6 +403,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M2.3c 1732 facing streams + 240B tile anim + 24C2 NPC wander green)\n");
     if (selftest_world_traverse() != 0) return 1;
     printf("selftest: OK (phaseC: M2.4 world traversal passability/deep-water/formation/scroll green)\n");
+    if (selftest_mission() != 0) return 1;
+    printf("selftest: OK (phaseC: M4.1 0FDC:0629 mission engine args 0-9 + 0D49 spawn + 134B + TRAINING routing green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -20639,4 +20642,881 @@ static int selftest_world_traverse(void)
 
     loop_world_unload();
     return bad;
+}
+
+/* --- M4.1 mission engine 0FDC:0629 + TRAINING.BLD routing ------------
+ * Deterministic host: scripted RNG draws/keys, counters for every host
+ * call.  Expected values come from the verified ASM (see mission.c
+ * citations), never from running the code under test. */
+typedef struct {
+    u8 draws[1024];
+    unsigned draw_n, draw_i;
+    int keys[128];
+    unsigned key_n, key_i;
+    unsigned prints, last_print;
+    unsigned draw_kind[8];
+    unsigned scene_setups, actions, unit_draws, reloads, frames;
+    u16 reload_arg;
+    u16 once_4594;
+    u16 flag_3992;
+    s8 terrain;
+    unsigned set398e_calls;
+    u16 last_398e;
+} MissionT;
+
+static u8 mt_rng(void *ctx)
+{
+    MissionT *t = (MissionT *)ctx;
+    u8 v = t->draw_i < t->draw_n ? t->draws[t->draw_i] : 0u;
+    t->draw_i++;         /* count every call, even past the scripted tail */
+    return v;
+}
+static int mt_key_ready(void *ctx)
+{
+    MissionT *t = (MissionT *)ctx;
+    return t->key_i < t->key_n;
+}
+static int mt_key_read(void *ctx)
+{
+    MissionT *t = (MissionT *)ctx;
+    return t->key_i < t->key_n ? t->keys[t->key_i++] : -1;
+}
+static int mt_key_norm(void *ctx, int key) { (void)ctx; return key; }
+static void mt_key_drain(void *ctx) { (void)ctx; }
+static void mt_key_dispatch(void *ctx, int key) { (void)ctx; (void)key; }
+static void mt_key_move(void *ctx, int key) { (void)ctx; (void)key; }
+static int mt_wait_key(void *ctx)
+{
+    MissionT *t = (MissionT *)ctx;
+    return t->key_i < t->key_n ? t->keys[t->key_i++] : -1;
+}
+static void mt_wait_frame(void *ctx) { ((MissionT *)ctx)->frames++; }
+static void mt_draw(void *ctx, MissionDraw what)
+{
+    MissionT *t = (MissionT *)ctx;
+    if ((unsigned)what < 8u)
+        t->draw_kind[(unsigned)what]++;
+}
+static void mt_clear(void *ctx) { (void)ctx; }
+static void mt_print(void *ctx, u16 off)
+{
+    MissionT *t = (MissionT *)ctx;
+    t->prints++;
+    t->last_print = off;
+}
+static void mt_window(void *ctx, u16 id) { (void)ctx; (void)id; }
+static void mt_window_clear(void *ctx) { (void)ctx; }
+static void mt_frame(void *ctx, u16 id) { (void)ctx; (void)id; }
+static void mt_action(void *ctx, u16 x, u16 y)
+{
+    (void)x; (void)y;
+    ((MissionT *)ctx)->actions++;
+}
+static void mt_scene(void *ctx, u16 n)
+{
+    (void)n;
+    ((MissionT *)ctx)->scene_setups++;
+}
+static void mt_unit_draw(void *ctx, u16 i)
+{
+    (void)i;
+    ((MissionT *)ctx)->unit_draws++;
+}
+static s8 mt_terrain(void *ctx) { return ((MissionT *)ctx)->terrain; }
+static u16 mt_3992(void *ctx) { return ((MissionT *)ctx)->flag_3992; }
+static u16 mt_4594(void *ctx) { return ((MissionT *)ctx)->once_4594; }
+static u16 mt_3ff8(void *ctx) { (void)ctx; return 0x1234u; }
+static void mt_reload(void *ctx, u16 arg)
+{
+    MissionT *t = (MissionT *)ctx;
+    t->reloads++;
+    t->reload_arg = arg;
+    t->once_4594 = 0u;       /* 0FDC:1D30 clears [4594] */
+}
+static void mt_set398e(void *ctx, u16 v)
+{
+    MissionT *t = (MissionT *)ctx;
+    t->set398e_calls++;
+    t->last_398e = v;
+}
+static u16 mt_get398e(void *ctx) { return ((MissionT *)ctx)->last_398e; }
+
+static void mt_host(MissionHost *h, MissionT *t)
+{
+    memset(h, 0, sizeof *h);
+    h->ctx = t;
+    h->rng = mt_rng;
+    h->key_ready = mt_key_ready;
+    h->key_read = mt_key_read;
+    h->key_normalize = mt_key_norm;
+    h->key_drain = mt_key_drain;
+    h->key_dispatch = mt_key_dispatch;
+    h->key_move = mt_key_move;
+    h->wait_key = mt_wait_key;
+    h->wait_frame = mt_wait_frame;
+    h->draw = mt_draw;
+    h->clear_text = mt_clear;
+    h->print_ds = mt_print;
+    h->window = mt_window;
+    h->window_clear = mt_window_clear;
+    h->frame = mt_frame;
+    h->action = mt_action;
+    h->scene_setup = mt_scene;
+    h->unit_draw = mt_unit_draw;
+    h->terrain_32ae = mt_terrain;
+    h->flag_3992 = mt_3992;
+    h->once_4594 = mt_4594;
+    h->arg_3ff8 = mt_3ff8;
+    h->reload = mt_reload;
+}
+
+/* Scripted BldLink.mission host for the TRAINING routing test: run one real
+ * mission grade on the interpreter's BldState, then let the script continue
+ * (returns 1 once so the dispatch yield is observable). */
+typedef struct {
+    int result;      /* 1 = mission pass, 0 = fail */
+    int called;
+    int arg;
+    MissionT t;
+} MissionBldCtx;
+
+static u8 s_mission_bld_world[MAP_WINDOW_SEG_BYTES];
+
+static int mission_bld_cb(void *ctx, BldState *st, int arg)
+{
+    MissionBldCtx *c = (MissionBldCtx *)ctx;
+    Mission m;
+    MissionHost h;
+    c->called++;
+    c->arg = arg;
+    if (c->called > 1)
+        return 0;
+    memset(&m, 0, sizeof m);
+    mt_host(&h, &c->t);
+    if (!mission_begin(&m, &h, st, s_mission_bld_world, arg))
+        return 0;
+    m.done = c->result ? 1u : 0u;
+    m.ticks = c->result ? 0 : 0xD7;
+    mission_grade(&m);
+    return 1;        /* ask the resumable walk to yield once */
+}
+
+/* Advance the common loop until the mission grades (bounded). */
+static int mt_run_to_done(Mission *m, int cap)
+{
+    int i;
+    for (i = 0; i < cap; i++) {
+        if (mission_step(m) == MISSION_DONE)
+            return 1;
+    }
+    return 0;
+}
+
+static int selftest_mission(void)
+{
+    static BldState bs;
+    static Mission m;
+    static MissionT t;
+    static MissionHost h;
+    static u8 world[MAP_WINDOW_SEG_BYTES];
+    static u8 bldimg[BLD_BASE + 0x2400];
+    int i;
+
+    /* ================= 19F3 rejection / 19DD ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 0)) return 1; /* arg0 setup */
+    t.draws[0] = 7; t.draws[1] = 7; t.draws[2] = 5;
+    t.draw_n = 3; t.draw_i = 0;
+    if (check(mission_roll_19f3(&m) == 6u, "mission: 19F3 rejects >5"))
+        return 1;
+    if (check(t.draw_i == 3u, "mission: 19F3 draw count")) return 1;
+    t.draws[0] = 7; t.draws[1] = 0; t.draws[2] = 2;
+    t.draw_n = 3; t.draw_i = 0;
+    if (check(mission_roll_19dd(&m) == 4u, "mission: 19DD = 1+3")) return 1;
+    if (check(t.draw_i == 3u, "mission: 19DD draw count")) return 1;
+
+    /* ================= arg0 timed walk ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    memset(world, 0, sizeof world);
+    world[0x200A] = 7;
+    if (check(mission_begin(&m, &h, &bs, world, 0), "mission: arg0 begin"))
+        return 1;
+    if (check(m.saved_200a == 7 && world[0x200A] == 0,
+              "mission: arg0 saves/clears 200A")) return 1;
+    /* No key: first idle frame forces a redraw (idle starts 0 -> -1). */
+    if (check(mission_step(&m) == MISSION_RUNNING, "mission: arg0 runs"))
+        return 1;
+    if (check(m.ticks == 1, "mission: arg0 first redraw tick")) return 1;
+    for (i = 0; i < 10; i++)
+        if (mission_step(&m) != MISSION_RUNNING) return 1;
+    if (check(m.ticks == 1, "mission: arg0 idle 10 frames no tick")) return 1;
+    if (check(mission_step(&m) == MISSION_RUNNING && m.ticks == 2,
+              "mission: arg0 11th frame redraw tick")) return 1;
+    /* 32AE >> 3 (signed) adds to the tick. */
+    h.terrain_32ae = NULL;   /* default host returns 0 */
+    /* Corner gate: X >= C78 and Y >= C07C. */
+    bs.cursor_x = 0xC77; bs.cursor_y = 0xC07C;
+    for (i = 0; i < 11; i++) (void)mission_step(&m);
+    if (check(m.done == 0, "mission: arg0 corner X gate")) return 1;
+    bs.cursor_x = 0xC78; bs.cursor_y = 0xC07B;
+    for (i = 0; i < 11; i++) (void)mission_step(&m);
+    if (check(m.done == 0, "mission: arg0 corner Y gate")) return 1;
+    bs.cursor_x = 0xC78; bs.cursor_y = 0xC07C;
+    for (i = 0; i < 11; i++) (void)mission_step(&m);
+    if (check(m.done == 1, "mission: arg0 corner reached")) return 1;
+    if (check(t.last_print == MISSION_TEXT_CORNER,
+              "mission: arg0 corner text")) return 1;
+    /* Back to the training center gate -> grade pass. */
+    bs.cursor_x = 0xC3D; bs.cursor_y = 0xC04C;
+    if (check(mt_run_to_done(&m, 20), "mission: arg0 grades")) return 1;
+    if (check(bs.state[0x01] == 1, "mission: arg0 pass")) return 1;
+    if (check(world[0x200A] == 7, "mission: arg0 restores 200A")) return 1;
+
+    /* Boundary: ticks < 0xD7 (Locust gets -0x32 first). */
+    memset(&bs, 0, sizeof bs);
+    mt_host(&h, &t);
+    bs.room.story[0][0] = 'W';
+    bs.state[0x01] = 9;
+    m.host = h; m.bld = &bs; m.world = world; m.arg = 0;
+    m.done = 1; m.ticks = 0xD7;
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 0, "mission: arg0 ticks 215 fails"))
+        return 1;
+    memset(&bs, 0, sizeof bs);
+    bs.room.story[0][0] = 'W';
+    m.bld = &bs; m.done = 1; m.ticks = 0xD6;
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 1, "mission: arg0 ticks 214 passes"))
+        return 1;
+    memset(&bs, 0, sizeof bs);
+    bs.room.story[0][0] = 'L';
+    m.bld = &bs; m.done = 1; m.ticks = 0xD7;
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 1, "mission: arg0 Locust -50 passes 215"))
+        return 1;
+    memset(&bs, 0, sizeof bs);
+    bs.room.story[0][0] = 'L';
+    m.bld = &bs; m.done = 1; m.ticks = 0x109;   /* 265-50 = 215 */
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 0, "mission: arg0 Locust 265 fails"))
+        return 1;
+
+    /* ================= arg1 rubble ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    memset(world, 0, sizeof world);
+    bs.room.story[0][0] = 'W';
+    t.draws[0] = 5;   /* DS:1632[5]=0x30, DS:163A[5]=0x2E */
+    t.draw_n = 1;
+    if (check(mission_begin(&m, &h, &bs, world, 1), "mission: arg1 begin"))
+        return 1;
+    {
+        u16 tile = (u16)(((0x2Eu & 0x78u) << 6) +
+                         ((0x2Eu & 7u) << 3) +
+                         ((0x30u & 0x78u) << 3) + (0x30u & 7u));
+        if (check(m.tile_idx == tile, "mission: arg1 tile index")) return 1;
+        world[0x101D + tile] = 0x33;
+        /* redo with the staged tile byte */
+        memset(&bs, 0, sizeof bs);
+        bs.room.story[0][0] = 'W';
+        t.draw_i = 0;
+        if (!mission_begin(&m, &h, &bs, world, 1)) return 1;
+        if (check(world[0x101D + tile] == 0x50,
+                  "mission: arg1 writes 0x50")) return 1;
+        if (check(m.saved_200a == 0x33, "mission: arg1 saves tile"))
+            return 1;
+        /* target: X in {X-1,X}, Y == Y+1 at half coordinates */
+        bs.cursor_x = 0x60; bs.cursor_y = 0x5E;
+        for (i = 0; i < 12; i++)
+            (void)mission_step(&m);
+        if (check(m.done == 1, "mission: arg1 target reached")) return 1;
+        if (check(t.last_print == MISSION_TEXT_HANDS,
+                  "mission: arg1 hands text")) return 1;
+        if (check(world[0x101D + tile] == 0x33,
+                  "mission: arg1 restores tile")) return 1;
+        bs.cursor_x = 0xC3D; bs.cursor_y = 0xC04C;
+        if (check(mt_run_to_done(&m, 20), "mission: arg1 grades")) return 1;
+        if (check(bs.state[0x01] == 1, "mission: arg1 pass")) return 1;
+        if (check(bs.units[8] == 1, "mission: arg1 C61C += 1")) return 1;
+    }
+    /* Locust: no-hands text, body does not restore, grade restores, fail. */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    bs.room.story[0][0] = 'L';
+    t.draws[0] = 5; t.draw_n = 1; t.draw_i = 0;
+    if (!mission_begin(&m, &h, &bs, world, 1)) return 1;
+    if (check(t.last_print == MISSION_TEXT_SNICKER,
+              "mission: arg1 Locust snicker")) return 1;
+    {
+        u16 tile = m.tile_idx;
+        world[0x101D + tile] = 0x50;
+        bs.cursor_x = 0x60; bs.cursor_y = 0x5E;
+        for (i = 0; i < 12; i++)
+            (void)mission_step(&m);
+        if (check(t.last_print == MISSION_TEXT_NO_HANDS,
+                  "mission: arg1 no-hands text")) return 1;
+        if (check(world[0x101D + tile] == 0x50,
+                  "mission: arg1 Locust keeps tile in body")) return 1;
+        bs.cursor_x = 0xC3D; bs.cursor_y = 0xC04C;
+        if (!mt_run_to_done(&m, 20)) return 1;
+        if (check(bs.state[0x01] == 0, "mission: arg1 Locust fails"))
+            return 1;
+        if (check(world[0x101D + tile] == 0x33,
+                  "mission: arg1 grade restores tile")) {
+            /* saved byte was 0x33 from the earlier staging */
+            return 1;
+        }
+    }
+
+    /* ================= arg2 setup/clears ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    bs.units[0x0C] = 4;   /* C620[0] */
+    bs.pos_save_x[0] = 0x1111; bs.pos_save_y[0] = 0x2222;
+    bs.room.story[4][0x24] = 9; bs.room.story[4][0x25] = 9;
+    for (i = 0x27; i <= 0x30; i++) bs.room.story[4][i] = 9;
+    bs.room.story[4][0x31] = 9; bs.room.story[4][0x32] = 9;
+    if (!mission_begin(&m, &h, &bs, world, 2)) return 1;
+    if (check(bs.pos_rec[0].x == 0x1111 && bs.pos_rec[0].y == 0x2222,
+              "mission: arg2 saves positions")) return 1;
+    if (check(bs.pos_406a[0] == 1 && bs.pos_4036[0] == 0xFFFF &&
+              bs.pos_4004[0] == 0xFFFF, "mission: arg2 position slots"))
+        return 1;
+    if (check(bs.room.story[4][0x24] == 0 &&
+              bs.room.story[4][0x25] == 0 &&
+              bs.room.story[4][0x31] == 0 && bs.room.story[4][0x32] == 0,
+              "mission: arg2 clears story[4] bytes")) return 1;
+    for (i = 0x27; i <= 0x30; i++)
+        if (check(bs.room.story[4][i] == 0, "mission: arg2 clears 27..30"))
+            return 1;
+    if (check(bs.units[8 * BLD_UNIT_STRIDE] == 0 &&
+              bs.units[8 * BLD_UNIT_STRIDE + 0x0C] == 8,
+              "mission: arg2 reserve unit 8")) return 1;
+    if (check(bs.d55e[16] == 0xFE && bs.pos_40a2[8] == 0x1C,
+              "mission: arg2 D566/40A2")) return 1;
+    if (check(bs.units[8 * BLD_UNIT_STRIDE + 1] == 2 &&
+              bs.units[8 * BLD_UNIT_STRIDE + 0x0F] == 20,
+              "mission: arg2 19DD hp")) return 1;
+    if (check(t.scene_setups == 1, "mission: arg2 scene 1")) return 1;
+    if (check(bs.cursor_x == 0xFFFF && bs.cursor_y == 0x0001,
+              "mission: arg2 134B cursor")) return 1;
+    /* 134B: bit7 of Y adds 0xF80 (16-bit modular):
+     * 0xFF80 + 2 = 0xFF82 -> + 0xF80 = 0x10F02 -> 0x0F02. */
+    bs.pos_4036[0] = 0xFF80;
+    mission_place_cursor(&m);
+    if (check(bs.cursor_y == 0x0F02, "mission: 134B 0x80 wrap")) return 1;
+    /* C620[0] == 8 -> entries 4. */
+    bs.units[0x0C] = 8;
+    bs.pos_4004[4] = 0x0ABC; bs.pos_4036[4] = 0x0DEF;
+    mission_place_cursor(&m);
+    if (check(bs.cursor_x == 0x0ABC && bs.cursor_y == 0x0DEF,
+              "mission: 134B C620==8 entries 4")) return 1;
+
+    /* ================= arg3 RNG &3 + 3 ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    t.draws[0] = 2;   /* a = 5 */
+    t.draw_n = 1;
+    if (!mission_begin(&m, &h, &bs, world, 3)) return 1;
+    if (check(t.draw_i == 3, "mission: arg3 draws 1+2")) return 1;
+    if (check(bs.room.story[4][0] == 'L' && bs.room.story[7][0] == 'L',
+              "mission: arg3 first group templates")) return 1;
+    if (check(bs.units[8 * BLD_UNIT_STRIDE + 0x0C] == 4 &&
+              bs.units[12 * BLD_UNIT_STRIDE + 0x0C] == 8,
+              "mission: arg3 C620 4..8")) return 1;
+
+    /* ================= args 4..7 invasion/setup ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 4)) return 1;
+    if (check(t.draw_i == 11, "mission: arg4 draws 2+9")) return 1;
+    if (check(m.ui_0090 == 0 && bs.invasion_3772 == 0,
+              "mission: arg4 0090 cleared/3772 off")) return 1;
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    t.draws[0] = 1;   /* arg6 coin = 1 -> arm */
+    t.draw_n = 1;
+    if (!mission_begin(&m, &h, &bs, world, 6)) return 1;
+    if (check(bs.invasion_3772 == 1, "mission: arg6 coin arms 3772"))
+        return 1;
+    if (check(t.draw_i == 30, "mission: arg6 draws 1+2+3*9")) return 1;
+    for (i = 0xFF0; i < 0x1000; i++)
+        if (check(world[0x101D + i] == 0x40, "mission: 3772 fills 0xFF0"))
+            return 1;
+    if (check(bs.room.story[4][0] == 'J', "mission: 3772 JENNER"))
+        return 1;
+    if (check(bs.units[8 * BLD_UNIT_STRIDE + 0x0C] == 4 &&
+              bs.units[11 * BLD_UNIT_STRIDE + 0x0C] == 7,
+              "mission: 3772 first group 4")) return 1;
+    if (check(bs.units[12 * BLD_UNIT_STRIDE + 0x0C] == 8,
+              "mission: arg6 reserve at 12")) return 1;
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 7)) return 1;
+    if (check(bs.invasion_3772 == 1 && t.draw_i == 38,
+              "mission: arg7 arms without coin (2+4*9)")) return 1;
+
+    /* ================= arg8 forced grade ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 8)) return 1;
+    if (check(bs.pos_4072 == 1 && bs.units[8 * BLD_UNIT_STRIDE + 0x0C] == 8,
+              "mission: arg8 0D49(0,0x81)")) return 1;
+    if (check(t.scene_setups == 1, "mission: arg8 scene 2")) return 1;
+    if (check(mission_step(&m) == MISSION_DONE, "mission: arg8 forced grade"))
+        return 1;
+    if (check(bs.state[0x01] == 0 && bs.ui_53b0_398e == 0,
+              "mission: arg8 no grade case/epilogue")) return 1;
+
+    /* ================= arg9 selection ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 9)) return 1;
+    if (check(bs.ui_53b0_398e == 1, "mission: arg9 sets 398E"))
+        return 1;
+    if (check(t.draw_kind[MISSION_DRAW_1314] == 1 &&
+              t.draw_kind[MISSION_DRAW_18EF] == 1 &&
+              t.draw_kind[MISSION_DRAW_051B] == 1 &&
+              t.draw_kind[MISSION_DRAW_06C3] == 1,
+              "mission: arg9 setup draw order")) return 1;
+    bs.w014a = 1;
+    bs.cursor_y = 0x702D;
+    bs.cursor_x = 0xD1C;   /* sel 2 */
+    for (i = 0; i < 12; i++) t.keys[i] = 0x20;
+    t.key_n = 12; t.key_i = 0;
+    m.ticks = 0;   /* no spawn this step */
+    m.idle = 0;    /* force the redraw block */
+    (void)mission_step(&m);
+    if (check(m.pick_flag[2] == 1 && m.picks == 1,
+              "mission: arg9 first pick")) return 1;
+    bs.cursor_x = 0xD20;   /* sel 3 */
+    m.idle = 0;
+    (void)mission_step(&m);
+    if (check(m.pick_flag[3] == 1 && m.picks == 2,
+              "mission: arg9 second pick")) return 1;
+    bs.cursor_x = 0xD14;   /* sel 0 */
+    m.idle = 0;
+    if (check(mission_step(&m) == MISSION_DONE,
+              "mission: arg9 third pick grades")) return 1;
+    if (check(m.picks == 3 && t.actions == 1 && t.unit_draws == 2,
+              "mission: arg9 action after third")) return 1;
+    /* 0x50-frame spawn boundary and w014A == 0 latch. */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 9)) return 1;
+    bs.w014a = 1;
+    m.ticks = 0x50;
+    (void)mission_step(&m);
+    if (check(m.ticks == 0 && t.scene_setups == 1,
+              "mission: arg9 0x50 spawn")) return 1;
+    bs.w014a = 0;
+    m.ticks = 0x50;   /* spawn boundary with w014A == 0 latches the grade */
+    m.idle = 0;
+    if (check(mission_step(&m) == MISSION_DONE,
+              "mission: arg9 w014A=0 grades")) return 1;
+
+    /* ================= gate warning once ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 0)) return 1;
+    bs.cursor_x = 0xC3D; bs.cursor_y = 0xC049;
+    (void)mission_step(&m);
+    (void)mission_step(&m);
+    if (check(t.prints == 1 && t.last_print == MISSION_TEXT_GATE,
+              "mission: gate warning once")) return 1;
+    /* outside the region (X == 0xC3C is not >) no warning */
+    memset(&t, 0, sizeof t);
+    bs.cursor_x = 0xC3C; bs.cursor_y = 0xC04C;
+    (void)mission_step(&m);
+    if (check(t.prints == 0, "mission: gate X strict")) return 1;
+
+    /* ================= grading pass gates ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    m.host = h; m.bld = &bs; m.world = world; m.arg = 2;
+    bs.room.story[0][0] = 0x22;
+    m.done = 0; m.invasion = 0;
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 1, "mission: grade arg2 pass")) return 1;
+    memset(&bs, 0, sizeof bs);
+    bs.room.story[0][0] = 0xFF;
+    m.bld = &bs;
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 0, "mission: grade arg2 mech FF fails"))
+        return 1;
+    memset(&bs, 0, sizeof bs);
+    bs.room.story[0][0] = 0x22;
+    t.flag_3992 = 1;
+    m.bld = &bs;
+    mission_grade(&m);
+    if (check(bs.state[0x01] == 0, "mission: grade arg2 3992 gate")) return 1;
+    t.flag_3992 = 0;
+
+    /* ================= D310/D311 + coin flips ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    m.host = h; m.bld = &bs; m.world = world; m.arg = 5;
+    bs.room.story[0][0] = 0x22;
+    bs.units[7] = 1;    /* C61B */
+    bs.units[8] = 2;    /* C61C */
+    bs.invasion_3772 = 1;
+    t.draws[0] = 1; t.draws[1] = 0; t.draw_n = 2; t.draw_i = 0;
+    mission_grade(&m);
+    if (check(bs.units[7] == 2 && bs.units[8] == 2,
+              "mission: coin flips +1/+0")) return 1;
+    if (check(t.draw_i == 2, "mission: two coin draws")) return 1;
+    if (check(bs.state[0x04] == 1 && bs.state[0x05] == 1 &&
+              bs.invasion_3772 == 0, "mission: D310/D311/3772 clear"))
+        return 1;
+    memset(&bs, 0, sizeof bs);
+    m.bld = &bs; m.arg = 5;
+    bs.room.story[0][0] = 0xFF;
+    bs.units[7] = 4; bs.units[8] = 5;   /* both >=4: no draws */
+    bs.invasion_3772 = 1;
+    t.draw_i = 0; t.draw_n = 0;
+    mission_grade(&m);
+    if (check(t.draw_i == 0 && bs.units[7] == 4 && bs.units[8] == 5,
+              "mission: coin flip bounds 4")) return 1;
+    if (check(bs.state[0x04] == 1 && bs.state[0x05] == 0,
+              "mission: D311 skipped on mech FF")) return 1;
+
+    /* ================= epilogue 398E/reload ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    m.host = h; m.bld = &bs; m.world = world; m.arg = 9;
+    bs.ui_53b0_398e = 1;
+    t.once_4594 = 1;
+    mission_grade(&m);
+    if (check(bs.ui_53b0_398e == 0, "mission: epilogue clears 398E"))
+        return 1;
+    if (check(t.reloads == 1 && t.reload_arg == 0x1234 && t.once_4594 == 0,
+              "mission: epilogue reload 3FF8")) return 1;
+    /* callback 398E override path (arg9 setup sets 1, epilogue clears). */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    h.set_398e = mt_set398e;
+    h.get_398e = mt_get398e;
+    if (!mission_begin(&m, &h, &bs, world, 9)) return 1;
+    if (check(t.set398e_calls == 1 && t.last_398e == 1 &&
+              bs.ui_53b0_398e == 0,
+              "mission: 398E callback set")) return 1;
+    m.arg = 9;
+    mission_grade(&m);
+    if (check(t.last_398e == 0, "mission: 398E callback clear")) return 1;
+
+    /* ================= 32AE tick penalty ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    t.terrain = 0x18;   /* >>3 = 3 */
+    mt_host(&h, &t);
+    if (!mission_begin(&m, &h, &bs, world, 0)) return 1;
+    m.idle = 0;   /* force a redraw on this step */
+    (void)mission_step(&m);
+    if (check(m.ticks == 4, "mission: arg0 32AE>>3 tick add")) return 1;
+    t.terrain = -8;   /* sar -8>>3 = -1 */
+    m.idle = 0;
+    (void)mission_step(&m);
+    if (check(m.ticks == 4, "mission: arg0 32AE negative sar")) return 1;
+
+    /* ================= TRAINING routing tables ================= */
+    for (i = 0; i < (int)MISSION_COUNT; i++) {
+        u8 stt[256];
+        MissionRoute r;
+        memset(stt, 0, sizeof stt);
+        stt[0] = (u8)i;
+        r = mission_training_route(stt);
+        if (check(r.kind == MISSION_ROUTE_FAIL &&
+                  r.target == mission_training_fail[i],
+                  "mission: route fail table")) return 1;
+        stt[1] = 1;
+        r = mission_training_route(stt);
+        if (check(r.kind == MISSION_ROUTE_PASS &&
+                  r.target == mission_training_pass[i],
+                  "mission: route pass table")) return 1;
+        stt[4] = 1;
+        r = mission_training_route(stt);
+        if (check(r.kind == MISSION_ROUTE_RAID &&
+                  r.target == MISSION_TRAIN_RAID,
+                  "mission: route raid")) return 1;
+    }
+    {
+        u8 stt[256];
+        MissionRoute r;
+        memset(stt, 0, sizeof stt);
+        stt[0] = 9;
+        r = mission_training_route(stt);
+        if (check(r.kind == MISSION_ROUTE_INVALID,
+                  "mission: route index 9 OPEN guard")) return 1;
+        r = mission_training_route(NULL);
+        if (check(r.kind == MISSION_ROUTE_INVALID,
+                  "mission: route NULL")) return 1;
+    }
+
+    /* ================= text table ================= */
+    if (check(mission_text(MISSION_TEXT_GATE) != NULL &&
+              strcmp(mission_text(MISSION_TEXT_GATE),
+                     "Don't come back here until you complete your mission!")
+                  == 0, "mission: text gate")) return 1;
+    if (check(mission_text(0x1234) == NULL, "mission: text unknown"))
+        return 1;
+
+    /* ================= NULL / bounds ================= */
+    if (check(mission_begin(NULL, &h, &bs, world, 0) == 0,
+              "mission: begin NULL")) return 1;
+    if (check(mission_begin(&m, NULL, &bs, world, 0) == 0,
+              "mission: begin NULL host")) return 1;
+    if (check(mission_begin(&m, &h, NULL, world, 0) == 0,
+              "mission: begin NULL bld")) return 1;
+    if (check(mission_begin(&m, &h, &bs, NULL, 0) == 0,
+              "mission: begin arg0 needs world")) return 1;
+    if (check(mission_step(NULL) == MISSION_DONE,
+              "mission: step NULL")) return 1;
+    mission_spawn(NULL, 0, 0);
+    mission_place_cursor(NULL);
+    mission_grade(NULL);
+    if (check(mission_mech_template(11) == NULL &&
+              mission_mech_template(0) != NULL,
+              "mission: mech template bounds")) return 1;
+    /* arg > 9 and negative args fall into the common loop (no setup). */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    if (check(mission_begin(&m, &h, &bs, world, 10), "mission: arg10 begins"))
+        return 1;
+    bs.invasion_3772 = 1;
+    if (check(mission_step(&m) == MISSION_DONE, "mission: arg10 grades"))
+        return 1;
+    if (check(mission_begin(&m, &h, &bs, world, -1),
+              "mission: negative arg begins")) return 1;
+    bs.invasion_3772 = 1;
+    if (check(mission_step(&m) == MISSION_DONE, "mission: negative arg grades"))
+        return 1;
+
+    /* ================= 0D49 armour/crit RNG ================= */
+    memset(&bs, 0, sizeof bs);
+    memset(&t, 0, sizeof t);
+    mt_host(&h, &t);
+    h.rng = mt_rng;
+    if (!mission_begin(&m, &h, &bs, world, 0)) return 1;
+    bs.state[0x03] = 5;         /* D30F: 5 crit draws, no coin flips */
+    t.draw_i = 0; t.draw_n = 0;
+    mission_spawn(&m, 1, 0);    /* one first-group unit */
+    /* 2 (x/y) + 5 crit draws */
+    if (check(t.draw_i == 7, "mission: D30F=5 draws 2+5")) return 1;
+    {
+        int z = 1;
+        for (i = 0x11; i <= 0x1B; i++) z &= bs.room.story[4][i] == 0;
+        if (check(z, "mission: D30F armour reduction zeroes <=cut"))
+            return 1;
+    }
+    memset(&bs, 0, sizeof bs);
+    t.draw_i = 0;
+    t.draws[0] = 0; t.draws[1] = 0;         /* x/y */
+    for (i = 0; i < 5; i++) t.draws[2 + i] = (u8)i;  /* crit offsets */
+    t.draws[7] = 1; t.draws[8] = 0; t.draws[9] = 1;  /* coin flips */
+    t.draw_n = 10;
+    bs.state[0x03] = 6;
+    mission_spawn(&m, 1, 0);
+    if (check(t.draw_i == 10, "mission: D30F=6 draws 2+5+3")) return 1;
+    if (check(bs.room.story[4][0x69] == 1 &&
+              bs.room.story[4][0x6B] == 0 &&
+              bs.room.story[4][0x6A] == 1,
+              "mission: coin flip order 69/6B/6A")) return 1;
+    /* clamp > 6: table[6] = 20, 5 crit + 3 coin draws */
+    memset(&bs, 0, sizeof bs);
+    t.draw_i = 0;
+    bs.state[0x03] = 9;
+    mission_spawn(&m, 1, 0);
+    if (check(bs.state[0x03] == 6,
+              "mission: D30F clamp 6")) return 1;
+    if (check(t.draw_i == 10, "mission: D30F=9 draws after clamp")) return 1;
+    /* reserve limit clamp: b 0x8F -> slots 8..15 exactly. */
+    memset(&bs, 0, sizeof bs);
+    t.draw_i = 0; t.draw_n = 0;
+    mission_spawn(&m, 0, 0x8F);
+    if (check(bs.units[15 * BLD_UNIT_STRIDE + 0x0C] == 8 &&
+              bs.d55e[23] == 0xFE,
+              "mission: 0D49 reserve clamp 16")) return 1;
+
+    /* ================= data: TRAINING.BLD routing ================= */
+    {
+        static u8 raw[0x4000];
+        size_t raw_len = 0;
+        if (!world_read_file("original/bld/TRAINING.BLD", raw, sizeof raw,
+                             &raw_len)) {
+            selftest_skip("mission TRAINING routing",
+                          "original/bld/TRAINING.BLD");
+        } else {
+            size_t len = bld_load_raw(bldimg, sizeof bldimg, raw, raw_len);
+            const u8 *p = bldimg + BLD_BASE;
+            static const u16 BRIEF[8] =
+                { 0x229, 0x40E, 0x4F3, 0x6F1, 0x812, 0x9AB, 0x9AB, 0x9AB };
+            static const u16 FAIL[8] =
+                { 0xAB4, 0xC17, 0xC91, 0xDB8, 0xEBA, 0xF44, 0xF44, 0xF44 };
+            static const u16 PASS[8] =
+                { 0xFF0, 0x10B3, 0x1142, 0x1318, 0x13E8, 0x167D, 0x167D,
+                  0x167D };
+            if (check(len == BLD_BASE + raw_len - 2u,
+                      "mission: TRAINING payload length")) return 1;
+            for (i = 0; i < 8; i++) {
+                if (check((u16)(p[0x219 + 2 * i] |
+                                (p[0x21A + 2 * i] << 8)) == BRIEF[i] &&
+                          mission_training_brief[i] == BRIEF[i],
+                          "mission: briefing table")) return 1;
+                if (check((u16)(p[0xAA4 + 2 * i] |
+                                (p[0xAA5 + 2 * i] << 8)) == FAIL[i] &&
+                          mission_training_fail[i] == FAIL[i],
+                          "mission: fail table")) return 1;
+                if (check((u16)(p[0xFE0 + 2 * i] |
+                                (p[0xFE1 + 2 * i] << 8)) == PASS[i] &&
+                          mission_training_pass[i] == PASS[i],
+                          "mission: pass table")) return 1;
+            }
+            if (check(p[0xA3F] == 0xF2 && p[0xA40] == 0xFB &&
+                      p[0xA41] == 0xFD && p[0xA42] == 0xFC,
+                      "mission: mech menu prefix")) return 1;
+            if (check(p[0xA70] == 0xF9 && p[0xA71] == 0x07 &&
+                      p[0xA72] == 0x78 && p[0xA73] == 0x0A &&
+                      p[0xA74] == 0x7E && p[0xA75] == 0x0A &&
+                      p[0xA76] == 0x84 && p[0xA77] == 0x0A &&
+                      p[0xA78] == 0xF4 && p[0xA79] == 0x02,
+                      "mission: mech menu table")) return 1;
+            if (check(p[0xA87] == 0xF5 && p[0xA88] == 0x01 &&
+                      p[0xA89] == 0xF4 && p[0xA8A] == 0x14 &&
+                      p[0xA8B] == 0xFF && p[0xA92] == 0xF7 &&
+                      p[0xA93] == 0x04 && p[0xA94] == 0x1F &&
+                      p[0xA95] == 0x17 && p[0xA9B] == 0xF7 &&
+                      p[0xA9C] == 0x01 && p[0xA9D] == 0xDB &&
+                      p[0xA9E] == 0x0F && p[0xA9F] == 0xF1 &&
+                      p[0xAA0] == 0x03 && p[0xAA1] == 0x01 &&
+                      p[0xAA2] == 0xF3 && p[0xAA3] == 0x00,
+                      "mission: F5 01 routing bytes")) return 1;
+            if (check(p[0x171F] == 0xFE && p[0x1720] == 0x06 &&
+                      p[0x1721] == 0xFD && p[0x1722] == 0xFA &&
+                      p[0x1723] == 0x00 && p[0x1724] == 0xFC,
+                      "mission: raid branch bytes")) return 1;
+            if (check(p[0x1C66] == 0xF1 && p[0x1C67] == 0x00 &&
+                      p[0x1C68] == 0x01 && p[0x1C69] == 0xF2 &&
+                      p[0x1C6A] == 0xFB && p[0x1C6B] == 0xF5 &&
+                      p[0x1C6C] == 0x03 && p[0x1C6D] == 0xFF,
+                      "mission: epilogue bytes")) return 1;
+            /* Drive the real script through F5 01 and check both routings. */
+            {
+                int pass;
+                for (pass = 0; pass <= 1; pass++) {
+                    BldState st;
+                    BldLink link;
+                    MissionBldCtx ctx;
+                    BldStatus s;
+                    int guard = 0;
+                    memset(&st, 0, sizeof st);
+                    memset(&link, 0, sizeof link);
+                    memset(&ctx, 0, sizeof ctx);
+                    ctx.result = pass;
+                    link.mission = mission_bld_cb;
+                    link.mission_ctx = &ctx;
+                    bld_state_reset(&st);
+                    st.link = &link;
+                    st.dispatch_cb = bld_dispatch_state;
+                    st.dispatch_ctx = NULL;
+                    s = bld_run_yield(bldimg, len, &st, 20000);
+                    while ((s == BLD_YIELD_INPUT || s == BLD_YIELD_TEXT ||
+                            s == BLD_YIELD_DISPATCH) && guard++ < 4000) {
+                        if (s == BLD_YIELD_DISPATCH &&
+                            ctx.called > 1)
+                            break;
+                        s = bld_resume(bldimg, len, &st, 20000);
+                    }
+                    if (check(ctx.called >= 1, "mission: script hit F5 01"))
+                        return 1;
+                    if (pass) {
+                        if (check(st.state[0x00] == 1 && st.state[0x01] == 1 &&
+                                  st.state[0x03] == 0,
+                                  "mission: pass routing state[0]++"))
+                            return 1;
+                    } else {
+                        if (check(st.state[0x00] == 0 &&
+                                  st.state[0x01] == 0 && st.state[0x03] == 1,
+                                  "mission: fail routing retries"))
+                            return 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /* ================= data: embedded DS tables vs UNBTECH.exe ========= */
+    {
+        static u8 exe[0x40000];
+        size_t exe_len = 0;
+        if (!world_read_file("original/exe/UNBTECH.exe", exe, sizeof exe,
+                             &exe_len)) {
+            selftest_skip("mission DS tables", "original/exe/UNBTECH.exe");
+        } else {
+            const size_t ds = 0x3A1B0;
+            static const u16 TEXTS[] = {
+                MISSION_TEXT_SNICKER, MISSION_TEXT_GATE, MISSION_TEXT_CORNER,
+                MISSION_TEXT_NO_HANDS, MISSION_TEXT_HANDS,
+                MISSION_TEXT_LADDER, MISSION_TEXT_HOPE, MISSION_TEXT_SWITCH,
+                MISSION_TEXT_STARTED, MISSION_TEXT_REFUSED
+            };
+            if (exe_len < 0x2C000) return 1;
+            if (check(memcmp(exe + ds + 0x1632, mission_spawn_x, 8) == 0,
+                      "mission: DS 1632 spawn X")) return 1;
+            if (check(memcmp(exe + ds + 0x163A, mission_spawn_y, 8) == 0,
+                      "mission: DS 163A spawn Y")) return 1;
+            if (check(memcmp(exe + ds + 0x1642, mission_spawn_off_x, 24) == 0,
+                      "mission: DS 1642 off X")) return 1;
+            if (check(memcmp(exe + ds + 0x164E, mission_spawn_off_y, 24) == 0,
+                      "mission: DS 164E off Y")) return 1;
+            if (check(memcmp(exe + ds + 0x165A, mission_fail_armor, 7) == 0,
+                      "mission: DS 165A fail armour")) return 1;
+            for (i = 0; i < 11; i++) {
+                u16 off = (u16)(exe[ds + 0x13E2 + 4 * i] |
+                                (exe[ds + 0x13E3 + 4 * i] << 8));
+                const u8 *tpl = mission_mech_template((unsigned)i);
+                if (check(tpl != NULL && off >= 0x2F0 && off < 0x700 &&
+                          memcmp(exe + 0x2B280 + off, tpl, 0x7D) == 0,
+                          "mission: mech template table")) return 1;
+                if (check(exe[ds + 0x140E + i] ==
+                          mission_mech_140e((unsigned)i),
+                          "mission: DS 140E byte")) return 1;
+            }
+            for (i = 0; i < (int)(sizeof TEXTS / sizeof TEXTS[0]); i++) {
+                const char *txt = mission_text(TEXTS[i]);
+                const char *orig = (const char *)(exe + ds + TEXTS[i]);
+                if (check(txt != NULL &&
+                          strcmp(txt, orig) == 0,
+                          "mission: DS text matches EXE")) return 1;
+            }
+        }
+    }
+
+    /* Existing BLD replay pins must not move (2 = original/bld absent;
+     * the bld group already gates them loudly when data is present). */
+    {
+        int pr = bld_replay_pins(0);
+        if (check(pr != 1, "mission: 26 BLD pins unchanged"))
+            return 1;
+    }
+    return 0;
 }

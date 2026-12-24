@@ -2626,7 +2626,17 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
             st->cursor_x++;
         }
         bld_disp_ui(st, BLD_UI_0800_1732, 0u); /* final 0800:1732(0) */
-        /* 0FDC:0629((s8)D30C[0]) scene request; body OPEN. */
+        /* 0FDC:0629((s8)D30C[0]) mission engine.  A BldLink.mission host
+         * runs/drives it: a nonzero return asks the resumable walk to yield
+         * dispatch until the host finishes the mission (then bld_resume
+         * continues the script at the byte after F5 01).  No host keeps the
+         * legacy UI request and the pinned replay text/trace. */
+        if (st->link && st->link->mission) {
+            if (st->link->mission(st->link->mission_ctx, st,
+                                  (int)(s8)st->state[0x00]))
+                return 1;
+            break;
+        }
         bld_disp_ui(st, BLD_UI_0FDC_0629, (u16)(s16)(s8)st->state[0x00]);
         break;
     }

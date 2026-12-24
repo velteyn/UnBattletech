@@ -12,6 +12,7 @@
 #include "world.h"
 #include "training.h"
 #include "world_panel.h"
+#include "mission.h"
 
 /* Read timer/keyboard: timer tick, else scancode into the key latch.
  * Original: fn1F3D_002F (timer check), fn1F3D_0259 (scancode read). */
@@ -481,6 +482,36 @@ LoopWorldStep loop_world_step(int dx, int dy);
 int loop_world_enter_slot(int slot);
 int loop_world_enter_name(const char *name);
 int loop_world_bld_active(void);
+
+/* --- M4.1 0FDC:0629 mission host -------------------------------------
+ * A world-entered BLD session installs a mission callback on its BldLink:
+ * when TRAINING.BLD executes `F5 01`, the mission engine starts and the BLD
+ * walks yield dispatch until loop_mission_step() reports MISSION_DONE, then
+ * phase_bld resumes the script at the byte after F5 01 (the pass/fail/raid
+ * routing at payload 0xA89).  Keys staged with loop_bld_input_push feed
+ * the mission key path; arrow keys move the world cursor through the
+ * verified 1C12 deep-water/1314/1DF8 scroll path (building triggers during
+ * a mission are OPEN).  The host bytes the original reads from runtime
+ * segments are staged explicitly:
+ *   terrain_32AE [5478]:32AE signed tick penalty
+ *   flag_3992    [547C]:3992 word (args 2..7 pass gate)
+ *   once_4594    [547E]:4594 word (nonzero -> epilogue reload)
+ *   arg_3ff8     [5480]:3FF8 reload argument
+ * Defaults are 0.  loop_mission() returns the live engine state (NULL
+ * until the first F5 01) for tests. */
+void loop_mission_stage(s16 terrain_32ae, u16 flag_3992, u16 once_4594,
+                        u16 arg_3ff8);
+/* Install the mission host on world BLD sessions (default off: pinned
+ * HARNESS replays keep their legacy BLD_UI_0FDC_0629 request).  loop_run
+ * enables it for real play; tests enable it around a mission run. */
+void loop_mission_set_enabled(int on);
+int loop_mission_enabled(void);
+int loop_mission_active(void);
+const Mission *loop_mission(void);
+Mission *loop_mission_mut(void);
+/* One mission iteration (0FDC:0883..): returns 1 while running, 0 when the
+ * mission graded and the BLD may resume. */
+int loop_mission_step(void);
 
 /* --- M2.4 exact traversal (see the M2.4 note above selftest_world_traverse) ---
  * In an exact session (loop_new_game stages the cursor == unit0) the arrow

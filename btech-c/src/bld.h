@@ -272,6 +272,14 @@ struct BldState; /* tagged definition below (BldState) */
  * at F5, keeping the 26 pinned replays byte-identical. */
 typedef int (*BldDispatchCb)(void *ctx, u8 case_id, struct BldState *st);
 
+/* 0FDC:0629 mission host hook (F5 dispatch case 0x01 tail, and arena arg 8 /
+ * arg 9 from other callers).  `arg` is (s8)D30C[0].  Return 0 when the
+ * mission completed synchronously (the script continues), nonzero to ask a
+ * RESUMABLE walk to yield BLD_YIELD_DISPATCH while the host drives the
+ * mission (the host must finish it before resuming the script).  NULL keeps
+ * the legacy BLD_UI_0FDC_0629 request and the 26 pinned replays unchanged. */
+typedef int (*BldMissionCb)(void *ctx, struct BldState *st, int arg);
+
 /* Opt-in runtime link: the verified original services the interpreter
  * cannot own, supplied by the host. Attach with BldState.link; all
  * callbacks are optional and a NULL field keeps the legacy HARNESS
@@ -316,6 +324,9 @@ typedef struct BldLink {
     void (*key_pending)(void *ctx);       /* [0152] = 1 */
     void *key_ctx;
     int scripted;                        /* [3938] key-buffer mode */
+    /* 0FDC:0629 mission host (see BldMissionCb). */
+    BldMissionCb mission;
+    void *mission_ctx;
     /* Outputs (interpreter-accumulated): */
     unsigned long rng_draws;    /* E8 draws taken through rng_next */
     unsigned long frames_waited;/* display retraces requested */
@@ -891,6 +902,9 @@ struct BldState {
     u8 ui_53d0_fc;
     u8 ui_53b0_398e;
     u16 ui_53ec_374a;
+    u16 invasion_3772;      /* [5474]:3772 invasion/raid trigger word:
+                             * args 6/7 of 0FDC:0629 arm it, grading
+                             * converts it to D310/D311 and clears it. */
     u16 menu_sel[BLD_MENU_SEL_N]; /* [56B6] descriptor menu selection
                              * words (+8 of record 0x90 + id*16). Cases
                              * 0x09/0x0B read them and case 0x0D writes id

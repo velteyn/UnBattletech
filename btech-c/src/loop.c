@@ -28,6 +28,8 @@ static WorldAnimState s_world_anim;
 /* 0x2892:D582 animation source (10 tiles x 3 frames x 0x80) derived from
  * ANIMATE.ICN at world render init (0800:320B chain). */
 static u8 s_world_anim_src[WORLD_ANIM_SRC_BYTES];
+static int s_mission_enabled;   /* install the BldLink.mission host */
+static int s_mission_active;    /* a Mission owns the BLD walk */
 static int s_world_anim_src_ok;
 
 static GameKey s_key = KEY_NONE;
@@ -43,6 +45,8 @@ static int loop_world_repeat_key(int dx, int dy);
 /* M2.3c per-spin animation (240B every spin, 24C2 every third); defined with
  * the world subsystems below. */
 static void loop_world_anim_step(void);
+static void world_facing_key(int dir);
+static int loop_mission_begin(void *ctx, BldState *st, int arg);
 /* Reset the lazily staged world render page (defined with the world
  * statics below; called when a world session is dropped so a later map
  * gets a fresh 1DE9 segment/A400 atlas instead of the previous one). */
@@ -1072,6 +1076,7 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
 
 void loop_unstage_bld(void)
 {
+    s_mission_active = 0;   /* an abandoned mission never resumes */
     s_bld_active = 0;
     s_bld_started = 0;
     s_bld_done = 0;
@@ -1227,7 +1232,8 @@ static void new_game_carry_fields(BldState *d, const BldState *s)
     CP(pos_src_x); CP(pos_src_y); CP(pos_src_w4); CP(pos_src_w6);
     CPM(cache_45de); CPM(d138); CPM(pos_396c); CPM(pos_3978);
     CPM(pos_409a); CPM(pos_40a6); CP(ui_53d0_64); CP(ui_53d0_fc);
-    CP(ui_53b0_398e); CP(ui_53ec_374a); CPM(menu_sel); CP(menu17_top);
+    CP(ui_53b0_398e); CP(ui_53ec_374a); CP(invasion_3772);
+    CPM(menu_sel); CP(menu17_top);
     CP(menu17_rows); CP(menu14_rows); CP(text_x); CP(text_y);
     CP(draw_col); CP(stock_count);
 #undef CP
@@ -1432,6 +1438,13 @@ static void world_configure_bld(void)
     (void)loop_bld_link_game_rng(1);
     (void)loop_bld_set_dispatcher(bld_dispatch_state, NULL);
     (void)loop_bld_set_number_cb(bld_number_headless, NULL);
+    /* 0FDC:0629 mission host for F5 case 0x01 (M4.1).  Off by default so
+     * HARNESS BLD replays keep their pinned text/trace; loop_run and the
+     * mission tests enable it explicitly. */
+    if (s_mission_enabled && s_bld_link) {
+        s_bld_link->mission = loop_mission_begin;
+        s_bld_link->mission_ctx = NULL;
+    }
 }
 
 /* Render the verified prompt strings into the world text window and start
@@ -1891,6 +1904,387 @@ blocked:
 /* 0800:0070..009A repeat loop for the exact session: [015A] steps per key
  * (default 1), broken as soon as [D55C] is set by a prompt or the deep-water
  * check.  The latch is cleared after the key (0800:00EC). */
+/* --- M4.1 0FDC:0629 mission host (see loop.h) -----------------------
+ * The mission engine (mission.c) owns the exact 0FDC:0629 control flow;
+ * this block supplies the runtime services: shared RNG, staged keys, world
+ * cursor movement, render refresh and the host bytes staged from runtime
+ * segments.  Bodies that are still OPEN are recorded, never faked:
+ *   0800:48B7 / 183B:000A / 11B8:16B2 keep counters only.
+ */
+static Mission s_mission;
+static s16 s_mission_32ae;
+static u16 s_mission_3992;
+static u16 s_mission_4594;
+static u16 s_mission_3ff8;
+static u16 s_mission_398e;
+static unsigned s_mission_actions;
+static unsigned s_mission_scene_setups;
+static unsigned s_mission_unit_draws;
+
+void loop_mission_set_enabled(int on)
+{
+    s_mission_enabled = on ? 1 : 0;
+}
+
+int loop_mission_enabled(void)
+{
+    return s_mission_enabled;
+}
+
+void loop_mission_stage(s16 terrain_32ae, u16 flag_3992, u16 once_4594,
+                        u16 arg_3ff8)
+{
+    s_mission_32ae = terrain_32ae;
+    s_mission_3992 = flag_3992;
+    s_mission_4594 = once_4594;
+    s_mission_3ff8 = arg_3ff8;
+}
+
+int loop_mission_active(void)
+{
+    return s_mission_active;
+}
+
+const Mission *loop_mission(void)
+{
+    return s_mission_active ? &s_mission : NULL;
+}
+
+Mission *loop_mission_mut(void)
+{
+    return &s_mission;
+}
+
+/* 0800:218F direction words -> (dx,dy).  The 1C12 arguments are the
+ * last two words pushed at 0800:21FE: first arg = [bp-2] (X step), second =
+ * [bp-4] (Y step), matching the world-dispatch convention
+ * (Up 0,-1 / Down 0,+1 / Left -1,0 / Right +1,0):
+ *   B8/B7/B9 -> Y -1;  B0/AF/B1 -> Y +1
+ *   B3/B7/AF -> X +1;  B5/B9/B1 -> X -1
+ * (arrows: 48 -> FFB8 up, 50 -> FFB0 down, 4B -> FFB5 left,
+ * 4D -> FFB3 right).  The ASCII alias table of 1E56:0D1D is OPEN. */
+static int loop_mission_dir(int norm, int *dx, int *dy)
+{
+    *dx = 0;
+    *dy = 0;
+    switch (norm & 0xFFFF) {
+    case 0xFFB8: *dy = -1; break;
+    case 0xFFB0: *dy = 1; break;
+    case 0xFFB5: *dx = -1; break;
+    case 0xFFB3: *dx = 1; break;
+    case 0xFFB7: *dx = -1; *dy = -1; break;
+    case 0xFFAF: *dx = 1; *dy = 1; break;
+    case 0xFFB9: *dx = 1; *dy = -1; break;
+    case 0xFFB1: *dx = -1; *dy = 1; break;
+    default: return 0;
+    }
+    return 1;
+}
+
+/* Facing index for 0800:231D (world_facing_key): Up 0, UpRight 1,
+ * Right 2, DownRight 3, Down 4, DownLeft 5, Left 6, UpLeft 7. */
+static int loop_mission_facing(int norm)
+{
+    int dx, dy;
+    if (!loop_mission_dir(norm, &dx, &dy))
+        return -1;
+    if (dy < 0) return dx > 0 ? 1 : (dx < 0 ? 7 : 0);
+    if (dy > 0) return dx > 0 ? 3 : (dx < 0 ? 5 : 4);
+    return dx > 0 ? 2 : 6;
+}
+
+/* Mission movement: the verified 0800:218F path without the C-side
+ * "BLD active" latch (the original 218F has no such condition).  A
+ * building trigger during a mission is suppressed because the world
+ * prompt would compete with the BLD session for keys; that interaction is
+ * OPEN (not modelled). */
+static LoopWorldStep world_mission_move(int dx, int dy)
+{
+    LoopWorldStep st;
+    int saved_bld, saved_prompt;
+    if (!s_world_loaded)
+        return LOOP_WORLD_STEP_NO_MAP;
+    saved_bld = s_world_bld;
+    saved_prompt = s_world_prompt;
+    s_world_bld = 0;
+    st = world_traverse_exact(dx, dy);
+    s_world_bld = saved_bld;
+    if (st == LOOP_WORLD_STEP_PROMPT) {
+        s_world_prompt = saved_prompt;
+        s_world_prompt_slot = -1;
+        world_trigger_reset(&s_world_trig);
+        st = LOOP_WORLD_STEP_BLOCKED;
+    }
+    return st;
+}
+
+static u8 loop_mission_rng(void *ctx)
+{
+    (void)ctx;
+    return (u8)rng_draw();
+}
+
+static int loop_mission_key_ready(void *ctx)
+{
+    (void)ctx;
+    return s_bld_in_count > 0u;
+}
+
+static int loop_mission_key_read(void *ctx)
+{
+    int key;
+    (void)ctx;
+    return bld_input_pop(&key) ? key : -1;
+}
+
+static int loop_mission_key_normalize(void *ctx, int key)
+{
+    (void)ctx;
+    return key;   /* keys already arrive in original 16-bit space */
+}
+
+static void loop_mission_key_drain(void *ctx)
+{
+    int key;
+    (void)ctx;
+    while (bld_input_pop(&key))
+        ;
+}
+
+static void loop_mission_key_dispatch(void *ctx, int norm)
+{
+    int dir = loop_mission_facing(norm);
+    (void)ctx;
+    if (dir >= 0)
+        world_facing_key(dir);        /* 0800:231D facing step */
+}
+
+static void loop_mission_key_move(void *ctx, int norm)
+{
+    int dx, dy;
+    (void)ctx;
+    if (loop_mission_dir(norm, &dx, &dy)) {
+        (void)world_mission_move(dx, dy);
+        /* A44B/A44D is one shared word: mirror the moved world cursor
+         * back into the BldState staging the mission engine reads. */
+        if (s_mission.bld) {
+            s_mission.bld->cursor_x = g.cursor_x;
+            s_mission.bld->cursor_y = g.cursor_y;
+        }
+    }
+}
+
+static int loop_mission_wait_key(void *ctx)
+{
+    int key;
+    (void)ctx;
+    /* Non-blocking HARNESS form: a wait with no staged key returns -1 and
+     * the mission continues on the next frame (the original blocks in
+     * 1F3D:0259; interactive waits stay OPEN). */
+    return bld_input_pop(&key) ? key : -1;
+}
+
+static void loop_mission_wait_frame(void *ctx)
+{
+    (void)ctx;   /* one mission_step call is one display frame */
+}
+
+static void loop_mission_draw(void *ctx, MissionDraw what)
+{
+    (void)ctx;
+    if (!s_mission_active)
+        return;
+    switch (what) {
+    case MISSION_DRAW_1314:
+        if (s_mission.bld) {
+            g.cursor_x = s_mission.bld->cursor_x;
+            g.cursor_y = s_mission.bld->cursor_y;
+        }
+        if (s_world_loaded)
+            map_window_rebuild_1314(s_world_seg, sizeof s_world_seg,
+                                    g.cursor_x, g.cursor_y);
+        break;
+    case MISSION_DRAW_18EF:
+    case MISSION_DRAW_051B:
+        break;   /* coalesced into the 06C3 full paint below */
+    case MISSION_DRAW_06C3:
+        (void)world_paint_common(s_mission.bld);
+        break;
+    case MISSION_DRAW_240B:
+    case MISSION_DRAW_24C2:
+        loop_world_anim_step();
+        break;
+    case MISSION_DRAW_086A:
+        break;   /* 1F3D:086A delay: the step cadence is the frame */
+    }
+}
+
+static void loop_mission_clear_text(void *ctx)
+{
+    (void)ctx;
+    text_window_clear(&s_bld_window);       /* 1CD3:17C6 */
+}
+
+static void loop_mission_print(void *ctx, u16 ds_off)
+{
+    const char *txt = mission_text(ds_off);
+    (void)ctx;
+    if (txt)
+        (void)text_03f5_len(&s_bld_window, (const u8 *)txt, strlen(txt));
+}
+
+static void loop_mission_window(void *ctx, u16 id)
+{
+    (void)ctx;
+    (void)text_window_select(&s_bld_table, &s_bld_window, id);
+}
+
+static void loop_mission_window_clear(void *ctx)
+{
+    (void)ctx;
+    text_window_clear(&s_bld_window);
+}
+
+static void loop_mission_frame(void *ctx, u16 id)
+{
+    (void)ctx;
+    (void)text_frame_draw(&s_bld_table, &s_bld_window, id);
+}
+
+static void loop_mission_action(void *ctx, u16 x, u16 y)
+{
+    (void)ctx;
+    (void)x;
+    (void)y;
+    s_mission_actions++;   /* 0800:48B7 body OPEN */
+}
+
+static void loop_mission_scene_setup(void *ctx, u16 n)
+{
+    (void)ctx;
+    (void)n;
+    s_mission_scene_setups++;  /* 183B:000A body OPEN */
+}
+
+static void loop_mission_unit_draw(void *ctx, u16 index)
+{
+    (void)ctx;
+    (void)index;
+    s_mission_unit_draws++;    /* 11B8:16B2 body OPEN */
+}
+
+static s8 loop_mission_terrain(void *ctx)
+{
+    (void)ctx;
+    return s_mission_32ae;
+}
+
+static u16 loop_mission_flag_3992(void *ctx)
+{
+    (void)ctx;
+    return s_mission_3992;
+}
+
+static u16 loop_mission_once_4594(void *ctx)
+{
+    (void)ctx;
+    return s_mission_4594;
+}
+
+static u16 loop_mission_arg_3ff8(void *ctx)
+{
+    (void)ctx;
+    return s_mission_3ff8;
+}
+
+static void loop_mission_reload(void *ctx, u16 arg)
+{
+    (void)ctx;
+    (void)arg;
+    /* 0FDC:1D30 re-reads/decrypts the BLD image; the C session's image is
+     * already decrypted, so only the verified [4594] clear and [3FF8]
+     * store are modelled. */
+    s_mission_4594 = 0;
+}
+
+static void loop_mission_set_398e(void *ctx, u16 value)
+{
+    (void)ctx;
+    s_mission_398e = value;
+    s_bld_state.ui_53b0_398e = (u8)value;
+}
+
+static u16 loop_mission_get_398e(void *ctx)
+{
+    (void)ctx;
+    return s_mission_398e;
+}
+
+/* BldLink.mission hook: start the engine for F5 case 0x01 (or arena 8/9)
+ * and ask the resumable BLD walk to yield until loop_mission_step() grades
+ * it.  Returns 0 when the mission cannot start (the script then continues
+ * legacy-style). */
+static int loop_mission_begin(void *ctx, BldState *st, int arg)
+{
+    MissionHost host;
+    (void)ctx;
+    if (!st || s_mission_active)
+        return 1;
+    memset(&host, 0, sizeof host);
+    host.rng = loop_mission_rng;
+    host.key_ready = loop_mission_key_ready;
+    host.key_read = loop_mission_key_read;
+    host.key_normalize = loop_mission_key_normalize;
+    host.key_drain = loop_mission_key_drain;
+    host.key_dispatch = loop_mission_key_dispatch;
+    host.key_move = loop_mission_key_move;
+    host.wait_key = loop_mission_wait_key;
+    host.wait_frame = loop_mission_wait_frame;
+    host.draw = loop_mission_draw;
+    host.clear_text = loop_mission_clear_text;
+    host.print_ds = loop_mission_print;
+    host.window = loop_mission_window;
+    host.window_clear = loop_mission_window_clear;
+    host.frame = loop_mission_frame;
+    host.action = loop_mission_action;
+    host.scene_setup = loop_mission_scene_setup;
+    host.unit_draw = loop_mission_unit_draw;
+    host.terrain_32ae = loop_mission_terrain;
+    host.flag_3992 = loop_mission_flag_3992;
+    host.once_4594 = loop_mission_once_4594;
+    host.arg_3ff8 = loop_mission_arg_3ff8;
+    host.reload = loop_mission_reload;
+    host.set_398e = loop_mission_set_398e;
+    host.get_398e = loop_mission_get_398e;
+    if (!mission_begin(&s_mission, &host, st,
+                       s_world_loaded ? s_world_seg : NULL, arg))
+        return 0;
+    s_mission_398e = st->ui_53b0_398e;
+    s_mission_active = 1;
+    return 1;
+}
+
+int loop_mission_step(void)
+{
+    MissionStatus st;
+    if (!s_mission_active)
+        return 0;
+    if (s_mission.bld) {
+        s_mission.bld->cursor_x = g.cursor_x;
+        s_mission.bld->cursor_y = g.cursor_y;
+    }
+    st = mission_step(&s_mission);
+    if (s_mission.bld) {
+        g.cursor_x = s_mission.bld->cursor_x;
+        g.cursor_y = s_mission.bld->cursor_y;
+    }
+    if (st == MISSION_DONE) {
+        s_mission_active = 0;
+        return 0;
+    }
+    return 1;
+}
+
 static int loop_world_repeat_key(int dx, int dy)
 {
     int n = s_world_repeat ? (int)s_world_repeat : 1;
@@ -2810,6 +3204,11 @@ void phase_bld(void)
      * g.w014A == 1). */
     if (!s_bld_active)
         return;
+    /* M4.1: the F5 01 mission owns the world/key inner loop while the BLD
+     * walk waits in BLD_YIELD_DISPATCH.  Step it once per phase; only when
+     * it grades do we resume the script after the F5. */
+    if (s_mission_active && loop_mission_step())
+        return;
     if (s_bld_done) {
         /* F4: a world-entered session is restored on the call AFTER its
          * terminal status, so the terminal status and text/trace FNV stay
@@ -3290,6 +3689,7 @@ void phase_combat(void)
  * fn0800_48B7(0x0F) init state machine). */
 void loop_run(void)
 {
+    loop_mission_set_enabled(1);   /* real play drives F5 01 missions */
     g.w014A = 1;    /* suspended-refresh off: render path active, as in-game */
     g.w4FBA = 2;    /* EGA/VGA adapter (constant; cf. state.h) */
     while (!g.quit && g.w0152 == 0) {
