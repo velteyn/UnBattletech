@@ -539,8 +539,9 @@ FIXTURE OK).
   `183B` 0x137B0, `135D` 0xE9D0). **Immediate small slices (all implemented `cb0b264`):**
   (1) menu_sel→TextWindowTable reverse sync (original writes +8 directly `1CD3:0B46-0B5C`;
   landed `text_menu_set_selection` + call in `bld_menu_cells_in`; +2 top sync OPEN);
-  (2) `11B8:1441` draw ledger corrected to **0/5/10/5** (not 0/5/10/7; value 3 loops
-  4,12,20,28,36; 137F value 3 no RNG; landed `bld_disp_arena_1441` draws, sprite ids OPEN);
+  (2) `11B8:1441` draw ledger: M4.2a later corrected to **0/5/10/7** (value 3 loops
+  bx=4..0x34 step 8 `cmp 0x3C`; earlier 0/5/10/5 was wrong); landed `bld_disp_arena_1441`
+  draws + M4.2a `[54EC]` staging writes; sprite ids open;
   (3) `0800:2DA8` state subset (gate `[0150]=0x55`/0x21 when signed first arg **v==0x0E**
   — not cell; `D346`; optional 0x0B gfx; if `[014C]==0` 8 RNG draws for pos_rec/pos_save/
   397C/40AA; file 0x61A8; landed with `w014c` gate/arrays, graphics body OPEN);
@@ -592,10 +593,11 @@ FIXTURE OK).
   u16 menu_id, u16 sel)` writes menu record +8 (`tw_menu_store_sel` delegates); `bld_menu_cells_in`
   syncs menu 0x17 rows + selection before `1E56:0B5E` (record +2 top sync OPEN). Tests:
   record sel 2/menu_sel 0/rows 5 -> begin 0, negative no-sync control 2, bounds/NULL, paused
-  loop selection 2. (2) `11B8:1441` draw ledger verified **0/5/10/5** for `arena_render_10`
-  0/1/2/3 (value 2 loops 4+6; value 3 loops bx=4,12,20,28,36) taken via `bld_rng_draw`
-  in case 0x23 normal path before `BLD_UI_11B8_1441`; sprite-id writes presentation OPEN;
-  arena selftest value 3 `rng_draws` 2->7 (48B7+137F prefix +5), new ledger test asserts
+  loop selection 2. (2) `11B8:1441` draw ledger verified **0/5/10/7** for `arena_render_10`
+  0/1/2/3 (value 2 loops 4+6; value 3 loops bx=4..0x34 step 8 = 7 draws; M4.2a correction
+  from 0/5/10/5) taken via `bld_rng_draw` in case 0x23 normal path before `BLD_UI_11B8_1441`;
+  sprite-id writes presentation open; arena selftest M4.2a value 3 total 9 draws (48B7 1 +
+  137F 1 + 1441 7), new ledger test asserts
   2+{0,5,10,5} total draws/calls. (3) `0800:2DA8` state subset (asm 5591-6054): `w0150=0x55`
   (`0x21` when signed first arg v==0x0E; **correction: compares v `[bp+8]`, not cell**),
   `state[0x3A]` D346 0/1; if `w014c==0` eight raw draws writing pos_rec[i].b9=1,
@@ -694,7 +696,7 @@ FIXTURE OK).
   synchronous epilogue broke exactly one existing pin `text: barracks final id6 window`;
   deferral keeps all prior pins). Window steps applied directly to bridge
   TextWindowTable/window (no synthetic BLD_EV counters); `0800:4CAC(1)` recorded as
-  `BLD_UI_0800_4CAC` arg 1 in `outer_ui_id/arg` (body OPEN). Slot index set automatically by
+  `BLD_UI_0800_4CAC` arg 1 in `outer_ui_id/arg` (body later landed M4.2a `2a8b323`: `world_panel_draw(clear=arg)`). Slot index set automatically by
   `loop_enter_bld_slot/name` from resolved name index; `loop_stage_bld` leaves unset (no
   conditional branch). New `selftest_bld_outer` group **31** (data+no-data green with loud
   skips; 30 prior groups and 26 BLD pins unchanged): ledger order/args, window3
@@ -776,7 +778,7 @@ FIXTURE OK).
   (tail UI 0xFFFF, 21 draws, slot4 alias). Gates clean 0 warnings/34 OK data+no-data/
   ASan+UBSan+LSan clean/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/
   fixture/bld_tools green. Docs bld-bytecode/story-system/WIP/README/PLAN/AGENTS/wiki/memory
-  synced. Tail 183B:000A(0xFFFF) live-only OPEN.
+  synced. Tail 183B:000A(0xFFFF) later implemented M4.2a `2a8b323` (conditional rules/host callback; full battle driver HARNESS).
 - **11B8:104E roster-widening audit (read-only, 2026-12-19):** verified storage capacities
   vs active BLD bounds: unit records **16** (`11B8.asm:1748-1758` clears slots 8..15;
   savegame 16), story **8** (`:1736-1746` clears story[4..7]; savegame 8), D55E **>=21/24**
@@ -1090,6 +1092,40 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.2a BLD helpers/tails/contract bodies landed (`2a8b323`, 2026-12-24, group 53):**
+  `bld.c/.h`: `bld_disp_arena_137f`/`bld_disp_arena_1441` record `[54EC]` staging writes
+  (`arena_stage_n/off/val`, cap24), 1441 stores `(draw&3)|0x40`; `bld_disp_152f` (save/clear/
+  restore, cursor D10/7024→D00/7014, C620[0]=8, nested 0629(9), [014A]!=0 fills first empty
+  story slot from STINGER template 2965:3EA file 2B66A FNV CAC424B6, i=5→6 quirk; [54F2]==2965
+  inferred); STINGER `s_mech_stinger`; `bld_disp_1467_0002` (arg1 resets C620=8 + story
+  +79/+7A=FF; arg0 rebuilds C620; both stage menu17 top=text_y rows=occupied+1 then
+  text_y=0A); `bld_disp_1762` ammo-purchase screen (party menu 1467:0B98, scan story
+  +33..+55 ids 10..20, process 18/>=1A, capacity C78F-C74B, qty 1543:0CDE, per-round price
+  DS:2046+id effective DS:2060 0A 0F 19 1E 1E 3C 50 for LRM5..SRM6, 18 constant2 skips table
+  read, no RNG); `bld_party_menu_model`; `bld_number_edit` prints buffer each pass + records
+  1F3D:01FB erase geometry (num_rect_*/num_col_base/num_row_base/num_width, x1=(39A0+3748)<<3,
+  y1=(39A4+374E)<<3, x2=((39A0+3990)<<3)-1, y2=y1+7, colour0), public `bld_number_input`;
+  `BldLink.combat_setup` (`BldCombatSetupCb`) for 183B:000A; BldState mission_pending,
+  battle_setup_arg/calls/rng/stage/window, party_cur_story/points, pos_3988;
+  `BLD_PRINT_AMMO_TEXT`/`BldAmmoText`, `BLD_PRINT_NUM_EDIT_BUF`. `font.c` `text_menu_set_top`
+  (+2). `loop.c` `bld_menu_cells_in` syncs top/rows/selection; outer epilogue runs
+  `world_panel_draw(clear=arg)` for 4CAC(1). **Corrections:** 1441 value3 is **7 draws**
+  (bx=4..0x34 step8 cmp0x3C file 0xE3C2) → ledger **0/5/10/7** (old 0/5/10/5 wrong); arena
+  value3 total 9 draws (48B7 1 + 137F 1 + 1441 7); 137F writes value1 7B/value2 12B/value3 9B
+  (1AD9/7 cells/1CD9); 1762 is ammo purchase (not position/state); 135D:0004 tail
+  [4FBC]=1/[3988]=2/C620=8, nested 0008(17)/0AB6 OPEN; D118/3248 no readers in exported Reko
+  (OPEN); 183B:000A argFFFF [bp-6]=1 skips 0490; 0660 only 14C3 result neither0 nor2; 0818
+  only no 14C3 result + all4 story slots occupied; 0EC2 only [374C]!=0 storing draw&1; 0490
+  RNG one draw &3 skip if 0; 17B9 re-verified + 0B5E initial selection wrap. Tests group 53
+  `selftest_bld_helpers`; **53 OK** data/no-data; 52 prior/26 pins unchanged; pins
+  85A1485E/6508C370/2D44F422/7DF2D70B unchanged. Real SDL title→prompt→O15→MAP1+panel+mech
+  intact; 23L+89D Training Center training text/stats back to MAP1; no corruption; 0x0C
+  headless `--map MAP2 --enter 7` LOUNGE.BLD 197 dispatches text FNV CF0F5249 trace B411282D;
+  M4.1 arg0 not re-run SDL. HARNESS/OPEN: full 183B:000A battle driver host callback only;
+  [54EC] graphics-buffer identity; 1762 party-menu formatter/damaged-weapon OOB; 1467
+  interactive assignment/nested 0008(17); 135D graphics chain/0AB6; D118/3248; 0x0C runtime
+  4602/A461/A561 buffers, D319>15, menu-0x14 host window; 0CDE source-table identities
+  39A0/39A4/3990/host rendering; strict dispatch pause. Gates green.
 - **M4.1 `0FDC:0629` mission engine + TRAINING routing landed (`e03ac64`, 2026-12-24, group 52):**
   new `mission.c/.h`: `MissionHost` callbacks (rng/key ready/read/normalize/drain/dispatch/
   move/wait_key/wait_frame/draw 1314/18EF/051B/06C3/240B/24C2/086A/clear_text/print_ds/
@@ -1727,20 +1763,20 @@ FIXTURE OK).
   host-staged fields `arena_render_10` ([54EA]:0010), `arena_y_4036`/`arena_y_403e`,
   `arena_sel_406a`, `arena_grid[3][3]`; append-only BldUiId `11B8_137F`, `11B8_1441`,
   `207F_104E`, `0800_2DA8`, `207F_1DA8`, `1543_0C72`. Verified corrections: 11B8:137F stores
-  (draw&3) at [54EA]:0010 (NOT D31C); 1441 RNG 0/5/10/5 keyed on it; story matrix first-empty
+  (draw&3) at [54EA]:0010 (NOT D31C); 1441 RNG 0/5/10/7 keyed on it (M4.2a correction); story matrix first-empty
   slot sets story[i][0]=stored[0] (D452[0]); grid 2965:0xA8 row1col2=0x02 (file 0x2B33A).
   P1: D55E[0]=story[0][0x7B]!=0?0x92:0; C620[0]=0; C79D[0]=0; 48B7 entry 1 raw RNG (no 3938
   gate unlike 0x01)+UI; cursor 0x0A2B/0x8057; stream 0x02A0/0x27E8; UI 1732; UI 11B8:137F
   with 1 raw RNG&3→arena_render_10; UI 0FDC:0629(8) (later landed M4.1 `e03ac64` arg8; host counters HARNESS); marker
   clear i<0x40 (D457&0x7E)==0x7C && D497==0x8A. P2: w014a==0→D334=1; D32F(state[0x23])==0
-  normal→UI 11B8:1441 (draws 0/5/10/5 landed `cb0b264`)+bld_room_restore+cursor A39/805D; D32F!=0 escape→
+  normal→UI 11B8:1441 (draws 0/5/10/7 landed `cb0b264`)+bld_room_restore+cursor A39/805D; D32F!=0 escape→
   cursor 970+arena_y_4036/403E via arena_sel_406a; units[i*0x11]=unit_backup[i] i1..7 (slot0
   untouched); story matrix (flag=all stored FF; first !flag & stored[i]==FF: flag=1,
   story[1..3][0]=stored[1..3], story[i]=backup, story[i][0]=stored[0]; if !flag after:
   story0=backup, story[i][0]=stored[i]); UI 207F:104E(0x89), 3x3 nonzero grid→UI 0800:2DA8(v,
   3r+c) (8 RNG/call state subset landed `cb0b264`; graphics/live tables OPEN), UI 207F:1DA8,
   UI 1543:0C72(0), stored/79/7A=FF, C620=8; both paths E48E=0. Modelled draws 48B7 1 raw +
-  137F 1 raw + 1441 0/5/10/5 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2) (0629 later landed M4.1 `e03ac64`),
+  137F 1 raw + 1441 0/5/10/7 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2) (0629 later landed M4.1 `e03ac64`),
   104E tail only (prefix landed `1b08411`), 2DA8 graphics/state outside subset (outer cleanup landed `7234fbc`). New selftest group
   `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
   bodies + live arena fixture, E4 sound deferred, FB demo-recorder/0x48↔F10, wait phase word.
@@ -1756,7 +1792,7 @@ FIXTURE OK).
   return no clear; else D33A=0, CLEAR; D310!=0→one raw bld_rng_draw&7 + bump[4E5E[row*4]] +
   keywait; else PRINT 172D + activity[4E32[(s16)(s8)D319]] + 1761 + selected bldg_name[D398[j]&7]
   + 178F + keywait. `0x1E`: originally UI request BLD_UI_11B8_104E arg0 only; prefix+generation
-  landed `1b08411` (tail BLD_UI_183B_000A/0xFFFF OPEN). `0x2D`: BldState.w4fbc field, set 0
+  landed `1b08411` (tail BLD_UI_183B_000A/0xFFFF later implemented M4.2a `2a8b323` via conditional rules/host callback). `0x2D`: BldState.w4fbc field, set 0
   then 1 around UI request BLD_UI_1CD3_2D arg0 (renderer/sound/wait chain OPEN/delegated);
   no RNG/story/unit writes. New selftest group `selftest_bld_heavy2` → **23 OK groups**;
   gates all green. OPEN: runtime map4602/MTP name buffers, D319>15 activity, menu0x14 host
@@ -1817,7 +1853,7 @@ FIXTURE OK).
   1→WASP 0x2B5ED, 2→CHAMELEON 0x2B764, >=3→WASP; story copy 0x7D, D55E/C620/C79D, UI 48B7
   if 3938==0 (1 RNG), cursor A44D=0xC04F/A44B=0xC3C, stream 0x280/2965, 24 render passes,
   1732/409A, scene 0629(D30C[0]). `0x23` (arena): P1 prefix/UI 48B7(1 RNG)+137F(1 RNG)+0629(8)
-  (12/13+variable 183B:000A RNG), marker clear, D334 gate, D32F normal (1441 RNG 0/5/10/5 +
+  (12/13+variable 183B:000A RNG), marker clear, D334 gate, D32F normal (1441 RNG 0/5/10/7 +
   1B41 restore + cursor A39/805D) / escape (D452/3780/3FE9 restore, 104E(0x89), 3x3 2965:0xA8
   markers via 2DA8 8 RNG/call, 1DA8, 1543:0C72(0), D452/79/7A clear, C620=8), E48E=0.
   `0FDC:1B41` fully decoded: E48E!=0→story0=3780; else slot=cur_story, story[slot]=story0,
@@ -1923,8 +1959,8 @@ FIXTURE OK).
   (shop/numeric helpers 1543:0CDE/1431:000A/1631:1FDF/13DE/15E6). Verified corrections:
   case `0x05` prints skill-level strings from `C618[D314]` (legacy "shop item type" label
   inconsistent; D314 writer OPEN); `0x09` price table entry 0 is a far-pointer value (index
-  mapping OPEN); `0x0C` `0FDC:17B9` full contract OPEN; `0x2A/2B` source table identities
-  OPEN; `1467:0002` semantics OPEN (keep as UI event); `01/23/2D/29` deferred.
+  mapping OPEN); `0x0C` `0FDC:17B9` full contract later verified/landed M4.2a `2a8b323`; `0x2A/2B`
+  source table identities OPEN; `1467:0002` semantics later landed M4.2a `2a8b323`; `01/23/2D/29` deferred.
 - **BLD audit (read-only):** all 47 `1CD3:0004` cases classified (pure state/text/shop/party/
   room/renderer/combat); slices B-F proposed (text/decimals; shop+numeric editor 1543:0CDE;
   unit/party heal helpers 13DE/15E6/1431; building/room state 17B9/1B9B/1A26/position saves/
@@ -2167,6 +2203,11 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.2a BLD helpers: `11B8:1441` ledger **0/5/10/7** (value3 7 draws, old 0/5/10/5 wrong);
+  `11B8:1762` = ammo-purchase screen; `1467:0002` arg1 resets C620/story +79/+7A, arg0
+  rebuilds, menu17 staged; `183B:000A` argFFFF skips 0490 / 0660/0818/0EC2 conditional;
+  `17B9` contract + 0B5E initial wrap; `0CDE` geometry; `4CAC(1)` + `135D:0004` tail landed;
+  `text_menu_set_top` +2 sync — [`formats/bld-bytecode.md`](formats/bld-bytecode.md) M4.2a.
 - M4.1 mission (`0FDC:0629`): `mission.c/.h` exact args 0..9 jump table, `0D49` spawn,
   `134B` cursor, `19F3/19DD`, grading and epilogue; TRAINING.BLD routing after `F5 01`
   verified; pass state[1]/D30D, state[0]++ only pass epilogue, Locust leaves state[2],

@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **52 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **53 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -196,6 +196,11 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `0D49` spawn/`134B`/`19F3`/`19DD`/grading/epilogue, `TRAINING.BLD` routing after F5 01;
   `BldLink.mission` yield/resume, loop host wiring; RNG/corrections; 52 OK; real SDL arg0
   mission run to pass (`ticks=201`), pins unchanged.
+  **M4.2a BLD helpers/tails/contracts (`2a8b323`, group 53):** `137F/1441` `[54EC]` writes +
+  ledger corrected **0/5/10/7**; `152F` save/restore + STINGER; `1762` ammo-purchase screen;
+  `1467:0002` menu/reset modes; `17B9` contract + 0B5E initial wrap; `0CDE` geometry;
+  `183B:000A` conditional rules/host callback; `text_menu_set_top` +2; `4CAC(1)` body +
+  `135D:0004` tail; group 53; real SDL regression; residual HARNESS/OPEN documented.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -418,7 +423,11 @@ world: tiles, panels, sprites and animated movement.
   `1467:0002`, `135D` graphics/rest, `4CAC` body, `D118/3248` state identity,
   `17B9` contract, numeric editor erase geometry, menu/window top offsets,
   `1CD3` F5 `0C` key waits, F2/FB demo-recorder `458C`/`0x48↔F10`, phase word
-  `32AC`, strict dispatch pause, `E4` sound hooks. Close U-B3..U-B7.
+  `32AC`, strict dispatch pause, `E4` sound hooks. Close U-B3..U-B7. **M4.2a landed
+  `2a8b323` (group 53):** `104E` tail/`137F`/`1441`/`152F`/`1762`/`1467:0002`/`17B9`/
+  `0CDE` geometry/`4CAC(1)`/`135D:0004` tail/`menu +2`; residual HARNESS/OPEN documented in
+  bld-bytecode.md. Remaining M4.2b: strict dispatch pause, `32AC` phase, F2/FB recorder
+  `458C`/`0x48↔F10`, `E4` hooks, plus runtime buffers/identities.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
   Hospital, ComStar, Arena, Barracks/Barrack2, Lounge, Theater, Jail, Mayor,
@@ -584,10 +593,10 @@ column** is the minimum proof required to close.
 | ID | Unknown (owner doc) | Resolution artifact / method |
 |---|---|---|
 | U-B1 | `0FDC:0629` full grading engine (timed/rubble/gunnery/hands/invasion/tired/fail/pass) | Landed M4.1 `e03ac64` (group 52, args 0..9 + routing); residual host callbacks/post-raid BLD OPEN |
-| U-B2 | `183B:000A(0xFFFF)` tail and party generation | Static ASM + live capture; compare RNG/state outputs |
-| U-B3 | `135D` graphics rest, `4CAC` body, `D118/3248` identities | Static decode + capture/pin |
-| U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Static + live UI captures; selftest per body |
-| U-B5 | F5 `0C` internal key waits, strict dispatch pause, `F2` phase word `32AC` | ASM/live trace + deterministic harness |
+| U-B2 | `183B:000A(0xFFFF)` tail and party generation | M4.2a `2a8b323` conditional rules/host callback landed; full battle driver HARNESS/OPEN |
+| U-B3 | `135D` graphics rest, `4CAC` body, `D118/3248` identities | M4.2a `2a8b323`: `4CAC(1)` body + `135D` state tail landed; graphics chain/0AB6/D118/3248 identities OPEN |
+| U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Landed M4.2a `2a8b323` (group 53); residual runtime buffers/host windows/formatters OPEN |
+| U-B5 | F5 `0C` internal key waits, strict dispatch pause, `F2` phase word `32AC` | `0C` contract verified M4.2a; strict pause/`32AC` remain OPEN (M4.2b) |
 | U-B6 | `E4`/`0800:19BF`/`1FC5` sound effects and sequencer tables | Cue table already decoded §28.1; implement E4/0800:19BF hooks + rudimentary command-walker/tone events with selftests; exact leaf/PIT HARNESS |
 | U-B7 | `[56F2]:458C` demo key-recorder branch, `0x48↔F10`, recorder formats | Static/live probe; fixture if in scope |
 | U-B8 | Interactive scripts/expected behavior for all 26 BLD files | Scripted replay corpus + differential pins; no unpinned branch |
@@ -793,7 +802,7 @@ live runs where stateful, corpus records always):
   prompt/entry, restore, `--world MAP1`, Citadel/Training pins; selftest_bld_world_loop →
   27 OK groups then). C6a save container landed (`8216daa`: `savegame.c/.h` 3913-byte
   parse/write/anchors, GAME1..6 byte-exact round-trip, `selftest_savegame` → 28 OK groups
-  then). BLD UI small slice landed (`cb0b264`: menu17 selection sync, `11B8:1441` 0/5/10/5
+  then). BLD UI small slice landed (`cb0b264`: menu17 selection sync, `11B8:1441` 0/5/10/7 (M4.2a correction; old 0/5/10/5 wrong)
   ledger, `0800:2DA8` state subset, `1543:0CDE` internal editor; `selftest_bld_ui_small` →
   29 OK groups then). L-AI-1 `phase_combat` optional AI plan landed (`42681e1`:
   LoopCombatPlan default SCRIPTED/AI, formation deltas file 0x3DBC6 + explicit positions,

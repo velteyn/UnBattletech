@@ -794,7 +794,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `11B8:0925` | fn11B8_0925 — Text overlay |
 | `11B8:104E` | fn11B8_104E — Render dispatch |
 | `11B8:152F` | fn11B8_152F — Render dispatch |
-| `11B8:1762` | fn11B8_1762 — Position/state management |
+| `11B8:1762` | fn11B8_1762 — Ammo-purchase screen (party menu, per-round price `DS:0x2046+id`, no RNG) |
 | `1631:11AB` | fn1631_11AB — Story property handler (properties 0x1C-0x23) |
 | `1631:163E` | fn1631_163E — Counter/sequence operation |
 | `1631:1FDF` | fn1631_1FDF — Repair/heal display function |
