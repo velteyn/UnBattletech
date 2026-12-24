@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **57 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **58 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -218,8 +218,14 @@ default and not requiring bit-exact PC-speaker hardware timing.
   **M4.3c cache/endgame buildings (`c79055b`, group 57):** HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/
   VIEWDISK/ENDMECH/WINSCENE 26 real-BLD scenarios + carried endgame flag chain; HUT gauntlet
   passable correction; FROB ends 0xDD9; TRAINING leave-vs-raid correction; map-number
-  `[53D0]:0x00FC`/`b0057` findings (loader consumer OPEN, U-R8); group 57 OK; real SDL/CLI
+  `[53D0]:0x00FC`/`b0057` findings (loader consumer closed M4.4a `59275a0`, U-R8); group 57 OK; real SDL/CLI
   entries verified.
+  **M4.4a map transition + story-state closure (`59275a0`, group 58):** new `story.c/.h`
+  (`story_prop_11ab`, `StoryMapState`/`story_map_*`, NPC nibble/timer/remap, marker append/clear);
+  `[53D0]:0xFC/+0x64`/`[5604]:0xFC` write-only (no reader); MAP11 explicit `2DA8(0x0B,4)` +
+  different MTP; `1631:11AB` budget-loop/prop20 counter swap corrections; marker D517 never
+  cleared; flag refs D333/D335 decoded; no runtime tile-property writer; group 58
+  `selftest_story_state` 58 OK; playtest replay compile lists link `story.c`.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -455,7 +461,11 @@ world: tiles, panels, sprites and animated movement.
   landed `c79055b` (group 57):** HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/VIEWDISK/ENDMECH/WINSCENE
   interactive branches + carried flag chain + TRAINING raid-path correction + map-number
   findings. All building scripts now have real-BLD branch coverage; remaining story
-  transition MAP1→MAP11 loader consumer and unknown flag writers tracked U-R8/M4.3/M4.4.
+  transition MAP1→MAP11 resolved M4.4a `59275a0` (write-only byte; explicit `2DA8(0x0B,4)` +
+  MAP11 MTP). Remaining M4.4b: `2DA8` graphics body/3×3 map block/`[014C]`, `DS:2E38` source/
+  4586/E484 consumers, NPC schedule initial/high-nibble meaning, `D311` reader, `D333` reader
+  branches, MAP11 tile-data diff, `D390` row meaning, `D346`/`D118/3248` identities, tile
+  writers/NPC schedules; tracked U-R8/U-B9/U-B10/U-E1.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
   Hospital, ComStar, Arena, Barracks/Barrack2, Lounge, Theater, Jail, Mayor,
@@ -468,7 +478,11 @@ world: tiles, panels, sprites and animated movement.
   `393C/3954/D457/D497/D517` marker arrays, `D333/D343/D335/D342/D334/D33A/
   D33F/D340` roles, `b0055/56/57/58`/`wE484` event mapping, tile-property
   writers, NPC schedules, map-transition writers; live watchpoint probes and
-  scripted differentials.
+  scripted differentials. **M4.4a landed `59275a0` (group 58):** map transition resolved
+  (write-only `[53D0]:0xFC/[5604]:0xFC`; explicit `2DA8(0x0B,4)`/MAP11 MTP; DESTRUCT.ICN
+  latch), 1631:11AB budget loop/prop20 counters/sub3/sub4 corrected, marker append/clear
+  helper semantics, D333/D335 ref counts decoded, NPC 24C2 remap helpers; remaining items
+  above stay OPEN for M4.4b.
 - **M4 gate:** C/SDL plays the full campaign with original outcomes; every
   mission/building/property event passes checkpoint/differential fixtures; all
   26 BLD files replay with scripts/pins; all four endings/death/restart paths
@@ -614,7 +628,7 @@ column** is the minimum proof required to close.
 | U-R5 | Left-panel/map/border geometry, palette, overlay ordering, cursor parity | Same-frame capture differential + real-play screenshot |
 | U-R6 | `051B` party/marker overlay geometry and `0x7C` ring behavior | Live watchpoint/capture + selftest |
 | U-R7 | Traversal: 8-unit formation, passability/tile gate, terrain cost/16AB adjacency, deep water, scroll/wrap | Live move captures vs C; deterministic movement corpus |
-| U-R8 | Map transitions/tile mutations (`MAP1`→`MAP11`, other maps) and tile-property writers | M4.3c `c79055b`: map-number `[53D0]:0x00FC`=1 new game/load→0x0B when D310!=0 (`0800:341B`), raid calls `2DA8(0x0B,4)`/writes `[5604]:0xFC=0x0B` (`183B:0FC0`); `b0057` 0→1→2 via property 0x1F subcode 5 (`1631:1347–135E`); loader consumer of `[00FC]` OPEN → scripted live capture needed |
+| U-R8 | Map transitions/tile mutations (`MAP1`→`MAP11`, other maps) and tile-property writers | M4.4a `59275a0`: `[53D0]:0xFC/+0x64`/`[5604]:0xFC` write-only (no reader in EXE); MAP11 via explicit `2DA8(0x0B,4)` + different MTP; `2DA8` DESTRUCT.ICN/latch 3988/restore BTTLTECH 4621; no runtime tile-property writer; remaining `2DA8` graphics body/3×3 map block/`[014C]` + MAP11 tile diff OPEN |
 
 ### BLD / story / campaign
 
@@ -628,8 +642,8 @@ column** is the minimum proof required to close.
 | U-B6 | `E4`/`0800:19BF`/`1FC5` sound effects and sequencer tables | M6.2a walker + M4.2b `54bbcbc` E4/19BF hooks (`[015C]`, bridge/direct, hit cue 4); other 19BF presentation sites/leaf-PIT HARNESS/OPEN |
 | U-B7 | `[56F2]:458C` demo key-recorder branch, `0x48↔F10`, recorder formats | M4.2b `54bbcbc`: recorder/`key_record`/`[0152]`/`0x48` marker landed; mapping is `'h'→'H'` not F10; host menu cursor reset HARNESS |
 | U-B8 | Interactive scripts/expected behavior for all 26 BLD files | Scripted replay corpus + differential pins; no unpinned branch |
-| U-B9 | Remaining `D30C` bytes/writers and `393C/3954/D457/D497/D517` arrays | Watchpoint/probe matrix + save-state fixtures |
-| U-B10 | Story property events / flags `b0055/56/57/58`, `wE484`, progression mapping | Static `1631:11AB` decode + scripted playthrough |
+| U-B9 | Remaining `D30C` bytes/writers and `393C/3954/D457/D497/D517` arrays | M4.4a `59275a0`: marker append/clear helpers + `393C/3954` alias confirmed (D517 never cleared); D333 6 readers/2 writers, D335 2/3 counts; D333 reader branches/remaining D30C writers/D390 row OPEN |
+| U-B10 | Story property events / flags `b0055/56/57/58`, `wE484`, progression mapping | M4.4a `59275a0`: exact `1631:11AB` budget loop/prop1F/prop20 counters + `163E`; `DS:2E38` source/`4586`/`E484` consumers OPEN |
 | U-B11 | NPC movement/schedules/animation and event triggers | Live capture + static state machine mapping |
 | U-B12 | Endgame details `WINSCENE`/`ENDMECH`/`VIEWDISK`/cache and fail/death paths | Extract/decode BLDs + replay scripts + real play |
 | U-B13 | HOSPITAL `Set 05=FA` ↔ TRAINING `F7 05` collision semantics | Static/live probe; document exact effect |
@@ -656,7 +670,7 @@ column** is the minimum proof required to close.
 
 | ID | Unknown (owner doc) | Resolution artifact / method |
 |---|---|---|
-| U-E1 | `D390` row layout/meaning, ticker shadow writer, `D33F/D340` threshold writer/post-entry value | Save fixtures + live watchpoint + static decode |
+| U-E1 | `D390` row layout/meaning, ticker shadow writer, `D33F/D340` threshold writer/post-entry value | M4.4a ref counts D333/D335 decoded; D390 row meaning + ticker shadow/D33F/D340 post-entry value remain OPEN |
 | U-E2 | `4F26/4F44` price-table index origins / entry-0 pointer semantics | Byte/table decode + live shop transaction capture |
 | U-E3 | Stock masks/prices/holdings/ticker update semantics (`GAME5` cases) | Transaction matrix corpus + live snapshots |
 | U-E4 | Equipment slots `0F/15/20`, repair/armor/weapon/clothes/garage/impound/theft edge rules | Static BLD/case decode + live play captures |

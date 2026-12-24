@@ -2454,7 +2454,7 @@ Each call processes a **6×6 grid with stride 8**, performing 4-direction neighb
 
 **2. No facing-direction variable exists per combat unit**
 
-The only direction variable in the game is for **NPC world-map sprite rendering** ([`world-map.md`](world-map.md)) — high nibble of `ES:[0xD398]` = BLD index, low nibble = facing direction (0-7). This is never read during combat.
+The only direction variable in the game is for **NPC world-map sprite rendering** ([`world-map.md`](world-map.md)) — `ES:[0xD398]`: high nibble indexes waypoint tables in `24C2` (M4.4a; old "BLD index" label not supported), low nibble direction/facing (0-7); arrival remaps `(old<<4)|lookup[old&7]`. This is never read during combat.
 
 The unit status field at `0x406A` is purely a **dead/alive flag** (0 = inactive, non-zero = active). No direction bits are stored or checked anywhere in the combat code.
 

@@ -1093,6 +1093,37 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.4a map transition + story-progress/flag closure landed (`59275a0`, 2026-12-24, group 58):**
+  new `story.c/.h`: `story_prop_11ab` + `StoryPropHost`/`StoryPropResult`, crit tables
+  (`story_crit_band_start/len` DS:318A/3192, `story_nib_lo/hi_test/clear` DS:316A/3172/317A/3182,
+  `story_critical_text` DS:315E); `StoryMapState` + `story_map_reset/new_game/after_load/raid/
+  begin_load/file_name/icon_name` (`[53D0]:0xFC/0x64`, `[5604]:0xFC`, `[53D2]:3988`, `[0150]`,
+  D346); `story_npc_hi/lo_nibble/pack/timer_tick/remap`; `story_marker_append/clear_tagged/
+  clear_tagged_id`; wiring only into `battle.c` marker append, `bld.c` marker clears, `world_anim.c`
+  NPC countdown/remap. **Map transition resolved:** `[53D0]` exactly 10 refs (only
+  +0x30/+0x64/+0xFC); `+0xFC/+0x64` and `[5604]:0xFC` are write-only — **no reader exists in the
+  EXE** (absolute/ES-relative scan zero); MAP11 selected by explicit `2DA8(0x0B,4)` (0x14778) +
+  different MTP (building 0 Barracks vs Training Center, slot map 0x13… vs 0x00…, X/Y except
+  slot0 zero); 2DA8 sets [0150]=55/D346=0, n==0E→21/1; first n==0B loads DESTRUCT.ICN (DS:5AE)
+  w4FBC=1 latch3988=1; non-0B with latch calls 0800:4621 restoring BTTLTECH.ICN (DS:A9A) and
+  clears 3988; MTP read skipped n=1/0B/>=0E. No runtime tile-property writer; [0150] one writer
+  pair 0x8370/0x8376 (new-game 0x32/0) + one reader pair 0x5E04/0x5E0C; D311 one absolute writer
+  ৹ 0x8ACC. **11AB corrected:** budget loop (`0x129E↔0x12A7`) with 2D6 formula, crit msg when
+  DS:2E38!=0/budget!=0, overkill band mark/actuator clear; prop1F sub1/6 latch +0x78, sub2/5 +0x77
+  cap2, sub3 clears record +0x1F (not 0xC79B) + E484=1, sub4 163E(+0x55,1); prop20 r1>3 →
+  163E(+0x53,2), else r2<=3 → +0x76/b0056 cap2 E484, r2>3 → +0x75/b0055 cap3 E484 (old docs had
+  55/56 swapped); 163E RNG&3 no span modulo marks first unprotected nonzero with 0x80. Marker
+  append/clear confirmed (D517 never cleared; arena adds D497==8A; 393C/3954 alias already in
+  battle.c). Flag refs D333 6 readers/2 writers, D335 2 readers/3 writers; owned roles unchanged.
+  NPC 24C2: D399 countdown (slot0 clamps FF when D339!=0), zero→waypoint D398>>4, arrival
+  D399=RNG&1F/clear/remap `(old<<4)|lookup[old&7]`; initial values/high-nibble meaning OPEN.
+  Group 58 `selftest_story_state` in-code+file-backed; **58 OK** data/no-data; 57 prior groups/
+  26 BLD pins/fresh pins unchanged. Playtest helper compile lists updated to link `story.c`.
+  Real SDL/CLI: `--world MAP1`, `--new-game` MAP1 frame, `--map MAP1 --enter 0` TRAINING HALT_FF,
+  title→prompt→O15→world loop; ALSA warnings only; post-O15 framebuffer repaint presentation OPEN.
+  OPEN: `[53D0]:0xFC` aliasing caveat, full 2DA8 graphics/3×3 map block/[014C], DS:2E38 source/
+  4586/E484 consumers/slot>7 OOB, NPC schedules high nibble/initial, D311 reader, D333 reader
+  branches, MAP11 tile-data diff, D390 row meaning. Gates green.
 - **M4.3c cache/endgame buildings + story transitions landed (`c79055b`, 2026-12-24, group 57):**
   only `main.c` (+534); all opcodes/F5 used already implemented; `EA` remains opt-in
   `BldCondActionCb` (`cond` = ANM index, 48B7 builds "O"+decimal(cond)+".ANM"; WINSCENE
@@ -1110,8 +1141,8 @@ FIXTURE OK).
   [0x35]→HUT, [0x36]→ENTRANCE, [0x3F]→WINSCENE, D310/D311→TRAINING. Map mutation: [53D0]:0x00FC=1
   new game/load, 0x0B when D310!=0 (0800:341B); raid calls 2DA8(0x0B,4) and writes [5604]:0xFC=
   0x0B (183B:0FC0); b0057 0→1→2 via property 0x1F subcode 5 at 1631:1347–135E (cap 2), read at
-  1543:00EB/183B:2657/0DAB:3393/1AE8:0336; loader consumer of [00FC] not located → MAP1→MAP11
-  C selection OPEN (U-R8). Group 57 `selftest_cache_endgame`: in-code ED/F5 2D/EA/F7 32/NULL
+  1543:00EB/183B:2657/0DAB:3393/1AE8:0336; loader consumer of [00FC] not located at M4.3c →
+  M4.4a `59275a0`: write-only, explicit 2DA8(0x0B,4)/MAP11 MTP (no reader exists). Group 57 `selftest_cache_endgame`: in-code ED/F5 2D/EA/F7 32/NULL
   vectors + 26 real-BLD scenarios (HUT5/FINDIT1/FROB9/ENTRANCE3/INSTRUCT1/VIEWDISK1/ENDMECH1/
   WINSCENE2/TRAINING3) twice + carried chain INSTRUCT→VIEWDISK→FROB×2→HUT→ENTRANCE→FINDIT→
   ENDMECH→WINSCENE; **57 OK** data/no-data; 56 prior groups/26 BLD pins/fresh pins unchanged.
@@ -2308,10 +2339,17 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.4a story state: `[53D0]:0xFC/+0x64` & `[5604]:0xFC` write-only (no reader); MAP11 via explicit
+  `2DA8(0x0B,4)` + different MTP; `2DA8` DESTRUCT.ICN(w4FBC=1/latch3988)/restore BTTLTECH 4621;
+  **no runtime tile-property writer**; `1631:11AB` budget loop & prop20 b0055(r2>3 cap3)/
+  b0056(r2<=3 cap2) swapped-corrected, sub3 clears +0x1F/E484, sub4 163E(+0x55,1); marker D517
+  never cleared; NPC D398 high n/w waypoint index, remap `(old<<4)|lookup[old&7]` —
+  [`story/story-system.md`](story/story-system.md) M4.4a.
 - M4.3c cache/endgame: HUT gauntlet passable (ED Q1 Tech +9→0x946, Q2 Medical +10→0xDBE
   RENDER_TEXT success; F4 35=1/F4 36=1 at 0x1E5F/0x1E62); FROB ends 0xDD9 (no E00+); ENTRANCE
   F7 36@0x237; TRAINING leave path F4 0D 00+F5 0C@0x1BE6 (not raid); map mutation `[53D0]:0x00FC`
-  =1/0x0B, raid writes `[5604]:0xFC=0x0B`, `b0057` 0→1→2, loader consumer OPEN (U-R8) —
+  =1/0x0B, raid writes `[5604]:0xFC=0x0B`, `b0057` 0→1→2; loader consumer closed M4.4a
+  `59275a0` (write-only byte, explicit `2DA8(0x0B,4)`/MAP11 MTP) —
   [`story/story-system.md`](story/story-system.md) M4.3c.
 - M4.3b services: weapon price table 11 entries ending `...,250,1500,1500`; entry10 inferno at
   `DS:0x4F6C`=1500; 81 real-BLD scenarios across ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/

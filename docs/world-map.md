@@ -610,8 +610,8 @@ Generic background NPCs (the ones walking around the training center compound) a
 
 | Address | Size | Field | Description |
 |---------|------|-------|-------------|
-| `seg 0x538A : 0xD398[slot]` | 1 byte × 8 | Direction/state nibble | High nibble = BLD index (which building NPC is in). Low nibble = facing direction (0-7). Packed as `(bld_idx << 4) \| direction` |
-| `seg 0x538A : 0xD399[slot]` | 1 byte × 8 | Movement delay timer | Counts down each frame. When 0, NPC takes a step. Initialized to specific values per slot at game start. Reset to `~0x00` (0xFF) when slot 0 (`bD339`) triggers |
+| `seg 0x538A : 0xD398[slot]` | 1 byte × 8 | Direction/state nibble | High nibble indexes waypoint tables (`D398>>4`); low nibble selects direction/stream entry (`old & 7`). Arrival remaps `D398 = (old << 4) \| lookup[old & 7]` (8-bit wrap). Old "high nibble = BLD index" label is not supported by `24C2` (M4.4a `ecf56a3`); initial per-slot values/high-nibble meaning remain OPEN |
+| `seg 0x538A : 0xD399[slot]` | 1 byte × 8 | Movement delay timer | Counts down each frame; 0 stages waypoint `[D398>>4]`; slot 0 clamps to `0xFF` when `D339!=0` (`story_npc_timer_tick`). Arrival rearms `D399 = RNG & 0x1F`. Initial per-slot values remain OPEN |
 | `0x4024[slot * 2]` | word × 8 | Destination X | Target X coordinate NPC is walking toward |
 | `0x4056[slot * 2]` | word × 8 | Destination Y | Target Y coordinate NPC is walking toward |
 | `0x4004[(slot+0x10) * 2]` | word × 8 | Current X | NPC's actual X position on the map |
@@ -646,9 +646,8 @@ For each NPC slot (0..7):
   5. IF NPC reached destination (current X/Y == waypoint X/Y):
      a. Generate new random direction: `RNG() & 0x1F`
      b. Extract low 3 bits as new direction: `al_407 = random & 0x07`
-     c. Update `0xD398[slot]`:
-        high nibble = old high nibble (BLD index preserved)
-        low nibble = new direction
+     c. Update `0xD398[slot]`: `D398 = (old << 4) | lookup[old & 7]`
+        (8-bit wrap; old low nibble rotates into high nibble, new low nibble is lookup result)
      d. Look up new waypoint from tables at `0x4564[dir*2]` / `0x57D6[dir*2]`
      e. Reset destination in story state at `54164[slot*0x1A]`/`54166[slot*0x1A]`
      f. Clear current position to 0 (NPC vanishes until next step)
@@ -661,7 +660,7 @@ For each NPC slot (0..7):
 When the player enters a building, code at `fn0FDC` (~line 1750) checks which NPCs are inside:
 
 1. For each NPC slot (0..7), checks `bD399[slot] != 0` as an activity flag
-2. Reads `0xD398[slot] >> 4 & 0x07` to get the NPC's BLD index
+2. (Old note: reads `0xD398[slot] >> 4 & 0x07` as a BLD index — conflicts with `24C2`'s waypoint-index use; exact entry-routine mapping is OPEN as of M4.4a)
 3. If BLD index matches the building being entered:
    - Marks NPC as present in this building
    - Counts total matching NPCs

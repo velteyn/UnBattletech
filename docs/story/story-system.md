@@ -165,20 +165,35 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 | `0x22` | — | `0x48` | |
 | `0x23` | `0x25` (`t0025`) | `0x51` | nibble mgmt (`& 0x0F`) |
 
+**Common budget/crit loop (M4.4a `ecf56a3`):**
+- 2D6 roll: budget = 1, or `((roll - 8) >> 1) + 1` when roll ≥ 8. The handler is a
+  **budget-spending loop** (`0x129E↔0x12A7`) that re-dispatches while budget ≠ 0 — not a
+  single subcode pass per call.
+- If `DS:2E38 != 0 && budget != 0`: prints `DS:0x315E` *"\rCritical!"* and sets
+  `[55B4]:4586=1`.
+- Entry byte `story[prop] == 0` → overkill: budget=0, marks the crit-band bytes
+  (`DS:0x318A` start `{33,3A,4F,55,53,41,48,51}`, `DS:0x3192` len
+  `{7,7,2,1,2,7,7,2}`) with bit7, and clears actuator nibbles at `+0x24/+0x25`
+  (`DS:0x316A/3172/317A/3182` lo/hi test/clear tables).
+
 **Property 0x1F (Citadel Attack):**
 - Subcode from `fn0800_19F3` (RNG-based):
-  - `1`: Checks `b0058[wArg04]`. If non-zero → set to `0xFF` (latch/one-shot marker)
-  - `2` or `5`: Increments `b0057[wArg04]` up to 2 (citadel attack state)
-  - `3`: Clears story byte at `0xC79B + offset`
-  - `4`: Calls `fn1631_163E` for counter/sequence operation
-  - `6`: Same as subcode 1 (b0058 latch)
+  - `1` / `6`: checks `b0058` (record `+0x78`); if nonzero → set `0xFF` (latch/one-shot marker)
+  - `2` / `5`: increments `b0057` (record `+0x77`) up to cap 2 (citadel attack state)
+  - `3`: **clears record byte `+0x1F`** (not `0xC79B`) and sets `wE484 = 1`
+  - `4`: `fn1631_163E(+0x55, 1)` — marks one byte in the band around `+0x55`
 
 **Property 0x20 (Multi-Step Counter):**
-- Calls `fn0800_19F3` twice for RNG-sampled subcode
-- If first result ≤ 3: increments `b0056[wArg04]` (capped at 2)
-- If second result ≤ 3: increments `b0055[wArg04]` (capped at 3)
-- When cap reached: clears `b0000[wArg04]`, sets `wE484 = 1` (story action complete flag)
-- Otherwise: calls `fn1631_163E` to decrement remaining step counter
+- Calls `fn0800_19F3` twice (r1, r2):
+  - `r1 > 3` → `fn1631_163E(+0x53, 2)` (counter/sequence operation)
+  - else `r2 ≤ 3` → increments **`b0056`** (record `+0x76`) up to cap 2; at cap clears
+    `b0000` and sets `wE484 = 1`
+  - else (`r2 > 3`) → increments **`b0055`** (record `+0x75`) up to cap 3; at cap clears
+    `b0000` and sets `wE484 = 1`
+- **`1631:163E`** starts at `RNG & 3` **without reducing modulo the span** (can read past the
+  band inside the record), marks the first unprotected nonzero byte with `0x80`, returns 0/1.
+- Earlier §17.5 labels had `b0055`/`b0056` swapped, sub 3 clearing `0xC79B`, sub 4 "counter"
+  without `+0x55`, and omitted the budget loop/formula — corrected M4.4a.
 
 ### 17.6 Complete Story Arc: Phase by Phase
 
@@ -240,11 +255,18 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 - During the encounter: `fn1AE8_000C` (combat narrative) calls `fn1631_11AB` with **property 0x1F**
 - `b0057` incremented from 0→1→2 through successive property 0x1F subcode 2/5 calls
 - **Side effects**:
-  - **Map-number / MAP11 transition (M4.3c `aa0e07d`):** map-number byte `[53D0]:0x00FC` is 1
-    at new game (`0800:5094`) and on load (`0800:3383`), and becomes **0x0B when `D310 != 0`**
-    (`0800:341B`); the raid sequence also calls `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B`
-    (`183B:0FC0`). The loader consumer of `[00FC]` that switches MAP1 tiles/properties to MAP11
-    was not located — exact tile mutation remains OPEN (see §17.13).
+  - **Map-number / MAP11 transition (M4.3c `aa0e07d`; closed M4.4a `ecf56a3`):** map-number
+    byte `[53D0]:0x00FC` is 1 at new game (`0800:5094`) and on load (`0800:3383`), becomes
+    `0x0B` when `D310 != 0` (`0800:341B`); raid calls **explicit `2DA8(0x0B,4)`** and writes
+    `[5604]:0xFC=0x0B` (`183B:0FC0`). **Exhaustive scan: `[53D0]:0xFC/+0x64` and `[5604]:0xFC`
+    are write-only — no reader exists in the EXE** (10 `[53D0]` refs use only +0x30/+0x64/+0xFC;
+    3 `[5604]` refs). MAP1→MAP11 is the explicit `2DA8` argument plus the **different MAP11
+    MTP** (building 0 "Barracks" vs "Training Center", slot map `0x13…` vs `0x00…`, X/Y except
+    slot0 zero). No runtime tile-property table writer exists. `2DA8` sets `[0150]=0x55,D346=0`
+    (`n==0x0E`→0x21/1); first `n==0x0B` loads `DESTRUCT.ICN` (`DS:0x5AE`), `w4FBC=1`, latch
+    `3988=1`; any non-0x0B with latch calls `0800:4621` restoring `BTTLTECH.ICN` (`DS:0xA9A`)
+    and clears 3988; MTP read skipped for n=1, 0xB, ≥0xE. Full 2DA8 graphics body/3×3
+    map-number block/`[014C]` gate remains OPEN.
   - `bD330` set to `0x1F` (encounter probability 1/32 per frame — world becomes dangerous)
   - `bD310` gates world map interactions (enabled after attack)
   - Story state penalty `+2` to-hit modifier activated in combat (checked at `C79B`)
@@ -305,9 +327,9 @@ terrain/passability; the trigger uses the building-position tables above.)*
 
 #### Phase 6: Story Property 0x20 Multi-Step Counter
 - After citadel attack, property `0x20` triggers during encounters to track multi-step progress:
-  - `b0055` incremented (cap 3): tracking major steps
-  - `b0056` incremented (cap 2): tracking minor steps
-- When counters reach cap: `b0000` cleared, `wE484 = 1` signals story action complete
+  - `r1 > 3` → `1631:163E(+0x53, 2)` (counter/sequence operation)
+  - else `r2 ≤ 3` → `b0056` incremented (cap 2); `r2 > 3` → `b0055` incremented (cap 3)
+- When the active counter reaches cap: `b0000` cleared, `wE484 = 1` signals story action complete
 - This gates which conditional branches unlock in BLD scripts:
   - BLD scripts check state array values via opcode `0xF7` (STATE_COND_CHECK)
   - Server room access, jailbreak readiness, cache location clues
@@ -390,8 +412,8 @@ Per-story-slot structure at `aC744[]` (stride 0x7D = 125 bytes), segment pointed
 | `0x24` | Skill property byte | Skill tracking (popcount of low 3 bits → 0-3) |
 | `0x25` | Skill property byte | Skill tracking (popcount of low 3 bits → 0-3) |
 | `0x33`-`0x55` | Target preference table | Encoded AI target preferences |
-| `0x55` | `b0055` | Counter for property 0x20 major steps (capped at 3) |
-| `0x56` | `b0056` | Counter for property 0x20 minor steps (capped at 2) |
+| `0x55` | `b0055` | Property 0x20 counter for `r2 > 3` path (record `+0x75`, capped at 3) |
+| `0x56` | `b0056` | Property 0x20 counter for `r2 ≤ 3` path (record `+0x76`, capped at 2) |
 | `0x57` | `b0057` | Story state byte: 0=Training, 1=Citadel Attacked, 2=Post-Attack |
 | `0x58` | `b0058` | One-shot latch/marker for property 0x1F |
 
@@ -1101,10 +1123,11 @@ So the core early-game loop is:
 ### 17.13 Known Gaps
 
 1. Exact BLD index translation table at `0x4602` — not fully decoded
-2. **MAP1→MAP11 map mutation (M4.3c `aa0e07d`):** map-number byte `[53D0]:0x00FC` = 1 at new
-   game (`0800:5094`) and on load (`0800:3383`), set `0x0B` when `D310 != 0` (`0800:341B`); the
-   raid sequence calls `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B` (`183B:0FC0`). The loader
-   consumer of `[00FC]` / tile-property swap to MAP11 was not located — OPEN.
+2. **MAP1→MAP11 resolved as explicit map argument (M4.4a `ecf56a3`):** `[53D0]:0xFC/+0x64` and
+   `[5604]:0xFC` are write-only; no reader exists in the EXE. The raid calls `2DA8(0x0B,4)`
+   (`0800:14778`) and MAP11 itself is a different MTP; `2DA8(0x0B)` loads `DESTRUCT.ICN`/
+   `w4FBC=1`/latch `3988=1`, non-0x0B restores `BTTLTECH.ICN`. No tile-property writer found.
+   Remaining OPEN: full `2DA8` graphics/display body, 3×3 map-number block/`[014C]` gate.
 3. ~~The `0xC0` prefix combined with specific sub-bytes (`c0 e8`, `c0 da`, etc.) — exact semantic at bytecode level needs further investigation~~ **RESOLVED**: `0xC0` is a pure no-op/structural separator. The byte following `0xC0` is the actual opcode (0xE4-0xFF). All `c0 xx` patterns are simply `C0` (skipped) + actual opcode. See docs/formats/bld-bytecode.md for details.
 4. Animation tile selection in seg 135D — how individual animation frames map to specific CMP/ICN tiles
 5. `tB764 mode 0x03` (VGA mode X) — used in combat/stat screens? Stride 0x0A00 is unusual and only referenced in `fn207F_275C`
@@ -1222,8 +1245,8 @@ So the core early-game loop is:
 - **Map mutation:** `[53D0]:0x00FC`=1 new game/load, =0x0B when `D310!=0` (`0800:341B`); raid
   calls `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B` (`183B:0FC0`); `b0057` increments 0→1→2 via
   property `0x1F` subcode 5 at `1631:1347–135E` (cap 2), read at `1543:00EB`, `183B:2657`,
-  `0DAB:3393`, `1AE8:0336`. Loader consumer of `[00FC]` not located → no C map-selection logic
-  added (U-R8 OPEN).
+  `0DAB:3393`, `1AE8:0336`. Loader consumer of `[00FC]` not located at M4.3c → closed M4.4a
+  `ecf56a3`: write-only, explicit `2DA8(0x0B,4)`/MAP11 MTP.
 - **Tests/pins:** new group 57 `selftest_cache_endgame` — in-code `ED` vectors (no unit, Tech 3,
   Tech 4, signed 0xFF, empty-sentinel skip), `F5 2D` w4fbc+`BLD_UI_1CD3_2D`, EA argument
   sequence, `F7 0x32` gate, NULL guards; 26 real-BLD scenarios (HUT 5, FINDIT 1, FROB 9,
@@ -1240,5 +1263,62 @@ So the core early-game loop is:
   `--map MAP1 --enter 1` CITADEL hits ERR_OVERFLOW in CLI always-Enter auto-driver (pre-existing;
   group 55 covers CITADEL).
 - **HARNESS/OPEN:** EA stays opt-in host callback (WINSCENE/raid); `0FDC:00DB` viewer post-dispatch
-  consumer OPEN; `MAP1→MAP11` loader consumer OPEN; `FROB`/`WINSCENE` host playback of cursor/
+  consumer OPEN; `MAP1→MAP11` loader consumer closed M4.4a `ecf56a3` (write-only byte, explicit
+  `2DA8(0x0B,4)`/MAP11 MTP); `FROB`/`WINSCENE` host playback of cursor/
   O-ANM events remains HARNESS as before.
+
+#### M4.4a map transition + story-progress/flag closure — landed 2026-12-24 (`59275a0`, 58 OK)
+
+- **New `story.c/.h` (509 + 198 lines):** `story_prop_11ab()` + `StoryPropHost`/`StoryPropResult`
+  (exact `1631:11AB`, crit-band marking, budget loop, flags), `story_crit_band_start/len`
+  (`DS:0x318A/3192`), `story_nib_lo/hi_test/clear` (`DS:0x316A/3172/317A/3182`),
+  `story_critical_text` (`DS:0x315E`); `StoryMapState` + `story_map_reset/new_game/after_load/
+  raid/begin_load/file_name/icon_name` (`[53D0]:0xFC/0x64`, `[5604]:0xFC`, `[53D2]:3988`, `[0150]`,
+  `D346`); `story_npc_hi/lo_nibble/pack/timer_tick/remap` (`0800:24C2` record transitions);
+  `story_marker_append/clear_tagged/clear_tagged_id` (64-entry `D457/D497/D4D7/D517`). Wiring only:
+  `battle.c` marker append, `bld.c` both marker clears, `world_anim.c` NPC countdown/remap call
+  helpers; `Makefile`/`CMakeLists.txt` add `story.c`.
+- **Map transition:** `[53D0]` has exactly 10 refs (all `mov es,[53D0]` at operands
+  `0x5645,0x56B9,0x6785,0x681D,0x6833,0x688F,0x7302,0x75B7,0x849C,0x84BA`; only +0x30/+0x64/
+  +0xFC). `+0xFC/+0x64` writers only (`0x6783 +0x64=0`, `0x681B +0xFC=0x0B`, `0x6831 +0x64=0x0C`,
+  `0x84B7 +0xFC=AL=1`, `0x849C +0x64=AL=0`); `[5604]` 3 refs (`0x14787`/`0x1478C` write +0xFC=0x0B;
+  `0x1602A/0x16056` read +0x30). **No read of offset 0xFC exists** (absolute/register-relative
+  ES scan zero) → write-only; only residual caveat is aliasing through another pointer. MAP11 is
+  selected by explicit `2DA8(n,cell)` at `0x14778` (`push 0xB; push 4`) + `[5604]:0xFC=0x0B`
+  (`0x1478C`); other call sites `0xEA92` (n=0xE), `0x12C62`/`0x16044` (3×3 at `[56C4]+0x30`).
+  `0800:2DA8` builds `MAP<n>.MTP` (`DS:0x5A5 "MAP"`/0x5A9 `".MTP"`), sets `[0150]=0x55,D346=0`,
+  `n==0x0E`→0x21/1; first `n==0x0B`→`DESTRUCT.ICN` (`DS:0x5AE`), `w4FBC=1`, latch `3988=1`; any
+  non-0xB with latch calls `0800:4621` restoring `BTTLTECH.ICN` (`DS:0xA9A`) and clearing 3988;
+  MTP read skipped for n=1,0xB,≥0xE. MAP11 MTP differs from MAP1 (building 0 `"Barracks"` vs
+  `"Training Center"`, slot map `0x13…` vs `0x00…`, X/Y except slot0 zero).
+- **Progress events:** full `1631:11AB` budget loop/formula and corrected property semantics (see
+  §17.5); `1631:163E` starts `RNG&3` without span modulo and marks first unprotected nonzero byte
+  with 0x80.
+- **Tile/property:** `[0150]` has one writer pair (`0x8370`/`0x8376`, new-game 0x32/0) and one
+  reader pair (`0x5E04/0x5E0C`, allowance); `2DA8` overrides per load. `D311` has one absolute EXE
+  ref (`mov byte es:[D311],1` at `0x8ACC`). No post-raid tile-property table update found; `0x7AD`
+  property window is already the battle-map mirror in `battle.c`.
+- **Marker arrays:** `183B:27C9` append fields (`D497=(wordA|wordB)>>8`, `D4D7=wordA&0x7F`,
+  `D517=wordB&0x7F`, counter wrap >0x3F→0); clear tag `(D457&0x7E)==0x7C` clears `D4D7/D497/D457`
+  only — **D517 is never cleared**; arena adds `D497==0x8A`. `393C/3954` alias already in
+  `battle.c` (`3954[i]==393C[i+12]`).
+- **Flag roles (static exhaustive refs):** `D333` 6 readers (`cmp byte es:[D333],0` at
+  `0x6D9E,0xA84E,0x1022A,0x11C28,0x12031,0x14050`) + 2 writers (`=1` at `0xDD9C`, `=AL` at
+  `0x1447F`; other `33 d3` hits are `xor dx,bx`); `D335` 2 readers (`0x0217,0xC32B`) + 3 writers
+  (`dec` `0x021F`, `=0x3F` `0xC5E3`, `=0` `0x14A0D`); `D33F/D340` as above; existing C already owns
+  `D334`/`D33A`/`D335`/`D342`/`D343`/`D333/D330`.
+- **NPC schedules:** `24C2` record semantics `D399` countdown (slot 0 clamps to 0xFF when
+  `D339!=0`), zero stages waypoint `[D398>>4]`, arrival rearms `D399=RNG&0x1F`, clears position,
+  remaps `D398=(old<<4)|lookup[old&7]`. Helpers wired into `world_anim_npc_24c2`; initial per-slot
+  values and high-nibble meaning remain OPEN.
+- **Tests:** new group 58 `selftest_story_state` (in-code vectors + file-backed checks); **58 OK**
+  data/no-data; all 57 prior groups/26 BLD pins/fresh pins unchanged. Replay helper compile lists
+  updated to link `story.c` (no behavior change).
+- **Real play:** `--world MAP1`, `--new-game` (MAP1 frame, cursor, Jason panel), `--map MAP1
+  --enter 0` TRAINING→HALT_FF, interactive SDL title→prompt→Yes→O15→world loop; ALSA warnings only
+  (silent-safe); final framebuffer still carries first-time prompt behind window-4 text phase
+  (full-screen repaint after O15 presentation OPEN).
+- **OPEN:** reader of `[53D0]:0xFC/+0x64` none in EXE (aliasing caveat); full `2DA8` graphics
+  body/3×3 map-number block/`[014C]` gate; `DS:2E38` source, `4586`/`E484` consumers, slot>7 OOB;
+  NPC initial schedule values/high-nibble meaning; `D311` reader identity; `D333` reader branches
+  (traitor state machine); MAP11 tile-data diff beyond header fields; `D390` row meaning.

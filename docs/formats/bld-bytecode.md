@@ -910,7 +910,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   Map mutation: `[53D0]:0x00FC`=1 new game/load, 0x0B when D310!=0 (`0800:341B`); raid calls
   `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B` (`183B:0FC0`); `b0057` 0→1→2 via property 0x1F
   subcode 5 (`1631:1347–135E`, cap 2), read at 1543:00EB/183B:2657/0DAB:3393/1AE8:0336; loader
-  consumer of `[00FC]` not located → MAP1→MAP11 C selection OPEN (U-R8). Group 57
+  consumer of `[00FC]` not located at M4.3c → closed M4.4a `ecf56a3`: write-only, explicit `2DA8(0x0B,4)`/MAP11 MTP. Group 57
   `selftest_cache_endgame`: in-code ED/F5 2D/EA/F7 32/NULL vectors + 26 real-BLD scenarios
   (HUT 5, FINDIT 1, FROB 9, ENTRANCE 3, INSTRUCT 1, VIEWDISK 1, ENDMECH 1, WINSCENE 2, TRAINING
   3) deterministic twice + carried-state chain INSTRUCT→VIEWDISK→FROB×2→HUT→ENTRANCE→FINDIT→
@@ -919,3 +919,30 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   warnings only; CLI `--bld` all 8 HALT_FF; `--map MAP12 --enter 0` HUT, MAP14:0 ENTRANCE,
   MAP7:5 FROB HALT_FF; SDL walking into cache maps impractical (blank world HARNESS map). Gates
   green.
+
+- **M4.4a map transition + story-progress/flag closure landed (`59275a0` cherry-pick `ecf56a3`, 2026-12-24, 58 OK):**
+  new `story.c/.h`: `story_prop_11ab` + `StoryPropHost`/`StoryPropResult`, crit tables
+  (`story_crit_band_start/len` DS:318A/3192, `story_nib_lo/hi_test/clear` DS:316A/3172/317A/3182,
+  `story_critical_text` DS:315E); `StoryMapState` + `story_map_reset/new_game/after_load/raid/
+  begin_load/file_name/icon_name` (`[53D0]:0xFC/0x64`, `[5604]:0xFC`, `[53D2]:3988`, `[0150]`,
+  D346); `story_npc_hi/lo_nibble/pack/timer_tick/remap`; `story_marker_append/clear_tagged/
+  clear_tagged_id`. Wiring only: `battle.c` marker append, `bld.c` marker clears, `world_anim.c`
+  NPC countdown/remap call helpers. **Map transition:** `[53D0]` exactly 10 refs (only
+  +0x30/+0x64/+0xFC); `+0xFC/+0x64` and `[5604]:0xFC` write-only — **no reader exists** (full
+  absolute/ES-relative scan); MAP11 selected by explicit `2DA8(0x0B,4)` (0x14778) + MTP differs
+  (building 0 Barracks vs Training Center, slot map 0x13… vs 0x00…, X/Y except slot0 zero);
+  `2DA8` sets `[0150]=0x55,D346=0`, `n==0x0E`→0x21/1; first n==0x0B loads `DESTRUCT.ICN` (DS:0x5AE),
+  w4FBC=1, latch 3988=1; any non-0xB with latch calls 0800:4621 restoring `BTTLTECH.ICN` (DS:0xA9A)
+  clearing 3988; MTP read skipped n=1/0xB/≥0xE. No runtime tile-property writer found; [0150] one
+  writer pair 0x8370/0x8376 (new-game 0x32/0) and one reader pair 0x5E04/0x5E0C; D311 one absolute
+  writer at 0x8ACC. Marker append fields/clear behavior confirmed (D517 never cleared; arena
+  adds D497==0x8A). Flag refs D333 (6 readers/2 writers), D335 (2 readers/3 writers) decoded;
+  owned roles unchanged. NPC `24C2`: D399 countdown (slot0 clamps FF when D339!=0), zero→waypoint
+  D398>>4, arrival D399=RNG&0x1F/clear/remap `(old<<4)|lookup[old&7]`; initial values/high-nibble
+  meaning OPEN. Group 58 `selftest_story_state` in-code+file-backed, **58 OK** data/no-data;
+  57 prior groups/26 BLD pins/fresh pins unchanged. Replay helper compile lists updated to link
+  `story.c`. Real SDL/CLI regression: `--world MAP1`, `--new-game` MAP1 frame, `--map MAP1 --enter 0`
+  TRAINING HALT_FF, title→prompt→O15→world loop; ALSA warnings only; post-O15 framebuffer repaint
+  presentation OPEN. OPEN: `[53D0]:0xFC` aliasing caveat, full 2DA8 graphics/3×3 map block/[014C],
+  DS:2E38 source/4586/E484 consumers/slot>7 OOB, NPC schedules high nibble/initial, D311 reader,
+  D333 reader branches, MAP11 tile-data diff, D390 row meaning. Gates green.
