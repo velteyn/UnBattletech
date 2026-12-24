@@ -4697,11 +4697,12 @@ binary has it neutered with a **one-byte patch**.
   −50 ticks, pass iff corner-reached (`[BP-2]≠0`) **and** ticks (`[BP-0x14]`,
   +1/iter +`32AE>>3`) < `0xD7` (215); **arg1→`0C45` rubble** — tile restored,
   pass iff `C724≠0x4C`; **arg2..7→`0C80`** (`C724==0xFF` fail, `3992` gate,
-  and for arg>4: **`C61B/C61C += RNG&1`** each — coin-flip +0/1); arg8/9 no
-  grade. Timed/rubble/gunnery missions have **no stat writes** (gatekeeping +
-  flavor only); combat-mission wins feed `C61B/C61C` (identity OPEN — adjacent
-  to Tech/Medical `C61D/C61E`, but the same offsets also appear strided in
-  unit records, aliasing unconfirmed; consumers unmapped).
+  and for arg>4: **`C61B/C61C += RNG&1`** each — coin-flip +0/1, gated when the
+  signed value < 4); arg8/9 no grade. **Correction (M4.1 audit):** "timed/rubble/
+  gunnery missions have no stat writes" is wrong — arg1 writes `C61C`; args>4
+  increment `C61B/C61C` via `RNG&1`; "combat-mission wins feed `C61B/C61C`" is
+  wrong (random coin flips); args2..7 pass iff `C724[0]!=0xFF && [3992]==0`;
+  `D30C[3]` fail count is consumed/clamped 0..6 by `0D49`.
 - **Hands check** = arg-1 `C724≠0x4C` gate: fail text `0xC17` *"should have
   chosen a 'Mech with hands"*, pass text `0x10B3` *"wisely chose … hands"*.
   `C724==0x4C` reads as **INFERENCE**: `0x4C`='L'=Locust (fastest → timed bonus,
@@ -4737,7 +4738,8 @@ binary has it neutered with a **one-byte patch**.
   carried into staged BLD sessions and synced back (`new_game_session_in/out`).
   TRAINING.BLD opening through `F5 01` verified in real SDL user play (greeting Yes/No,
   decline branch, briefing `F2`/`FB`, mech menu default 0, Wasp selection, mission fail
-  text); `0FDC:0629` mission engine body remains OPEN (request only).
+  text); `0FDC:0629` mission engine body later landed M4.1 (`e03ac64`, group 52;
+  see the M4.1 landing block below).
 - **Correction:** *"We haven't prepared…"* (`0x1BEE`) is reachable on TRAINING.BLD entry
   while `D320!=0` (the quiz-fail cooldown branch), not dead/post-STOP; HOSPITAL `SET 05=FA` collides with
   TRAINING `F7 05` (same global array → a hospital visit would skip the
@@ -4813,6 +4815,64 @@ grades at the end** (not grade-only). Jump table `0FDC:086F` file `0xBA2F`:
   tests + independent Python reference + BLD script test. OPEN/HARNESS: 183B:000A/48B7 body
   and RNG, 3992 source, 32AE/398E/3772/0090 roles, arg9 geometry/third pick, OOB guards,
   display-array semantics, post-raid Citadel BLD, IVT/458C.
+
+**M4.1 `0FDC:0629` mission engine + TRAINING routing landed (2026-12-24, `e03ac64`,
+group 52):** new `mission.c/.h`:
+- **APIs:** `MissionHost` callbacks (`rng`, `key_ready/read/normalize/drain/dispatch/move`,
+  `wait_key`, `wait_frame`, `draw` (`1314/18EF/051B/06C3/240B/24C2/086A`), `clear_text`,
+  `print_ds`, `window/window_clear/frame`, `action` `48B7`, `scene_setup` `183B:000A`,
+  `unit_draw` `11B8:16B2`, `terrain_32ae`, `flag_3992`, `once_4594`, `arg_3ff8`, `reload`
+  `0FDC:1D30`, `get/set_398e`); `Mission` state with original stack locals (`-14` ticks,
+  `-2` done, `-0E` gate warned, `-10` invasion, `-12` have-key, `-1E` idle, `-1C` sel,
+  `-24` picks, `-18` saved tile/200A, `-22` table idx, `-4` tile idx) and `0D49` display
+  arrays/audit counters; `mission_begin/step/grade/spawn/place_cursor`,
+  `mission_roll_19f3/19dd`, `mission_training_route`, `mission_mech_template/140e`,
+  embedded DS tables/text.
+- **`bld.c/.h`:** `BldLink.mission` callback; F5 case `0x01` tail calls it with
+  `(s8)D30C[0]` and returns wait for resumable walks. No hook keeps the old
+  `BLD_UI_0FDC_0629` request and all pinned replay text/traces unchanged.
+- **`loop.c/.h`:** real host wiring `loop_mission_*`, `loop_mission_stage`,
+  `loop_mission_set_enabled` (off default for HARNESS; `loop_run` enables),
+  `loop_mission_step` interleaved with `phase_bld`, key queue, world cursor movement,
+  render refresh, staged host bytes.
+- **Verified bytes:** prologue/file `0xB7E9`, jump table `0FDC:086F` file `0xBA2F` =
+  `0650 0678 06F8 074D 0765 0770 0770 0770 07F7 0814`; `DS:1632/163A` spawn anchors,
+  `DS:1642/164E` display offsets, `DS:165A` `{0,1,3,5,10,14,20}`, `DS:13E2` far-pointer
+  table stride **4** (not 2), `DS:140E`, all ten mission text strings, mech records `2965`
+  file `0x2B280` records `0x2F0/36D/3EA/467/4E4/561/5DE/65B`; `C918`=story[4], `C995`=story[5].
+- **RNG sequences verified:** `19F3` = `RNG&7` until `<=5`, return +1; `19DD` = two
+  `19F3`. `0D49` non-reserve: 2 draws (`(r&7)+C65`, `(r&7)+C059`); b bit7 then overrides
+  to `D10/7024`; `state[0]==2` overrides X to `C72`. Reserve setup (a bit7): x draw,
+  coin draw, optional x redraw, y draw, `19DD` mech index, optional extra draw room-active;
+  per reserve unit 6 draws `C618..C61D`, `19DD`, one draw `%14`. First group per unit: no
+  draws; `D30F>4` → 5 crit draws; `D30F>5` → 3 more (`0x69`,`0x6B`,`0x6A` order).
+  `0629`: arg3 1 draw `&3 +3`; arg6 1 coin draw; arg1 1 draw `&7`; arg0/arg9 0 (arg9 spawn
+  every `0x50` frames = `0D49(0,0x88)` 2+8×9=74 default draws). Grading args5–7 0–2 coin
+  draws; args2–7 no draws for D310/D311.
+- **TRAINING routing verified from payload bytes:** `0xA87 F5 01`, `0xA89 F4 14 FF`,
+  `0xA8C FE 04 FD FE 03 FD`, `0xA92 F7 04 1F 17`, `0xA96 FE 06 FD FA 00`, `0xA9B F7 01 DB 0F`,
+  `0xA9F F1 03 01`, `0xAA2 F3 00`; fail table `0xAA4`, pass `0xFE0`, briefing `0x219`,
+  mech menu `0xA3F`/table `0xA72` (`0A78/0A7E/0A84/02F4`), raid `0x171F`, pass epilogue
+  `0x1C66 F1 00 01`, fail epilogue `0x1C69`. `state[1]` = mission pass flag (`D30D`);
+  pass clears `state[3]` at `0xFDB`, fail increments it at `0xA9F`; `state[0]` increments
+  only on pass epilogue. `state[2]`: Locust leaves untouched, Wasp sets 1, Chameleon 2.
+  (JSON opcode-name annotations are shifted +2 vs real opcode bytes; verified from
+  decrypted payload + Reko ASM.)
+- **Tests/real play:** group 52 `selftest_mission` (**52 OK** data/no-data, 45 skips
+  no-data); all 51 prior groups/26 BLD pins unchanged; pins `85A1485E`/`6508C370`/
+  `2D44F422`/`7DF2D70B` unchanged. Real SDL (`--new-game --quiz-cracked`): 23L+90D →
+  Training Center prompt → Return/Yes → 8×Return quiz → arg0 mission (`ip=A89`), 74R+11D
+  reached `0C78/C07C` (`done=1`, ticks 127), 59L+45U back `0C3D/C04F` → gate graded
+  **`MISSION DONE arg=0 ticks=201 pass=1`**, BLD resumed at `0x1C6B` (pass epilogue);
+  final frame SHA-256 identical to clean build.
+- **HARNESS/OPEN:** `183B:000A`/`0800:48B7`/`11B8:16B2` bodies + RNG recorded as host
+  counters; `3992` source, `32AE`/`398E`/`3772`/`0090` deeper roles staged host bytes;
+  interactive blocking `1F3D:0259` waits non-blocking HARNESS; `1E56:0D1D` ASCII alias
+  normalization not ported; building trigger during mission suppressed (interaction OPEN);
+  arg9 geometry beyond verified X/Y tests; display-array aliasing semantics; OOB past
+  shipped 8-story/16-unit arrays guarded C; post-raid Citadel BLD; IVT/458C. Gates: make/
+  CMake 0 warnings, ASan/UBSan/LSan clean, `combat_diff` 209/209, `ai_diff` OK, full-loop
+  strict 0/10, ledger 0/4, live shots 141/141 (4 notes/7 controls), fixture/BLD tools green.
 
 **E9 operand = specialty preset (S1 follow-up, 2026-11-04).** `fn11B8_0D58` takes
 the game-`E9` operand at `[BP+6]` and writes `C618[slot·0x11 + handler] = 3`

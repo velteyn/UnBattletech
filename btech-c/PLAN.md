@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **51 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **52 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -192,11 +192,16 @@ default and not requiring bit-exact PC-speaker hardware timing.
   exact traversal + `[015A]` repeat/D55C; trigger split corrected (party X exact, story/NPC
   X±1, unit0==cursor); pins unchanged; real SDL 5U Citadel prompt, 23L+89D Training prompt,
   scroll without panel damage; group 51.
+  **M4.1 mission engine (`e03ac64`, group 52):** new `mission.c/.h` `0FDC:0629` args 0..9,
+  `0D49` spawn/`134B`/`19F3`/`19DD`/grading/epilogue, `TRAINING.BLD` routing after F5 01;
+  `BldLink.mission` yield/resume, loop host wiring; RNG/corrections; 52 OK; real SDL arg0
+  mission run to pass (`ticks=201`), pins unchanged.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
-  script replay pins. `0FDC:0629` mission grading remains a stub; many UI/
-  presentation bodies are HARNESS/OPEN.
+  script replay pins. `0FDC:0629` mission grading + TRAINING routing landed M4.1
+  (`e03ac64`, group 52; host callbacks HARNESS); remaining UI/presentation bodies
+  are HARNESS/OPEN.
 - **Combat core:** formulas, AI plan/picker, 12-pass sequencing engine, kill
   cleanup, wrap-up, salvage/loot/swap subsets, spawner library (`C1a`),
   post-combat state subset; 209-record corpus exact, full-loop strict with
@@ -405,7 +410,9 @@ world: tiles, panels, sprites and animated movement.
   tired gate `D30C[0]=2`, fail-count increments, pass/fail table routing and
   epilogues (`F8` jumps `0x1C66`/`0x1C69`), stop/tails. Wire TRAINING.BLD
   menu/Locust/Wasp/Chameleon selections → missions 0..7 → results/completion
-  flags → final exam → Citadel attack trigger. Close U-B1/U-B2.
+  flags → final exam → Citadel attack trigger. Close U-B1/U-B2. **Landed `e03ac64`
+  (group 52):** engine + routing + tests; remaining host-callback bodies/HARNESS and
+  post-raid Citadel BLD/IVT OPEN as documented in combat-system §25.6.12.
 - **M4.2 Remaining BLD case/helper bodies and UI:** `0FDC:0629(8)`,
   `11B8:104E` tail (`183B:000A(0xFFFF)`), `11B8:137F/1441/152F/1762`,
   `1467:0002`, `135D` graphics/rest, `4CAC` body, `D118/3248` state identity,
@@ -576,7 +583,7 @@ column** is the minimum proof required to close.
 
 | ID | Unknown (owner doc) | Resolution artifact / method |
 |---|---|---|
-| U-B1 | `0FDC:0629` full grading engine (timed/rubble/gunnery/hands/invasion/tired/fail/pass) | Static decode + live mission captures; per-case selftests; full training flow |
+| U-B1 | `0FDC:0629` full grading engine (timed/rubble/gunnery/hands/invasion/tired/fail/pass) | Landed M4.1 `e03ac64` (group 52, args 0..9 + routing); residual host callbacks/post-raid BLD OPEN |
 | U-B2 | `183B:000A(0xFFFF)` tail and party generation | Static ASM + live capture; compare RNG/state outputs |
 | U-B3 | `135D` graphics rest, `4CAC` body, `D118/3248` identities | Static decode + capture/pin |
 | U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Static + live UI captures; selftest per body |
@@ -647,7 +654,8 @@ column** is the minimum proof required to close.
    formation/passability/scroll/map transitions (M2.3a–c + M2.4 landed; map transitions
    U-R8 remain).
 7. **M4.1** `0FDC:0629` grading + TRAINING mission loop through all eight
-   missions/Citadel attack trigger.
+   missions/Citadel attack trigger (engine + routing landed `e03ac64`; host
+   callback bodies/post-raid BLD remain HARNESS/OPEN).
 8. **M3.1 + M3.2** C1b/28DB natural spawner integration + combat executor
    residual closure (full-loop/ledger/corpus gates).
 9. **M3.3** combat presentation/UI/animations + post-combat/salvage/repair/
@@ -818,7 +826,8 @@ live runs where stateful, corpus records always):
   O15.ANM presentation/map viewport OPEN). Slice 1B Training written quiz (`1467:08A8`,
   gate/index0/D320/flags, BTSTATS background, 3 dedup picks, 031C silhouette, menu 0x25,
   pristine fail vs --quiz-cracked) + TRAINING.BLD opening user play landed (`737b084`;
-  training.c/.h, persistent BldState into staged BLD, group 42; 0629/map OPEN); retrace
+  training.c/.h, persistent BldState into staged BLD, group 42; 0629/map later landed
+  `e03ac64`/M2); retrace
   pacing + UI clears (`cecc79e`; 70Hz `plat_wait_retrace`, real SDL user play verified).
   BLD roster W1 capacity/active split landed (`2722d41`: cap 16/8/24 vs
   active 8/4/4, active-only stored/saved/backup/3248 preserved, BldSnap field-wise, new

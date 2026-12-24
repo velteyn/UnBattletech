@@ -1003,7 +1003,7 @@ FIXTURE OK).
   Then TRAINING.BLD opening: window6 clear/frame0 "Greetings, cadet Youngblood... Are you
   ready to accept your first training mission?" Yes→briefing→menu7 Locust/Wasp/Chameleon→
   `F5 01` (1 raw RNG+48B7); No→decline→talk/exit; `0FDC:0629` mission engine still stub
-  so C takes fail branch. **C gaps:** normal SDL app never loads `testdata/font_live.bin`
+  so C takes fail branch (later landed M4.1 `e03ac64`). **C gaps:** normal SDL app never loads `testdata/font_live.bin`
   (text invisible); quiz absent; new-game staging/font/startup not wired. No code changed
   by audit; docs story/combat/bld/WIP/wiki/memory synced.
 - **Slice 1A exact new-game startup landed (`2bb1041`, 2026-12-22, group 41):**
@@ -1090,6 +1090,34 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.1 `0FDC:0629` mission engine + TRAINING routing landed (`e03ac64`, 2026-12-24, group 52):**
+  new `mission.c/.h`: `MissionHost` callbacks (rng/key ready/read/normalize/drain/dispatch/
+  move/wait_key/wait_frame/draw 1314/18EF/051B/06C3/240B/24C2/086A/clear_text/print_ds/
+  window/frame/action 48B7/scene_setup 183B:000A/unit_draw 11B8:16B2/terrain_32ae/flag_3992/
+  once_4594/arg_3ff8/reload/set-get_398e), `Mission` state with original locals + display
+  arrays; `mission_begin/step/grade/spawn/place_cursor`, `mission_roll_19f3/19dd`,
+  `mission_training_route`, `mission_mech_template/140e`, embedded tables/text. `bld.c/.h`
+  `BldLink.mission` F5 case 0x01 tail yields/resumes, no hook keeps old UI request/pins.
+  `loop.c/.h` `loop_mission_*` real host wiring, `loop_mission_stage/set_enabled/step`
+  (enabled by `loop_run`; off default HARNESS). Verified prologue `0xB7E9`, jump table
+  `0FDC:086F` file `0xBA2F`, DS:1632/163A spawn anchors, DS:1642/164E offsets, DS:165A
+  `{0,1,3,5,10,14,20}`, DS:13E2 stride 4, DS:140E, 10 strings, mech records 2965 file
+  `0x2B280`, C918=story[4]/C995=story[5]; RNG exact (19F3 rejection/19DD, 0D49 2 draws
+  + reserve 6/19DD/%14 etc, arg1 &7, arg3 &3+3, arg6 coin, grading args5-7 coin). Routing
+  payload bytes 0xA87..: fail 0xAA4, pass 0xFE0, briefings 0x219, mech 0xA3F/0xA72
+  (Locust leaves state[2], Wasp=1, Chameleon=2), raid 0x171F, pass epilogue 0x1C66
+  (state[0]++), fail 0x1C69; state[1]=D30D; pass clears state[3]/fail increments it.
+  Corrections: stat-write claims fixed (arg1 C61C, args>4 C61B/C61C += RNG&1 when signed
+  <4; pass args2-7 iff C724[0]!=FF && 3992==0; D30C[3] fail count damped 0..6 by 0D49);
+  JSON opcode annotations shifted +2. Real SDL `--new-game --quiz-cracked`: 23L+90D
+  Training Center → Yes → 8×Return quiz → arg0 mission; 74R+11D reached corner
+  0C78/C07C done=1 ticks127; 59L+45U back → graded `MISSION DONE arg=0 ticks=201 pass=1`,
+  BLD resumed 0x1C6B; final frame identical clean build. Pins unchanged 85A1485E/6508C370/
+  2D44F422/7DF2D70B; all 51 prior/26 BLD pins intact. HARNESS/OPEN: 183B:000A/48B7/16B2
+  host counters, 3992/32AE/398E/3772/0090 roles staged, blocking 0259 wait non-blocking,
+  0D1D alias not ported, in-mission trigger suppressed, arg9 geometry/display aliasing,
+  OOB guards, post-raid Citadel BLD, IVT/458C. Group 52 `selftest_mission`; 52 OK
+  data/no-data (45 skips no-data); gates green.
 - **M2.4 world traversal passability/deep-water/formation/scroll landed (`1dcc5ba`, 2026-12-23,
   group 51):** `world.c/.h` `world_passable` (strict `prop < gate`), `world_tile_prop`,
   `world_cursor_tile_x/y`, `world_deep_mask/slot/water` + `WORLD_DEEP_WATER_MESSAGE`,
@@ -1249,7 +1277,7 @@ FIXTURE OK).
   quiz `D5 0A 85` → second quiz `FA 54 2A` → 48B7 `FD A8 55`; dedup seed `0F 00 00` picks
   `5,7,8` in 4 draws. HARNESS/OPEN: `28CC(1)/00D1/[4594]/0260/1FBE/4CAC(1)` presentation,
   `3938/458C` downstream demo key-buffer, D320 alias across active session details, F5 0C
-  key waits no-op, ESC not routed (quits), `0FDC:0629` mission engine body OPEN, world map
+  key waits no-op, ESC not routed (quits), `0FDC:0629` mission engine body later landed M4.1 `e03ac64`, world map
   W2/W3 OPEN. Group 42 `selftest_new_game_training` (42 OK data/no-data, 21 skips no-data;
   41 prior groups/26 BLD pins unchanged). Gates green (make/CMake 0 warnings, ASan+UBSan
   clean, diffs 209/209/AI/full-loop/ledger/live_shots, fixture/bld_tools).
@@ -1703,7 +1731,7 @@ FIXTURE OK).
   slot sets story[i][0]=stored[0] (D452[0]); grid 2965:0xA8 row1col2=0x02 (file 0x2B33A).
   P1: D55E[0]=story[0][0x7B]!=0?0x92:0; C620[0]=0; C79D[0]=0; 48B7 entry 1 raw RNG (no 3938
   gate unlike 0x01)+UI; cursor 0x0A2B/0x8057; stream 0x02A0/0x27E8; UI 1732; UI 11B8:137F
-  with 1 raw RNG&3→arena_render_10; UI 0FDC:0629(8) (variable RNG live-only OPEN); marker
+  with 1 raw RNG&3→arena_render_10; UI 0FDC:0629(8) (later landed M4.1 `e03ac64` arg8; host counters HARNESS); marker
   clear i<0x40 (D457&0x7E)==0x7C && D497==0x8A. P2: w014a==0→D334=1; D32F(state[0x23])==0
   normal→UI 11B8:1441 (draws 0/5/10/5 landed `cb0b264`)+bld_room_restore+cursor A39/805D; D32F!=0 escape→
   cursor 970+arena_y_4036/403E via arena_sel_406a; units[i*0x11]=unit_backup[i] i1..7 (slot0
@@ -1712,7 +1740,7 @@ FIXTURE OK).
   story0=backup, story[i][0]=stored[i]); UI 207F:104E(0x89), 3x3 nonzero grid→UI 0800:2DA8(v,
   3r+c) (8 RNG/call state subset landed `cb0b264`; graphics/live tables OPEN), UI 207F:1DA8,
   UI 1543:0C72(0), stored/79/7A=FF, C620=8; both paths E48E=0. Modelled draws 48B7 1 raw +
-  137F 1 raw + 1441 0/5/10/5 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2),
+  137F 1 raw + 1441 0/5/10/5 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2) (0629 later landed M4.1 `e03ac64`),
   104E tail only (prefix landed `1b08411`), 2DA8 graphics/state outside subset (outer cleanup landed `7234fbc`). New selftest group
   `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
   bodies + live arena fixture, E4 sound deferred, FB demo-recorder/0x48↔F10, wait phase word.
@@ -1756,7 +1784,7 @@ FIXTURE OK).
   no RNG/UI. New append-only BldPrintSource COMBAT_DROP_INTRO/WEAPON_NAME/COMBAT_LASER_Q/EQUIP_*/
   EQUIP_ALREADY; BldUiId 0800_48B7/0800_1732/0FDC_0629; BldState stream_01f6/stream_01f8/
   render_3ff4/render_passes. New selftest group `selftest_bld_heavy1` → **22 OK groups**; gates
-  all green. OPEN: 1732 stream/409A, 48B7/0629 bodies, render pixels (pass counter only), 15E6
+  all green. OPEN: 1732 stream/409A, 48B7/0629 bodies (later landed M2.3c/M4.1), render pixels (pass counter only), 15E6
   menu record/wrap/list guard, 1B41 cur_story>3, arena/mission/combat 0C/1E/23/2D.
 - **Case 0x0C detailed audit (read-only, 2026-12-19):** 0FDC:17B9 file 0xC979 (true 0FDC base
   0xB1C0), no args, stack 0x12, only caller 1CD3:0AEA (file 0x18C1A). Control flow confirmed:
@@ -1805,7 +1833,7 @@ FIXTURE OK).
   template 2965:0x467, D456→C625/++, first D452==FF slot, RNG 3+9N (N=(RNG&3)+0xA)+variable
   183B:000A(0xFFFF). `0x2D` renderer-only: 4FBC 0→1, ENDMECH.CMP/STARLEAG.ICN/palette/blit/
   0086/086A/0259/1FBE/4CAC(1)/0388; 0 RNG/no story-unit writes. P1 now: 29/01/23 state+
-  1B41+0C; P2 delegates 1E/2D; P3 needs live arena fixture (0629(8)/183B:000A(2) RNG etc).
+  1B41+0C; P2 delegates 1E/2D; P3 needs live arena fixture (0629(8) later landed M4.1 `e03ac64`; 183B:000A(2) RNG HARNESS).
 - **Hospital case 0x18 + 1431:000A implemented (`54c3685` cherry-pick `b5ddf57`):** BLD_STATE_325/326/335
   = state offsets 0x19/0x1A/0x29; BLD_UI_0800_4CAC appended; BLD_PRINT_HOSP_* and PRESS_KEY
   appended. Verified corrections: fee read `mov ax,[bx+4F6E]; cwd` signed word (same 0..7);
@@ -2139,6 +2167,10 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.1 mission (`0FDC:0629`): `mission.c/.h` exact args 0..9 jump table, `0D49` spawn,
+  `134B` cursor, `19F3/19DD`, grading and epilogue; TRAINING.BLD routing after `F5 01`
+  verified; pass state[1]/D30D, state[0]++ only pass epilogue, Locust leaves state[2],
+  Wasp=1, Chameleon=2; stat-write corrections — [`combat-system.md`](combat-system.md) §25.6.12.
 - Traversal (M2.4): passability `1631:0006` strict `prop < t0150` (gate `0x55`/`0x8B`/`0x21`);
   party trigger loop X/Y exact, story/NPC loop X±1/Y exact, unit0 == cursor (formation slot0
   `(0,0)`); cursor wrap `207F` Y before X, X page high byte ±1 clamp 0/0xF, Y page high nibble
