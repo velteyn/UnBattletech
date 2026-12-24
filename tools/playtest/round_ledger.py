@@ -81,7 +81,7 @@ def compile_helper(d):
     exe = os.path.join(d, "full_loop_replay")
     cmd = ["gcc", "-std=c99", "-O2", "-Wall", "-Wextra", "-I", SRC,
            "-o", exe, HELPER, os.path.join(SRC, "battle.c"),
-           os.path.join(SRC, "combat.c")]
+           os.path.join(SRC, "combat.c"), os.path.join(SRC, "story.c")]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if p.returncode != 0:
         raise RuntimeError("full_loop_replay compile failed: %s" %
