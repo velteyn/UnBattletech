@@ -25,6 +25,7 @@
 #include "bld.h"
 #include "audio.h"
 #include "combat.h"
+#include "story.h"
 
 #include <string.h>
 
@@ -2488,13 +2489,8 @@ static void bld_disp_arena(BldState *st)
     /* 0FDC:0629(8) -> 0FDC:07F7 (0D49(0x81,0) + 183B:000A(2)); OPEN. */
     bld_disp_ui(st, BLD_UI_0FDC_0629, 8u);
     /* Marker clear 1CD3:10EF: i < 0x40. */
-    for (i = 0; i < BLD_MARK_N; i++) {
-        if ((st->d457[i] & 0x7Eu) == 0x7Cu && st->d497[i] == 0x8Au) {
-            st->d4d7[i] = 0u;
-            st->d497[i] = 0u;
-            st->d457[i] = 0u;
-        }
-    }
+    (void)story_marker_clear_tagged_id(st->d457, st->d497, st->d4d7,
+                                      BLD_MARK_N, 0x8Au);
     /* P2 split 1CD3:1129. */
     if (st->w014a == 0u)                 /* [56BA]:014A */
         st->state[0x28] = 1u;            /* D334 */
@@ -3100,13 +3096,8 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         st->cursor_x = 0x0C2Eu;       /* [56A6]:0A44B */
         st->cursor_y = 0xC076u;       /* [56A2]:0A44D */
         if (st->state[0x04u] == 0u) {  /* D310 - D30C = 4 */
-            for (i = 0; i < BLD_MARK_N; i++) {
-                if ((st->d457[i] & 0x7Eu) == 0x7Cu) {
-                    st->d4d7[i] = 0u;
-                    st->d497[i] = 0u;
-                    st->d457[i] = 0u;
-                }
-            }
+            (void)story_marker_clear_tagged(st->d457, st->d497, st->d4d7,
+                                            BLD_MARK_N);
         }
         break;
     case 0x04u: /* 1CD3:0231: three direct-drawn decimal lines. Reads only.

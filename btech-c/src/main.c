@@ -23,6 +23,7 @@
 #include "anm.h"
 #include "startup.h"
 #include "audio.h"
+#include "story.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -146,6 +147,7 @@ static int selftest_mission(void); /* HARNESS: defined below selftest */
 static int selftest_story_hub_buildings(void); /* HARNESS: defined below selftest */
 static int selftest_service_buildings(void);   /* HARNESS: defined below selftest */
 static int selftest_cache_endgame(void);       /* HARNESS: defined below selftest */
+static int selftest_story_state(void);          /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -420,6 +422,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: M4.3b service buildings ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/HOSPITAL/ARENA/THEATER interactive branches green)\n");
     if (selftest_cache_endgame() != 0) return 1;
     printf("selftest: OK (phaseB: M4.3c cache/endgame HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/VIEWDISK/ENDMECH/WINSCENE branches + carried flag chain + TRAINING raid green)\n");
+    if (selftest_story_state() != 0) return 1;
+    printf("selftest: OK (phaseB: M4.4a story-state 1631:11AB caps/latches + map-number/MAP11 latch + marker arrays + NPC schedule green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -24709,6 +24713,480 @@ static int selftest_cache_endgame(void)
         if (check(memcmp(s1, bld_st.state, BLD_STATE_N) == 0 &&
                   c1 == bld_st.credits,
                   "cache: chain deterministic state")) return 1;
+    }
+    return 0;
+}
+
+/* --- M4.4a story-state closure (1631:11AB, 2DA8 map state, marker arrays,
+ * NPC schedule) -------------------------------------------------------- */
+
+typedef struct StoryTestRng {
+    u16 roll_2d6;
+    u16 roll_1d6;
+    u16 d6_seq[8];
+    int d6_count;
+    int d6_index;
+    u16 draw_raw;
+    int crit_calls;
+} StoryTestRng;
+
+static u16 story_test_roll_2d6(void *ctx)
+{
+    return ((StoryTestRng *)ctx)->roll_2d6;
+}
+
+static u16 story_test_roll_1d6(void *ctx)
+{
+    StoryTestRng *r = (StoryTestRng *)ctx;
+    if (r->d6_index < r->d6_count)
+        return r->d6_seq[r->d6_index++];
+    return r->roll_1d6;
+}
+
+static u16 story_test_draw_raw(void *ctx)
+{
+    return ((StoryTestRng *)ctx)->draw_raw;
+}
+
+static void story_test_show_crit(void *ctx)
+{
+    ((StoryTestRng *)ctx)->crit_calls++;
+}
+
+static void story_test_host_init(StoryPropHost *h, StoryTestRng *r,
+                                 u16 *f4586, u16 *fe484)
+{
+    memset(h, 0, sizeof *h);
+    h->ctx = r;
+    h->roll_2d6 = story_test_roll_2d6;
+    h->roll_1d6 = story_test_roll_1d6;
+    h->draw_raw = story_test_draw_raw;
+    h->critical_enabled = 1;
+    h->show_critical = story_test_show_crit;
+    h->flag_4586 = f4586;
+    h->flag_e484 = fe484;
+}
+
+static void story_test_reset(u8 rec[STORY_REC_STRIDE], StoryTestRng *rng,
+                             StoryPropHost *host, u16 *f4586, u16 *fe484)
+{
+    memset(rec, 0, STORY_REC_STRIDE);
+    memset(rng, 0, sizeof *rng);
+    *f4586 = 0;
+    *fe484 = 0;
+    story_test_host_init(host, rng, f4586, fe484);
+}
+
+static int selftest_story_state(void)
+{
+    u8 rec[STORY_REC_STRIDE];
+    StoryTestRng rng;
+    StoryPropHost host;
+    StoryPropResult res;
+    u16 flag_4586, flag_e484;
+
+    /* --- 1631:11AB overkill: mark the crit band, clear the nibble and
+     * force the budget to 0 (after the critical message). --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x1C] = 0x00;                /* entry byte 0 -> overkill */
+    rec[0x33] = 0x05;
+    rec[0x34] = 0x00;
+    rec[0x35] = 0x90;               /* already has bit 7 */
+    rec[0x24] = 0xF7;
+    rng.roll_2d6 = 7;
+    res = story_prop_11ab(rec, 0x1C, &host);
+    if (check(res.overkill && res.budget == 0 && res.band_marked == 2 &&
+              rec[0x33] == 0x85 && rec[0x34] == 0x00 &&
+              rec[0x35] == 0x90 && rec[0x24] == 0x07 &&
+              !res.guard_tripped,
+              "story: 11AB overkill band/nibble")) return 1;
+    if (check(res.critical_shown && rng.crit_calls == 1 &&
+              flag_4586 == 1, "story: 11AB critical message")) return 1;
+
+    /* --- 2D6 budget: <8 -> 1, 8 -> 1, 10 -> 2, 12 -> 3.  Subcode 3 ends
+     * the loop so the local budget is observable before it. --- */
+    {
+        static const u16 roll[5] = { 2, 7, 8, 10, 12 };
+        static const int want[5] = { 1, 1, 1, 2, 3 };
+        int i;
+        for (i = 0; i < 5; i++) {
+            story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+            rec[0x1F] = 5;         /* not overkill */
+            rng.roll_2d6 = roll[i];
+            rng.roll_1d6 = 3;      /* clears the budget and stops */
+            res = story_prop_11ab(rec, 0x1F, &host);
+            if (check(res.budget_before == want[i] &&
+                      res.budget == 0 && !res.guard_tripped,
+                      "story: 11AB budget")) return 1;
+        }
+    }
+
+    /* --- Property 0x1F: b0057 (+0x77) increments 0 -> 2 then caps. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x1F] = 5;
+    rng.roll_2d6 = 2;
+    rng.roll_1d6 = 2;
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x77] == 1 && res.budget == 0,
+              "story: 11AB 0x1F b0057 0->1")) return 1;
+    rec[0x1F] = 5;
+    rng.roll_1d6 = 5;
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x77] == 2 && res.budget == 0,
+              "story: 11AB 0x1F b0057 1->2")) return 1;
+    rec[0x1F] = 5;
+    rng.d6_seq[0] = 2;             /* capped -> no spend */
+    rng.d6_seq[1] = 3;             /* then stop */
+    rng.d6_count = 2;
+    rng.d6_index = 0;
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x77] == 2 && res.budget == 0 && flag_e484 == 1 &&
+              !res.guard_tripped,
+              "story: 11AB 0x1F b0057 cap 2")) return 1;
+
+    /* --- Property 0x1F: b0058 (+0x78) latch 0 stays, nonzero -> FF. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x1F] = 5;
+    rng.d6_seq[0] = 1;             /* zero byte -> no spend */
+    rng.d6_seq[1] = 3;             /* stop */
+    rng.d6_count = 2;
+    rng.d6_index = 0;
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x78] == 0 && !res.guard_tripped,
+              "story: 11AB 0x1F b0058 zero")) return 1;
+    rec[0x1F] = 5;
+    rec[0x78] = 0x33;
+    rng.roll_1d6 = 6;
+    rng.d6_count = 0;
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x78] == 0xFF && res.budget == 0,
+              "story: 11AB 0x1F b0058 latch")) return 1;
+
+    /* --- Property 0x1F subcode 3: clear +0x1F and set E484. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x1F] = 0x77;
+    rng.roll_1d6 = 3;
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x1F] == 0 && flag_e484 == 1 && res.e484_set &&
+              res.budget == 0, "story: 11AB 0x1F sub3 E484")) return 1;
+
+    /* --- Property 0x1F subcode 4: mark one byte of +0x55. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x1F] = 5;
+    rec[0x55] = 0x44;
+    rng.roll_1d6 = 4;
+    rng.draw_raw = 5;              /* & 3 = 1, len 1 wraps to 0 */
+    res = story_prop_11ab(rec, 0x1F, &host);
+    if (check(rec[0x55] == 0xC4 && res.budget == 0,
+              "story: 11AB 0x1F sub4 mark")) return 1;
+
+    /* --- Property 0x20: b0056 cap 2 sets E484 and clears +0x20. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x20] = 9;
+    rng.roll_2d6 = 2;
+    rng.roll_1d6 = 1;             /* r1 <= 3, r2 <= 3 */
+    res = story_prop_11ab(rec, 0x20, &host);
+    if (check(rec[0x76] == 1 && flag_e484 == 0 && res.budget == 0,
+              "story: 11AB 0x20 b0056 first")) return 1;
+    rec[0x20] = 9;
+    res = story_prop_11ab(rec, 0x20, &host);
+    if (check(rec[0x76] == 2 && rec[0x20] == 0 && flag_e484 == 1,
+              "story: 11AB 0x20 b0056 cap2")) return 1;
+
+    /* --- Property 0x20: b0055 cap 3 (second roll > 3). --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x20] = 9;
+    rec[0x75] = 2;
+    rng.roll_2d6 = 2;
+    rng.d6_seq[0] = 1;
+    rng.d6_seq[1] = 4;
+    rng.d6_count = 2;
+    rng.d6_index = 0;
+    res = story_prop_11ab(rec, 0x20, &host);
+    if (check(rec[0x75] == 3 && rec[0x20] == 0 && flag_e484 == 1,
+              "story: 11AB 0x20 b0055 cap3")) return 1;
+
+    /* --- Property 0x20: first roll > 3 marks +0x53..+0x54. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x20] = 9;
+    rec[0x53] = 4;
+    rng.roll_2d6 = 2;
+    rng.roll_1d6 = 4;
+    rng.draw_raw = 0;
+    res = story_prop_11ab(rec, 0x20, &host);
+    if (check(rec[0x53] == 0x84 && res.budget == 0,
+              "story: 11AB 0x20 mark 0x53")) return 1;
+
+    /* --- Property 0x21 high nibble clear (r=5 -> test 0x20, clear DF). --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x21] = 5;
+    rec[0x25] = 0xF5;
+    rng.roll_2d6 = 2;
+    rng.roll_1d6 = 5;
+    res = story_prop_11ab(rec, 0x21, &host);
+    if (check(rec[0x25] == 0xD5 && res.budget == 0,
+              "story: 11AB 0x21 nibble clear")) return 1;
+
+    /* --- Property 0x1D: two 163E marks over +0x3A..+0x40. --- */
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x1D] = 5;
+    rec[0x3A] = 1;
+    rec[0x3B] = 7;
+    rng.roll_2d6 = 2;
+    rng.draw_raw = 0;
+    res = story_prop_11ab(rec, 0x1D, &host);
+    if (check(rec[0x3A] == 0x81 && rec[0x3B] == 0x87 && res.budget == 0,
+              "story: 11AB 0x1D double mark")) return 1;
+
+    /* --- NULL / out-of-range guards + determinism. --- */
+    res = story_prop_11ab(NULL, 0x1F, &host);
+    if (check(res.budget == 0 && !res.overkill,
+              "story: 11AB NULL guard")) return 1;
+    story_test_reset(rec, &rng, &host, &flag_4586, &flag_e484);
+    rec[0x7C] = 1;                 /* prop 0x80: overkill check skipped */
+    rng.roll_2d6 = 2;
+    res = story_prop_11ab(rec, 0x80, &host);
+    if (check(res.budget == 1 && !res.overkill,
+              "story: 11AB prop range guard")) return 1;
+    {
+        u8 a[STORY_REC_STRIDE], b[STORY_REC_STRIDE];
+        StoryPropResult ra, rb;
+        StoryTestRng r2;
+        StoryPropHost h2;
+        u16 f1, f2;
+        story_test_reset(a, &rng, &host, &flag_4586, &flag_e484);
+        a[0x1D] = 5;
+        a[0x3A] = 1;
+        a[0x3B] = 1;
+        rng.roll_2d6 = 10;         /* budget 2 */
+        rng.draw_raw = 0;
+        memcpy(b, a, sizeof a);
+        r2 = rng;
+        f1 = f2 = 0;
+        story_test_host_init(&h2, &r2, &f1, &f2);
+        ra = story_prop_11ab(a, 0x1D, &host);
+        rb = story_prop_11ab(b, 0x1D, &h2);
+        if (check(memcmp(a, b, sizeof a) == 0 &&
+                  ra.budget == rb.budget && ra.budget == 0 &&
+                  ra.band_marked == rb.band_marked &&
+                  !ra.guard_tripped && !rb.guard_tripped,
+                  "story: 11AB deterministic twice")) return 1;
+    }
+
+    /* --- Map-number state: new game/load/raid transitions. --- */
+    {
+        StoryMapState m;
+        story_map_reset(&m);
+        if (check(m.map_number == 1 && m.field_64 == 0 &&
+                  m.map11_latch == 0, "story: map reset")) return 1;
+        story_map_new_game(&m);
+        if (check(m.map_number == 1 && m.field_64 == 0,
+                  "story: map new game")) return 1;
+        story_map_after_load(&m, 0, 0);
+        if (check(m.map_number == 1 && m.field_64 == 0,
+                  "story: map load plain")) return 1;
+        story_map_after_load(&m, 1, 0);
+        if (check(m.map_number == 0x0B, "story: map load D310")) return 1;
+        story_map_after_load(&m, 0, 1);
+        if (check(m.map_number == 1 && m.field_64 == 0x0C,
+                  "story: map load D33E")) return 1;
+        story_map_raid(&m);
+        if (check(m.map_number == 0x0B, "story: map raid 0x0B")) return 1;
+    }
+
+    /* --- 2DA8 entry special cases + MAP11 latch. --- */
+    {
+        StoryMapState m;
+        unsigned eff;
+        char name[16];
+        story_map_reset(&m);
+        eff = story_map_begin_load(&m, 2);
+        if (check(eff == STORY_MAP_EFFECT_MTP_LOAD &&
+                  m.pass_threshold == 0x55 && m.starmap_flag == 0,
+                  "story: 2DA8 plain map")) return 1;
+        eff = story_map_begin_load(&m, 0x0E);
+        if (check((eff & (STORY_MAP_EFFECT_PASS21 |
+                          STORY_MAP_EFFECT_STARMAP)) != 0 &&
+                  (eff & STORY_MAP_EFFECT_MTP_LOAD) == 0 &&
+                  m.pass_threshold == 0x21 && m.starmap_flag == 1,
+                  "story: 2DA8 MAP14 props")) return 1;
+        eff = story_map_begin_load(&m, 0x0B);
+        if (check((eff & STORY_MAP_EFFECT_MAP11_ICONS) != 0 &&
+                  (eff & STORY_MAP_EFFECT_MTP_LOAD) == 0 &&
+                  m.map11_latch == 1 &&
+                  strcmp(story_map_icon_name(&m), "DESTRUCT.ICN") == 0,
+                  "story: 2DA8 MAP11 icons")) return 1;
+        eff = story_map_begin_load(&m, 0x0B);
+        if (check(eff == 0, "story: 2DA8 MAP11 once")) return 1;
+        eff = story_map_begin_load(&m, 1);
+        if (check((eff & STORY_MAP_EFFECT_RESTORE_ICONS) != 0 &&
+                  (eff & STORY_MAP_EFFECT_MTP_LOAD) == 0 &&
+                  m.map11_latch == 0 &&
+                  strcmp(story_map_icon_name(&m), "BTTLTECH.ICN") == 0,
+                  "story: 2DA8 leave MAP11")) return 1;
+        eff = story_map_begin_load(&m, 3);
+        if (check(eff == STORY_MAP_EFFECT_MTP_LOAD,
+                  "story: 2DA8 MAP3 loads")) return 1;
+        if (check(story_map_file_name(1, name, sizeof name) == 8 &&
+                  strcmp(name, "MAP1.MTP") == 0,
+                  "story: map file MAP1")) return 1;
+        if (check(story_map_file_name(0x0B, name, sizeof name) == 9 &&
+                  strcmp(name, "MAP11.MTP") == 0,
+                  "story: map file MAP11")) return 1;
+        if (check(story_map_file_name(0x0E, name, sizeof name) == 9 &&
+                  strcmp(name, "MAP14.MTP") == 0,
+                  "story: map file MAP14")) return 1;
+        if (check(story_map_file_name(1, name, 4) == 0,
+                  "story: map file short buffer")) return 1;
+    }
+
+    /* --- Marker arrays: append fields + wrap, tagged clear. --- */
+    {
+        u8 d457[STORY_MARK_N], d497[STORY_MARK_N];
+        u8 d4d7[STORY_MARK_N], d517[STORY_MARK_N];
+        u16 idx = STORY_MARK_N - 1;
+        unsigned cleared;
+        memset(d457, 0, sizeof d457);
+        memset(d497, 0, sizeof d497);
+        memset(d4d7, 0, sizeof d4d7);
+        memset(d517, 0, sizeof d517);
+        story_marker_append(d457, d497, d4d7, d517, &idx, 0x7C,
+                            0x1234, 0x5678);
+        if (check(idx == 0 && d457[0x3F] == 0x7C &&
+                  d497[0x3F] == 0x56 && d4d7[0x3F] == 0x34 &&
+                  d517[0x3F] == 0x78,
+                  "story: marker append wrap")) return 1;
+        d457[0] = 0x7C; d497[0] = 0xAA; d4d7[0] = 0x11; d517[0] = 0x22;
+        d457[1] = 0xFC; d497[1] = 0xBB; d4d7[1] = 0x33; d517[1] = 0x44;
+        d457[2] = 0x7E; d497[2] = 0xCC; d4d7[2] = 0x55; d517[2] = 0x66;
+        cleared = story_marker_clear_tagged(d457, d497, d4d7,
+                                            STORY_MARK_N);
+        if (check(cleared == 3 && d457[0] == 0 && d497[0] == 0 &&
+                  d4d7[0] == 0 && d517[0] == 0x22 &&
+                  d457[1] == 0 && d497[1] == 0 &&
+                  d457[2] == 0x7E && d497[2] == 0xCC &&
+                  d517[1] == 0x44 && d457[0x3F] == 0 &&
+                  d517[0x3F] == 0x78,
+                  "story: marker clear tagged")) return 1;
+        d457[3] = 0x7C; d497[3] = 0x8A; d4d7[3] = 0x77;
+        d457[4] = 0x7C; d497[4] = 0x00; d4d7[4] = 0x88;
+        cleared = story_marker_clear_tagged_id(d457, d497, d4d7,
+                                               STORY_MARK_N, 0x8A);
+        if (check(cleared == 1 && d457[3] == 0 && d4d7[3] == 0 &&
+                  d457[4] == 0x7C && d4d7[4] == 0x88,
+                  "story: marker clear tagged id")) return 1;
+    }
+
+    /* --- NPC schedule record helpers. --- */
+    {
+        u8 timer;
+        u8 lookup[8] = { 0, 1, 2, 3, 4, 9, 6, 7 };
+        if (check(story_npc_pack(3, 5) == 0x35 &&
+                  story_npc_hi_nibble(0x35) == 3 &&
+                  story_npc_lo_nibble(0x35) == 5,
+                  "story: npc nibbles")) return 1;
+        timer = 2;
+        if (check(story_npc_timer_tick(&timer, 0) == 0 && timer == 1,
+                  "story: npc timer one")) return 1;
+        if (check(story_npc_timer_tick(&timer, 0) == 1 && timer == 0,
+                  "story: npc timer zero")) return 1;
+        if (check(story_npc_timer_tick(&timer, 0) == 0,
+                  "story: npc timer idle")) return 1;
+        timer = 5;
+        if (check(story_npc_timer_tick(&timer, 1) == 0 && timer == 0xFE,
+                  "story: npc timer slot0 trigger")) return 1;
+        if (check(story_npc_remap(0x25, lookup) == 0x59,
+                  "story: npc remap")) return 1;
+    }
+
+    /* --- Data: EXE tables/strings/anchors, map segment alias, MAP1/MAP11. */
+    {
+        const long base = 0x3A1B0L;
+        FILE *tf = open_repo_file("original/exe/UNBTECH.exe");
+        if (!tf) {
+            selftest_skip("story-state EXE tables", "original/exe/UNBTECH.exe");
+        } else {
+            u8 buf[32];
+            int ok = 1;
+            ok = ok && fseek(tf, base + 0x318A, SEEK_SET) == 0 &&
+                 fread(buf, 1, 8, tf) == 8 &&
+                 memcmp(buf, story_crit_band_start, 8) == 0;
+            ok = ok && fseek(tf, base + 0x3192, SEEK_SET) == 0 &&
+                 fread(buf, 1, 8, tf) == 8 &&
+                 memcmp(buf, story_crit_band_len, 8) == 0;
+            ok = ok && fseek(tf, base + 0x316A, SEEK_SET) == 0 &&
+                 fread(buf, 1, 8, tf) == 8 &&
+                 memcmp(buf, story_nib_lo_test, 8) == 0;
+            ok = ok && fseek(tf, base + 0x3172, SEEK_SET) == 0 &&
+                 fread(buf, 1, 8, tf) == 8 &&
+                 memcmp(buf, story_nib_lo_clear, 8) == 0;
+            ok = ok && fseek(tf, base + 0x317A, SEEK_SET) == 0 &&
+                 fread(buf, 1, 8, tf) == 8 &&
+                 memcmp(buf, story_nib_hi_test, 8) == 0;
+            ok = ok && fseek(tf, base + 0x3182, SEEK_SET) == 0 &&
+                 fread(buf, 1, 8, tf) == 8 &&
+                 memcmp(buf, story_nib_hi_clear, 8) == 0;
+            ok = ok && fseek(tf, base + 0x315E, SEEK_SET) == 0 &&
+                 fread(buf, 1, strlen(story_critical_text) + 1, tf) ==
+                     strlen(story_critical_text) + 1 &&
+                 memcmp(buf, story_critical_text,
+                        strlen(story_critical_text) + 1) == 0;
+            ok = ok && fseek(tf, base + 0x5A5, SEEK_SET) == 0 &&
+                 fread(buf, 1, 22, tf) == 22 &&
+                 memcmp(buf, "MAP\0.MTP\0DESTRUCT.ICN\0", 22) == 0;
+            ok = ok && fseek(tf, base + 0xA9A, SEEK_SET) == 0 &&
+                 fread(buf, 1, 12, tf) == 12 &&
+                 memcmp(buf, "BTTLTECH.ICN", 12) == 0;
+            ok = ok && fseek(tf, 0x6783L, SEEK_SET) == 0 &&
+                 fread(buf, 1, 10, tf) == 10 &&
+                 memcmp(buf, "\x8e\x06\xd0\x53\x26\xc6\x06\xfc\x00\x01",
+                        10) == 0;
+            ok = ok && fseek(tf, 0x681BL, SEEK_SET) == 0 &&
+                 fread(buf, 1, 10, tf) == 10 &&
+                 memcmp(buf, "\x8e\x06\xd0\x53\x26\xc6\x06\xfc\x00\x0b",
+                        10) == 0;
+            fclose(tf);
+            if (check(ok, "story: EXE tables/strings/anchors")) return 1;
+        }
+    }
+    {
+        /* Both [53D0] and [5604] hold the same segment selector. */
+        const long base = 0x3A1B0L;
+        u16 p53d0 = 0, p5604 = 0;
+        FILE *tf = open_repo_file("original/exe/UNBTECH.exe");
+        int ok;
+        ok = tf != NULL &&
+             fseek(tf, base + 0x53D0, SEEK_SET) == 0 &&
+             fread(&p53d0, 1, 2, tf) == 2 &&
+             fseek(tf, base + 0x5604, SEEK_SET) == 0 &&
+             fread(&p5604, 1, 2, tf) == 2;
+        if (tf)
+            fclose(tf);
+        if (tf == NULL)
+            selftest_skip("story-state map segment", "original/exe/UNBTECH.exe");
+        else if (check(ok && p53d0 == p5604 && p53d0 == 0x27E8,
+                       "story: map segment alias"))
+            return 1;
+    }
+    {
+        WorldMap m1, m11;
+        if (!world_map_load("original/mtp/MAP1.MTP", &m1) ||
+            !world_map_load("original/mtp/MAP11.MTP", &m11)) {
+            selftest_skip("story-state MAP1/MAP11", "original/mtp/MAP11.MTP");
+        } else {
+            int ok = m1.width == 64 && m1.height == 64 &&
+                     m11.width == 64 && m11.height == 64 &&
+                     strcmp(world_building_name(&m1, 0),
+                            "Training Center") == 0 &&
+                     strcmp(world_building_name(&m11, 0),
+                            "Barracks") == 0 &&
+                     m1.slot_map[0] == 0x00 && m11.slot_map[0] == 0x13 &&
+                     m1.building_x[1] == 0x0C45 &&
+                     m11.building_x[1] == 0x0000;
+            world_map_free(&m1);
+            world_map_free(&m11);
+            if (check(ok, "story: MAP1 vs MAP11 fields")) return 1;
+        }
     }
     return 0;
 }

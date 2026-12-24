@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "battle.h"
+#include "story.h"
 
 /* DS:0x4B0 (EXE file 0x3A660): the ten animated tile ids. */
 const u8 WORLD_ANIM_TILES[WORLD_ANIM_TILE_COUNT] = {
@@ -287,13 +288,9 @@ void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
         int unit = slot + 0x10;
         st->npc_visible[slot] = 0;
         if (r->b9 != 0) {
-            if (slot == 0 && bs->state[0x2D] != 0)
-                r->b9 = 0xFF;
-            r->b9--;
-            if (r->b9 != 0)
-                continue;
-            {
-                unsigned npc = (unsigned)(r->b8 >> 4);
+            if (story_npc_timer_tick(&r->b9,
+                                    slot == 0 && bs->state[0x2D] != 0)) {
+                unsigned npc = story_npc_hi_nibble(r->b8);
                 bs->pos_save_x[slot] = bs->pos_x_table[npc];
                 bs->pos_save_y[slot] = bs->pos_y_table[npc];
             }
@@ -361,7 +358,7 @@ void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
         {
             u8 old = r->b8;
             u8 nd = bs->pos_cell_lookup[old & 7u];
-            r->b8 = (u8)((old << 4) | nd);
+            r->b8 = story_npc_remap(old, bs->pos_cell_lookup);
             r->w4 = bs->pos_x_table[nd];
             r->w6 = bs->pos_y_table[nd];
         }

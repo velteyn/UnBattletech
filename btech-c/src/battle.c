@@ -8,6 +8,7 @@
  *   1000:481A-48CC, weapon records ES:0x2EE3).
  */
 #include "battle.h"
+#include "story.h"
 /* The combat differential gates (tools/playtest replay helpers) link
  * battle.c + combat.c without map_window.c; embed the map-window core
  * privately so this TU stays self-contained there.  The normal build also
@@ -2229,18 +2230,9 @@ static int battle_tail_armed(const BattleUnit *d, u8 widx)
  * The marker id identity is OPEN (0x7C is an animated overlay entry). */
 static void battle_marker_append(BattleState *b, u8 id, u16 word_a, u16 word_b)
 {
-    u16 idx = b->marker_d557;
-    /* Defensive bounds guard: the original counter is always 0..0x3F
-     * (incremented then wrapped), so idx < 64 always holds there. */
-    if (idx < 64) {
-        b->marker_d457[idx] = id;
-        b->marker_d497[idx] = (u8)((word_a | word_b) >> 8);
-        b->marker_d4d7[idx] = (u8)(word_a & 0x7F);
-        b->marker_d517[idx] = (u8)(word_b & 0x7F);
-    }
-    b->marker_d557 = (u16)(idx + 1);
-    if (b->marker_d557 > 0x3F)
-        b->marker_d557 = 0;
+    story_marker_append(b->marker_d457, b->marker_d497, b->marker_d4d7,
+                        b->marker_d517, &b->marker_d557, id, word_a,
+                        word_b);
 }
 
 /* Consume one tail 2D6 and run the 1E46 marker epilogue (EXE 0x180C6):

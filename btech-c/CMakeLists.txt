@@ -55,6 +55,7 @@ add_executable(btech-c
     src/world_overlay.c
     src/world_anim.c
     src/mission.c
+    src/story.c
 )
 
 if(MSVC)
