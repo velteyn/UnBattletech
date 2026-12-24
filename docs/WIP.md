@@ -1092,6 +1092,28 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.3a story-hub buildings + post-raid branches landed (`42e2687`, 2026-12-24, group 55):**
+  `bld.h/.c`: `BldRoomHandlerCb` (E9), `BldCondActionCb` (EA), `BldState.room_handler_cb/ctx`,
+  `cond_action_cb/ctx`, `cond_block`; E9 calls hook with handler byte (`0FDC:04CC`→
+  `11B8:0D58(idx)`); EA consumes both bytes and calls hook `(cond,action)` iff
+  `cond_block==0` (`0FDC:0494`, `[5462]:3938==0`); legacy trace/default record-only/loop guard
+  unchanged. **Correction:** `D30C[0x0E]` is NOT a stored raid flag; F5 case `0x0E`
+  (`1CD3:0AF2`) writes occupied unit-slot count 1..7; BARRACK2/PARTY/MAYOR/JAIL post-raid gates
+  test that count after their own `F5 0E`. Findings: CITADEL state[1]!=0 "quite successful",
+  ==0 "a bit of a disaster"; congrats path state[6] 1→2 no 0x16 write; first-visit only sets
+  0x16=FF. BARRACKS sleep blocked when state[0]!=0&&state[1]==0, allowed state[1]!=0. JAIL F5
+  0x28 D334=state[0x28]=1 iff w014A==0; "newly-acquired Stinger" line only w014A!=0 (both
+  tested). MAYOR F5 0x2F clamps unit0 HP C623 (unit+0x0F) 9→5 not D30C. LOUNGE Rick event
+  requires state[0x2E], sets 0x2D=0,0x2E=0,0x2F=1 device. PARTY gates 0x1C/0x1D and EA(6,1)
+  Rex rescue; F5 0x1E draws via existing 104E model; no RNG in other hub scripts. Group 55
+  `selftest_story_hub_buildings` 38 real-BLD scenarios + vectors, deterministic twice, **55
+  OK** data/no-data; 54 prior groups/26 BLD pins/fresh pins unchanged. Real SDL title→prompt→
+  O15→MAP1+loop run; `--map/--enter` all eight hubs (MAP1:1, MAP1:6, MAP11:0, MAP2:2, MAP2:7,
+  MAP2:8, MAP4:6, MAP3:5); 5 HALT_FF, CITADEL/COMSTAR/LOUNGE/MAYOR loop on always-index-0
+  answers; no fatal audio (ALSA warnings); no screenshot tool/WM in that run. HARNESS/OPEN:
+  scripted F9/F6/number answers host, E9 hireling UI & EA 48B7 presentation host hooks
+  (args/counts tested), `[5462]:3938` identity OPEN, case 0x0C runtime tables host-staged.
+  Gates green.
 - **M4.2b BLD runtime hardening + sound hooks landed (`54bbcbc`, 2026-12-24, group 54):**
   `loop.c/.h`: strict dispatch pause HARNESS API `loop_bld_set_dispatch_wait(int)`,
   `loop_bld_dispatch_wait/pending/case/is_outer/result`, `loop_bld_complete_dispatch(int)` (default
@@ -2164,8 +2186,8 @@ FIXTURE OK).
 - **S6** ammo-price segment anomaly, cap=2 source, garage fees (S7).
 - **S7** fee/park reachability (F6-Yes silences / post-FF blocks), rampage/Kurita text sites,
   theft requirements + menu-31 mapping.
-- **S8** `D346` identity, `D30C[0x0E]` disk-flag writer, FROB `0xE00+` puzzle remainder.
-- **S9** phase-flag writer (none found; blocks S11 viewer proof).
+- **S8** `D346` identity, FROB `0xE00+` puzzle remainder; `D30C[0x0E]` writer resolved M4.3a `42e2687` (F5 case 0x0E occupied unit-slot count 1..7, not stored raid flag).
+- **S9** phase-flag writer resolved M4.3a `42e2687`: `D30C[0x0E]` = F5 case 0x0E occupied unit-slot count; viewer proof uses unit-slot occupancy (see story-system M4.3a).
 - **S10** Q2-match target `FB FF` — off-by-two bug vs model error.
 - **S11** live walk-to-hut confirmation.
 - **S12** BLD `0x18/0x19` identity, 7-check polarity + table bytes.
@@ -2240,6 +2262,11 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.3a story hub: `D30C[0x0E]` = F5 case 0x0E occupied unit-slot count 1..7 (not raid flag);
+  E9/EA hooks `BldRoomHandlerCb`/`BldCondActionCb` (`0FDC:04CC/0494`, EA gate `[5462]:3938==0`);
+  hub branch corrections (CITADEL state[1]/state[6]/0x16, BARRACKS anxiety gate, JAIL D334/
+  w014A Stinger, MAYOR HP clamp, LOUNGE 0x2E→0x2F, PARTY 0x1C/0x1D + EA(6,1)) —
+  [`story/story-system.md`](story/story-system.md) M4.3a.
 - M4.2b runtime: strict dispatch pause is opt-in HARNESS (`loop_bld_set_dispatch_wait` etc.;
   default auto-resume); `1F3D:0287` remaps `'h'(0x68)→'H'(0x48)`, **not F10** (F10 extended
   `0xFFBC`); `[56F2]:458C` recorder + `[32AC]` wait phase 0/1 landed; E4/19BF sound hooks guard

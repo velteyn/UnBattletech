@@ -162,8 +162,8 @@ Works as:
 | `e6` | -26 | `~0x19` | SET_CURSOR_XY | 2×2 bytes (LE) | Set cursor X (`tA44B`) and Y (`tA44D`). Each is a 2-byte signed value from buffer. Uses `fn0FDC_19F6` for sign-extension. |
 | `e7` | -25 | `65511` | CMP_CURSOR_X | 4 bytes (2×LE) | Read 2-byte comparison value from buffer, compare with `tA44B` (cursor X = menu selection). If equal: read next 2 bytes as LE jump target (absolute offset in BLD data buffer) and jump. If NOT equal: skip 2 bytes (advance past jump target). Used in shop menu option dispatching. Typically preceded by `c0` structural byte. |
 | `e8` | -24 | `~0x17` | RNG_CHECK | 3 bytes (mask + LE target) | Call `fn207F_0BC0` (RNG). Mask result with operand byte; if `(draw & mask) != 0`, jump to the 2-byte LE target (C checks target <= end), else advance 4 bytes total (`0FDC:04E2`). |
-| `e9` | -23 | `~0x16` | CALL_ROOM_HANDLER | 1 byte | Read 1-byte operand, call `fn11B8_0D58` with it. Room/unit interaction handler. |
-| `ea` | -22 | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | Read cond byte, if `w3938 == 0`, read action byte and call `fn0800_48B7(cond, action)`. |
+| `e9` | -23 | `~0x16` | CALL_ROOM_HANDLER | 1 byte | Read 1-byte operand, call `fn11B8_0D58` with it (`0FDC:04CC`). M4.3a `42e2687`: opt-in `BldRoomHandlerCb` host hook receives the handler byte; default keeps legacy trace/record-only; operand always consumed. |
+| `ea` | -22 | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | Read cond+action bytes (both consumed always); `0FDC:0494` calls `0800:48B7(cond,action)` iff `[5462]:3938 == 0`. M4.3a `42e2687`: `BldCondActionCb` hook receives `(cond,action)` only when `BldState.cond_block==0`; legacy trace/record-only preserved. |
 | `eb` | -21 | `65515` | CHECK_FLAG_EB | 2 bytes (LE target) | Check `bD451`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `ec` | -20 | `65516` | CHECK_FLAG_EC | 2 bytes (LE target) | Check `bD450`. If set, jump to the 2-byte WORD target; if 0, skip the 2 bytes. |
 | `ed` | -19 | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (`aC614`, stride `0x11`): skip empties (`C614==0xFF`); compare **signed** `C618[slot·0x11+idx]` (record byte `+4+idx`) against signed `thresh` (`0FDC:041A..0473`, bytes: `mov al,es:[bx+0C618h]; cbw; cmp ax,[bp-4h]; jl` at file `0xb61a`). **Match → jump to LE target; no-match → continue past target** (target is not validated on no-match). Verified sites HUT/HOSPITAL/REPAIR: HOSPITAL `[6,1],[6,3],[4,244],[6,3]`, HUT `[5,4],[6,4]`, REPAIR `[5,3]`; thresholds ≥244 act as disabled checks. C `btech-c` implements 8-slot staging (`bld_units_clear/set/load`, `bld_unit_record`) and signed predicate; `BldInterpreter` rebuild gap (reads only WORD, drops branch) remains a Godot Track-2 note. |
@@ -362,7 +362,7 @@ The argument `wArg04` selects the interaction type.
 | `0x0B` | BUY_QUANTITY (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); if D318==6 sel=menu_sel[0x11]+6 (01A8); if D318==9 sel=menu_sel[0x12]+9 (01B8); idx=sel-1; D317=0; price=u32 4F44[idx*4] (2,10,100,10,20,35,40,80,250,1500; out-of-table OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:15E6(idx+1); else silent. C slice D1. |
 | `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9 file 0xC979: i=first 0..7 map4602[i]==D319 (i=8 none); CLEAR; flags/count over D399[j]!=0 & group=(D398>>4)&7==i (last_g=group of last active slot); count==0→PRINT 16DE+keywait; PRINT 170E + flagged npc_name[j]+newline + 1728; menu14_rows=count+1, menu_cb(0x14), menu_sel[0x14]=sel; sel==count→return; special D339 && last_g==7 && sel==0 && flags[0]→D33A=1,D399[0]=0,return; D33A=0; CLEAR; D310!=0→one raw RNG draw &7 + PRINT bump[4E5E[(draw&7)*4]]+keywait; else PRINT 172D+activity[4E32[(s16)(s8)D319]]+1761 + selected bldg_name[D398[j]&7]+178F+keywait. C heavy2. |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E (D31A=count occupied 1..7); zero 8-byte list; menu17_top=text_y (374E), menu17_rows=D31A+1, menu_sel[0x17]=0; for slots 0..7 occupied print pilot name (DS:1CA) + newline 4FA0, list[n++]=slot; sel=menu_cb(0x17); D31A=list[sel] (zero-filled unused rows→0; sel out of 0..7 OPEN). C slice D1. |
-| `0x0E` | COUNT_INVENTORY | Count non-empty inventory slots. Set `bD31A` to count. |
+| `0x0E` | COUNT_INVENTORY | `1CD3:0AF2`: count occupied unit slots 1..7, write count into `D30C[0x0E]` (`state[0x0E]`) and `bD31A`. (M4.3a: this is the writer the BARRACK2/PARTY/MAYOR/JAIL `F7 0E` gates read; not a stored raid-phase flag.) |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: if credits >= 500 (unsigned 32-bit `D372!=0 || D370>=0x1F4`): credits-=500; signed `slot=(s8)bD31A*0x11`; unit +9 (`C61D`)++; unit +0x10 (`C624`) OR= 1; `bD31A=1`; UI 1631:1FDF. Else `bD31A=0`, no UI. C slice C. |
 | `0x10` | CHECK_EQUIP_SLOT5 | Test bit 0x01 of `bC623[1][bD31A]`. Store in `bD31B`. |
 | `0x11` | COUNT_PARTY | Count active party members in `bC724[0..3]`. |
@@ -824,3 +824,35 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   HARNESS; SDL options-menu toggle of `[015C]` not wired (`audio_set_enabled` hook). Gates: make/
   CMake 0 warnings, ASan/UBSan/LSan clean, combat_diff 209/209, ai_diff OK, full-loop strict 0/10,
   ledger 0/4, live shots 141/141 (4 notes/7 controls), fixture/BLD tools green.
+
+- **M4.3a story-hub buildings + post-raid branches landed (`42e2687`, 2026-12-24, 55 OK):**
+  `bld.h/.c`: `BldRoomHandlerCb` (E9) + `BldCondActionCb` (EA), `BldState.room_handler_cb/ctx`,
+  `cond_action_cb/ctx`, `cond_block`. E9 calls hook with handler byte (`0FDC:04CC` →
+  `11B8:0D58(idx)`); EA reads both bytes and calls hook with `(cond,action)` only when
+  `cond_block==0` (`0FDC:0494`, `[5462]:3938==0`); operands consumed either way; legacy
+  `HOOK E9/EA` trace/default record-only/lock-detection guard/pins unchanged. **Correction:**
+  `D30C[0x0E]` is not a stored raid flag — F5 case `0x0E` (`1CD3:0AF2`) writes it as count of
+  occupied unit slots 1..7; BARRACK2/PARTY/MAYOR/JAIL post-raid gates read that count after
+  their own count step. Branch findings: CITADEL `state[1]!=0` renders "quite successful",
+  `state[1]==0` "a bit of a disaster"; congrats path increments `state[6]` 1→2 (no `0x16`
+  write); only first-visit path sets `0x16=FF`. BARRACKS sleep blocked by anxiety when
+  `state[0]!=0 && state[1]==0`, allowed when `state[1]!=0`. JAIL `F5 0x28` sets
+  `D334=state[0x28]=1` iff `w014A==0`, so the "newly-acquired Stinger" line is only reachable
+  with `w014A!=0` (both tested). MAYOR chow `F5 0x2F` clamps unit-slot-0 HP `C623` (unit
+  `+0x0F`) 9→5, not a D30C byte. LOUNGE Rick event requires `state[0x2E]` (set by talk case's
+  `0x2D && group7 && sel0 && flags[0]` path), then sets `0x2D=0,0x2E=0,0x2F=1` (device);
+  PARTY uses `0x1C/0x1D` gates and `EA(6,1)` in Rex rescue; PARTY `F5 0x1E` draws through
+  existing 104E model; no RNG in other hub scripts. **Tests/real play:** new group 55
+  `selftest_story_hub_buildings` (**55 OK** data/no-data; 38 real-BLD scenarios + in-code
+  vectors; every scenario twice byte-identical text/trace/dispatch/state/credits/callbacks);
+  all 54 prior groups/26 BLD pins unchanged; fresh pins unchanged. Real SDL default title→prompt
+  Yes→O15→MAP1+world loop; CLI `--map/--enter` entered all eight hubs (MAP1:1 CITADEL,
+  MAP1:6 BARRACKS, MAP11:0 BARRACK2, MAP2:2 COMSTAR, MAP2:7 LOUNGE, MAP2:8 PARTY, MAP4:6 MAYOR,
+  MAP3:5 JAIL); 5 end HALT_FF, CITADEL/COMSTAR/LOUNGE/MAYOR loop under always-index-0 harness
+  answers (scripted tests traverse real branches to FF); no fatal audio errors (ALSA warnings
+  only). **HARNESS/OPEN:** scripted F9/F6/number answers are host side of
+  `1E56:0B5E`/`0800:1A13`/`1543:0CDE`; E9 `11B8:0D58` hireling UI and EA `0800:48B7`
+  presentation host hooks (args/counts tested, bodies not modelled); `[5462]:3938` identity
+  OPEN; case 0x0C NPC/position runtime tables host-staged. Gates: make/CMake 0 warnings,
+  ASan/UBSan/LSan clean, combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4,
+  live shots 141/141 (4 notes/7 controls), fixture/BLD tools green.

@@ -62,8 +62,8 @@ Opcodes 0xE4-0xFF are handled in a switch at `UNBTECH_0FDC.c:197-535`:
 | `0xE6` | `~0x19` | SET_CURSOR_XY | 4 bytes LE | Set cursor X (`A44B`) and Y (`A44D`) |
 | `0xE7` | `65511` | CMP_CURSOR_X | 4 bytes (2×LE) | Compare value with `A44B`; equal → jump target else +4 |
 | `0xE8` | `~0x17` | RNG_CHECK | 3 bytes (mask + LE target) | If `(RNG() & mask) != 0` jump target else +4 |
-| `0xE9` | `~0x16` | CALL_ROOM_HANDLER | 1 byte | Call `fn11B8_0D58(operand)` |
-| `0xEA` | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | If `w3938==0`, call `fn0800_48B7(cond, action)` |
+| `0xE9` | `~0x16` | CALL_ROOM_HANDLER | 1 byte | `0FDC:04CC` call `fn11B8_0D58(operand)`; M4.3a adds opt-in `BldRoomHandlerCb` host hook |
+| `0xEA` | `~0x15` | COND_STATE_ACTION | 2 bytes (cond+action) | `0FDC:0494`: both bytes consumed; call `0800:48B7(cond,action)` iff `[5462]:3938==0`; M4.3a adds `BldCondActionCb` (`cond_block` gate) |
 | `0xEB` | `65515` | CHECK_FLAG_EB | 2 bytes LE | If `D451 != 0` jump target, else +3 |
 | `0xEC` | `65516` | CHECK_FLAG_EC | 2 bytes LE | If `D450 != 0` jump target, else +3 |
 | `0xED` | `~0x12` | UNIT_CHECK_LOOP | 4 bytes (idx, thresh, LE target) | Loop 8 unit slots (stride `0x11`); match if `C618[slot·0x11+idx] ≥ thresh` (record `+4+idx`: 5→Tech, 6→Medical). Match → jump target, else continue. Thresholds ≥244 = NOP. See `formats/bld-bytecode.md` + §17.11j |
@@ -107,7 +107,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
 | `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9: map4602/D319 filter, D398/D399 flags, menu 0x14 rows count+1, special D339/last_g7/sel0 D33A/D399[0]; D310!=0 one raw RNG&7+4E5E bump; else 172D+4E32 activity+1761+selected bldg_name+k period (C heavy2) |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E; menu17_top=text_y, rows=D31A+1, sel[0x17]=0; occupied slots 0..7 print pilot name+newline into list; menu_cb(0x17); D31A=list[sel] (C slice D1) |
-| `0x0E` | COUNT_UNIT_SLOTS | Count occupied units (8 slots `bC614[]`, stride 0x11). Result in `bD31A` |
+| `0x0E` | COUNT_UNIT_SLOTS | `1CD3:0AF2`: count occupied unit slots 1..7; writes count to `D30C[0x0E]` (`state[0x0E]`) and `bD31A` |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500 → -500, signed slot=D31A*0x11, unit +9++ (C61D), unit +0x10 OR 1 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
 | `0x10` | CHECK_EQUIP_SLOT5 | Query: `bD31B = bC623[bD31A] & 0x01` (slot 5 flag) |
 | `0x11` | COUNT_STORY_SLOTS | Count occupied story/mech slots (4 slots `bC724[]`, stride 0x7D). Result in `bD31C` |
@@ -962,10 +962,11 @@ Terrain Mappers"*):
   Free alternative = **BARRACK2** wreckage: `F5 14` + `F7 0E→0x012B` —
   flag clear → *"all your holodisks were destroyed in the raid… turn to
   leave"*; flag set → *"Rex waits outside so you can view the disk in
-  privacy."* **OPEN (live): `D30C[0x0E]` has NO writer anywhere** (no BLD
-  `SET`/`ADD`, no code `mov` — only `cmp` readers in case-`0x01` variant
-  select) — the disk-acquisition write is unmapped (segment alias or
-  missed site); recipe: play to the Inaugural-Hall handoff, dump `D30C[0x0E]`.
+  privacy."* **Correction (M4.3a `42e2687`):** `D30C[0x0E]` is written by F5
+  case `0x0E` (`1CD3:0AF2`) as the count of occupied unit slots 1..7; there is
+  no separate raid-phase writer. BARRACK2's script runs its count step and
+  `F7 0E`; the gate therefore reflects party-slot occupancy (0 in the pre-raid
+  route / 2 in the post-raid route tested), not a stored raid flag.
   VIEWDISK confirms the damaged-disk fiction (*"tries repeatedly to recover…
   damage too extensive. Without the password"* — the S12 password).
   MAYOR `0x22C`/`JAIL 0x448` player/video lines are flavor (mayor viewer,
@@ -993,14 +994,15 @@ Terrain Mappers"*):
   clear → *"Steiner offensive actions…"*, set → `0x094A` *"You open the box
   your father gave you, and take out the holodisk"*); chow → sandwich gag.
   `F5 47` (case `0x2F` DECREMENT) at `0x1384`.
-- **All three `F7 0E` key on `D30C[0x0E]` = post-raid phase flag** (0 pre /
-  2 post — same values the case-`0x01` variant select at `1CD3:0145`
-  branches on; BARRACK2 wreckage-viewing keys on it too: pre-raid the
-  wreckage doesn't exist). **OPEN (live): the flag has no writer anywhere**
-  (no BLD `SET`/`ADD`, no code `mov` — only `cmp` readers), so all three
-  consumers are stuck on their pre-raid branches statically; recipe: raid
-  the citadel live, dump `D30C[0x0E]` (suspect aliased-segment writer or
-  missed site). S11 (hut-appears gating) depends on the viewer flow.
+- **All three `F7 0E` key on `D30C[0x0E]`** (0 pre / 2 post in the scripted
+  paths — same values the case-`0x01` variant select at `1CD3:0145` branches
+  on; BARRACK2 wreckage-viewing keys on it too). **M4.3a `42e2687` resolved
+  the writer:** it is **not** a stored raid flag — F5 case `0x0E`
+  (`1CD3:0AF2`) writes `D30C[0x0E]` as the count of occupied unit slots 1..7.
+  BARRACK2/PARTY/MAYOR/JAIL's "post-raid" gates read that count after the
+  script's own `F5 0E` count step (0 occupied unit slots → pre-raid route;
+  2 occupied → post-raid route in the tested paths). S11 (hut-appears gating)
+  depends on the viewer flow; see M4.3a hub scenario table below.
 
 #### §17.11j Hut quiz grading (S10 — closed 2026-11-05, game-domain BLD; gauntlet unpassable statically)
 
@@ -1112,3 +1114,42 @@ So the core early-game loop is:
 
 ---
 
+
+#### M4.3a story-hub buildings + post-raid branches — landed 2026-12-24 (`42e2687`, 55 OK)
+
+- **Scope/verification:** 38 real-BLD interactive scenarios plus in-code vectors in new group 55
+  `selftest_story_hub_buildings`; every scenario runs twice byte-identically and pins
+  text/trace/dispatch/state/credits/callback counts. All prior 54 groups, 26 BLD replay pins
+  and fresh world pins unchanged. Scripts were replayed from decrypted `original/bld/*.BLD`
+  payloads through the C interpreter with scripted F9/F6/number callbacks; real SDL/CLI
+  entry verified via `--map/--enter` for all eight hubs.
+- **CITADEL:** `state[1] != 0` renders *"quite successful"*, `state[1] == 0` renders *"a bit of
+  a disaster"*; the congrats path increments `state[6]` 1→2 without writing `state[0x16]`
+  (only the first-visit path sets `0x16=FF`). Menu/Yes-No branches (Katrina, Hall of Legends,
+  combat class, talk, leave) traverse to FF under scripted answers; always-index-0 HARNESS
+  answers loop (expected loop detector).
+- **BARRACKS:** sleep is blocked by anxiety when `state[0] != 0 && state[1] == 0`; allowed when
+  `state[1] != 0`. Journal/cadet/soldier interactions and menu loops covered.
+- **BARRACK2:** entry/soldier branches and wreckage-viewing path (`F7 0E`); gate reads occupied
+  unit-slot count from the script's `F5 0E` step (see correction above), with pre/post-raid
+  routes tested.
+- **COMSTAR:** entry hall, talk/news/HPG and shop/stock interactive paths covered through real
+  payload dispatch; stock trades use the existing D1/D2/UI cases.
+- **LOUNGE:** Rick Atlas device event requires `state[0x2E]` (set by the talk case's
+  `0x2D && group7 && sel0 && flags[0]` path), then sets `0x2D=0`, `0x2E=0`, `0x2F=1` (device).
+- **PARTY:** uses `0x1C`/`0x1D` gates and `EA(6,1)` in the Rex rescue; `F5 0x1E` draws through
+  the existing 104E model; no other hub script draws RNG.
+- **MAYOR:** newspaper pre/post-raid branches (`F7 0E`), holodisk viewer, returning-mayor
+  escape; chow `F5 0x2F` clamps unit-slot-0 HP `C623` (unit `+0x0F`) 9→5, not a D30C byte.
+- **JAIL:** rescue/Stinger and jailkeeper/brother branches; `F5 0x28` sets `D334=state[0x28]=1`
+  iff `w014A==0`, so the "newly-acquired Stinger" line is only reachable with `w014A != 0`
+  (both routes tested).
+- **HARNESS/OPEN:** scripted F9/F6/number answers are host side of `1E56:0B5E`/`0800:1A13`/
+  `1543:0CDE`; E9 `11B8:0D58` hireling UI and EA `0800:48B7` presentation are opt-in host
+  hooks (`BldRoomHandlerCb`/`BldCondActionCb`; args/counts tested, bodies not modelled);
+  `[5462]:3938` identity OPEN; case 0x0C NPC/position runtime tables host-staged.
+- **Real play:** default title→prompt Yes→O15→MAP1+world loop; `--map/--enter` entered all
+  eight hubs (MAP1:1 CITADEL, MAP1:6 BARRACKS, MAP11:0 BARRACK2, MAP2:2 COMSTAR, MAP2:7
+  LOUNGE, MAP2:8 PARTY, MAP4:6 MAYOR, MAP3:5 JAIL); no fatal audio errors (ALSA warnings only);
+  screenshot tool/window manager absent in that run so in-building screenshot capture was not
+  available (full branch verification is scripted real-payload).

@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **54 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **55 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -206,6 +206,11 @@ default and not requiring bit-exact PC-speaker hardware timing.
   + loop APIs (`[32AC]` 0/1); `[56F2]:458C` recorder `key_record` + demo counters; correction
   `0x48↔F10` is `'h'→'H'` (F10 extended `0xFFBC`); E4/19BF `[015C]` guard/hooks, bridge+direct
   audio play, hit cue 4 via `battle_set_sound_cb`; group 54; default auto-resume/pins unchanged.
+  **M4.3a story-hub buildings (`42e2687`, group 55):** `BldRoomHandlerCb`/`BldCondActionCb`
+  E9/EA hooks (`0FDC:04CC/0494`, `[5462]:3938==0`); `D30C[0x0E]` corrected to F5 case 0x0E
+  occupied unit-slot count 1..7 (not raid flag); CITADEL/BARRACKS/BARRACK2/COMSTAR/LOUNGE/
+  PARTY/MAYOR/JAIL interactive branches (38 real-BLD scenarios) -> group 55; real SDL/CLI
+  entry all eight hubs; residual HARNESS/OPEN documented in story-system.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -434,7 +439,9 @@ world: tiles, panels, sprites and animated movement.
   bld-bytecode.md. **M4.2b landed `54bbcbc` (group 54):** strict dispatch pause HARNESS,
   `32AC` phase, F2/FB recorder `458C` + `'h'→'H'` correction, `E4`/19BF sound hooks; remaining
   HARNESS/OPEN: hardware retrace host, host menu cursor reset, other 19BF presentation sites,
-  runtime buffers/identities.
+  runtime buffers/identities. **M4.3a landed `42e2687` (group 55):** CITADEL/BARRACKS/
+  BARRACK2/COMSTAR/LOUNGE/PARTY/MAYOR/JAIL interactive branches + E9/EA hooks + `D30C[0x0E]`
+  count correction; remaining M4.3b services/shops and M4.3c cache/endgame/story transitions.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
   Hospital, ComStar, Arena, Barracks/Barrack2, Lounge, Theater, Jail, Mayor,
