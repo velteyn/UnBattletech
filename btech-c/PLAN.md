@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **56 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **57 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -215,6 +215,11 @@ default and not requiring bit-exact PC-speaker hardware timing.
   ending `...,250,1500,1500` (entry10 inferno `DS:0x4F6C`=1500); 81 real-BLD scenarios across
   ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/HOSPITAL/ARENA/THEATER, deterministic twice; all
   nine entered from real map slots in SDL/CLI; group 56 OK; residual HARNESS/OPEN documented.
+  **M4.3c cache/endgame buildings (`c79055b`, group 57):** HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/
+  VIEWDISK/ENDMECH/WINSCENE 26 real-BLD scenarios + carried endgame flag chain; HUT gauntlet
+  passable correction; FROB ends 0xDD9; TRAINING leave-vs-raid correction; map-number
+  `[53D0]:0x00FC`/`b0057` findings (loader consumer OPEN, U-R8); group 57 OK; real SDL/CLI
+  entries verified.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -446,8 +451,11 @@ world: tiles, panels, sprites and animated movement.
   runtime buffers/identities. **M4.3a landed `42e2687` (group 55):** CITADEL/BARRACKS/
   BARRACK2/COMSTAR/LOUNGE/PARTY/MAYOR/JAIL interactive branches + E9/EA hooks + `D30C[0x0E]`
   count correction. **M4.3b landed `7c1e262` (group 56):** ARMOR/WEAPON/WEAPON2/CLOTHES/
-  REPAIR/GARAGE/HOSPITAL/ARENA/THEATER 81 real-BLD scenarios + weapon entry10 price; remaining
-  M4.3c cache/endgame/story transitions.
+  REPAIR/GARAGE/HOSPITAL/ARENA/THEATER 81 real-BLD scenarios + weapon entry10 price. **M4.3c
+  landed `c79055b` (group 57):** HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/VIEWDISK/ENDMECH/WINSCENE
+  interactive branches + carried flag chain + TRAINING raid-path correction + map-number
+  findings. All building scripts now have real-BLD branch coverage; remaining story
+  transition MAP1→MAP11 loader consumer and unknown flag writers tracked U-R8/M4.3/M4.4.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
   Hospital, ComStar, Arena, Barracks/Barrack2, Lounge, Theater, Jail, Mayor,
@@ -606,7 +614,7 @@ column** is the minimum proof required to close.
 | U-R5 | Left-panel/map/border geometry, palette, overlay ordering, cursor parity | Same-frame capture differential + real-play screenshot |
 | U-R6 | `051B` party/marker overlay geometry and `0x7C` ring behavior | Live watchpoint/capture + selftest |
 | U-R7 | Traversal: 8-unit formation, passability/tile gate, terrain cost/16AB adjacency, deep water, scroll/wrap | Live move captures vs C; deterministic movement corpus |
-| U-R8 | Map transitions/tile mutations (`MAP1`→`MAP11`, other maps) and tile-property writers | Scripted live state captures + static/writer watchpoints |
+| U-R8 | Map transitions/tile mutations (`MAP1`→`MAP11`, other maps) and tile-property writers | M4.3c `c79055b`: map-number `[53D0]:0x00FC`=1 new game/load→0x0B when D310!=0 (`0800:341B`), raid calls `2DA8(0x0B,4)`/writes `[5604]:0xFC=0x0B` (`183B:0FC0`); `b0057` 0→1→2 via property 0x1F subcode 5 (`1631:1347–135E`); loader consumer of `[00FC]` OPEN → scripted live capture needed |
 
 ### BLD / story / campaign
 

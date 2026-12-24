@@ -890,3 +890,32 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   delegated UI bodies `0FDC:13DE/15E6`, `1431:000A` presentation, `11B8:0002/080A/0925`,
   `207F:104E`, `1543:0C72`, mission host `0FDC:0629`; combat-outcome flags (arena steal/
   confiscated deposit) host-staged; price entry11+ OPEN. Gates green.
+
+- **M4.3c cache/endgame buildings + story transitions landed (`c79055b` cherry-pick `aa0e07d`, 2026-12-24, 57 OK):**
+  only `main.c` (+534); all opcodes/F5 cases used by the eight scripts were already implemented
+  (`EA` remains opt-in `BldCondActionCb`; `cond` is ANM index → `48B7` builds `"O"+decimal(cond)+
+  ".ANM"`, verified `'O'` at `3092:12` / `".ANM"` at `DS:0x0ABF` → WINSCENE O10–O14, raid O9).
+  Payload corrections: HUT `ED 05 04`→0x946 (Q1 Tech +9) / `ED 06 04`→0xDBE (Q2 Medical +10; 0xDBE
+  is RENDER_TEXT success page, so Q3/Q4/Tellhim/holodisk repair/cache directions/`F4 35=1`@0x1E5F
+  /`F4 36=1`@0x1E62 replay, exit 0x1E67; Q1 fail F8→0x1E68 prints stammer page + machine guns +
+  exit); FROB ends at payload 0xDD9 (no 0xE00+; face puzzle is HUT); ENTRANCE `F7 32`→0x80,
+  `F7 36`@0x237→0x2BA; INSTRUCT/VIEWDISK linear (`VIEWDISK` ends F4 32 01 @0xDCE); ENDMECH
+  `F4 3F 01`@0x5 + `F5 2D`@0xB2 (no 1000:6354/show-pattern); WINSCENE EA pairs `(0A,01)..(0E,01)`
+  at 0x5/0xEB/0x354/0x4C0/0xB87 and `F7 3F`→0x874 else F8→0x999; FINDIT linear 720B. TRAINING
+  correction: `F4 0D 00` + `F5 0C` at 0x1BE6 are the leave path after F8 0x1C63, not the raid
+  path (raid exits 0x1BE3); raid `0x171F`/EA 09 01/`F4 24 3F` at 0x1BDE; pass route 0xA9B F7 01→
+  0xFDB F4 03 00, pass table 0xFE0, 0x1C66 F1 00 +=1. Flags: `D30C[0x30]`(FROB)→0FDC:00DB viewer
+  (consumer not modelled OPEN), `[0x31]`(FROB)→FROB, `[0x32]`(VIEWDISK)→FROB/ENTRANCE,
+  `[0x35]`(HUT)→HUT, `[0x36]`(HUT)→ENTRANCE, `[0x3F]`(ENDMECH)→WINSCENE, D310/D311→TRAINING.
+  Map mutation: `[53D0]:0x00FC`=1 new game/load, 0x0B when D310!=0 (`0800:341B`); raid calls
+  `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B` (`183B:0FC0`); `b0057` 0→1→2 via property 0x1F
+  subcode 5 (`1631:1347–135E`, cap 2), read at 1543:00EB/183B:2657/0DAB:3393/1AE8:0336; loader
+  consumer of `[00FC]` not located → MAP1→MAP11 C selection OPEN (U-R8). Group 57
+  `selftest_cache_endgame`: in-code ED/F5 2D/EA/F7 32/NULL vectors + 26 real-BLD scenarios
+  (HUT 5, FINDIT 1, FROB 9, ENTRANCE 3, INSTRUCT 1, VIEWDISK 1, ENDMECH 1, WINSCENE 2, TRAINING
+  3) deterministic twice + carried-state chain INSTRUCT→VIEWDISK→FROB×2→HUT→ENTRANCE→FINDIT→
+  ENDMECH→WINSCENE; 57 OK data/no-data; 56 prior groups/26 BLD pins/fresh pins unchanged. Real
+  play: Xvfb/SDL title→prompt→O15→MAP1; 5U Citadel prompt→Enter Citadel menu; audio ALSA
+  warnings only; CLI `--bld` all 8 HALT_FF; `--map MAP12 --enter 0` HUT, MAP14:0 ENTRANCE,
+  MAP7:5 FROB HALT_FF; SDL walking into cache maps impractical (blank world HARNESS map). Gates
+  green.

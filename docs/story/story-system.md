@@ -240,7 +240,11 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 - During the encounter: `fn1AE8_000C` (combat narrative) calls `fn1631_11AB` with **property 0x1F**
 - `b0057` incremented from 0→1→2 through successive property 0x1F subcode 2/5 calls
 - **Side effects**:
-  - MAP1 tile properties updated to point to MAP11 (Destroyed Training Center)
+  - **Map-number / MAP11 transition (M4.3c `aa0e07d`):** map-number byte `[53D0]:0x00FC` is 1
+    at new game (`0800:5094`) and on load (`0800:3383`), and becomes **0x0B when `D310 != 0`**
+    (`0800:341B`); the raid sequence also calls `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B`
+    (`183B:0FC0`). The loader consumer of `[00FC]` that switches MAP1 tiles/properties to MAP11
+    was not located — exact tile mutation remains OPEN (see §17.13).
   - `bD330` set to `0x1F` (encounter probability 1/32 per frame — world becomes dangerous)
   - `bD310` gates world map interactions (enabled after attack)
   - Story state penalty `+2` to-hit modifier activated in combat (checked at `C79B`)
@@ -971,8 +975,11 @@ Terrain Mappers"*):
   damage too extensive. Without the password"* — the S12 password).
   MAYOR `0x22C`/`JAIL 0x448` player/video lines are flavor (mayor viewer,
   *"message and video to his superiors"*).
-- FROB.BLD continues past the store (`0xE00+`, face-puzzle content) —
-  unexamined here; likely S12-adjacent, out of S8 scope.
+- **FROB.BLD ends at payload `0xDD9`** (M4.3c `aa0e07d`); there is no `0xE00+` content. FROB is
+  the electronics store: `F9 23` {0x91 browse, 0xDD7 leave}, `F9 24` {0x2BB holodisk, 0x8F1
+  mapper}; `F5 0E`; `F7 0E`→sold-out `0xC3D`; holodisk `EF 7000`→`EE 7000` + `F4 30=1`; mapper
+  `F7 31`, `EF 6000`→`EE 6000` + `F4 31=1`; sold-out then `F7 32`→`0xDD4`. The face puzzle is
+  HUT, not FROB.
 
 #### §17.11i Mayor lockpick entry (S9 — closed 2026-11-05, game-domain BLD; "skill check" refuted)
 
@@ -1004,36 +1011,26 @@ Terrain Mappers"*):
   2 occupied → post-raid route in the tested paths). S11 (hut-appears gating)
   depends on the viewer flow; see M4.3a hub scenario table below.
 
-#### §17.11j Hut quiz grading (S10 — closed 2026-11-05, game-domain BLD; gauntlet unpassable statically)
+#### §17.11j Hut quiz grading (S10 — corrected M4.3c 2026-12-24; gauntlet passable)
 
-HUT.BLD is almost code-free (one `F8`, two `ED`s, two `SET`s) — the quiz is two
-`ED` gates over party skills plus scripted beats:
+HUT.BLD (payload len 8499) is two `ED` skill gates plus scripted beats. M4.3c real-payload replay
+corrected the earlier raw/payload off-by-two analysis (raw `0xDC0` vs payload `0xDBE`):
 
-- **Q1 mechanics** @`0x940`: `ED idx=5 thresh=4 → 0x0946` — any unit with
-  record `+9` (**Tech**) `≥ 4` → jump `0x0946` (mid-`F8` residue `h<1E>` +
-  *"Your technician rises to the occasion…"* → falls through to Q2);
-  else `F8→0x1E68` = `FB FF` **silent eject** (wait + stop, no text).
-- **Q2 biochemistry** @`0xC90`: `ED idx=6 thresh=4 → 0x0DBE` — any unit with
-  record `+10` (**Medical**) `≥ 4` → jump `0x0DBE`, which is **`FB FF`**
-  (the Q2-fail page's end): **silent eject — the *"Your doctor stands
-  boldly…"* success text and everything after it is unreachable**;
-  else the *"desperation… none of you know the answer… you are outside"*
-  fail text (the walkthrough's "stumped" signal) + eject. **Load-bearing:
-  Q3 (Mallory's World, Rex auto-answers), Q4, and the `SET 0x35/0x36`
-  win flags @`0x1E61/64` are statically unreachable — the gauntlet cannot
-  be passed in this binary.** Either a shipped-data bug (target off by two:
-  `0x0DBE` should be `0x0DC0`, cf. Q1's working overlap) or the model is
-  wrong — **T3 live recipe: train Tech + Medical to 4+, attempt Q2, watch**.
-- **"Stumped"→training loop is player-driven** (no code loop): eject → train
-  (S4 apprenticeship/seminar) → re-enter from `0xA0`. Q1-fail is silent, so
-  the only visible stump signal is Q2-fail.
-- **WT discrepancy**: code passes on **ANY** unit meeting threshold (first
-  match wins); WT2 says *every* member must be fully trained — overstated.
-  Threshold 4 = "excellent skills" (train from 0/1 base, +1 per S4 session).
-- Cross-confirmation: REPAIR `ED 5,3 → 0x0ED9` (*"Who w…"*) is a genuine
-  Tech≥3 gate (same `idx=5`); HOSPITAL `ED 6,1/6,3` genuine (Medical≥1/3);
-  high-threshold `ED`s (`thresh` 244–253, targets OOB) are effectively NOPs /
-  disabled checks (HOSPITAL `ED 4,252`, MAYOR `ED 12,252/253`).
+- `F7 35`→`0x20DB` revisit exit.
+- **Q1** @`0x93E`: `ED idx=5 thresh=4 → 0x946` — any unit with record `+9` (**Tech**) `≥ 4` jumps
+  to `0x946` ("Your technician rises to the occasion…") and falls through to Q2. Q1 fail
+  `F8→0x1E68` prints the stammer page + machine guns + exit — **not silent**.
+- **Q2** @`0xC8E`: `ED idx=6 thresh=4 → 0xDBE` — any unit with record `+10` (**Medical**) `≥ 4`
+  jumps to `0xDBE`; payload `0xDBE` is `RENDER_TEXT` of the Medical success page ("Your doctor
+  stands boldly forth…") and falls through to **Q3** (Rex/Mallory), **Q4**, Tellhim reveal,
+  holodisk repair, cache directions, and win flags `F4 35=1` (`0x1E5F`) / `F4 36=1` (`0x1E62`);
+  exit `0x1E67`. Earlier claim that `0xDBE` was `FB FF` (Q3/Q4/win flags statically unreachable)
+  was a raw/payload off-by-two error.
+- No `F5`/`F9`/`F6`/`EA`/`E9` in HUT. Q1/Q2 pass on **any** unit meeting threshold (first match
+  wins; WT2 "every member" is overstated). Flags: `state[0x35]=1`, `state[0x36]=1` (password).
+- Cross-confirmation: REPAIR `ED 5,3 → 0x0ED9` (*"Who w…"*) is a genuine Tech≥3 gate (same
+  `idx=5`); HOSPITAL `ED 6,1/6,3` genuine (Medical≥1/3); high-threshold `ED`s (thresh 244–253,
+  targets OOB) are effectively NOPs / disabled checks (HOSPITAL `ED 4,252`, MAYOR `ED 12,252/253`).
 
 #### §17.11k Arena mechanics (S13 — closed 2026-11-05, game-domain BLD + code)
 
@@ -1104,7 +1101,10 @@ So the core early-game loop is:
 ### 17.13 Known Gaps
 
 1. Exact BLD index translation table at `0x4602` — not fully decoded
-2. How MAP1 terrain tiles update to MAP11 after attack — likely a second tile property table gated by `b0057`
+2. **MAP1→MAP11 map mutation (M4.3c `aa0e07d`):** map-number byte `[53D0]:0x00FC` = 1 at new
+   game (`0800:5094`) and on load (`0800:3383`), set `0x0B` when `D310 != 0` (`0800:341B`); the
+   raid sequence calls `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B` (`183B:0FC0`). The loader
+   consumer of `[00FC]` / tile-property swap to MAP11 was not located — OPEN.
 3. ~~The `0xC0` prefix combined with specific sub-bytes (`c0 e8`, `c0 da`, etc.) — exact semantic at bytecode level needs further investigation~~ **RESOLVED**: `0xC0` is a pure no-op/structural separator. The byte following `0xC0` is the actual opcode (0xE4-0xFF). All `c0 xx` patterns are simply `C0` (skipped) + actual opcode. See docs/formats/bld-bytecode.md for details.
 4. Animation tile selection in seg 135D — how individual animation frames map to specific CMP/ICN tiles
 5. `tB764 mode 0x03` (VGA mode X) — used in combat/stat screens? Stride 0x0A00 is unusual and only referenced in `fn207F_275C`
@@ -1190,3 +1190,55 @@ So the core early-game loop is:
   `1431:000A` presentation, `11B8:0002/080A/0925`, `207F:104E`, `1543:0C72`, mission host
   `0FDC:0629`); combat-outcome flags (arena steal/confiscated deposit) staged by the host;
   weapon price entry 11+ OPEN.
+
+#### M4.3c cache/endgame buildings + story transitions — landed 2026-12-24 (`c79055b`, 57 OK)
+
+- **Code:** only `main.c` (+534); no `bld.c/.h` change was needed — every opcode/F5 case used by
+  these eight scripts was already implemented. `EA` remains the opt-in host hook
+  `BldCondActionCb` (`cond` = ANM index; `48B7` builds `"O" + decimal(cond) + ".ANM"`, verified
+  `'O'` at `3092:12` and `".ANM"` at `DS:0x0ABF` → WINSCENE O10–O14, raid O9).
+- **Payload findings (payload-relative; payload = raw file offset 2):**
+  - **HUT** (8499): `F7 35`→0x20DB revisit; `ED 05 04`→0x946 (Q1 Tech +9) @0x93E; `ED 06 04`→
+    0xDBE (Q2 Medical +10) @0xC8E; Q2 success page at 0xDBE, Q3/Q4/Tellhim/holodisk repair/cache
+    directions/`F4 35=1` 0x1E5F/`F4 36=1` 0x1E62 all replay, exit 0x1E67; Q1 fail F8→0x1E68
+    stammer page + machine guns + exit; no F5/F9/F6/EA/E9.
+  - **FINDIT** (720): fully linear storeroom/discovery text (3×F2, 2×FB, FF); no branches/flags/
+    state writes. Role = cache interior, not a clue search.
+  - **FROB** (3546): store flow as above; payload ends 0xDD9 (no 0xE00+).
+  - **ENTRANCE** (792): `F7 32`→0x80 (entrance), `F7 36` at 0x237→0x2BA (password accepted).
+  - **INSTRUCT** (563): linear note (code key, map room, "Love, Dad"); no state writes.
+  - **VIEWDISK** (3542): linear; ends `F4 32 01` at 0xDCE then F2/FB/FF.
+  - **ENDMECH** (1020): `F4 3F 01` at 0x5, `F5 2D` at 0xB2; no `1000:6354`/show-pattern present.
+  - **WINSCENE** (2993): `EA (0A,01)` 0x5, `(0B,01)` 0xEB, `(0C,01)` 0x354, `(0D,01)` 0x4C0,
+    `(0E,01)` 0xB87; `F7 3F`→0x874 (LAM-evidence paragraph) else `F8`→0x999.
+  - **TRAINING correction:** `F7 04`→raid 0x171F; `F7 05`→0x1836 skips Jenner text; `EA 09 01` at
+    0x1833; `F4 24 3F` at 0x1BDE then F2/FB/FF. `F4 0D 00` + `F5 0C` at 0x1BE6 are the **leave**
+    path after `F8` 0x1C63, not the raid path; raid exits at 0x1BE3. Pass route 0xA9B `F7 01`→
+    0xFDB `F4 03 00`, F3 pass table 0xFE0, 0x1C66 `F1 00 +=1`.
+- **Flags/transitions proven by replay:** `D30C[0x30]` (FROB)→`0FDC:00DB` viewer post-dispatch
+  (consumer not modelled, OPEN); `[0x31]` (FROB)→FROB; `[0x32]` (VIEWDISK)→FROB/ENTRANCE;
+  `[0x35]` (HUT)→HUT; `[0x36]` (HUT)→ENTRANCE; `[0x3F]` (ENDMECH)→WINSCENE; `D310/D311` from
+  M4.1 grading → TRAINING 0xA92/0x1780.
+- **Map mutation:** `[53D0]:0x00FC`=1 new game/load, =0x0B when `D310!=0` (`0800:341B`); raid
+  calls `2DA8(0x0B,4)` and writes `[5604]:0xFC=0x0B` (`183B:0FC0`); `b0057` increments 0→1→2 via
+  property `0x1F` subcode 5 at `1631:1347–135E` (cap 2), read at `1543:00EB`, `183B:2657`,
+  `0DAB:3393`, `1AE8:0336`. Loader consumer of `[00FC]` not located → no C map-selection logic
+  added (U-R8 OPEN).
+- **Tests/pins:** new group 57 `selftest_cache_endgame` — in-code `ED` vectors (no unit, Tech 3,
+  Tech 4, signed 0xFF, empty-sentinel skip), `F5 2D` w4fbc+`BLD_UI_1CD3_2D`, EA argument
+  sequence, `F7 0x32` gate, NULL guards; 26 real-BLD scenarios (HUT 5, FINDIT 1, FROB 9,
+  ENTRANCE 3, INSTRUCT 1, VIEWDISK 1, ENDMECH 1, WINSCENE 2, TRAINING 3), each deterministic
+  twice; carried-state chain INSTRUCT→VIEWDISK→FROB×2→HUT→ENTRANCE→FINDIT→ENDMECH→WINSCENE
+  asserting each flag/text/state. **57 OK** data/no-data; all 56 prior groups, 26 BLD replay pins
+  and fresh pins `85A1485E/6508C370/2D44F422/7DF2D70B` unchanged.
+- **Real play:** Xvfb/SDL INFOCOM→Space→first-time prompt (Jason panel, C-Bills 20)→Enter→O15→
+  MAP1 (C-Bills 35); `--new-game`, 5×Up→"Will you enter the Citadel?"→Enter→Citadel menu;
+  audio only ALSA "cannot find card '0'" warnings (silent-safe). CLI `--bld` all eight HALT_FF
+  rc=0; `--map MAP12 --enter 0`→HUT, `--map MAP14 --enter 0`→ENTRANCE, `--map MAP7 --enter 5`→
+  FROB, all HALT_FF. Limitation: the eight are not on MAP1 and `--world MAP12` paints blank in
+  the HARNESS world path, so SDL walking into them wasn't practical (entered via CLI session);
+  `--map MAP1 --enter 1` CITADEL hits ERR_OVERFLOW in CLI always-Enter auto-driver (pre-existing;
+  group 55 covers CITADEL).
+- **HARNESS/OPEN:** EA stays opt-in host callback (WINSCENE/raid); `0FDC:00DB` viewer post-dispatch
+  consumer OPEN; `MAP1→MAP11` loader consumer OPEN; `FROB`/`WINSCENE` host playback of cursor/
+  O-ANM events remains HARNESS as before.

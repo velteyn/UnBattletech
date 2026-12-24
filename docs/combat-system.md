@@ -4803,7 +4803,8 @@ grades at the end** (not grade-only). Jump table `0FDC:086F` file `0xBA2F`:
   then `0x1C69`; fail `0x1C69` retries same mission. Briefing table 0x219
   `{229,40E,4F3,6F1,812,9AB,9AB,9AB}`; mech menu at 0xA3F (Locust leaves state[2]
   uncleared; Wasp/Chameleon set 1/2). Raid 0x171F texts + `EA 09 01` (48B7(9,1)) + `SET 24=3F`
-  (D330=3F) + `SET 13=0` + exit.
+  (D330=3F) + exit at 0x1BE3. **Correction (M4.3c `aa0e07d`):** `F4 0D 00` + `F5 0C` at 0x1BE6
+  are the leave path after `F8` 0x1C63, not the raid path.
 - **Corrections:** §25.6.12 claim "timed/rubble/gunnery missions have no stat writes" is wrong
   (arg1 writes C61C; arg>4 increments C61B/C61C via RNG&1 gated <4); "combat-mission wins
   feed C61B/C61C" is wrong (random coin flips); pass condition for args2..7 is

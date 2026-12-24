@@ -1093,6 +1093,31 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.3c cache/endgame buildings + story transitions landed (`c79055b`, 2026-12-24, group 57):**
+  only `main.c` (+534); all opcodes/F5 used already implemented; `EA` remains opt-in
+  `BldCondActionCb` (`cond` = ANM index, 48B7 builds "O"+decimal(cond)+".ANM"; WINSCENE
+  O10–O14, raid O9). Payload corrections: HUT `ED 05 04`→0x946 (Q1 Tech +9 @0x93E), `ED 06 04`→
+  0xDBE (Q2 Medical +10 @0xC8E; 0xDBE is RENDER_TEXT Medical success page, so Q3/Q4/Tellhim/
+  holodisk repair/cache directions/`F4 35=1`@0x1E5F/`F4 36=1`@0x1E62 replay, exit 0x1E67; Q1
+  fail F8→0x1E68 stammer page+machine guns+exit; no F5/F9/F6/EA/E9); FROB ends payload 0xDD9
+  (no 0xE00+; face puzzle is HUT); ENTRANCE F7 32→0x80, F7 36@0x237→0x2BA; INSTRUCT linear 563B;
+  VIEWDISK linear 3542B ends F4 32 01@0xDCE; ENDMECH F4 3F 01@0x5 + F5 2D@0xB2 (no 1000:6354/
+  show-pattern); WINSCENE EA (0A,01)@0x5/(0B,01)@0xEB/(0C,01)@0x354/(0D,01)@0x4C0/(0E,01)@0xB87,
+  F7 3F→0x874 else F8→0x999; FINDIT linear 720B. TRAINING correction: F4 0D 00+F5 0C@0x1BE6
+  are the leave path after F8 0x1C63, not raid (raid exits 0x1BE3); raid 0x171F/EA 09 01/
+  F4 24 3F@0x1BDE; pass route 0xA9B F7 01→0xFDB F4 03 00, pass table 0xFE0, 0x1C66 F1 00 +=1.
+  Flags: D30C[0x30] (FROB)→0FDC:00DB viewer (consumer OPEN), [0x31]→FROB, [0x32]→FROB/ENTRANCE,
+  [0x35]→HUT, [0x36]→ENTRANCE, [0x3F]→WINSCENE, D310/D311→TRAINING. Map mutation: [53D0]:0x00FC=1
+  new game/load, 0x0B when D310!=0 (0800:341B); raid calls 2DA8(0x0B,4) and writes [5604]:0xFC=
+  0x0B (183B:0FC0); b0057 0→1→2 via property 0x1F subcode 5 at 1631:1347–135E (cap 2), read at
+  1543:00EB/183B:2657/0DAB:3393/1AE8:0336; loader consumer of [00FC] not located → MAP1→MAP11
+  C selection OPEN (U-R8). Group 57 `selftest_cache_endgame`: in-code ED/F5 2D/EA/F7 32/NULL
+  vectors + 26 real-BLD scenarios (HUT5/FINDIT1/FROB9/ENTRANCE3/INSTRUCT1/VIEWDISK1/ENDMECH1/
+  WINSCENE2/TRAINING3) twice + carried chain INSTRUCT→VIEWDISK→FROB×2→HUT→ENTRANCE→FINDIT→
+  ENDMECH→WINSCENE; **57 OK** data/no-data; 56 prior groups/26 BLD pins/fresh pins unchanged.
+  Real SDL title→prompt→O15→MAP1; 5U Citadel prompt→Enter Citadel menu; ALSA warnings only;
+  CLI --bld all 8 HALT_FF; --map MAP12 --enter 0 HUT, MAP14:0 ENTRANCE, MAP7:5 FROB HALT_FF;
+  cache maps not on MAP1/blank HARNESS world → SDL walking into them impractical. Gates green.
 - **M4.3b service/amenity buildings interactive flows landed (`7c1e262`, 2026-12-24, group 56):**
   `bld.c/.h`: weapon price table extended to **11 entries** `2,10,100,10,20,35,40,80,250,1500,
   1500`; entry10 inferno (`menu 0x12` sel2→idx10) reads u32 `DS:0x4F6C=0x05DC`=1500 (EXE file
@@ -2207,9 +2232,9 @@ FIXTURE OK).
 - **S6** ammo-price segment anomaly, cap=2 source, garage fees (S7).
 - **S7** fee/park reachability (F6-Yes silences / post-FF blocks), rampage/Kurita text sites,
   theft requirements + menu-31 mapping.
-- **S8** `D346` identity, FROB `0xE00+` puzzle remainder; `D30C[0x0E]` writer resolved M4.3a `42e2687` (F5 case 0x0E occupied unit-slot count 1..7, not stored raid flag).
+- **S8** `D346` identity; FROB ends 0xDD9 with no `0xE00+` content (resolved M4.3c `c79055b`; face puzzle is HUT); `D30C[0x0E]` writer resolved M4.3a `42e2687` (F5 case 0x0E occupied unit-slot count 1..7, not stored raid flag).
 - **S9** phase-flag writer resolved M4.3a `42e2687`: `D30C[0x0E]` = F5 case 0x0E occupied unit-slot count; viewer proof uses unit-slot occupancy (see story-system M4.3a).
-- **S10** Q2-match target `FB FF` — off-by-two bug vs model error.
+- **S10** resolved M4.3c `c79055b`: raw/payload off-by-two; payload 0xDBE is Medical success RENDER_TEXT page, gauntlet passable (Q3/Q4/holodisk repair/cache directions/F4 35=1/F4 36=1 replay).
 - **S11** live walk-to-hut confirmation.
 - **S12** BLD `0x18/0x19` identity, 7-check polarity + table bytes.
 - **S13** live: rental pool/UrbanMech, flee-award, salvage suppression, `D343` cascade, own-loss deposit.
@@ -2283,6 +2308,11 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.3c cache/endgame: HUT gauntlet passable (ED Q1 Tech +9→0x946, Q2 Medical +10→0xDBE
+  RENDER_TEXT success; F4 35=1/F4 36=1 at 0x1E5F/0x1E62); FROB ends 0xDD9 (no E00+); ENTRANCE
+  F7 36@0x237; TRAINING leave path F4 0D 00+F5 0C@0x1BE6 (not raid); map mutation `[53D0]:0x00FC`
+  =1/0x0B, raid writes `[5604]:0xFC=0x0B`, `b0057` 0→1→2, loader consumer OPEN (U-R8) —
+  [`story/story-system.md`](story/story-system.md) M4.3c.
 - M4.3b services: weapon price table 11 entries ending `...,250,1500,1500`; entry10 inferno at
   `DS:0x4F6C`=1500; 81 real-BLD scenarios across ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/
   HOSPITAL/ARENA/THEATER (group 56) — [`story/story-system.md`](story/story-system.md) M4.3b.
