@@ -145,6 +145,7 @@ static int selftest_world_traverse(void); /* HARNESS: defined below selftest */
 static int selftest_mission(void); /* HARNESS: defined below selftest */
 static int selftest_story_hub_buildings(void); /* HARNESS: defined below selftest */
 static int selftest_service_buildings(void);   /* HARNESS: defined below selftest */
+static int selftest_cache_endgame(void);       /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -417,6 +418,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: M4.3a story-hub CITADEL/BARRACKS/BARRACK2/COMSTAR/LOUNGE/PARTY/MAYOR/JAIL branch replay + E9/EA hooks green)\n");
     if (selftest_service_buildings() != 0) return 1;
     printf("selftest: OK (phaseB: M4.3b service buildings ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/HOSPITAL/ARENA/THEATER interactive branches green)\n");
+    if (selftest_cache_endgame() != 0) return 1;
+    printf("selftest: OK (phaseB: M4.3c cache/endgame HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/VIEWDISK/ENDMECH/WINSCENE branches + carried flag chain + TRAINING raid green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -22666,6 +22669,10 @@ typedef struct {
     u8 menu;
     int ans;
 } HubMenuStep;
+typedef struct {
+    u16 id;
+    u16 arg;
+} HubUi;
 
 typedef struct {
     const char *bld;              /* BLD file stem */
@@ -22709,6 +22716,16 @@ typedef struct {
     unsigned unit_slots;          /* occupied records 0..n-1, byte 0 = slot */
     u16 cursor_x, cursor_y;       /* tA44B/tA44D staged */
     const HubByte *story0;         /* room.story[0] byte staging */
+    /* --- M4.3c cache/endgame extensions (zero/NULL keeps earlier runs
+     * exactly as before) --- */
+    const char *must_not[4];      /* substrings that must be absent */
+    int check_w4fbc;              /* assert BldState.w4fbc */
+    u16 expect_w4fbc;
+    const HubMenuStep *ea_seq;    /* EA (cond, action) pairs in call order,
+                                   * {menu=cond, ans=action}, {0xFF,0} end */
+    const HubByte *expect_unit1;  /* unit record 1 after the run */
+    const HubUi *expect_ui;       /* BLD_EV_UI (id, arg1) sequence,
+                                   * {0xFFFF,0} end */
 } HubScenario;
 
 typedef struct {
@@ -22727,11 +22744,27 @@ typedef struct {
      * both. */
     char evtext[16384];
     size_t evlen;
+    /* M4.3c: emitted BLD_EV_UI requests (id, arg1) in order. */
+    u16 ui_ids[64];
+    u16 ui_args[64];
+    unsigned ui_n;
+    /* M4.3c: EA (cond, action) argument history. */
+    u8 ea_seq_cond[16];
+    u8 ea_seq_act[16];
+    unsigned ea_seq_n;
 } HubRun;
 
 static void hub_event_sink(void *ctx, const BldEvent *ev)
 {
     HubRun *r = (HubRun *)ctx;
+    if (ev->kind == BLD_EV_UI) {
+        if (r->ui_n < sizeof r->ui_ids / sizeof r->ui_ids[0]) {
+            r->ui_ids[r->ui_n] = ev->arg0;
+            r->ui_args[r->ui_n] = ev->arg1;
+            r->ui_n++;
+        }
+        return;
+    }
     if ((ev->kind != BLD_EV_PRINT && ev->kind != BLD_EV_DRAW_TEXT) ||
         ev->str == NULL || ev->str_len == 0)
         return;
@@ -22805,6 +22838,11 @@ static int hub_ea_cb(void *ctx, u8 cond, u8 action, BldState *st)
     r->ea++;
     r->ea_cond = cond;
     r->ea_act = action;
+    if (r->ea_seq_n < sizeof r->ea_seq_cond)
+        r->ea_seq_cond[r->ea_seq_n] = cond;
+    if (r->ea_seq_n < sizeof r->ea_seq_act)
+        r->ea_seq_act[r->ea_seq_n] = action;
+    r->ea_seq_n++;
     return 0;
 }
 
@@ -23016,6 +23054,57 @@ static int hub_check_scenario(const HubScenario *sc)
             return 1;
         }
     }
+    for (i = 0; i < 4u && sc->must_not[i] != NULL; i++) {
+        if (hub_has(&r1, s1, sc->must_not[i])) {
+            fprintf(stderr, "selftest: hub %s/%s: unexpected text \"%s\"\n",
+                    sc->bld, sc->label, sc->must_not[i]);
+            return 1;
+        }
+    }
+    if (sc->check_w4fbc && s1->w4fbc != sc->expect_w4fbc) {
+        fprintf(stderr, "selftest: hub %s/%s: w4fbc %u want %u\n",
+                sc->bld, sc->label, s1->w4fbc, sc->expect_w4fbc);
+        return 1;
+    }
+    if (sc->ea_seq != NULL) {
+        for (i = 0; sc->ea_seq[i].menu != 0xFFu; i++) {
+            if (i >= r1.ea_seq_n ||
+                r1.ea_seq_cond[i] != sc->ea_seq[i].menu ||
+                r1.ea_seq_act[i] != (u8)sc->ea_seq[i].ans) {
+                fprintf(stderr,
+                        "selftest: hub %s/%s: EA[%u]=(%02X,%02X) want (%02X,%02X)\n",
+                        sc->bld, sc->label, (unsigned)i,
+                        i < r1.ea_seq_n ? r1.ea_seq_cond[i] : 0xFFu,
+                        i < r1.ea_seq_n ? r1.ea_seq_act[i] : 0xFFu,
+                        sc->ea_seq[i].menu, (u8)sc->ea_seq[i].ans);
+                return 1;
+            }
+        }
+        if (r1.ea_seq_n != i) {
+            fprintf(stderr, "selftest: hub %s/%s: EA count %u want %u\n",
+                    sc->bld, sc->label, r1.ea_seq_n, (unsigned)i);
+            return 1;
+        }
+    }
+    if (sc->expect_ui != NULL) {
+        for (i = 0; sc->expect_ui[i].id != 0xFFFFu; i++) {
+            if (i >= r1.ui_n || r1.ui_ids[i] != sc->expect_ui[i].id ||
+                r1.ui_args[i] != sc->expect_ui[i].arg) {
+                fprintf(stderr,
+                        "selftest: hub %s/%s: UI[%u]=(%u,%u) want (%u,%u)\n",
+                        sc->bld, sc->label, (unsigned)i,
+                        i < r1.ui_n ? r1.ui_ids[i] : 0xFFFFu,
+                        i < r1.ui_n ? r1.ui_args[i] : 0xFFFFu,
+                        sc->expect_ui[i].id, sc->expect_ui[i].arg);
+                return 1;
+            }
+        }
+        if (r1.ui_n != i) {
+            fprintf(stderr, "selftest: hub %s/%s: UI count %u want %u\n",
+                    sc->bld, sc->label, r1.ui_n, (unsigned)i);
+            return 1;
+        }
+    }
     if (sc->expect != NULL) {
         for (i = 0; sc->expect[i].idx != 0xFFFFu; i++) {
             u16 idx = sc->expect[i].idx;
@@ -23036,6 +23125,18 @@ static int hub_check_scenario(const HubScenario *sc)
                         "selftest: hub %s/%s: unit0[%02X]=%02X want %02X\n",
                         sc->bld, sc->label, idx, s1->units[idx],
                         sc->expect_unit0[i].val);
+                return 1;
+            }
+        }
+    }
+    if (sc->expect_unit1 != NULL) {
+        for (i = 0; sc->expect_unit1[i].idx != 0xFFFFu; i++) {
+            u16 idx = (u16)(0x11u + sc->expect_unit1[i].idx);
+            if (s1->units[idx] != sc->expect_unit1[i].val) {
+                fprintf(stderr,
+                        "selftest: hub %s/%s: unit1[%02X]=%02X want %02X\n",
+                        sc->bld, sc->label, idx, s1->units[idx],
+                        sc->expect_unit1[i].val);
                 return 1;
             }
         }
@@ -24164,5 +24265,450 @@ static int selftest_service_buildings(void)
     if (!data_available)
         selftest_skip("service-building BLD branch replays",
                       "original/bld/ARMOR.BLD");
+    return 0;
+}
+
+/* ==========================================================================
+ * Group 57 (M4.3c): cache/endgame buildings + story transitions.
+ *
+ * Replays the shipped HUT / FINDIT / FROB / ENTRANCE / INSTRUCT / VIEWDISK /
+ * ENDMECH / WINSCENE payloads through the real 0FDC:01C0 interpreter with
+ * scripted F9/F6 answers and staged D30C/unit state, plus the TRAINING raid
+ * path.  The endgame flag chain is exercised on ONE carried BldState (never
+ * reset between buildings), which is exactly how the original threads D30C
+ * through consecutive building scripts: VIEWDISK writes D30C[0x32],
+ * FROB writes 0x30/0x31, HUT writes 0x35/0x36, ENTRANCE gates on
+ * 0x32/0x36, ENDMECH writes 0x3F and WINSCENE reads 0x3F.
+ *
+ * HARNESS: the scripted answers are the host side of 1E56:0B5E / 0800:1A13;
+ * EA's 0800:48B7 presentation body is a host hook (its (cond,action)
+ * arguments are asserted).
+ * ========================================================================== */
+static const HubScenario CACHE_SCENARIOS[] = {
+    /* ---- HUT (Tellhim's hut; ED Tech gate Q1, ED Medical gate Q2) ----
+     * Payload offsets: Q1 ED 05 04 -> 0946 at 0x93E; Q2 ED 06 04 -> 0DBE
+     * at 0xC8E; 0xDBE is RENDER_TEXT of the success text (the §17.11j
+     * "unreachable" claim conflated raw-file and payload offsets: payload
+     * 0xDBE == raw 0xDC0), and the win SETs 0x35/0x36 at 0x1E5F/0x1E62. */
+    { .bld = "HUT", .label = "q1-fail",
+      .must = { "The face then sneers", "machine gun barrels",
+                "beat a hasty retreat" },
+      .must_not = { "Your technician rises" },
+      .want = BLD_HALT_FF },
+    { .bld = "HUT", .label = "q1-tech3-fail",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x09, 3}, {0xFFFF, 0} },
+      .must = { "Your group stammers" },
+      .must_not = { "Your technician rises" },
+      .want = BLD_HALT_FF },
+    { .bld = "HUT", .label = "q1-pass-q2-fail",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x09, 4}, {0xFFFF, 0} },
+      .must = { "Your technician rises to the occasion",
+                "You look to each other in desperation" },
+      .must_not = { "Your doctor stands boldly forth" },
+      .want = BLD_HALT_FF },
+    { .bld = "HUT", .label = "q2-pass-full",
+      .unit_slots = 1,
+      .unit0 = (const HubByte[]){ {0x09, 4}, {0x0A, 4}, {0xFFFF, 0} },
+      .must = { "Your doctor stands boldly forth",
+                "Battle of Mallory's World",
+                "unholster a machine gun",
+                "Dr. Edward Tellhim",
+                "excellence of the repair",
+                "hidden in a cave just southeast of here" },
+      .expect = (const HubByte[]){ {0x35, 1}, {0x36, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "HUT", .label = "revisit-old-man-gone",
+      .stage = (const HubByte[]){ {0x35, 1}, {0xFFFF, 0} },
+      .must = { "The old man is gone" },
+      .must_not = { "This place is fantastic" },
+      .want = BLD_HALT_FF },
+
+    /* ---- FINDIT (cache storeroom; fully linear) ---- */
+    { .bld = "FINDIT", .label = "linear",
+      .must = { "ladder leading to a second level",
+                "subterranean storeroom",
+                "Congratulations!  You have found the hidden Star League cache",
+                "contact Katrina on the Hyperpulse Generator" },
+      .want = BLD_HALT_FF },
+
+    /* ---- FROB (electronics store; D30C[0x0E] = occupied unit count) ---- */
+    { .bld = "FROB", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x23, 1}, {0xFF, 0} },
+      .must = { "Welcome to Frob's Electronics store" },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "holodisk-buy",
+      .credits = 7000, .check_credits = 1, .expect_credits = 0,
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "holoviewer displays", "ALL MERCHANDISE SOLD AS-IS",
+                "raked over the coals" },
+      .expect = (const HubByte[]){ {0x30, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "holodisk-poor",
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "laughs out loud" },
+      .expect = (const HubByte[]){ {0x30, 0}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "holodisk-no",
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 0}, {0x23, 1},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "very miffed" },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "mapper-buy",
+      .credits = 6000, .check_credits = 1, .expect_credits = 0,
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 1}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "tie into orbiting satellites", "take your mapper with you" },
+      .expect = (const HubByte[]){ {0x31, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "mapper-poor",
+      .credits = 100, .check_credits = 1, .expect_credits = 100,
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 1}, {0x23, 1},
+                                     {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "save your money" },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "mapper-owned",
+      .stage = (const HubByte[]){ {0x31, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 1}, {0x23, 1},
+                                     {0xFF, 0} },
+      .must = { "NEW and IMPROVED" },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "sold-out-depressed",
+      .units = 1,
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 0}, {0x23, 1},
+                                     {0xFF, 0} },
+      .must = { "completely sold out", "quite depressed" },
+      .want = BLD_HALT_FF },
+    { .bld = "FROB", .label = "sold-out-cache-found",
+      .units = 1,
+      .stage = (const HubByte[]){ {0x32, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x23, 0}, {0x24, 0}, {0x23, 1},
+                                     {0xFF, 0} },
+      .must = { "completely sold out" },
+      .must_not = { "quite depressed" },
+      .expect = (const HubByte[]){ {0x32, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* ---- ENTRANCE (cache entrance; F7 0x32 then F7 0x36) ---- */
+    { .bld = "ENTRANCE", .label = "no-entrance",
+      .must = { "locking mechanism on a door hidden within the cave",
+                "You can't enter" },
+      .want = BLD_HALT_FF },
+    { .bld = "ENTRANCE", .label = "entrance-no-password",
+      .stage = (const HubByte[]){ {0x32, 1}, {0xFFFF, 0} },
+      .must = { "entranceway to the Star League cache",
+                "retinal scanner", "you don't have" },
+      .must_not = { "You type in the password" },
+      .want = BLD_HALT_FF },
+    { .bld = "ENTRANCE", .label = "entrance-password",
+      .stage = (const HubByte[]){ {0x32, 1}, {0x36, 1}, {0xFFFF, 0} },
+      .must = { "entranceway to the Star League cache",
+                "You type in the password, and the door slides away" },
+      .want = BLD_HALT_FF },
+
+    /* ---- INSTRUCT (Jeremiah's note; linear FC/F2/FB/FD/FF) ---- */
+    { .bld = "INSTRUCT", .label = "linear",
+      .must = { "Jason, the key to getting to the cache",
+                "No code is re-used", "Love,  Dad",
+                "You take the code key on the table" },
+      .want = BLD_HALT_FF },
+
+    /* ---- VIEWDISK (damaged holodisk; writes D30C[0x32]) ---- */
+    { .bld = "VIEWDISK", .label = "linear",
+      .must = { "At first, only static", "Without the password",
+                "Dr. Tellhim", "signal originated in the northwest" },
+      .expect = (const HubByte[]){ {0x32, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* ---- ENDMECH (Phoenix Hawk LAM; F4 0x3F=1 then F5 2D) ---- */
+    { .bld = "ENDMECH", .label = "lam",
+      .must = { "PHX-HK2 Phoenix Hawk LAM", "Welcome aboard, Jeremiah",
+                "he must have hidden it here" },
+      .expect = (const HubByte[]){ {0x3F, 1}, {0xFFFF, 0} },
+      .check_w4fbc = 1, .expect_w4fbc = 1,
+      .expect_ui = (const HubUi[]){ { BLD_UI_1CD3_2D, 0 }, { 0xFFFF, 0 } },
+      .want = BLD_HALT_FF },
+
+    /* ---- WINSCENE (Hyperpulse Generator / Katrina / endgame) ---- */
+    { .bld = "WINSCENE", .label = "no-lam",
+      .must = { "Hyperpulse generator", "DropShip arrives",
+                "Katrina is not necessarily convinced",
+                "Press any key to end the game" },
+      .must_not = { "Phoenix Hawk LAM intact and hidden here" },
+      .ea = 5, .ea_cond = 0x0E, .ea_act = 1,
+      .ea_seq = (const HubMenuStep[]){ {0x0A, 1}, {0x0B, 1}, {0x0C, 1},
+                                      {0x0D, 1}, {0x0E, 1}, {0xFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "WINSCENE", .label = "lam-evidence",
+      .stage = (const HubByte[]){ {0x3F, 1}, {0xFFFF, 0} },
+      .must = { "Phoenix Hawk LAM intact and hidden here",
+                "Crescent Hawks" },
+      .ea = 5, .ea_cond = 0x0E, .ea_act = 1,
+      .ea_seq = (const HubMenuStep[]){ {0x0A, 1}, {0x0B, 1}, {0x0C, 1},
+                                      {0x0D, 1}, {0x0E, 1}, {0xFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* ---- TRAINING raid transition (0x171F path after F5 01) ---- */
+    { .bld = "TRAINING", .label = "raid",
+      .stage = (const HubByte[]){ {0x04, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x07, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "lightning raid on Pacifica", "destroyed the citadel",
+                "Kuritan Jenner", "you manage to escape",
+                "only chance is to try to make it to the Starport" },
+      .expect = (const HubByte[]){ {0x24, 0x3F}, {0xFFFF, 0} },
+      .ea = 1, .ea_cond = 0x09, .ea_act = 1,
+      .ea_seq = (const HubMenuStep[]){ {0x09, 1}, {0xFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "TRAINING", .label = "raid-d311-skips-jenner",
+      .stage = (const HubByte[]){ {0x04, 1}, {0x05, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x07, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "Some of the remnant of the Lyran Guard" },
+      .must_not = { "Kuritan Jenner" },
+      .expect = (const HubByte[]){ {0x24, 0x3F}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "TRAINING", .label = "mission-pass-advances",
+      .stage = (const HubByte[]){ {0x01, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x07, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "You did well on that test",
+                "We will ready the course for your next training mission" },
+      .must_not = { "too long, Cadet" },
+      .expect = (const HubByte[]){ {0x00, 1}, {0x03, 0}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+};
+
+/* The carried-state endgame chain: each step runs on the SAME BldState, in
+ * the original's story order, and asserts the flag it leaves behind. */
+typedef struct {
+    const char *bld;
+    const HubMenuStep *menus;
+    const int *yesnos;
+    u32 credits;
+    const char *must;
+} CacheChainStep;
+
+typedef struct {
+    const char *what;   /* flag assertion label */
+    unsigned step;      /* STEPS index the flag is asserted after */
+    u16 idx;
+    u8 val;
+} CacheChainFlag;
+
+static int cache_chain_once(char *alltext, size_t cap, size_t *len)
+{
+    const CacheChainStep STEPS[] = {
+        { "INSTRUCT", NULL, NULL, 0u, "You take the code key on the table" },
+        { "VIEWDISK", NULL, NULL, 0u, "Without the password" },
+        { "FROB", (const HubMenuStep[]){ {0x23, 0}, {0x24, 0}, {0xFF, 0} },
+          (const int[]){ 1, 2 }, 7000u, "ALL MERCHANDISE SOLD AS-IS" },
+        { "FROB", (const HubMenuStep[]){ {0x23, 0}, {0x24, 1}, {0xFF, 0} },
+          (const int[]){ 1, 2 }, 6000u, "take your mapper with you" },
+        { "HUT", NULL, NULL, 0u, "hidden in a cave just southeast of here" },
+        { "ENTRANCE", NULL, NULL, 0u,
+          "You type in the password, and the door slides away" },
+        { "FINDIT", NULL, NULL, 0u,
+          "Congratulations!  You have found the hidden Star League cache" },
+        { "ENDMECH", NULL, NULL, 0u, "Welcome aboard, Jeremiah" },
+        { "WINSCENE", NULL, NULL, 0u, "Phoenix Hawk LAM intact and hidden here" },
+    };
+    static const CacheChainFlag FLAGS[] = {
+        { "viewdisk D30C[32]", 1, 0x32, 1 },
+        { "frob D30C[30]", 2, 0x30, 1 },
+        { "frob D30C[31]", 3, 0x31, 1 },
+        { "hut D30C[35]", 4, 0x35, 1 },
+        { "hut D30C[36]", 4, 0x36, 1 },
+        { "endmech D30C[3F]", 7, 0x3F, 1 },
+    };
+    static u8 img[32768];
+    BldState *st = &bld_st;
+    HubRun r;
+    size_t k, i;
+    *len = 0;
+    bld_state_reset(st);
+    /* Tellhim's Q1/Q2 gates read unit record 0 +9/+10 (Tech/Medical). */
+    st->units[0] = 0u;
+    st->units[0x09] = 4u;
+    st->units[0x0A] = 4u;
+    memset(&r, 0, sizeof r);
+    for (k = 0; k < sizeof STEPS / sizeof STEPS[0]; k++) {
+        HubScenario sc;
+        BldStatus s;
+        size_t n = bld_load(STEPS[k].bld), staged;
+        if (n == 0)
+            return -1;
+        staged = bld_load_raw(img, sizeof img, bld_filebuf, n);
+        if (staged == 0) {
+            fprintf(stderr, "selftest: chain: stage %s\n", STEPS[k].bld);
+            return 1;
+        }
+        memset(&sc, 0, sizeof sc);
+        sc.bld = STEPS[k].bld;
+        sc.label = "chain";
+        sc.menus = STEPS[k].menus;
+        sc.yesnos = STEPS[k].yesnos;
+        sc.credits = STEPS[k].credits;
+        memset(&r, 0, sizeof r);
+        r.sc = &sc;
+        hub_setup(st, &r, &sc);
+        s = bld_run(img, staged, st, 200000);
+        if (s != BLD_HALT_FF) {
+            fprintf(stderr, "selftest: chain: %s status %s\n",
+                    STEPS[k].bld, bld_stname(s));
+            return 1;
+        }
+        if (r.mismatch != 0) {
+            fprintf(stderr, "selftest: chain: %s callback off script\n",
+                    STEPS[k].bld);
+            return 1;
+        }
+        if (!hub_has(&r, st, STEPS[k].must)) {
+            fprintf(stderr, "selftest: chain: %s missing \"%s\"\n",
+                    STEPS[k].bld, STEPS[k].must);
+            return 1;
+        }
+        if (*len + r.evlen < cap) {
+            memcpy(alltext + *len, r.evtext, r.evlen);
+            *len += r.evlen;
+        }
+        for (i = 0; i < sizeof FLAGS / sizeof FLAGS[0]; i++) {
+            if (FLAGS[i].step != k)
+                continue;
+            if (st->state[FLAGS[i].idx] != FLAGS[i].val) {
+                fprintf(stderr, "selftest: chain: %s = %02X want %02X\n",
+                        FLAGS[i].what, st->state[FLAGS[i].idx], FLAGS[i].val);
+                return 1;
+            }
+        }
+    }
+    /* WINSCENE's five EA presentation calls, in script order. */
+    if (r.ea_seq_n != 5u || r.ea_seq_cond[0] != 0x0Au ||
+        r.ea_seq_cond[4] != 0x0Eu) {
+        fprintf(stderr, "selftest: chain: WINSCENE EA sequence (%u)\n",
+                r.ea_seq_n);
+        return 1;
+    }
+    return 0;
+}
+
+static int selftest_cache_endgame(void)
+{
+    /* ED gate vector: match jumps to 0x0B, no match falls to F8 0x0E. */
+    static const u8 EDV[] = { 0xED, 0x05, 0x04, 0x0B, 0x00,
+                              0xF4, 0x03, 0x01,
+                              0xF8, 0x0E, 0x00,
+                              0xF4, 0x03, 0x02, 0xFF };
+    /* F5 2D: w4fbc 0 -> 1 with the BLD_UI_1CD3_2D request. */
+    static const u8 F52DV[] = { 0xF5, 0x2D, 0xFF };
+    /* EA pair sequence: (0A,01) then (0B,02), [3938] clear. */
+    static const u8 EASEQ[] = { 0xEA, 0x0A, 0x01, 0xEA, 0x0B, 0x02, 0xFF };
+    /* F7 0x32 / F7 0x36 cache gates: each jumps only when nonzero. */
+    static const u8 F732[] = { 0xF7, 0x32, 0x08, 0x00, 0xF4, 0x03, 0x01,
+                               0xF8, 0x0D, 0x00, 0xF4, 0x03, 0x02, 0xFF };
+    HubScenario vsc;
+    HubRun vr;
+    BldState *vs = &hub_st2;
+    BldStatus s;
+    size_t i;
+    int data_available = 1;
+
+    /* --- ED: any active unit with Tech >= 4 jumps; signed compare --- */
+    memset(&vsc, 0, sizeof vsc);
+    s = hub_run_synth(EDV, sizeof EDV, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "cache: ED no unit")) return 1;
+    vsc.unit_slots = 1;
+    vsc.unit0 = (const HubByte[]){ {0x09, 3}, {0xFFFF, 0} };
+    s = hub_run_synth(EDV, sizeof EDV, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "cache: ED Tech 3 < 4")) return 1;
+    vsc.unit0 = (const HubByte[]){ {0x09, 4}, {0xFFFF, 0} };
+    s = hub_run_synth(EDV, sizeof EDV, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 2u,
+              "cache: ED Tech 4 match")) return 1;
+    /* Signed compare (cbw/jl): 0xFF is -1, not 255. */
+    vsc.unit0 = (const HubByte[]){ {0x09, 0xFF}, {0xFFFF, 0} };
+    s = hub_run_synth(EDV, sizeof EDV, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "cache: ED signed 0xFF < 4")) return 1;
+    /* An occupied slot whose byte 0 is 0xFF is skipped by the scan. */
+    vsc.unit_slots = 1;
+    vsc.unit0 = (const HubByte[]){ {0x00, 0xFF}, {0x09, 4}, {0xFFFF, 0} };
+    s = hub_run_synth(EDV, sizeof EDV, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "cache: ED skips empty sentinel")) return 1;
+    vsc.unit0 = NULL;
+    vsc.unit_slots = 0;
+
+    /* --- F5 2D: persistent w4fbc 0 -> 1 + delegated UI request --- */
+    s = hub_run_synth(F52DV, sizeof F52DV, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->w4fbc == 1u,
+              "cache: F5 2D w4fbc")) return 1;
+    if (check(vr.ui_n == 1u && vr.ui_ids[0] == (u16)BLD_UI_1CD3_2D &&
+              vr.ui_args[0] == 0u, "cache: F5 2D UI request")) return 1;
+
+    /* --- EA sequence arguments are recorded in order --- */
+    s = hub_run_synth(EASEQ, sizeof EASEQ, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vr.ea == 2u && vr.ea_seq_n == 2u &&
+              vr.ea_seq_cond[0] == 0x0Au && vr.ea_seq_act[0] == 0x01u &&
+              vr.ea_seq_cond[1] == 0x0Bu && vr.ea_seq_act[1] == 0x02u,
+              "cache: EA pair sequence")) return 1;
+
+    /* --- F7 0x32 cache-entrance gate --- */
+    s = hub_run_synth(F732, sizeof F732, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "cache: F7 32 clear")) return 1;
+    vsc.stage = (const HubByte[]){ {0x32, 1}, {0xFFFF, 0} };
+    s = hub_run_synth(F732, sizeof F732, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 2u,
+              "cache: F7 32 set")) return 1;
+    vsc.stage = NULL;
+
+    /* --- invalid/NULL --- */
+    if (check(bld_run(NULL, 16, vs, 10) == BLD_ERR_NULL &&
+              bld_run(EDV, sizeof EDV, NULL, 10) == BLD_ERR_NULL,
+              "cache: NULL run args")) return 1;
+
+    /* --- data: the eight buildings through their real branches --- */
+    for (i = 0; i < sizeof CACHE_SCENARIOS / sizeof CACHE_SCENARIOS[0]; i++) {
+        int rc = hub_check_scenario(&CACHE_SCENARIOS[i]);
+        if (rc == -1) {
+            data_available = 0;
+            break;
+        }
+        if (rc != 0)
+            return 1;
+    }
+    if (!data_available) {
+        selftest_skip("cache/endgame BLD branch replays",
+                      "original/bld/HUT.BLD");
+        return 0;
+    }
+
+    /* --- data: the carried-state endgame chain, deterministic twice --- */
+    {
+        static char t1[65536], t2[65536];
+        static u8 s1[BLD_STATE_N];
+        size_t l1 = 0, l2 = 0;
+        u32 c1;
+        if (cache_chain_once(t1, sizeof t1, &l1) != 0)
+            return 1;
+        memcpy(s1, bld_st.state, BLD_STATE_N);
+        c1 = bld_st.credits;
+        if (cache_chain_once(t2, sizeof t2, &l2) != 0)
+            return 1;
+        if (check(l1 == l2 && memcmp(t1, t2, l1) == 0,
+                  "cache: chain deterministic text")) return 1;
+        if (check(memcmp(s1, bld_st.state, BLD_STATE_N) == 0 &&
+                  c1 == bld_st.credits,
+                  "cache: chain deterministic state")) return 1;
+    }
     return 0;
 }
