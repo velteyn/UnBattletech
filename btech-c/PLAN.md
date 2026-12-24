@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **55 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **56 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -211,6 +211,10 @@ default and not requiring bit-exact PC-speaker hardware timing.
   occupied unit-slot count 1..7 (not raid flag); CITADEL/BARRACKS/BARRACK2/COMSTAR/LOUNGE/
   PARTY/MAYOR/JAIL interactive branches (38 real-BLD scenarios) -> group 55; real SDL/CLI
   entry all eight hubs; residual HARNESS/OPEN documented in story-system.
+  **M4.3b service/amenity buildings (`7c1e262`, group 56):** weapon price table 11 entries
+  ending `...,250,1500,1500` (entry10 inferno `DS:0x4F6C`=1500); 81 real-BLD scenarios across
+  ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/HOSPITAL/ARENA/THEATER, deterministic twice; all
+  nine entered from real map slots in SDL/CLI; group 56 OK; residual HARNESS/OPEN documented.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -441,7 +445,9 @@ world: tiles, panels, sprites and animated movement.
   HARNESS/OPEN: hardware retrace host, host menu cursor reset, other 19BF presentation sites,
   runtime buffers/identities. **M4.3a landed `42e2687` (group 55):** CITADEL/BARRACKS/
   BARRACK2/COMSTAR/LOUNGE/PARTY/MAYOR/JAIL interactive branches + E9/EA hooks + `D30C[0x0E]`
-  count correction; remaining M4.3b services/shops and M4.3c cache/endgame/story transitions.
+  count correction. **M4.3b landed `7c1e262` (group 56):** ARMOR/WEAPON/WEAPON2/CLOTHES/
+  REPAIR/GARAGE/HOSPITAL/ARENA/THEATER 81 real-BLD scenarios + weapon entry10 price; remaining
+  M4.3c cache/endgame/story transitions.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
   Hospital, ComStar, Arena, Barracks/Barrack2, Lounge, Theater, Jail, Mayor,

@@ -722,7 +722,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `DS` | `0x328A`/`0x329A`/`0x32AA`/`0x32BA`/`0x32CA` | 8-direction movement vectors |
 | `DS:[0x5460]` | `0x4602` | **Building slot→index table** (16 bytes; live selector → seg `0x2A0F`). Maps the local-map building slot to the MTP building-name index. See [`../formats/map-bld-triggers.md`](../formats/map-bld-triggers.md). |
 | `DS` | `0x4F26`/`0x4F28` | Hospital cost table |
-| `DS` | `0x4F44`/`0x4F46` | Unit selection buy cost table |
+| `DS` | `0x4F44`/`0x4F46` | Weapon price table (11 u32 entries; entry10 inferno `0x4F6C`=1500; entry11+ overlaps `0x4F6E` OPEN) |
 | `DS` | `0x4F6E` | Garage service cost table |
 
 ## Still Unknown / Gaps
@@ -1310,7 +1310,7 @@ Array `aC744[]` at segment pointed by `DS:0x558E`. Base `0xC724` for slot 0.
 | Address | Type | Purpose |
 |---------|------|---------|
 | `ds:0x4F26/0x4F28` | uint16[?] | Healing cost table (case 0x09) |
-| `ds:0x4F44/0x4F46` | uint16[?] | Unit purchase cost table (case 0x0B) |
+| `ds:0x4F44/0x4F46` | u32[11] | Weapon price table (case 0x0B): `2,10,100,10,20,35,40,80,250,1500,1500`; entry10 inferno at `DS:0x4F6C` (`0x05DC`/file 0x3F11C); entry11+ overlaps `0x4F6E` OPEN |
 | `ds:0x4F6E` | uint16[?] | Garage service cost table (case 0x18) |
 | `0x4DDB` | table | Equipment validation table (case 0x20) |
 

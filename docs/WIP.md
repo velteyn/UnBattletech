@@ -434,7 +434,8 @@ FIXTURE OK).
   `0800:1A13` Yes/No. Strings/tables: combined DS:0x4E7E far-pointer array (stocks 0..2, armor
   names 3..8, level text 9..13, skill text 14..16, BLD names 17..42), medical text 25E2, weapon
   names 2ED8 (0x11 stride, 33 entries), armor max 4DDB/4DDC, prices 4F26/4F44/4F3E/4F6E, heal dice
-  2601. Slice D1 = 05/06/09/0B/0D; D2 = 07/08/18/20. OPEN: 4F26/4F44 index origins (entry0
+  2601. Slice D1 = 05/06/09/0B/0D; D2 = 07/08/18/20. OPEN: 4F26 index origin (entry0; 4F44
+  entry10 resolved M4.3b `7c1e262`, entry11+ overlaps 4F6E OPEN) (old pair: entry0
   overlaps far-pointer/adjacent data), menu selection fields [56B6]:0178/0168/0198/01A8/01B8,
   fail +25cr quirk, medical level duplicate, C61E max inference, out-of-range state indices.
   Correction: 0x09 has NO `dec` on idx (docs/rebuild/fn1cd3-diff.md fixed).
@@ -1092,6 +1093,26 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.3b service/amenity buildings interactive flows landed (`7c1e262`, 2026-12-24, group 56):**
+  `bld.c/.h`: weapon price table extended to **11 entries** `2,10,100,10,20,35,40,80,250,1500,
+  1500`; entry10 inferno (`menu 0x12` sel2→idx10) reads u32 `DS:0x4F6C=0x05DC`=1500 (EXE file
+  0x3F11C), matching payload text; entry11+ overlaps hospital 0x4F6E OPEN; D1 test updated +
+  true out-of-table case. Group-55 replay harness extended (scripted RNG via BldLink, host menu
+  mirrors 1E56:0B9B into menu_sel, staging stored/story/cursor/flags, assertions menu_sel/d55e/
+  stored/story[0]/pos_rec[0]/pos_save[0]/RNG draws/credits/state/units, BTECH_HUB_DEBUG trace).
+  New group 56 `selftest_service_buildings`: **81 data scenarios** across 9 buildings, every
+  run twice byte-identical: ARMOR 16, WEAPON 10, WEAPON2 5, CLOTHES 5, REPAIR 12, GARAGE 9,
+  HOSPITAL 15, ARENA 6, THEATER 3 (all branch lists in story-system M4.3b). RNG only where
+  original draws (hospital 1D6 rejection, arena 48B7/137F/1441, weapon2 heal clamp). All 55
+  prior groups/26 BLD pins/fresh pins unchanged; **56 OK** data/no-data. Real SDL title→prompt
+  Yes→O15→MAP1 screenshots (startup 623 frames, music 1/1); `--world MAP2` panel/O15 border/
+  cursor + keys delivered (map-tile draw W2/W3 OPEN); all 9 entries from real slots: MAP2:6
+  ARMOR, MAP2:5 WEAPON, MAP5:5 WEAPON2, MAP2:9 CLOTHES, MAP2:3 REPAIR, MAP2:0 GARAGE, MAP2:4
+  HOSPITAL, MAP2:1 ARENA, MAP6:7 THEATER; 7 end HALT_FF, REPAIR/HOSPITAL ERR_OVERFLOW only
+  under headless always-Enter auto-driver; no fatal audio (ALSA warnings). HARNESS/OPEN
+  unchanged: delegated UI bodies (0FDC:13DE/15E6, 1431:000A presentation, 11B8:0002/080A/0925,
+  207F:104E, 1543:0C72, mission host 0FDC:0629), arena steal/confiscated deposit flags
+  host-staged; price entry11+ OPEN. Gates green.
 - **M4.3a story-hub buildings + post-raid branches landed (`42e2687`, 2026-12-24, group 55):**
   `bld.h/.c`: `BldRoomHandlerCb` (E9), `BldCondActionCb` (EA), `BldState.room_handler_cb/ctx`,
   `cond_action_cb/ctx`, `cond_block`; E9 calls hook with handler byte (`0FDC:04CC`→
@@ -2262,6 +2283,9 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.3b services: weapon price table 11 entries ending `...,250,1500,1500`; entry10 inferno at
+  `DS:0x4F6C`=1500; 81 real-BLD scenarios across ARMOR/WEAPON/WEAPON2/CLOTHES/REPAIR/GARAGE/
+  HOSPITAL/ARENA/THEATER (group 56) — [`story/story-system.md`](story/story-system.md) M4.3b.
 - M4.3a story hub: `D30C[0x0E]` = F5 case 0x0E occupied unit-slot count 1..7 (not raid flag);
   E9/EA hooks `BldRoomHandlerCb`/`BldCondActionCb` (`0FDC:04CC/0494`, EA gate `[5462]:3938==0`);
   hub branch corrections (CITADEL state[1]/state[6]/0x16, BARRACKS anxiety gate, JAIL D334/

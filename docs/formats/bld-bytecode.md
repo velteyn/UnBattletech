@@ -359,7 +359,7 @@ The argument `wArg04` selects the interaction type.
 | `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482(stock_count)==0→PRINT 49D9; CLEAR; PRINT 49F6 + stock names; menu_cb(7); holding==0→PRINT 4ACB; PRINT 4A09; draw 4A1C+holding; qty=number_cb; clamp to holding (print 4A2B); qty==0→PRINT 4AC0+1791; else PRINT 4A6A,qty,4A86,name,4A8D; holding-=qty, credits+=qty; draw holding,4ABC; UI 1FDF. C slice D2. |
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] (word 0178) or menu_sel[0x0D] (0168) if D316!=0 (NO decrement); D317=0; price=u32 4F26[idx*4] (entry0 far-pointer 0x36DB48A6 OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:13DE(idx, (s8)4DDB[idx]); else silent. C slice D1 (13DE body OPEN). |
 | `0x0A` | SHOW_CREDITS | 1CD3:096F: `207F:3BD2` signed 32-bit decimal of `tD372:tD370` (credits); writes window fg word `2A0F:37FE` = 2, or 1 when `DS:4FBA` adapter == 0; prints digits via `03F5`, then `DS:4C18` bytes `06 0F 2E` (fg=0x0F then '.'). No game-state write; C emits WINDOW_FG + 2 PRINT events (slice B). |
-| `0x0B` | BUY_QUANTITY (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); if D318==6 sel=menu_sel[0x11]+6 (01A8); if D318==9 sel=menu_sel[0x12]+9 (01B8); idx=sel-1; D317=0; price=u32 4F44[idx*4] (2,10,100,10,20,35,40,80,250,1500; out-of-table OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:15E6(idx+1); else silent. C slice D1. |
+| `0x0B` | BUY_QUANTITY (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); if D318==6 sel=menu_sel[0x11]+6 (01A8); if D318==9 sel=menu_sel[0x12]+9 (01B8); idx=sel-1; D317=0; price=u32 4F44[idx*4] (11 entries: 2,10,100,10,20,35,40,80,250,1500,1500; entry10 inferno DS:0x4F6C=0x05DC file 0x3F11C; entry11+ overlaps 0x4F6E OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:15E6(idx+1); else silent. C slice D1. |
 | `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9 file 0xC979: i=first 0..7 map4602[i]==D319 (i=8 none); CLEAR; flags/count over D399[j]!=0 & group=(D398>>4)&7==i (last_g=group of last active slot); count==0→PRINT 16DE+keywait; PRINT 170E + flagged npc_name[j]+newline + 1728; menu14_rows=count+1, menu_cb(0x14), menu_sel[0x14]=sel; sel==count→return; special D339 && last_g==7 && sel==0 && flags[0]→D33A=1,D399[0]=0,return; D33A=0; CLEAR; D310!=0→one raw RNG draw &7 + PRINT bump[4E5E[(draw&7)*4]]+keywait; else PRINT 172D+activity[4E32[(s16)(s8)D319]]+1761 + selected bldg_name[D398[j]&7]+178F+keywait. C heavy2. |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E (D31A=count occupied 1..7); zero 8-byte list; menu17_top=text_y (374E), menu17_rows=D31A+1, menu_sel[0x17]=0; for slots 0..7 occupied print pilot name (DS:1CA) + newline 4FA0, list[n++]=slot; sel=menu_cb(0x17); D31A=list[sel] (zero-filled unused rows→0; sel out of 0..7 OPEN). C slice D1. |
 | `0x0E` | COUNT_INVENTORY | `1CD3:0AF2`: count occupied unit slots 1..7, write count into `D30C[0x0E]` (`state[0x0E]`) and `bD31A`. (M4.3a: this is the writer the BARRACK2/PARTY/MAYOR/JAIL `F7 0E` gates read; not a stored raid-phase flag.) |
@@ -856,3 +856,37 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   OPEN; case 0x0C NPC/position runtime tables host-staged. Gates: make/CMake 0 warnings,
   ASan/UBSan/LSan clean, combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4,
   live shots 141/141 (4 notes/7 controls), fixture/BLD tools green.
+
+- **M4.3b service/amenity buildings landed (`7c1e262` cherry-pick `5a927da`, 2026-12-24, 56 OK):**
+  `bld.c/.h`: weapon price table extended to **11 entries** (`2,10,100,10,20,35,40,80,250,1500,
+  1500`): entry 10 (inferno, menu `0x12` sel 2 → idx 10) reads u32 `DS:0x4F6C = 0x05DC` = **1500**
+  (EXE file `0x3F11C`), matching payload text "it costs 1500 C-bills"; previously guarded OPEN;
+  entry 11+ stays OPEN (overlaps hospital table `0x4F6E`). In-code D1 test updated for entry 10
+  + true out-of-table case. `main.c`: group-55 replay harness extended (scripted RNG via
+  `BldLink`, host menu mirrors `1E56:0B9B` into `menu_sel`, staging stored/story/cursor/flags,
+  assertions menu_sel/d55e/stored/story[0]/pos_rec[0]/pos_save[0]/RNG draws/credits/state/units,
+  debug trace via `BTECH_HUB_DEBUG`) and new group 56 `selftest_service_buildings`. **Coverage:**
+  81 data scenarios across all nine buildings, every run twice required byte-identical:
+  ARMOR 16 (leave, all vest/suit/light/heavy/ablative buys, refuse/poor, repair brand-new/
+  occupied-no-armor/full/partial/refuse/unit-picker/type-5, talk, post-raid); WEAPON 10 (leave,
+  traitor, all 6 bow/blade items, pistol/rifle/SMG/SRM/inferno, category loop, refuse, poor,
+  talk); WEAPON2 5 (robbery fight laser rifle, escape, fight with units (heal clamp, 2 RNG
+  draws), closed-after-robbery, talk); CLOTHES 5 (buy 100→65 state 0x1E/0x24, poor, second
+  visit, post-raid, leave); REPAIR 12 (apprentice buy/poor/already, speed shop no-mech/mod,
+  mech repair none/stored, ammo none/buy, leave/talk); GARAGE 9 (on-foot, park yes/no, exit,
+  pay fee 200→50, pay-no, pay-poor, rampage, Kurita); HOSPITAL 15 (rich/poor, nobody wounded,
+  doctor yes/no, paid physician, poor, flags treat-3, post-raid scorn, seminar buy/poor/unit,
+  records none/agent (EA 06/01 + E9 06), MedKit, Field Surgery); ARENA 6 (post-raid, no-try,
+  rent/own win, own lose, rent deposit bill); THEATER 3 (no-stay, poor, full show 9 EA hooks,
+  0x2A saves staged cursor 0x0A39/0x805D, one cursor_y++). RNG only where original draws:
+  hospital 1D6 rejection, arena 48B7/137F/1441, weapon2 heal clamp. All 55 prior groups/26 BLD
+  pins/fresh pins unchanged; `--selftest` **56 OK** data/no-data. Real SDL: title→prompt Yes→
+  O15→MAP1 screenshots (startup 623 frames, music 1/1); `--world MAP2` panel/O15 border/cursor
+  render + keys delivered (map-tile draw W2/W3 OPEN); all nine entered from real slots:
+  MAP2:6 ARMOR, MAP2:5 WEAPON, MAP5:5 WEAPON2, MAP2:9 CLOTHES, MAP2:3 REPAIR, MAP2:0 GARAGE,
+  MAP2:4 HOSPITAL, MAP2:1 ARENA, MAP6:7 THEATER; ARMOR/WEAPON/WEAPON2/CLOTHES/GARAGE/ARENA/
+  THEATER HALT_FF; REPAIR/HOSPITAL ERR_OVERFLOW only from headless always-Enter auto-driver
+  (branches covered by group 56); no fatal audio (ALSA warnings). **HARNESS/OPEN unchanged:**
+  delegated UI bodies `0FDC:13DE/15E6`, `1431:000A` presentation, `11B8:0002/080A/0925`,
+  `207F:104E`, `1543:0C72`, mission host `0FDC:0629`; combat-outcome flags (arena steal/
+  confiscated deposit) host-staged; price entry11+ OPEN. Gates green.

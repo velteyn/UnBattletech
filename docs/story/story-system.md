@@ -104,7 +104,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482==0 guard; menu(7); holding 0 guard; qty clamp to holding; `state[0x68+4sel] -= qty`, credits+=qty; prints/UI 1FDF (C slice D2) |
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] or [0x0D] if D316; no dec; price u32 4F26[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 13DE(idx,4DDB[idx]); else silent (C slice D1) |
 | `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
-| `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
+| `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4] (11 entries: 2,10,100,10,20,35,40,80,250,1500,1500; entry10 inferno DS:0x4F6C=0x05DC file 0x3F11C; entry11+ overlaps 4F6E OPEN); credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
 | `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9: map4602/D319 filter, D398/D399 flags, menu 0x14 rows count+1, special D339/last_g7/sel0 D33A/D399[0]; D310!=0 one raw RNG&7+4E5E bump; else 172D+4E32 activity+1761+selected bldg_name+k period (C heavy2) |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E; menu17_top=text_y, rows=D31A+1, sel[0x17]=0; occupied slots 0..7 print pilot name+newline into list; menu_cb(0x17); D31A=list[sel] (C slice D1) |
 | `0x0E` | COUNT_UNIT_SLOTS | `1CD3:0AF2`: count occupied unit slots 1..7; writes count to `D30C[0x0E]` (`state[0x0E]`) and `bD31A` |
@@ -1153,3 +1153,40 @@ So the core early-game loop is:
   LOUNGE, MAP2:8 PARTY, MAP4:6 MAYOR, MAP3:5 JAIL); no fatal audio errors (ALSA warnings only);
   screenshot tool/window manager absent in that run so in-building screenshot capture was not
   available (full branch verification is scripted real-payload).
+
+#### M4.3b service/amenity buildings interactive flows — landed 2026-12-24 (`7c1e262`, 56 OK)
+
+- **Scope/verification:** 81 real-BLD scripted scenarios across ARMOR/WEAPON/WEAPON2/CLOTHES/
+  REPAIR/GARAGE/HOSPITAL/ARENA/THEATER, every run twice byte-identical (text/trace/dispatch/
+  state/credits/items/HP/flags/units), in new group 56 `selftest_service_buildings`; all 55
+  prior groups, 26 BLD replay pins and fresh pins unchanged.
+- **Price-table correction:** `DS:0x4F44` has **11** entries (`2,10,100,10,20,35,40,80,250,
+  1500,1500`): entry 10 = **inferno** (`menu 0x12` sel 2 → idx 10) reads u32 `DS:0x4F6C` =
+  `0x05DC` = **1500** (EXE file `0x3F11C`), matching the BLD text "it costs 1500 C-bills";
+  entry 11+ overlaps hospital `0x4F6E` and stays OPEN.
+- **Branch matrix:** ARMOR 16 (all vest/suit/light/heavy/ablative buys, refuse/poor, brand-new/
+  occupied-no-armor/full/partial/refuse/unit-picker/type-5 repair, talk, post-raid); WEAPON 10
+  (leave, traitor, 6 bow/blade items, pistol/rifle/SMG/SRM/inferno, category loop, refuse, poor,
+  talk); WEAPON2 5 (robbery fight laser rifle, escape, fight with units (heal clamp, 2 RNG
+  draws), closed-after-robbery, talk); CLOTHES 5 (buy 100→65 state `0x1E/0x24`, poor, second
+  visit, post-raid, leave); REPAIR 12 (apprentice buy/poor/already, speed shop no-mech/mod,
+  mech repair none/stored, ammo none/buy, leave/talk); GARAGE 9 (on-foot, park yes/no, exit,
+  pay fee 200→50, pay-no, pay-poor, rampage, Kurita); HOSPITAL 15 (rich/poor, nobody wounded,
+  doctor yes/no, paid physician, poor, flags treat-3, post-raid scorn, seminar buy/poor/unit,
+  records none/agent (EA 06/01 + E9 06), MedKit, Field Surgery); ARENA 6 (post-raid, no-try,
+  rent/own win, own lose, rent deposit bill); THEATER 3 (no-stay, poor, full show 9 EA hooks,
+  `0x2A` saves staged cursor `0x0A39/0x805D`, one `cursor_y++`).
+- **RNG:** only where original draws — hospital 1D6 rejection, arena `48B7/137F/1441`, WEAPON2
+  heal clamp.
+- **Real play:** Xvfb/SDL default title→prompt Yes→O15→MAP1 screenshots (startup 623 frames,
+  music 1/1); `--world MAP2` panel/O15 border/cursor render and keys delivered (map-tile draw
+  remains W2/W3 OPEN); all nine entries from real slots: MAP2:6 ARMOR, MAP2:5 WEAPON, MAP5:5
+  WEAPON2, MAP2:9 CLOTHES, MAP2:3 REPAIR, MAP2:0 GARAGE, MAP2:4 HOSPITAL, MAP2:1 ARENA,
+  MAP6:7 THEATER. ARMOR/WEAPON/WEAPON2/CLOTHES/GARAGE/ARENA/THEATER end `HALT_FF`; REPAIR/
+  HOSPITAL hit `ERR_OVERFLOW` only because the headless auto-driver always presses Enter on the
+  same option (full branches covered by group 56). No fatal audio (ALSA "cannot find card"
+  warnings only).
+- **HARNESS/OPEN (unchanged):** delegated UI bodies (`0FDC:13DE/15E6` equip screens,
+  `1431:000A` presentation, `11B8:0002/080A/0925`, `207F:104E`, `1543:0C72`, mission host
+  `0FDC:0629`); combat-outcome flags (arena steal/confiscated deposit) staged by the host;
+  weapon price entry 11+ OPEN.
