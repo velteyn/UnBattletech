@@ -372,12 +372,10 @@ static int overlay_draw_id(u8 ac00[4][RENDER_PLANE_BYTES], unsigned id,
     return 1;
 }
 
-/* [56A8]:409A has 24 slots in the original; BldState models only the 12
- * restart slots (bld.h).  Story slots 0x10..0x17 read the unmodelled tail:
- * treat it as 0 and keep the exact-context value OPEN. */
+/* [56A8]:409A has 24 slots; BldState models all of them (bld.h). */
 static u8 overlay_slot_409a(const BldState *bs, unsigned i)
 {
-    return i < BLD_RESTART_SLOTS ? bs->pos_409a[i] : 0u;
+    return i < BLD_SPAWN_N ? bs->pos_409a[i] : 0u;
 }
 
 void world_overlay_markers(u8 ac00[4][RENDER_PLANE_BYTES], BldState *bs,
@@ -668,10 +666,11 @@ void world_overlay_formation(BldState *bs, const GameState *gs)
         x = gs->cursor_x;
         y = gs->cursor_y;
         battle_coord_step(&x, &y, OV_FORM_PARTY_DX[k], OV_FORM_PARTY_DY[k]);
-        if (k < BLD_SPAWN_N - 4u) {
-            bs->pos_4004[4 + k] = x;
-            bs->pos_4036[4 + k] = y;
-            bs->pos_406a[4 + k] = 1;
+        if (k < BLD_SPAWN_N) {
+            /* 0800:0C06 record slots are the 400C/403E/4072 arrays. */
+            BLD_REC_X(bs, k) = x;
+            BLD_REC_Y(bs, k) = y;
+            BLD_REC_ACTIVE(bs, k) = 1;
         }
         k++;
     }

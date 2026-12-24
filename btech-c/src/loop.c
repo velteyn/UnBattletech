@@ -438,9 +438,9 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
     memcpy(bs->pos_y_table, m->building_y, sizeof m->building_y);
     memcpy(bs->pos_cell_lookup, m->tail8, sizeof m->tail8);
 
-    /* 0800:051B state projection. Party records occupy the 400C/403E/4072
-     * words (= pos_4004/4036/406a indices 4..11), story slots 0..3 use
-     * indices 0..3. New game: record 0 only, no story slots. */
+    /* 0800:051B state projection. Party records are the 400C/403E/4072
+     * arrays, story slots 0..3 the 4004/4036/406A arrays. New game:
+     * record 0 only, no story slots. */
     n = 0;
     for (i = 0; i < 8; i++) {
         const u8 *rec = &bs->units[(size_t)i * BLD_UNIT_STRIDE];
@@ -448,9 +448,9 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
             continue;
         rt->disp_x[n] = NEWGAME_DISP_X[n];
         rt->disp_y[n] = NEWGAME_DISP_Y[n];
-        bs->pos_4004[4 + n] = gs->cursor_x;
-        bs->pos_4036[4 + n] = gs->cursor_y;
-        bs->pos_406a[4 + n] = 1;
+        BLD_REC_X(bs, n) = gs->cursor_x;
+        BLD_REC_Y(bs, n) = gs->cursor_y;
+        BLD_REC_ACTIVE(bs, n) = 1;
         n++;
     }
     rt->unit_count = (u16)n;
@@ -1301,10 +1301,10 @@ static void new_game_carry_fields(BldState *d, const BldState *s)
     CP(stream_01f6); CP(stream_01f8); CP(render_3ff4);
     CP(margin_l); CP(margin_r); CP(training_complete); CP(milestone);
     CPM(room); CP(w014c); CP(w0150); CP(arena_render_10);
-    CPM(pos_4036); CP(arena_y_403e); CPM(pos_406a); CPM(arena_grid);
+    CPM(pos_4036); CPM(pos_406a); CPM(arena_grid);
     CPM(pos_393c); CPM(pos_4004); CPM(pos_407a); CPM(pos_4014);
     CPM(pos_4046); CPM(stream_0216); CPM(pos_40a2); CPM(pos_3928);
-    CPM(pos_3974); CP(pos_4074); CP(pos_4072); CP(pos_3999); CP(pos_3998);
+    CPM(pos_3974); CP(pos_4074); CP(pos_3999); CP(pos_3998);
     CP(unit_id_counter); CPM(d457); CPM(d497); CPM(d4d7); CPM(d517);
     CP(d557); CPM(d55e); CPM(d118); CPM(story_saved_3248);
     CPM(pos_rec); CPM(map4602); CPM(npc_name); CPM(bldg_name);
@@ -1936,13 +1936,13 @@ static LoopWorldStep world_traverse_exact(int dx, int dy)
          * trigger is exact X/Y, then the property gate. */
         for (i = 0; i < 8; i++) {
             int fdx = 0, fdy = 0;
-            if (bs->pos_406a[4 + i] == 0)
+            if (BLD_REC_ACTIVE(bs, i) == 0)
                 continue;
             (void)world_formation_delta(0, i, &fdx, &fdy);
             if (world_check_building_trigger_exact(
                     &s_world_map,
-                    (s16)(u16)(bs->pos_4004[4 + i] + (u16)(s16)dx),
-                    (s16)(u16)(bs->pos_4036[4 + i] + (u16)(s16)dy),
+                    (s16)(u16)(BLD_REC_X(bs, i) + (u16)(s16)dx),
+                    (s16)(u16)(BLD_REC_Y(bs, i) + (u16)(s16)dy),
                     &slot))
                 goto trigger;
             if (have_render &&
@@ -2648,10 +2648,10 @@ static void world_facing_key(int dir)
         /* 396C/409A are single arrays in the original; the port splits them
          * between BldState and WorldAnimState, so mirror the live values in
          * before advancing (a BLD session may have changed them). */
-        for (i = 0; i < (int)BLD_RESTART_SLOTS; i++) {
+        for (i = 0; i < (int)BLD_RESTART_SLOTS; i++)
             s_world_anim.marker_396c[i] = bs->pos_396c[i];
+        for (i = 0; i < (int)BLD_SPAWN_N; i++)
             s_world_anim.sprite_409a[i] = bs->pos_409a[i];
-        }
     }
     (void)world_anim_facing_key(&s_world_anim, bs, dir);
     if (bs)
@@ -2728,9 +2728,9 @@ int loop_new_game_stage_unit(const LoopWorldRuntime *rt)
     /* Unit0 = 0800:051B party record 0 (400C/403E/4072). The cursor words
      * are the same values in the original; the exact-cursor flag stops the
      * HARNESS icon-offset inversion from re-adding two sub-tiles. */
-    s_world_unit.x = s_game_bld.pos_4004[4];
-    s_world_unit.y = s_game_bld.pos_4036[4];
-    s_world_unit.active = s_game_bld.pos_406a[4] != 0;
+    s_world_unit.x = BLD_REC_X(&s_game_bld, 0);
+    s_world_unit.y = BLD_REC_Y(&s_game_bld, 0);
+    s_world_unit.active = BLD_REC_ACTIVE(&s_game_bld, 0) != 0;
     g.cursor_x = s_world_unit.x;
     g.cursor_y = s_world_unit.y;
     s_world_cursor_exact = 1;
@@ -3862,7 +3862,7 @@ static void combat_bld_story(u8 *out, const BldState *bs, int all_slots)
  * The cursor is left unchanged (the original restores it with 0800:186F
  * after each formation unit). */
 static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
-                                 int all_story, u8 rng[3],
+                                 int all_story, int arg, u8 rng[3],
                                  LoopNaturalResult *aud)
 {
     u8 storybuf[BATTLE_STORY_SLOTS * BATTLE_STORY_STRIDE];
@@ -3874,6 +3874,16 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
     memset(aud, 0, sizeof *aud);
     aud->ran = 1;
     aud->spawn = spawn;
+    aud->scene_arg = arg;
+    /* 183B:0057/0062: only arg 0 saves 4024/4056 into the D390/D392 rows
+     * (arena/mission args 1..3 skip the loop entirely). */
+    if (arg == 0) {
+        for (i = 0; i < 8; i++) {
+            bs->pos_rec[i].x = bs->pos_save_x[i];
+            bs->pos_rec[i].y = bs->pos_save_y[i];
+        }
+        aud->saved_positions = 1;
+    }
     combat_bld_story(storybuf, bs, all_story);
     {
         /* battle_setup_story calls battle_init, which zeroes the whole
@@ -3890,7 +3900,7 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
     for (i = 0; i < BATTLE_UNITS; i++) {
         if (i < (int)BLD_D55E_CAP)
             b->units[i].d55e = bs->d55e[i];
-        if (i < (int)BLD_RESTART_SLOTS)
+        if (i < (int)BLD_SPAWN_N)
             b->units[i].display_409a = bs->pos_409a[i];
     }
     /* Records 0..7 occupy combat slots 4..11 (the 4072 gate): alive when the
@@ -3939,6 +3949,11 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
                               FORMATION_RECORD_DY[k]);
             u->x = (int)x;
             u->y = (int)y;
+            /* 183B:01F8: 400C/403E = cursor, inc 4072 (the cursor is
+             * restored by 0800:186F after each placement). */
+            BLD_REC_X(bs, i) = cx;
+            BLD_REC_Y(bs, i) = cy;
+            BLD_REC_ACTIVE(bs, i)++;
             k++;
         }
         k = 0;
@@ -3953,6 +3968,9 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
                               FORMATION_STORY_DY[k]);
             u->x = (int)x;
             u->y = (int)y;
+            bs->pos_4004[i] = cx;      /* 183B:025E writes 4004/4036 */
+            bs->pos_4036[i] = cy;
+            bs->pos_406a[i]++;
             k++;
         }
     }
@@ -3964,6 +3982,17 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
     b->w374a = bs->ui_53ec_374a;
     b->credits = g.credits;
     combat_stage_map(b);
+    /* 183B:04E6: arg 2 repaints the map (1314/18EF/0E4B/06C3). The state
+     * side (1314 + 1DF8) runs; the presentation calls are HARNESS. */
+    if (arg == 2) {
+        battle_map_rebuild_1314(b);
+        battle_map_update_base(b);
+        aud->render_map = 1;
+    }
+    /* 183B:04BE: [5474]:3772 invasion word prints DS:3452 and waits for a
+     * key before the unit loop (presentation HARNESS; the latch is exact). */
+    if (bs->invasion_3772 != 0)
+        aud->invasion_prompt = 1;
     if (spawn) {
         if (battle_spawn_enemies(b, rng, &sr) != 0)
             return 0;
@@ -4000,6 +4029,7 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
         aud->engaged = aud->scan_28db;
     } else {
         aud->engaged = 1; /* 183B:047C: arg != 0 forces [bp-0Ah] = 1 */
+        aud->forced_engaged = 1;
     }
     return 1;
 }
@@ -4090,6 +4120,12 @@ static void combat_bld_return(BattleState *b, BldState *bs,
             bs->pos_4004[i] = (u16)b->units[i].x;
             bs->pos_4036[i] = (u16)b->units[i].y;
             bs->pos_406a[i] = (u16)(b->units[i].alive ? 1 : 0);
+        } else {
+            /* record slots 0..7 -> 400C/403E/4072 (183B:0CA1 clears 4072
+             * when a record is destroyed; 0A49 sets it on activation). */
+            BLD_REC_X(bs, i - 4) = (u16)b->units[i].x;
+            BLD_REC_Y(bs, i - 4) = (u16)b->units[i].y;
+            BLD_REC_ACTIVE(bs, i - 4) = (u16)(b->units[i].alive ? 1 : 0);
         }
         bs->pos_393c[i] = b->units[i].marker_393c;
         if (i >= 12) {
@@ -4102,7 +4138,7 @@ static void combat_bld_return(BattleState *b, BldState *bs,
         bs->pos_40a2[i] = b->unit_40a2[i];
     for (i = 0; i < BATTLE_UNITS && i < (int)BLD_D55E_CAP; i++)
         bs->d55e[i] = b->units[i].d55e;
-    for (i = 0; i < (int)BLD_RESTART_SLOTS && i < BATTLE_UNITS; i++)
+    for (i = 0; i < (int)BLD_SPAWN_N && i < BATTLE_UNITS; i++)
         bs->pos_409a[i] = b->units[i].display_409a;
     for (i = 0; i < (int)BLD_MARK_N && i < 64; i++) {
         bs->d457[i] = b->marker_d457[i];
@@ -4123,7 +4159,7 @@ static void combat_bld_return(BattleState *b, BldState *bs,
 /* Shared natural/arena driver: stage from bs, run AI rounds, apply the
  * outcome and mirror back. Returns 1 when a battle ran. */
 static int combat_run_from_bld(BattleState *b, BldState *bs, int spawn,
-                               int all_story, u8 rng[3],
+                               int all_story, int arg, u8 rng[3],
                                LoopNaturalResult *aud)
 {
     u8 snapshot[BATTLE_STORY_SLOTS * BATTLE_STORY_STRIDE];
@@ -4132,7 +4168,7 @@ static int combat_run_from_bld(BattleState *b, BldState *bs, int spawn,
         return 0;
     saved_cx = b->cursor_x;
     saved_cy = b->cursor_y;
-    if (!combat_stage_from_bld(b, bs, spawn, all_story, rng, aud))
+    if (!combat_stage_from_bld(b, bs, spawn, all_story, arg, rng, aud))
         return 0;
     memcpy(snapshot, b->story, sizeof snapshot);
     if (aud->engaged) {
@@ -4184,8 +4220,7 @@ int loop_combat_arena(int arg, u8 rng[3])
     b.cursor_x = g.cursor_x;
     b.cursor_y = g.cursor_y;
     d330_in = g.rng_mask;
-    (void)combat_run_from_bld(&b, bs, 0, 1, rng, &s_arena);
-    s_arena.scene_arg = arg;
+    (void)combat_run_from_bld(&b, bs, 0, 1, arg, rng, &s_arena);
     combat_sync_shared(&b, bs, d330_in);
     s_combat_last = b;
     s_combat_rounds = s_arena.rounds;
@@ -4216,7 +4251,7 @@ void phase_combat(void)
         b.cursor_x = g.cursor_x;
         b.cursor_y = g.cursor_y;
         d330_in = g.rng_mask;
-        (void)combat_run_from_bld(&b, &s_game_bld, 1, 0, rng, &s_natural);
+        (void)combat_run_from_bld(&b, &s_game_bld, 1, 0, 0, rng, &s_natural);
         g.rng_s0 = rng[0];
         g.rng_s1 = rng[1];
         g.rng_s2 = rng[2];

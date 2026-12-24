@@ -160,10 +160,10 @@ void world_anim_sync_party(const WorldAnimState *st, BldState *bs)
     int i;
     if (!st || !bs)
         return;
-    for (i = 0; i < (int)BLD_RESTART_SLOTS; i++) {
+    for (i = 0; i < (int)BLD_RESTART_SLOTS; i++)
         bs->pos_396c[i] = st->marker_396c[i];
+    for (i = 0; i < (int)BLD_SPAWN_N; i++)
         bs->pos_409a[i] = st->sprite_409a[i];
-    }
 }
 
 int world_anim_direction_for_key(int key)

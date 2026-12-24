@@ -322,7 +322,7 @@ void mission_spawn(Mission *m, int a, int b)
     if ((u16)b < 0x80u)                   /* 0E26 */
         bs->pos_406a[0] = 1u;
     else
-        bs->pos_4072 = 1u;
+        bs->pos_406a[4] = 1u; /* 4072 entry 0 */
 
     if (((u16)a & 0x80u) != 0u) {         /* 0E45: reserve setup path */
         /* 0E4E: x = (RNG&3)+0xA10; if (RNG&1) x = (RNG&3)+0xA28;

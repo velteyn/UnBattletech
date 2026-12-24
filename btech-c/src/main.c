@@ -138,6 +138,7 @@ static int selftest_new_game_training(void); /* HARNESS: defined below selftest 
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_encounter_spawn(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
+static int selftest_combat_integration(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
@@ -429,6 +430,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: M4.3c cache/endgame HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/VIEWDISK/ENDMECH/WINSCENE branches + carried flag chain + TRAINING raid green)\n");
     if (selftest_story_state() != 0) return 1;
     printf("selftest: OK (phaseB: M4.4a story-state 1631:11AB caps/latches + map-number/MAP11 latch + marker arrays + NPC schedule green)\n");
+    if (selftest_combat_integration() != 0) return 1;
+    printf("selftest: OK (ring5: M3.2a combat integration live-world staging/arena args/24-slot arrays green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -10314,7 +10317,7 @@ static int selftest_bld_arena(void)
     bld_dispd2_begin(&st, &log);
     st.state[0x23] = 1u;
     st.pos_4036[0] = 0x1234u;
-    st.arena_y_403e = 0x5678u;
+    st.pos_4036[4] = 0x5678u;
     st.pos_406a[0] = 1u;
     st.units[0] = 0x42u;
     for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
@@ -10347,7 +10350,7 @@ static int selftest_bld_arena(void)
     bld_dispd2_begin(&st, &log);
     st.state[0x23] = 1u;
     st.pos_4036[0] = 0x1111u;
-    st.arena_y_403e = 0x2222u;
+    st.pos_4036[4] = 0x2222u;
     st.pos_406a[0] = 0u;
     (void)bld_dispatch_state(NULL, 0x23u, &st);
     if (check(st.cursor_y == 0x2222u, "bld arena: cursor 403E")) return 1;
@@ -11227,9 +11230,10 @@ static int bld_104e_mut_cb(void *ctx, u8 case_id, BldState *st)
     case 11u: st->pos_3928[BLD_SPAWN_N - 1u]++; break;
     case 12u: st->pos_3974[BLD_SPAWN_N - 1u]++; break;
     case 13u: st->pos_4074++; break;
-    case 14u: st->pos_4072++; break;
+    case 14u: st->pos_406a[BLD_SPAWN_N - 1u]++; break;
     case 15u: st->pos_3999++; break;
     case 16u: st->pos_3998++; break;
+
     default: break;
     }
     return 0;
@@ -11283,7 +11287,6 @@ static int selftest_bld_104e(void)
         st.pos_4004[i] = 0xBBBBu;
     }
     st.pos_4074 = 0x99u;
-    st.pos_4072 = 0x99u;
     st.pos_3999 = 1u;
     st.pos_3998 = 1u;
     hosp_link(&st, &lk, &rs, seq2, sizeof seq2);
@@ -11321,9 +11324,10 @@ static int selftest_bld_104e(void)
     for (i = BLD_ACTIVE_UNITS + 2u; i < BLD_UNIT_CAP; i++) /* 8/9 spawn */
         ok = ok && st.units[i * BLD_UNIT_STRIDE] == 0xFFu;
     for (i = 0; i < BLD_SPAWN_N; i++)
-        ok = ok && st.pos_393c[i] == 0u && st.pos_406a[i] == 0u &&
+        ok = ok && st.pos_393c[i] == 0u &&
+             st.pos_406a[i] == (i == 4u ? 1u : 0u) && /* 4072 entry 0 = 1 */
              st.pos_4036[i] == 0xFFFFu && st.pos_4004[i] == 0xFFFFu;
-    ok = ok && st.pos_4074 == 1u && st.pos_4072 == 1u &&
+    ok = ok && st.pos_4074 == 1u && st.pos_406a[4] == 1u &&
          st.pos_3999 == 0u && st.pos_3998 == 0u;
     if (check(ok, "bld 104E: 24-slot clears")) return 1;
 
@@ -17811,6 +17815,208 @@ static int selftest_encounter_spawn(void)
     return 0;
 }
 
+/* --- M3.2a combat integration closure: world->battle staging, arena
+ * 183B(arg) semantics and the 24-slot unified arrays. Every vector is
+ * in-code except the final live MAP1 natural encounter, which needs the
+ * original data and skips loudly without it. --- */
+static int selftest_combat_integration(void)
+{
+    static BldState bs;
+    LoopCombatMap m;
+    const LoopNaturalResult *nr;
+    const BattleState *last;
+    const BldState *nb;
+    u8 rng_a[3], rng_b[3];
+    int i;
+
+    /* ================= A: 24-slot arrays and combat sync =============
+     * 400C/403E/4072 are the record views of 4004/4036/406A at +8
+     * (1CD3:283: [5484]:400C = 4004+8; 183B uses one segment for both);
+     * 409A is 24 bytes wide and 40A2/D55E are 24-slot arrays. */
+    es_begin(&bs, &m, 0x04);
+    bs = *loop_natural_bld();
+    for (i = 0; i < 8; i++) {
+        bs.pos_4004[i] = (u16)(0x300 + i);      /* story 0..3 + tail */
+        bs.pos_4036[i] = (u16)(0x400 + i);
+        bs.pos_406a[i] = 1;
+        BLD_REC_X(&bs, i) = (u16)(0x100 + i);   /* records 400C */
+        BLD_REC_Y(&bs, i) = (u16)(0x200 + i);
+        BLD_REC_ACTIVE(&bs, i) = 1;             /* 4072 */
+    }
+    for (i = 0; i < (int)BLD_SPAWN_N; i++) {
+        bs.pos_409a[i] = (u8)(0x40 + i);
+        bs.d55e[i] = (u8)(i == 15 ? 0x92 : 0x10);
+        bs.pos_40a2[i] = (u8)(i & 0x0F);
+    }
+    loop_stage_natural_bld(&bs);
+    phase_combat();
+    nr = loop_natural_result();
+    last = loop_combat_last();
+    nb = loop_natural_bld();
+    if (check(nr->ran && nr->spawn && nb && last, "v60 A ran")) return 1;
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        if (check(nb->pos_4004[i] == (u16)last->units[i].x &&
+                  nb->pos_4036[i] == (u16)last->units[i].y,
+                  "v60 A 4004/4036 <- units")) return 1;
+        if (check(nb->pos_409a[i] == last->units[i].display_409a,
+                  "v60 A 409A 24-slot mirror")) return 1;
+        if (check(nb->d55e[i] == last->units[i].d55e,
+                  "v60 A D55E 24-slot mirror")) return 1;
+    }
+    for (i = 0; i < 8; i++) {
+        if (check(BLD_REC_ACTIVE(nb, i) ==
+                  (u16)(last->units[4 + i].alive ? 1 : 0),
+                  "v60 A 4072 active flag")) return 1;
+    }
+    for (i = 0; i < BATTLE_INFANTRY_RECORDS; i++)
+        if (check(nb->pos_40a2[i] == last->unit_40a2[i],
+                  "v60 A 40A2 mirror")) return 1;
+    rng_a[0] = nr->spawn_rng_end[0];
+    rng_a[1] = nr->spawn_rng_end[1];
+    rng_a[2] = nr->spawn_rng_end[2];
+    /* Twin determinism. */
+    {
+        int rounds = nr->rounds, shots = nr->shots;
+        es_begin(&bs, &m, 0x04);
+        bs = *loop_natural_bld();
+        for (i = 0; i < 8; i++) {
+            bs.pos_4004[i] = (u16)(0x300 + i);
+            bs.pos_4036[i] = (u16)(0x400 + i);
+            bs.pos_406a[i] = 1;
+            BLD_REC_X(&bs, i) = (u16)(0x100 + i);
+            BLD_REC_Y(&bs, i) = (u16)(0x200 + i);
+            BLD_REC_ACTIVE(&bs, i) = 1;
+        }
+        for (i = 0; i < (int)BLD_SPAWN_N; i++) {
+            bs.pos_409a[i] = (u8)(0x40 + i);
+            bs.d55e[i] = (u8)(i == 15 ? 0x92 : 0x10);
+            bs.pos_40a2[i] = (u8)(i & 0x0F);
+        }
+        loop_stage_natural_bld(&bs);
+        phase_combat();
+        nr = loop_natural_result();
+        if (check(nr->rounds == rounds && nr->shots == shots &&
+                  nr->spawn_rng_end[0] == rng_a[0] &&
+                  nr->spawn_rng_end[1] == rng_a[1] &&
+                  nr->spawn_rng_end[2] == rng_a[2],
+                  "v60 A twin determinism")) return 1;
+    }
+
+    /* ================= B: 183B arg semantics (arena path) ============= */
+    {
+        static BldState ab;
+        LoopCombatMap am;
+        es_begin(&ab, &am, 0x04);
+        ab = *loop_natural_bld();
+        for (i = 0; i < 4; i++)
+            memcpy(ab.room.story[4 + i], battle_spawn_templates[i % 3],
+                   BATTLE_STORY_STRIDE);
+        for (i = 8; i < 16; i++) {
+            u8 *r = &ab.units[(size_t)i * BLD_UNIT_STRIDE];
+            memset(r, 0, BLD_UNIT_STRIDE);
+            r[0] = 1;
+            r[0x0C] = 8;
+            r[0x0F] = 10;
+            r[0x01] = 4;
+            r[0x02] = 4;
+        }
+        for (i = 0; i < BATTLE_UNITS; i++) {
+            ab.pos_4014[i] = (u16)(0x0215 + i);
+            ab.pos_4046[i] = (u16)(0xC035 + i);
+        }
+        ab.invasion_3772 = 1;   /* [5474]:3772 drives 04BE/068B/06D1 */
+        loop_stage_natural_bld(&ab);
+        rng_a[0] = g.rng_s0;
+        rng_a[1] = g.rng_s1;
+        rng_a[2] = g.rng_s2;
+        if (check(loop_combat_arena(2, rng_a) == 1, "v60 B arg2 runs"))
+            return 1;
+        nr = loop_arena_result();
+        if (check(nr->scene_arg == 2 && nr->spawn == 0 &&
+                  nr->forced_engaged == 1 && nr->render_map == 1 &&
+                  nr->invasion_prompt == 1 && nr->saved_positions == 0 &&
+                  nr->spawn_draws == 0, "v60 B arg2 staging")) return 1;
+        /* arg1: same forced engagement, no arg-2 map repaint. */
+        ab = *loop_natural_bld();
+        loop_stage_natural_bld(&ab);
+        rng_b[0] = g.rng_s0;
+        rng_b[1] = g.rng_s1;
+        rng_b[2] = g.rng_s2;
+        if (check(loop_combat_arena(1, rng_b) == 1, "v60 B arg1 runs"))
+            return 1;
+        nr = loop_arena_result();
+        if (check(nr->scene_arg == 1 && nr->forced_engaged == 1 &&
+                  nr->render_map == 0 && nr->invasion_prompt == 1 &&
+                  nr->saved_positions == 0, "v60 B arg1 staging")) return 1;
+        if (check(!loop_combat_arena(1, NULL), "v60 B NULL rng")) return 1;
+    }
+
+    /* ================= C: live MAP1 world -> battle staging ===========
+     * The original 0800 loop keeps 1DE9:7AD current at A44B/A44D; the
+     * natural encounter stages that same segment and the spawner runs
+     * 1314/1DF8 on it (183B:034F -> 28DB -> 17BB/1314/1DF8; 0DAB:0D3D).
+     * A fresh new game gives the documented MAP1 start cursor, so this is
+     * the real live-world state. */
+    loop_world_unload();
+    loop_stage_natural_bld(NULL);
+    es_reset_staging();
+    memset(&g, 0, sizeof g);
+    if (!loop_new_game()) {
+        selftest_skip("M3.2a live-world natural encounter",
+                      "original/mtp/MAP1.MTP + original/exe/UNBTECH.exe");
+    } else {
+        u8 *ws;
+        if (check(loop_world_paint(), "v60 C world paint")) return 1;
+        ws = loop_world_segment_mut();
+        if (check(ws != NULL, "v60 C world segment")) return 1;
+        {
+            int pass = 0;
+            for (i = 0; i < (int)MAP_WINDOW_PROP_BYTES; i++)
+                if (ws[MAP_WINDOW_PROP_OFF + i] > 0x0F &&
+                    ws[MAP_WINDOW_PROP_OFF + i] < 0x55)
+                    pass++;
+            if (check(pass > 0, "v60 C world prop window passable"))
+                return 1;
+        }
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        g.rng_mask = 0x1F;
+        g.econ_gate = 1;
+        g.starmap_flag = 0;
+        g.cooldown_a = 0x3F;
+        g.encounter_pending = true;
+        loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL);
+        phase_combat();
+        nr = loop_natural_result();
+        last = loop_combat_last();
+        if (check(nr->ran && nr->spawn && nr->engaged &&
+                  nr->active_mask != 0, "v60 C live world places/enemy"))
+            return 1;
+        if (check(nr->active_mask == 0x00A40000u &&
+                  nr->spawn_draws == 91 && nr->spawn_rejections == 6,
+                  "v60 C live world spawner pin")) return 1;
+        if (check(nr->rounds == 12 && nr->shots == 39,
+                  "v60 C live world battle pin")) return 1;
+        if (check(g.cursor_x == 0xC45 && g.cursor_y == 0xC019,
+                  "v60 C cursor preserved")) return 1;
+        /* The battle keeps the 1DE9 static image: its block grids and
+         * tile-type table are still the world bytes (only the scratch
+         * 0x272/0x273/0x2C9/0x2CA/0x20DD and the 0x7AD window change). */
+        if (check(memcmp(last->map.raw, ws, 0x272) == 0 &&
+                  memcmp(last->map.raw + MAP_WINDOW_GRID1_OFF,
+                         ws + MAP_WINDOW_GRID1_OFF, 0x240) == 0 &&
+                  memcmp(last->map.raw + MAP_WINDOW_TILE_TYPES,
+                         ws + MAP_WINDOW_TILE_TYPES,
+                         MAP_WINDOW_TILE_TYPES_BYTES) == 0,
+                  "v60 C battle keeps world 1DE9 image")) return 1;
+        if (check(!g.encounter_pending, "v60 C latch cleared")) return 1;
+    }
+    loop_world_unload();
+    loop_stage_natural_bld(NULL);
+    es_reset_staging();
+    memset(&g, 0, sizeof g);
+    return 0;
+}
+
 static int selftest_battle_salvage(void)
 {
     static BattleState b, b2;
@@ -22673,7 +22879,7 @@ static int selftest_mission(void)
     memset(&t, 0, sizeof t);
     mt_host(&h, &t);
     if (!mission_begin(&m, &h, &bs, world, 8)) return 1;
-    if (check(bs.pos_4072 == 1 && bs.units[8 * BLD_UNIT_STRIDE + 0x0C] == 8,
+    if (check(bs.pos_406a[4] == 1 && bs.units[8 * BLD_UNIT_STRIDE + 0x0C] == 8,
               "mission: arg8 0D49(0,0x81)")) return 1;
     if (check(t.scene_setups == 1, "mission: arg8 scene 2")) return 1;
     if (check(mission_step(&m) == MISSION_DONE, "mission: arg8 forced grade"))

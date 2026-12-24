@@ -785,10 +785,11 @@ const LoopCombatResult *loop_combat_result(void);
  * legacy pins keep STAGED (or set NATURAL explicitly).
  *
  * HARNESS/OPEN in the natural subset: the interactive menus, message text and
- * animation calls of 183B:000A are replaced by the AI plan; the exact
- * 0x400C/0x403E party position arrays are only mirrored inside BattleState
- * (BldState keeps 4004/4036/406A/393C/40A2/407A); 27C9 prop-overlay call
- * sites stay with the combat presentation. */
+ * animation calls of 183B:000A are replaced by the AI plan.  The record views
+ * 400C/403E/4072 are modelled as BLD_REC_X/Y/ACTIVE over the unified
+ * 4004/4036/406A arrays (bld.h) and the 24-slot 409A/D55E/40A2 arrays are
+ * mirrored both ways; 40A2 has no decoded consumer (OPEN). 27C9 prop-overlay
+ * call sites stay with the combat presentation. */
 typedef enum {
     LOOP_COMBAT_SOURCE_STAGED = 0,
     LOOP_COMBAT_SOURCE_NATURAL = 1
@@ -814,6 +815,10 @@ typedef struct {
     u16 y[BATTLE_UNITS];
     u8 selector[4];
     int cap_hit;
+    int saved_positions; /* 183B:0062 position save ran (arg 0 only) */
+    int forced_engaged;  /* 183B:047C arg != 0 forces [bp-0Ah] = 1 */
+    int render_map;      /* 183B:04E6 arg == 2: 1314/18EF/0E4B/06C3 ran */
+    int invasion_prompt; /* 183B:04BE [5474]:3772 != 0 text/keywait */
     int rounds;
     int shots;
     int party_wipe;

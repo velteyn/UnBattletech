@@ -240,9 +240,9 @@ int saveload_apply(const SaveGame *sg, GameState *gs, BldState *bs)
      * original load re-syncs the map window from the saved cursor. C stages
      * party record 0 at the saved cursor so the O15 -> loop hand-off
      * (loop_new_game_stage_unit) starts at the saved position. */
-    bs->pos_4004[4] = sg->cursor_x;
-    bs->pos_4036[4] = sg->cursor_y;
-    bs->pos_406a[4] = 1;
+    BLD_REC_X(bs, 0) = sg->cursor_x;
+    BLD_REC_Y(bs, 0) = sg->cursor_y;
+    BLD_REC_ACTIVE(bs, 0) = 1;
     return 1;
 }
 

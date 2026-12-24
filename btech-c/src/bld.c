@@ -176,7 +176,6 @@ typedef struct {
     u8 outer_135d_calls[2];
     u8 arena_render_10[2];
     u8 pos_4036[BLD_SPAWN_N * 2u];
-    u8 arena_y_403e[2];
     u8 pos_406a[BLD_SPAWN_N * 2u];
     u8 pos_393c[BLD_SPAWN_N * 2u];
     u8 pos_4004[BLD_SPAWN_N * 2u];
@@ -188,7 +187,6 @@ typedef struct {
     u8 pos_3928[BLD_SPAWN_N];
     u8 pos_3974[BLD_SPAWN_N];
     u8 pos_4074[2];
-    u8 pos_4072[2];
     u8 pos_3999;
     u8 pos_3998;
     u8 arena_grid[9];                /* [row][col] flattened */
@@ -309,10 +307,8 @@ static void snap_take(const BldState *st, BldSnap *snap)
         snap->pos_3974[i] = st->pos_3974[i];
     }
     snap16(snap->pos_4074, st->pos_4074);
-    snap16(snap->pos_4072, st->pos_4072);
     snap->pos_3999 = st->pos_3999;
     snap->pos_3998 = st->pos_3998;
-    snap16(snap->arena_y_403e, st->arena_y_403e);
     for (i = 0; i < 9u; i++)
         snap->arena_grid[i] = st->arena_grid[i / 3u][i % 3u];
     snap16(snap->w014c, st->w014c);
@@ -2505,7 +2501,7 @@ static void bld_disp_arena(BldState *st)
         st->cursor_x = 0x0970u;
         st->cursor_y = st->pos_4036[0];
         if (st->pos_406a[0] == 0u)
-            st->cursor_y = st->arena_y_403e;
+            st->cursor_y = st->pos_4036[4]; /* 403E entry 0 */
         /* 1CD3:11A5 unit restore, slots 1..7 (slot 0 byte 0 untouched). */
         for (i = 1; i < BLD_ACTIVE_UNITS; i++)
             st->units[(size_t)i * BLD_UNIT_STRIDE] = st->room.unit_backup[i];
@@ -2674,7 +2670,7 @@ static int bld_disp_104e(BldState *st)
         st->pos_4004[i] = 0xFFFFu;
     }
     st->pos_4074 = 1u;
-    st->pos_4072 = 1u;
+    st->pos_406a[4] = 1u; /* 4072 entry 0 */
     st->pos_3999 = 0u;
     st->pos_3998 = 0u;
 

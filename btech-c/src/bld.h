@@ -135,6 +135,12 @@
  * (`cmp word ptr [bp-6h],18h` in the 11B8:11CB loop) and writes generated
  * slots 8..bound-1 with bound = (207F:0BC0() & 3) + 0xA <= 0xD. */
 #define BLD_SPAWN_N 24u
+/* Record views into the unified word arrays: 400C = 4004+8,
+ * 403E = 4036+8, 4072 = 406A+8 (same runtime segment at every consumer
+ * that uses both, see BldState). */
+#define BLD_REC_X(bs, i)      ((bs)->pos_4004[4 + (i)])
+#define BLD_REC_Y(bs, i)      ((bs)->pos_4036[4 + (i)])
+#define BLD_REC_ACTIVE(bs, i)  ((bs)->pos_406a[4 + (i)])
 /* Entries in each [53CA]:4564 / [53CC]:4596 word table indexed by a byte. */
 #define BLD_POS_TABLE_N 256u
 /* Recorded writes to the arena graphics staging buffer behind [54EC]
@@ -892,7 +898,6 @@ struct BldState {
      *                    draws are modelled.
      *   pos_4036         [56BC]:4036 word array -> cursor_y entry 0
      *                    (escape path)
-     *   arena_y_403e     [56BC]:403E word -> cursor_y when 406A[0] == 0
      *   pos_406a         [56BE]:406A word array gate (entry 0)
      *   arena_grid       [56C4]:0xA8 + row*0x10 + col 3x3 marker bytes; a
      *                    nonzero v calls 0800:2DA8(v, 3*row+col). If [56C4]
@@ -904,7 +909,6 @@ struct BldState {
     u16 pos_4036[BLD_SPAWN_N]; /* [54DA]:4036 word array (arena escape
                              * reads entry 0; 11B8:104E clears all 24 to
                              * 0xFFFF) */
-    u16 arena_y_403e;       /* [56BC]:403E */
     u16 pos_406a[BLD_SPAWN_N]; /* [54DE]:406A word array (arena gate reads
                              * entry 0; 11B8:104E clears all 24 to 0) */
     u8 arena_grid[3][3];    /* [56C4]:0xA8+row*0x10+col */
@@ -950,6 +954,10 @@ struct BldState {
      * only the entries 104E writes or clears are modelled. Word elements
      * unless marked byte. 104E also clears pos_4036/pos_406a above. */
     u16 pos_393c[BLD_SPAWN_N];      /* [54DC]:393C cleared to 0 */
+    /* 4004/4036/406A are the base of three word arrays whose record
+     * views 400C/403E/4072 are the same memory at +8 (1CD3:283 states
+     * [5484]:400C = 4004+8; 183B uses one segment for both). Accessors:
+     * BLD_REC_X/Y/ACTIVE below. Story slots use entries 0..3. */
     u16 pos_4004[BLD_SPAWN_N];      /* [54D8]:4004 cleared to 0xFFFF */
     u16 pos_407a[BLD_SPAWN_N];      /* [54DE]:407A set to 1 per unit */
     u16 pos_4014[BLD_SPAWN_N];      /* [54D8]:4014 x = DS:1E7A[i]+xbase */
@@ -960,7 +968,6 @@ struct BldState {
     u8 pos_3928[BLD_SPAWN_N];       /* [54E6]:3928 set to 6 per unit */
     u8 pos_3974[BLD_SPAWN_N];       /* [54E8]:3974 set to 6 per unit */
     u16 pos_4074;                  /* [54DE]:4074 set to 1 */
-    u16 pos_4072;                  /* [54DE]:4072 set to 1 */
     u8 pos_3999;                   /* [54E0]:3999 set to 0 */
     u8 pos_3998;                   /* [54E0]:3998 set to 0 */
     u8 unit_id_counter;     /* bD456, the pilot id printed by dispatcher
@@ -1050,7 +1057,8 @@ struct BldState {
     u8 d138[6];
     u8 pos_396c[BLD_RESTART_SLOTS];
     u8 pos_3978[BLD_RESTART_SLOTS];
-    u8 pos_409a[BLD_RESTART_SLOTS];
+    u8 pos_409a[BLD_SPAWN_N];   /* 24 display/animation bytes (1AE8 reads
+                             * slots 0..3 and 12..15; 231D writes 12) */
     u8 pos_40a6[BLD_RESTART_SLOTS];
     u8 ui_53d0_64;
     u8 ui_53d0_fc;
@@ -1524,7 +1532,7 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
  *                   cursor_y = 0x805D.
  *                   Else (escape path): cursor_x = 0x0970; cursor_y =
- *                   pos_4036[0], or arena_y_403e when pos_406a[0] == 0
+ *                   pos_4036[0], or pos_4036[4] (403E entry 0) when pos_406a[0] == 0
  *                   (staged [56BC]:4036/403E and [56BE]:406A; the runtime
  *                   identities are OPEN); units[i*0x11] = unit_backup[i]
  *                   for i=1..7 (slot 0 byte 0 untouched); story copy
