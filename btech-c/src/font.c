@@ -1032,6 +1032,17 @@ int text_menu_set_rows(TextWindowTable *t, u16 menu_id, u16 rows)
     return 1;
 }
 
+int text_menu_set_top(TextWindowTable *t, u16 menu_id, u16 top)
+{
+    if (!t || menu_id >= TEXT_MENU_RECORD_COUNT)
+        return 0;
+    tw_wr16(t->records + (size_t)TEXT_MENU_BASE +
+                (size_t)menu_id * (size_t)TEXT_MENU_RECORD_SIZE +
+                TEXT_MENU_FIELD_YOFF,
+            top);
+    return 1;
+}
+
 int text_menu_set_selection(TextWindowTable *t, u16 menu_id, u16 sel)
 {
     if (!t || menu_id >= TEXT_MENU_RECORD_COUNT)

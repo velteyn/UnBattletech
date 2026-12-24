@@ -457,6 +457,12 @@ int text_menu_read(const TextWindowTable *t, u16 menu_id,
  * success, 0 for NULL t or a menu_id outside TEXT_MENU_RECORD_COUNT. */
 int text_menu_set_rows(TextWindowTable *t, u16 menu_id, u16 rows);
 
+/* Write a menu record's top offset (record +2). 1CD3:0B46-0B5C stores the
+ * text cursor Y ([2A0F:374E]) there right before 1E56:0B5E(0x17); 0B5E adds
+ * it to every highlight/draw row. Returns 1 on success, 0 for NULL t or a
+ * menu_id outside TEXT_MENU_RECORD_COUNT. */
+int text_menu_set_top(TextWindowTable *t, u16 menu_id, u16 top);
+
 /* Write a menu record's selection word (record +8). This is the reverse of the
  * 0B5E confirm write: the original menu records are shared live memory, and
  * 1CD3:0B46-0B5C stores 0 there (plus top=374E and rows=D31A+1) before

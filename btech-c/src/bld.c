@@ -679,6 +679,18 @@ void bld_outer_cleanup(BldState *st)
         st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 0u;
     st->cursor_x = 0x0C06u;                   /* 135D:006C [54FE]:A44B */
     st->cursor_y = 0xC07Eu;                   /* 135D:0077 [5500]:A44D */
+    /* 135D:007F..01E5 remaining provable state writes (the graphics chain
+     * itself is OPEN/HARNESS):
+     *   135D:00E5 [5506]:4FBCh = 1
+     *   135D:013D [550A]:3988h = 2
+     *   135D:0195 C620[i] = 8 for i < 8 (same loop as the 0051 zero pass)
+     * The nested 0FDC:0008(0x17) at 135D:01B0 is a recursive BLD run and
+     * the 135D:0AB6(id,x,y) calls for the 0xB D34F flags are presentation;
+     * both stay OPEN. */
+    st->w4fbc = 1u;                          /* [5506]:4FBC */
+    st->pos_3988 = 2u;                       /* [550A]:3988 */
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)
+        st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u;
     st->outer_135d_calls++;
 }
 
@@ -1257,6 +1269,16 @@ static u32 bld_number_edit(BldState *st)
     emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip,
                (u16)(st->adapter == 0u ? 1u : 2u), 0u, NULL, 0u);
     for (n = 0; n < BLD_NUM_EDIT_KEYS; n++) {
+        size_t blen = strlen(buf);
+        /* 1543:0D3F: print the buffer at the saved cursor, then erase the
+         * input rectangle through 1F3D:01FB(x1, y1, x2, y2, 0). */
+        bld_disp_print(st, BLD_PRINT_NUM_EDIT_BUF, 0u, (const u8 *)buf,
+                       blen);
+        st->num_rect_x1 = (u16)((st->num_col_base + st->text_x) << 3);
+        st->num_rect_y1 = (u16)((st->num_row_base + st->text_y) << 3);
+        st->num_rect_x2 =
+            (u16)(((st->num_col_base + st->num_width) << 3) - 1u);
+        st->num_rect_y2 = (u16)(st->num_rect_y1 + 7u);
         key = bld_link_key(st);
         if (key < 0)
             return 0;        /* dry source: no-hang exit, nothing accepted */
@@ -1287,13 +1309,20 @@ static u32 bld_number_edit(BldState *st)
     return value;
 }
 
+/* Public entry to the internal 1543:0CDE editor (same key source and
+ * geometry as the dispatcher uses). Returns the 32-bit value. */
+u32 bld_number_input(BldState *st)
+{
+    return st ? bld_number_edit(st) : 0u;
+}
+
 /* 1543:0CDE numeric input editor (dx:ax result). number_cb is the host
  * override; NULL falls back to the internal editor above. */
 static u32 bld_disp_number(BldState *st)
 {
     if (st->number_cb)
         return st->number_cb(st->number_ctx);
-    return bld_number_edit(st);
+    return bld_number_input(st);
 }
 
 /* 1E56:03F5 of a 207F:3BD2-formatted u32 (the original writes the text into
@@ -1793,7 +1822,8 @@ static void bld_disp_window7_reset(BldState *st)
  * sentences and heal every occupied wounded unit:
  *   C623 (+0xF) = min(C623 + mult*sum(1D6), 10*C615 (+1)).
  * On the heal tail: fg 0x0F, 50-frame delay + drain, "\rPress a key." +
- * key wait, roster summary 0800:4CAC(0) (UI request, body OPEN) and
+ * key wait, roster summary 0800:4CAC(0) (UI request; the loop runs the
+ * M2.3a panel body) and
  * D335 = 0x3F. The 1D6 rolls are the only RNG draws (shared roller). */
 static void bld_disp_hospital(BldState *st, s16 level)
 {
@@ -1945,7 +1975,7 @@ static void bld_disp_hospital(BldState *st, s16 level)
     bld_disp_print(st, BLD_PRINT_PRESS_KEY, 0u, s_press_key,
                    sizeof s_press_key - 1u); /* 0800:2A4F */
     bld_disp_keywait(st);                  /* 0800:2A4F tail 1F3D:0259 */
-    bld_disp_ui(st, BLD_UI_0800_4CAC, 0u);  /* 0800:4CAC(0), body OPEN */
+    bld_disp_ui(st, BLD_UI_0800_4CAC, 0u);  /* 0800:4CAC(0): panel */
     st->state[BLD_STATE_335] = 0x3Fu;       /* mov byte es:[D335],3Fh */
 }
 
@@ -2213,6 +2243,12 @@ static void bld_disp_talk(BldState *st)
     bld_disp_print(st, BLD_PRINT_DONE, 0u, s_done, sizeof s_done - 1u);
     st->menu14_rows = (u16)(count + 1u);  /* [54A0]:01D6 */
     sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x14u) : 0;
+    /* 1E56:0B9B/0BBA wraps the initial selection against the row count
+     * before reading keys (>= rows -> 0, negative -> rows-1). */
+    if (sel < 0)
+        sel = (int)count;
+    else if (sel > (int)count)
+        sel = 0;
     st->menu_sel[0x14] = (u16)sel;        /* 0B5E stores the row at +8 */
     if (sel == (int)count)
         return;                  /* jmp 19DB: no clear, no D33A write */
@@ -2263,26 +2299,96 @@ static void bld_disp_talk(BldState *st)
     }
 }
 
+/* One write to the [54EC] arena graphics staging buffer (identity OPEN:
+ * runtime selector). Recorded in order for the host/tests. */
+static void bld_arena_stage(BldState *st, u16 off, u8 val)
+{
+    unsigned n = st->arena_stage_n;
+    if (n >= BLD_ARENA_STAGE_N)
+        return;
+    st->arena_stage_off[n] = off;
+    st->arena_stage_val[n] = val;
+    st->arena_stage_n = (u8)(n + 1u);
+}
+
+/* 11B8:137F (file 0xE2FF): ONE raw 207F:0BC0 draw, & 3, stored at
+ * [54EA]:0010 (arena_render_10), then constant sprite ids in [54EC]:
+ *   value 0: nothing
+ *   value 1: [1C8F]=0x6F; [1C90+i]=0x6A i<5; [1CCD]=0x70
+ *   value 2: [1A78]=0x6F; [1A79+i]=0x6A i<4; [1AB5+i]=0x6A i<6;
+ *            [1ABB]=0x70
+ *   value 3: [1AD9]=0x71; [1C9D+bx]=0x6B bx=4,12,20,28,36,44,52; [1CD9]=0x70
+ * No other RNG and no game-state writes (UNBTECH_11B8.asm 137F..143D). */
+static void bld_disp_arena_137f(BldState *st)
+{
+    unsigned i;
+    st->arena_render_10 = (u16)(bld_rng_draw(st) & 3u);
+    switch (st->arena_render_10) {
+    case 1u:
+        bld_arena_stage(st, 0x1C8F, 0x6Fu);
+        for (i = 0; i < 5u; i++)
+            bld_arena_stage(st, (u16)(0x1C90u + i), 0x6Au);
+        bld_arena_stage(st, 0x1CCD, 0x70u);
+        break;
+    case 2u:
+        bld_arena_stage(st, 0x1A78, 0x6Fu);
+        for (i = 0; i < 4u; i++)
+            bld_arena_stage(st, (u16)(0x1A79u + i), 0x6Au);
+        for (i = 0; i < 6u; i++)
+            bld_arena_stage(st, (u16)(0x1AB5u + i), 0x6Au);
+        bld_arena_stage(st, 0x1ABB, 0x70u);
+        break;
+    case 3u:
+        bld_arena_stage(st, 0x1AD9, 0x71u);
+        for (i = 4; i < 0x3Cu; i += 8u)
+            bld_arena_stage(st, (u16)(0x1C9Du + i), 0x6Bu);
+        bld_arena_stage(st, 0x1CD9, 0x70u);
+        break;
+    default:
+        break;
+    }
+}
+
 /* 11B8:1441 (file 0xE3C1): switch on [54EA]:0010 (arena_render_10) and
- * draw 0/5/10/5 raw RNG bytes for values 0/1/2/3 (UNBTECH_11B8.asm
- * 1441..152B):
- *   value 1: 5 draws (loop i<5)
- *   value 2: 10 draws (loop i<4 then loop i<6)
- *   value 3: 5 draws (loop bx=4; bx<0x3C; bx+=8 -> 4,12,20,28,36)
- *   other (0 and >3): none.
- * Each draw is 207F:0BC0() & 3 stored into render sprite ids; the ids are
- * presentation writes and stay OPEN. */
+ * draw 0/5/10/7 raw RNG bytes for values 0/1/2/3 (UNBTECH_11B8.asm
+ * 1441..152B), storing (draw & 3) | 0x40 into the [54EC] staging buffer:
+ *   value 1: 5 draws at [1C90+i]; [1C8F]=0x43; [1CCD]=0x42
+ *   value 2: 10 draws (4 at [1A79+i], 6 at [1AB5+i]); [1A78]=0x41;
+ *            [1ABB]=0x42
+ *   value 3: 7 draws (bx=4,12,20,28,36,44,52 at [1C9D+bx]); [1AD9]=0x40;
+ *            [1CD9]=0x41
+ *   other (0 and >3): none. */
 static void bld_disp_arena_1441(BldState *st)
 {
-    unsigned i, n;
+    unsigned i;
     switch (st->arena_render_10) {
-    case 1u: n = 5u; break;
-    case 2u: n = 4u + 6u; break;
-    case 3u: n = 5u; break;
-    default: n = 0u; break;
+    case 1u:
+        bld_arena_stage(st, 0x1C8F, 0x43u);
+        for (i = 0; i < 5u; i++)
+            bld_arena_stage(st, (u16)(0x1C90u + i),
+                            (u8)((bld_rng_draw(st) & 3u) + 0x40u));
+        bld_arena_stage(st, 0x1CCD, 0x42u);
+        break;
+    case 2u:
+        bld_arena_stage(st, 0x1A78, 0x41u);
+        for (i = 0; i < 4u; i++)
+            bld_arena_stage(st, (u16)(0x1A79u + i),
+                            (u8)((bld_rng_draw(st) & 3u) + 0x40u));
+        for (i = 0; i < 6u; i++)
+            bld_arena_stage(st, (u16)(0x1AB5u + i),
+                            (u8)((bld_rng_draw(st) & 3u) + 0x40u));
+        bld_arena_stage(st, 0x1ABB, 0x42u);
+        break;
+    case 3u:
+        bld_arena_stage(st, 0x1AD9, 0x40u);
+        for (i = 4; i < 0x3Cu; i += 8u)
+            bld_arena_stage(st, (u16)(0x1C9Du + i),
+                            (u8)((bld_rng_draw(st) & 3u) + 0x40u));
+        bld_arena_stage(st, 0x1CD9, 0x41u);
+        break;
+    default:
+        break;
     }
-    for (i = 0; i < n; i++)
-        (void)bld_rng_draw(st);
 }
 
 /* 0800:2DA8 (file 0x61A8): verified state subset of the per-sprite setup.
@@ -2347,7 +2453,7 @@ static void bld_disp_0800_2da8(BldState *st, u8 v, u8 cell)
  * bodies that are not ported are reported as BLD_EV_UI requests.
  * Modelled RNG draws (raw 207F:0BC0): 0800:48B7's entry draw (0800:4900),
  * 11B8:137F's single draw (stored & 3 at [54EA]:0010) and 11B8:1441's
- * 0/5/10/5 draws in the normal path. OPEN draws, documented but not taken
+ * 0/5/10/7 draws in the normal path. OPEN draws, documented but not taken
  * here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0) variable + 183B:000A(2)). */
 static void bld_disp_arena(BldState *st)
 {
@@ -2371,7 +2477,8 @@ static void bld_disp_arena(BldState *st)
     st->stream_01f8 = 0x27E8u;           /* [56A4]:01F8 (Reko prints 2FE8) */
     bld_disp_ui(st, BLD_UI_0800_1732, 0u); /* 0800:1732(0) */
     /* 11B8:137F: mov es:[54EA:0010],207F:0BC0() & 3, then sprite ids. */
-    st->arena_render_10 = (u16)(bld_rng_draw(st) & 3u);
+    st->arena_stage_n = 0u;
+    bld_disp_arena_137f(st);
     bld_disp_ui(st, BLD_UI_11B8_137F, 0u);
     /* 0FDC:0629(8) -> 0FDC:07F7 (0D49(0x81,0) + 183B:000A(2)); OPEN. */
     bld_disp_ui(st, BLD_UI_0FDC_0629, 8u);
@@ -2387,7 +2494,7 @@ static void bld_disp_arena(BldState *st)
     if (st->w014a == 0u)                 /* [56BA]:014A */
         st->state[0x28] = 1u;            /* D334 */
     if (st->state[0x23] == 0u) {         /* D32F: normal path 1CD3:114B */
-        bld_disp_arena_1441(st);        /* 11B8:1441 draws 0/5/10/5 */
+        bld_disp_arena_1441(st);        /* 11B8:1441 draws 0/5/10/7 */
         bld_disp_ui(st, BLD_UI_11B8_1441, 0u);
         bld_room_restore(st);           /* 0FDC:1B41 */
         st->cursor_x = 0x0A39u;
@@ -2470,6 +2577,29 @@ static const u8 s_ds1e82[13] = {
     0x01u, 0x01u, 0x01u, 0x02u, 0x02u
 };
 
+/* STINGER story template 2965:0x3EA = EXE file 0x2B66A (0x7D bytes). The
+ * selector [54F2] identity is not written in any exported routine, but the
+ * template array at 2965:0x2F0 is verified for four entries by other cases:
+ * +0x000 LOCUST (case 0x01/0x21), +0x07D WASP (case 0x01), +0x0FA STINGER
+ * (this one), +0x177 COMMANDO (11B8:104E), +0x1F4 CHAMELEON (case 0x01),
+ * and 0x3EA = 0x2F0 + 0xFA. So the bytes are verified; [54F2] == 2965 is
+ * inferred from that layout (marked OPEN in bld.h). */
+static const u8 s_mech_stinger[BLD_STORY_STRIDE] = {
+    0x53u, 0x54u, 0x49u, 0x4Eu, 0x47u, 0x45u, 0x52u, 0x20u, 0x20u, 0x20u,
+    0x20u, 0x20u, 0x20u, 0x20u, 0x20u, 0x00u, 0x14u, 0x04u, 0x06u, 0x05u,
+    0x04u, 0x06u, 0x04u, 0x06u, 0x05u, 0x02u, 0x04u, 0x02u, 0x03u, 0x05u,
+    0x04u, 0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xFFu, 0xFFu, 0x04u, 0x64u,
+    0xFFu, 0x64u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x06u,
+    0x06u, 0x18u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x22u, 0x22u,
+    0x22u, 0x00u, 0x00u, 0x00u, 0x00u, 0x11u, 0x18u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x22u, 0x22u, 0x22u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x04u, 0x06u, 0x05u, 0x04u,
+    0x06u, 0x04u, 0x06u, 0x05u, 0x02u, 0x04u, 0x02u, 0x03u, 0x05u, 0x04u,
+    0x03u, 0x06u, 0x03u, 0x05u, 0x04u, 0xFFu, 0xFFu, 0x64u, 0xFFu, 0x64u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x01u, 0x00u, 0xFFu, 0x02u, 0x00u,
+};
+
 /* COMMANDO story template 2965:0x467 = EXE file 0x2B6E7 (0x7D bytes; the
  * [54D6] selector holds the runtime segment). 104E copies it over one
  * story slot, then writes [0] = 0xFF and [0x79] = 1. Raw template FNV-1a/32
@@ -2490,7 +2620,7 @@ static const u8 s_mech_commando[BLD_STORY_STRIDE] = {
     0x01u, 0x00u, 0xFFu, 0x03u, 0x00u,
 };
 
-static void bld_disp_104e(BldState *st)
+static int bld_disp_104e(BldState *st)
 {
     unsigned i;
     unsigned slot;
@@ -2575,7 +2705,309 @@ static void bld_disp_104e(BldState *st)
          * 0..0xFF (AH = 0), so the signed remainder is 0..7. */
         st->units[o + 0x0Bu] = (u8)((s16)bld_rng_draw(st) % 8);
     }
+    /* 11B8:136D: push 0xFFFF; lcall 183B:000A. The body is the battle
+     * setup/turn driver (see BldCombatSetupCb): with arg != 0 it skips the
+     * 8-record position copy (183B:0057..00A1), clears the 24-slot path,
+     * order and target arrays, then runs the state-dependent party/story
+     * rebuild and its four conditional RNG sites. A host may run it; the
+     * library records the call and otherwise keeps the UI request. */
+    st->battle_setup_arg = 0xFFFFu;
+    st->battle_setup_calls++;
+    if (st->link && st->link->combat_setup) {
+        if (st->link->combat_setup(st->link->combat_setup_ctx, st, -1))
+            return 1;
+        return 0;
+    }
     bld_disp_ui(st, BLD_UI_183B_000A, 0xFFFFu);
+    return 0;
+}
+
+/* 11B8:152F (file 0xE4AF): called by F5 case 0x28 (1CD3:13EC). Verified
+ * prefix/tail from UNBTECH_11B8.asm 152F..16AE:
+ *   for i=1..7: [3FE9+i]=C614[i].byte0; C614[i].byte0=FF
+ *   for i=0..3: [D452+i]=C724[i].byte0; C724[i].byte0=FF
+ *   cursor = (0xD10, 0x7024); C620[0] = 8
+ *   0FDC:0629(9)                     (mission host or UI request)
+ *   cursor = (0xD00, 0x7014)
+ *   for i=1..7: C614[i].byte0=[3FE9+i]
+ *   for i=0..3: C724[i].byte0=[D452+i]; [D452+i]=FF
+ *   if [014A] != 0: for i=0..3 while C724[i].byte0 == FF:
+ *       copy 0x7D bytes from [54F2]:03EA into C724[i]; then the original
+ *       sets i=5, increments to 6 and exits (only the first empty slot is
+ *       filled).
+ * The [54F2]:03EA bytes are the STINGER template (see s_mech_stinger);
+ * the selector identity is inferred. 0FDC:0629(9) is a synchronous mission
+ * host call; if the host asks to yield, there is no continuation inside
+ * this helper, so the request is recorded in mission_pending and the tail
+ * still runs. */
+static void bld_disp_152f(BldState *st)
+{
+    unsigned i, j;
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++) {
+        u8 *rec = st->units + (size_t)i * BLD_UNIT_STRIDE;
+        st->room.unit_backup[i] = rec[0];
+        rec[0] = BLD_UNIT_EMPTY;
+    }
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+        st->room.stored[i] = st->room.story[i][0];
+        st->room.story[i][0] = 0xFFu;
+    }
+    st->cursor_x = 0x0D10u;
+    st->cursor_y = 0x7024u;
+    st->units[0x0Cu] = 8u;                    /* C620[0] */
+    if (st->link && st->link->mission) {
+        if (st->link->mission(st->link->mission_ctx, st, 9))
+            st->mission_pending = 1u;
+    } else {
+        bld_disp_ui(st, BLD_UI_0FDC_0629, 9u);
+    }
+    st->cursor_x = 0x0D00u;
+    st->cursor_y = 0x7014u;
+    for (i = 1; i < BLD_ACTIVE_UNITS; i++)
+        st->units[(size_t)i * BLD_UNIT_STRIDE] = st->room.unit_backup[i];
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+        st->room.story[i][0] = st->room.stored[i];
+        st->room.stored[i] = 0xFFu;
+    }
+    if (st->w014a != 0u) {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+            if (st->room.story[i][0] != 0xFFu)
+                continue;
+            for (j = 0; j < BLD_STORY_STRIDE; j++)
+                st->room.story[i][j] = s_mech_stinger[j];
+            break;   /* original sets i=5 then increments to 6 */
+        }
+    }
+}
+
+/* 1467:0002 (file 0xEED2) party-mech assignment screen, called by F5 cases
+ * 0x1B (arg 0), 0x27 (arg 1) and 0x2E (arg 0). The verified state part
+ * (UNBTECH_1467.asm 0002..00C2 and 0234):
+ *   arg != 0: C620[i] = 8 for i<8; C724[i][0x79] = C724[i][0x7A] = FF for
+ *             i<4.
+ *   arg == 0: for i<4 with C724[i].byte0 != FF:
+ *             if +0x79 != FF: C620[0x11 * +0x79] = i
+ *             if +0x7A != FF: C620[0x11 * +0x7A] = i
+ *   both: count occupied C614 slots -> menu 0x17 record +6 (rows) = count+1,
+ *         record +2 (top) = current text cursor Y, then text cursor Y = 0x0A.
+ * The rest of the routine is an interactive assignment loop (menu 0x17 and
+ * Yes/No prompts); it is delegated as BLD_UI_1467_0002. It draws no RNG
+ * itself (the nested 0FDC:0008(0x17) may). */
+static void bld_disp_1467_0002(BldState *st, u16 arg)
+{
+    unsigned i, count = 0;
+    if (arg != 0u) {
+        for (i = 0; i < BLD_ACTIVE_UNITS; i++)
+            st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u;
+        for (i = 0; i < BLD_ACTIVE_STORY; i++)
+            st->room.story[i][0x79] = st->room.story[i][0x7A] = 0xFFu;
+    } else {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+            u8 p, q;
+            if (st->room.story[i][0] == 0xFFu)
+                continue;
+            p = st->room.story[i][0x79];
+            q = st->room.story[i][0x7A];
+            if (p != 0xFFu)
+                st->units[(size_t)p * BLD_UNIT_STRIDE + 0x0Cu] = (u8)i;
+            if (q != 0xFFu)
+                st->units[(size_t)q * BLD_UNIT_STRIDE + 0x0Cu] = (u8)i;
+        }
+    }
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
+        if (st->units[(size_t)i * BLD_UNIT_STRIDE] != BLD_UNIT_EMPTY)
+            count++;
+    }
+    st->menu17_top = st->text_y;         /* [552C]:0202 */
+    st->menu17_rows = (u16)(count + 1u); /* [552C]:0206 */
+    st->text_y = 0x0Au;                 /* 2A0F:374E = 0x0A */
+    bld_disp_ui(st, BLD_UI_1467_0002, arg);
+}
+
+/* 11B8:1762 (file 0xE752): ammo-purchase screen, called by F5 case 0x2C
+ * (1CD3:0CE0). It first runs the 1467:0B98 party-mech menu (modelled below:
+ * prompt, candidate list, menu 0x17, selected story slot), then scans
+ * story[cur][0x33..0x55] for up to ten weapon ids in 0x10..0x20. Entries
+ * 0x18 and >= 0x1A (the ammo-using weapons) are offered one by one:
+ *   capacity = (u8)story[cur][0x6B] - (u8)story[cur][0x27+i]
+ *   qty = 1543:0CDE()  (the internal editor or BldNumberCb)
+ *   qty > capacity: print the carry warning + key wait, buy capacity
+ *   buy loop: while rounds: price = DS:0x2046[weapon_id] (the 0x2060
+ *             table for ids >= 0x1A, exact bytes below; 0x18 is constant 2);
+ *             if price > credits stop; story[+0x27+i]++,
+ *             credits -= price, rounds--, 1631:1FDF.
+ *   leftover rounds: print the out-of-money line + key wait.
+ * any weapon with bit 7 set sets the damaged flag: the damaged message is
+ * printed (and waits) at the end. No RNG is drawn (0CDE draws none). */
+/* DS:0x2046 + id for ids 0x18..0x20 (exact bytes, file 0x3C1F6..0x3C1FF;
+ * no writer of DS:0x2046 exists in the exported code). The base sits in the
+ * tail of the damaged-weapon message at DS:0x2008 ("...a waste." ends at
+ * 0x205F) but only ids 0x18/0x19 would read the text bytes '.', NUL; 0x18
+ * uses the constant 2 (18D5: cmp byte,18h skips the table read) and 0x19 is
+ * never processed (19A9 skips < 0x1A). The real price table is
+ * DS:0x2060..0x2066 = 0A 0F 19 1E 1E 3C 50 for LRM5, LRM10, LRM15, LRM20,
+ * SRM2, SRM4, SRM6 (index id - 0x18 = 2..8 here). */
+static const u8 s_ammo_price[9] = {
+    0x2Eu, 0x00u, 0x0Au, 0x0Fu, 0x19u, 0x1Eu, 0x1Eu, 0x3Cu, 0x50u
+};
+
+static const char *const s_ammo_text[BLD_AMMO_YOUR + 1] = {
+    "Buy ammo for:\r",
+    " could use some ammunition.  You've expended ",
+    "\x06\x0F" " rounds.\r\rReloads cost ",
+    "\x06\x0F" " C-bills each.  How many do you want to buy? ",
+    "\rThat's more than you can carry for that weapon.",
+    "\r\rYou ran out of money before the ammo bay was filled.",
+    "You don't have any functional weapons that require ammunition.",
+    "\r\r\rSome of your weaponry is damaged, so selling you ammunition"
+    " for it would be a waste.",
+    " has maximum ammunition right now.",
+    "Your "
+};
+
+static void bld_ammo_print(BldState *st, BldAmmoText id)
+{
+    bld_disp_print(st, BLD_PRINT_AMMO_TEXT, (u16)id,
+                   (const u8 *)s_ammo_text[id], strlen(s_ammo_text[id]));
+}
+
+/* 1467:0B98 party-mech menu, as already modelled by F5 case 0x22: candidate
+ * slots are D452[i] != FF when D324 (state[0x18]) != 0, else C724[i].byte0
+ * != FF; menu 0x17 rows = count, top = 1, selection starts 0 and is read
+ * back from menu_cb; the selected candidate becomes cur_story. The
+ * per-candidate pilot/mech formatter is OPEN in both models. */
+static void bld_party_menu_model(BldState *st)
+{
+    u8 cand[BLD_ACTIVE_STORY];
+    unsigned i, n = 0;
+    int sel;
+
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+        int ok = st->state[0x18] != 0u
+                     ? (st->room.stored[i] != 0xFFu)
+                     : (st->room.story[i][0] != 0xFFu);
+        if (ok)
+            cand[n++] = (u8)i;
+    }
+    st->menu17_rows = (u16)n;
+    st->menu_sel[0x17] = 0u;
+    st->menu17_top = 1u;
+    sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x17u) : 0;
+    if (sel < 0 || (unsigned)sel >= n)
+        sel = 0;
+    st->menu_sel[0x17] = (u16)sel;
+    st->party_cur_story = n ? (u16)cand[sel] : 0u;
+}
+
+static void bld_disp_1762(BldState *st)
+{
+    u8 found[10];
+    unsigned i, cur, idx;
+    int any_ammo = 0, damaged = 0;
+
+    /* 1762 entry: 1E56:0388, "Buy ammo for:\r", then 1467:0B98. */
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    bld_ammo_print(st, BLD_AMMO_BUY);
+    bld_party_menu_model(st);
+    cur = st->party_cur_story;
+    if (cur >= BLD_STORY_CAP)
+        cur = 0;
+    memset(found, 0, sizeof found);
+    idx = 0x33;
+    for (i = 0; i < 10; i++) {
+        int got = 0;
+        while (idx < 0x56) {
+            u8 raw = st->room.story[cur][idx++];
+            u8 v = (u8)(raw & 0x7Fu);
+            if (v >= 0x10u && v <= 0x20u) {
+                found[i] = raw;
+                got = 1;
+                break;
+            }
+        }
+        if (!got)
+            break;
+    }
+    for (i = 0; i < 10; i++) {
+        if (found[i] == 0x18u || (s8)found[i] >= 0x1A)
+            any_ammo = 1;
+        if (found[i] & 0x80u)
+            damaged = 1;
+    }
+    if (!any_ammo) {
+        bld_disp_print(st, BLD_PRINT_AMMO_TEXT, BLD_AMMO_NONE,
+                       (const u8 *)s_ammo_text[BLD_AMMO_NONE],
+                       strlen(s_ammo_text[BLD_AMMO_NONE]));
+        if (!damaged)
+            bld_disp_keywait(st);
+    } else {
+        for (i = 0; i < 10; i++) {
+            u8 raw = found[i];
+            u8 id = (u8)(raw & 0x7Fu);
+            u16 diff, price0;
+            u32 qty;
+            if (raw != 0x18u && (s8)raw < 0x1A)
+                continue;   /* 19A9: only ammo-using weapons */
+            diff = (u16)((u16)st->room.story[cur][0x6B] -
+                         (u16)st->room.story[cur][0x27u + i]);
+            bld_ammo_print(st, BLD_AMMO_YOUR);
+            /* Name table base is DS:0x2EC7 = one 0x11 record before the
+             * verified 0x2ED8 table, so weapon id `id` is table entry
+             * id-1 (18E2: lea ax,[bx+2EC7h]). */
+            bld_disp_weapon(st, (u8)(id - 1u));
+            if (diff == 0u) {   /* 1A09: full magazine */
+                bld_ammo_print(st, BLD_AMMO_MAX);
+                bld_disp_keywait(st);
+                continue;
+            }
+            st->party_points = diff;
+            bld_ammo_print(st, BLD_AMMO_NEED);
+            bld_disp_print_s16(st, (s16)diff);
+            bld_ammo_print(st, BLD_AMMO_ROUNDS);
+            emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Au, 0u,
+                       NULL, 0u);   /* 0800:28A2 */
+            /* 18CE: raw 0x18 keeps the constant 2; >= 0x1A reads
+             * DS:0x2046 + id = the 0x2060 price table. */
+            price0 = raw == 0x18u ? 2u : s_ammo_price[id - 0x18u];
+            bld_disp_print_s16(st, (s16)price0);
+            bld_ammo_print(st, BLD_AMMO_EACH);
+            qty = bld_disp_number(st);
+            if ((qty & 0xFFFFu) == 0u && (qty >> 16) == 0u)
+                continue;
+            /* 1911/1906: the 32-bit qty is compared against the SIGNED
+             * 16-bit capacity (cwd); a negative capacity always warns. */
+            if ((s32)qty > (s32)(s16)diff) {
+                bld_disp_print(st, BLD_PRINT_AMMO_TEXT, BLD_AMMO_CARRY,
+                               (const u8 *)s_ammo_text[BLD_AMMO_CARRY],
+                               strlen(s_ammo_text[BLD_AMMO_CARRY]));
+                bld_disp_keywait(st);
+                st->party_points = diff;
+            } else {
+                st->party_points = (u16)qty;
+            }
+            while (st->party_points != 0u) {
+                u16 price = price0;
+                if ((u32)price > st->credits)
+                    break;
+                st->room.story[cur][0x27u + i]++;
+                st->credits -= price;
+                st->party_points--;
+            }
+            if (st->party_points != 0u) {
+                bld_disp_print(st, BLD_PRINT_AMMO_TEXT, BLD_AMMO_MONEY,
+                               (const u8 *)s_ammo_text[BLD_AMMO_MONEY],
+                               strlen(s_ammo_text[BLD_AMMO_MONEY]));
+                bld_disp_keywait(st);
+            }
+            bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+        }
+    }
+    if (damaged) {
+        bld_disp_print(st, BLD_PRINT_AMMO_TEXT, BLD_AMMO_DAMAGED,
+                       (const u8 *)s_ammo_text[BLD_AMMO_DAMAGED],
+                       strlen(s_ammo_text[BLD_AMMO_DAMAGED]));
+        bld_disp_keywait(st);
+    }
 }
 
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
@@ -2970,8 +3402,9 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x14u: /* 1CD3:0CF0: 11B8:0925 */
         bld_disp_ui(st, BLD_UI_11B8_0925, 0u);
         break;
-    case 0x2Cu: /* 1CD3:0CE0: 11B8:1762 */
-        bld_disp_ui(st, BLD_UI_11B8_1762, 0u);
+    case 0x2Cu: /* 1CD3:0CE0: 11B8:1762 ammo purchase (party menu, ten
+                 * weapon slots, 0CDE quantity, per-round price table). */
+        bld_disp_1762(st);
         break;
     case 0x2Du: /* 1CD3:15DD (file 0x1970D): renderer/sound/wait
                  * transition. The persistent writes are [56CE]:4FBC = 0
@@ -2984,11 +3417,11 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         st->w4fbc = 1u;
         break;
     case 0x27u: /* 1CD3:13E6: 1467:0002(1) */
-        bld_disp_ui(st, BLD_UI_1467_0002, 1u);
+        bld_disp_1467_0002(st, 1u);
         break;
-    case 0x28u: /* 1CD3:13EC: 11B8:152F, then D334 = 1 iff w014A == 0.
-                 * The routine body (which may itself touch [014A]) is
-                 * OPEN, so the gate reads the staged w014a. */
+    case 0x28u: /* 1CD3:13EC: 11B8:152F (party save/clear, 0629(9), restore,
+                 * optional STINGER fill), then D334 = 1 iff w014A == 0. */
+        bld_disp_152f(st);
         bld_disp_ui(st, BLD_UI_11B8_152F, 0u);
         if (st->w014a == 0u)
             st->state[0x28u] = 1u;    /* D334 - D30C = 0x28 */
@@ -3053,14 +3486,14 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     case 0x1Bu: /* 1CD3:0E54: party flags from story slot byte 0, then
                  * 1467:0002(0). */
         bld_disp_d55e(st);
-        bld_disp_ui(st, BLD_UI_1467_0002, 0u);
+        bld_disp_1467_0002(st, 0u);
         break;
     case 0x2Eu: /* 1CD3:0E2C: restore story slot byte 0 from D452, then
                  * the 0x1B tail (falls into it in the original). */
         for (i = 0; i < BLD_ACTIVE_STORY; i++)
             st->room.story[i][0] = st->room.stored[i];
         bld_disp_d55e(st);
-        bld_disp_ui(st, BLD_UI_1467_0002, 0u);
+        bld_disp_1467_0002(st, 0u);
         break;
     case 0x1Cu: /* 1CD3:0DDC: move story byte 0 into D452, clear the story
                  * slot, and set +0xC = 8 on all 8 unit slots. C664 is
@@ -3086,8 +3519,10 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     }
     case 0x1Eu: /* 1CD3:0ED2 (file 0x19002): lcall 11B8:104E party
                  * generation. Prefix/generation implemented; the tail
-                 * 183B:000A(0xFFFF) is delegated as BLD_UI_183B_000A. */
-        bld_disp_104e(st);
+                 * 183B:000A(0xFFFF) runs through a host or stays a
+                 * BLD_UI_183B_000A request. */
+        if (bld_disp_104e(st))
+            return 1;
         break;
     case 0x1Fu: /* 1CD3:0EDA: bD32B = C621[bD31A*0x11] (unit +0x0D). */
         st->state[BLD_STATE_32B] =

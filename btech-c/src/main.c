@@ -116,6 +116,7 @@ static int selftest_bld_ui_small(void); /* HARNESS: defined below selftest */
 static int selftest_bld_outer(void); /* HARNESS: defined below selftest */
 static int selftest_bld_roster_w1(void); /* HARNESS: defined below selftest */
 static int selftest_bld_104e(void); /* HARNESS: defined below selftest */
+static int selftest_bld_helpers(void); /* HARNESS: defined below selftest */
 static int selftest_text_window(void); /* HARNESS: defined below selftest */
 static int selftest_bld_input(void); /* HARNESS: defined below selftest */
 static int selftest_bld_link(void); /* HARNESS: defined below selftest */
@@ -371,6 +372,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: BLD roster W1 storage 16/8/24 vs active 8/4/4 split green)\n");
     if (selftest_bld_104e() != 0) return 1;
     printf("selftest: OK (phaseB: BLD 11B8:104E party generation prefix+RNG green, tail delegated)\n");
+    if (selftest_bld_helpers() != 0) return 1;
+    printf("selftest: OK (phaseB: M4.2a BLD helper bodies 137F/1441/152F/1762/1467/0CDE/135D/183B/0C green)\n");
     if (selftest_world_compose() != 0) return 1;
     printf("selftest: OK (phaseB: world W0 64K map window + W1 18EF composer/commit/chunky green)\n");
     if (selftest_world_icn() != 0) return 1;
@@ -5624,12 +5627,12 @@ static int selftest_bld_dispatch_c(void)
     /* --- UI/mode request cases: exactly one request event, no state
      * writes, no RNG draw (the snapshot covers the shared roller). --- */
     {
+        /* 0x27 (1467:0002), 0x2C (11B8:1762) and 0x28 (11B8:152F) now
+         * have modelled state effects and are checked separately below. */
         static const struct { u8 c; BldUiId id; u16 arg; } UI[] = {
             { 0x12u, BLD_UI_11B8_0002, 0u },
             { 0x13u, BLD_UI_11B8_080A, 0u },
-            { 0x14u, BLD_UI_11B8_0925, 0u },
-            { 0x2Cu, BLD_UI_11B8_1762, 0u },
-            { 0x27u, BLD_UI_1467_0002, 1u }
+            { 0x14u, BLD_UI_11B8_0925, 0u }
         };
         for (i = 0; i < sizeof UI / sizeof UI[0]; i++) {
             bld_dispc_begin(&st, &log);
@@ -5646,25 +5649,43 @@ static int selftest_bld_dispatch_c(void)
         }
     }
 
-    /* --- Case 0x28 (1CD3:13EC): UI request then D334 gate on w014A. --- */
+    /* --- Case 0x28 (1CD3:13EC): 11B8:152F then D334 gate on w014A. ---
+     * Verified 152F prefix/tail: units 1..7 byte0 saved/cleared/restored,
+     * story 0..3 byte0 saved/cleared/restored, stored -> FF, cursor
+     * 0xD10/0x7024 -> 0xD00/0x7014, C620[0]=8, nested 0629(9), and when
+     * [014A] != 0 the first empty story slot is filled from the STINGER
+     * template. */
     bld_dispc_begin(&st, &log);
     st.w014a = 0u;
     st.state[0x28] = 0x55u;
+    st.units[BLD_UNIT_STRIDE] = 0x33u;
+    st.room.story[0][0] = 0x44u;
+    st.room.story[2][0] = 0x66u;
+    st.room.stored[0] = 0x77u;
     (void)bld_dispatch_state(NULL, 0x28u, &st);
-    if (check(st.state[0x28] == 1 && log.count == 1 &&
-              log.ev[0].arg0 == BLD_UI_11B8_152F,
-              "bld dispC: 28 gate open")) return 1;
+    if (check(st.state[0x28] == 1, "bld dispC: 28 gate open")) return 1;
+    if (check(log.count == 2 && log.ev[0].arg0 == BLD_UI_0FDC_0629 &&
+              log.ev[0].arg1 == 9u &&
+              log.ev[1].arg0 == BLD_UI_11B8_152F,
+              "bld dispC: 28 event order")) return 1;
+    if (check(st.cursor_x == 0xD00u && st.cursor_y == 0x7014u &&
+              st.units[0x0Cu] == 8u &&
+              st.units[BLD_UNIT_STRIDE] == 0x33u &&
+              st.room.story[0][0] == 0x44u &&
+              st.room.story[2][0] == 0x66u &&
+              st.room.stored[0] == 0xFFu,
+              "bld dispC: 28 152F restore")) return 1;
 
     bld_dispc_begin(&st, &log);
     st.w014a = 1u;
     st.state[0x28] = 0x55u;
-    bld_snap(&st, &before);
     (void)bld_dispatch_state(NULL, 0x28u, &st);
-    bld_snap(&st, &after);
-    if (check(st.state[0x28] == 0x55u && log.count == 1 &&
-              log.ev[0].arg0 == BLD_UI_11B8_152F &&
-              bld_snap_eq(&before, &after),
-              "bld dispC: 28 gate closed")) return 1;
+    /* The tail restore leaves every story byte0 = FF (stored was set FF),
+     * so the STINGER template fills slot 0. */
+    if (check(st.state[0x28] == 0x55u &&
+              log.ev[0].arg0 == BLD_UI_0FDC_0629 &&
+              st.room.story[0][0] == 'S' && st.room.story[0][1] == 'T',
+              "bld dispC: 28 gate closed + STINGER")) return 1;
 
     /* --- Case 0x1B (1CD3:0E54): D55E flags from story byte 0. --- */
     bld_dispc_begin(&st, &log);
@@ -10221,7 +10242,7 @@ static int selftest_bld_arena(void)
               "bld arena: marker clear")) return 1;
 
     /* Modelled draws: 48B7 entry + 11B8:137F store (& 3) + 11B8:1441's
-     * 0/5/10/5 ledger for values 0/1/2/3 (v3 below = 2 + 5). */
+     * 0/5/10/7 ledger for values 0/1/2/3 (v3 below = 2 + 7). */
     bld_dispd2_begin(&st, &log);
     hosp_link(&st, &lk, &rs, rng00, sizeof rng00);
     (void)bld_dispatch_state(NULL, 0x23u, &st);
@@ -10230,9 +10251,11 @@ static int selftest_bld_arena(void)
     bld_dispd2_begin(&st, &log);
     hosp_link(&st, &lk, &rs, rng03, sizeof rng03);
     (void)bld_dispatch_state(NULL, 0x23u, &st);
-    if (check(lk.rng_draws == 7u && rs.calls == 7 &&
-              st.arena_render_10 == 3u,
-              "bld arena: rng store (1441 5 draws)")) return 1;
+    /* Value 3 loops bx = 4,12,20,28,36,44,52 (cmp bx,0x3C jl): SEVEN
+     * draws, not five. 48B7 + 137F + 1441 = 2 + 7 = 9. */
+    if (check(lk.rng_draws == 9u && rs.calls == 9 &&
+              st.arena_render_10 == 3u && st.arena_stage_n == 18u,
+              "bld arena: rng store (1441 7 draws)")) return 1;
 
     /* Scripted key-buffer mode does NOT skip 0800:48B7 in this case. */
     bld_dispd2_begin(&st, &log);
@@ -10404,7 +10427,9 @@ static int selftest_bld_ui_small(void)
     static const u8 rng_ledger[4][2] = {
         { 0u, 0u }, { 0u, 1u }, { 0u, 2u }, { 0u, 3u }
     };
-    static const unsigned ledger_draws[4] = { 0u, 5u, 10u, 5u };
+    /* 11B8:1441 value 3 loops bx = 4..0x34 step 8: SEVEN draws (the old
+     * 0/5/10/7 audit was wrong; ASM 1415..1437 is 7 iterations). */
+    static const unsigned ledger_draws[4] = { 0u, 5u, 10u, 7u };
     static const u8 seq10[10] = { 0x00u, 0x00u, 0x21u, 0x32u, 0x43u,
                                  0x54u, 0x65u, 0x76u, 0x07u, 0x10u };
     static const int num_keys[][9] = {
@@ -10453,7 +10478,7 @@ static int selftest_bld_ui_small(void)
               text_menu_set_selection(&twt, TEXT_MENU_RECORD_COUNT, 0u) == 0,
               "ui small: selection bounds")) return 1;
 
-    /* --- 2. 11B8:1441 ledger 0/5/10/5 for arena_render_10 0..3. --- */
+    /* --- 2. 11B8:1441 ledger 0/5/10/7 for arena_render_10 0..3. --- */
     ok = 1;
     for (i = 0; i < 4u; i++) {
         bld_dispd2_begin(&st, &log);
@@ -10463,7 +10488,7 @@ static int selftest_bld_ui_small(void)
              lk.rng_draws == 2u + ledger_draws[i] &&
              rs.calls == (int)(2u + ledger_draws[i]);
     }
-    if (check(ok, "ui small: 1441 ledger 0/5/10/5")) return 1;
+    if (check(ok, "ui small: 1441 ledger 0/5/10/7")) return 1;
 
     /* --- 3. 0800:2DA8 state subset ([014C] == 0, 8 draws). --- */
     bld_dispd2_begin(&st, &log);
@@ -10809,10 +10834,14 @@ static int selftest_bld_outer(void)
         ok = ok && ps->story_saved_3248[i] == (u8)(0x41u + i) &&
              ps->room.story[i][0] == 0xFFu &&
              ps->room.story[i][1] == (u8)(0x51u + i);
+    /* 135D:0051 first clears C620 to 0, then the 135D:0195 tail sets it
+     * back to 8; the net post-call state is 8. 135D:00E5 also sets
+     * [4FBC]=1 and 135D:013D sets [3988]=2. */
     for (i = 0; i < BLD_ACTIVE_UNITS; i++)
-        ok = ok && ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0C] == 0u &&
+        ok = ok && ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0C] == 8u &&
              ps->units[(size_t)i * BLD_UNIT_STRIDE + 0x0D] ==
                  (u8)(0x60u + i);
+    ok = ok && ps->w4fbc == 1u && ps->pos_3988 == 2u;
     if (check(ok, "outer: 135D state subset exact")) return 1;
     /* The outer sequence never enters the interpreter event counters and
      * the generic UI record stays untouched (0800:4CAC(1) is delegated). */
@@ -11369,6 +11398,422 @@ static int selftest_bld_104e(void)
     /* --- 5. The 26 pinned BLD replays are unchanged. */
     if (check(bld_replay_pins(0) != 1, "bld 104E: 26 replay pins"))
         return 1;
+
+    return 0;
+}
+
+/* --- M4.2a: BLD/UI helper bodies, presentation staging and contracts.
+ * In-code vectors for 11B8:137F/1441 staging, 11B8:152F, 11B8:1762,
+ * 1467:0002 modes, 1543:0CDE erase geometry, 135D:0004 tail writes and
+ * 183B:000A host dispatch. --- */
+typedef struct {
+    int arg;
+    int calls;
+    int ret;
+} BldHelpersCbt;
+
+static int bld_helpers_combat_cb(void *ctx, BldState *st, int arg)
+{
+    BldHelpersCbt *c = (BldHelpersCbt *)ctx;
+    c->calls++;
+    c->arg = arg;
+    (void)st;
+    return c->ret;
+}
+
+static unsigned bld_helpers_ev_count(const TwEvLog *log, BldEventKind kind,
+                                     u16 arg0)
+{
+    unsigned n = 0, i;
+    for (i = 0; i < log->count; i++)
+        if (log->ev[i].kind == kind && log->ev[i].arg0 == arg0)
+            n++;
+    return n;
+}
+
+static int selftest_bld_helpers(void)
+{
+    BldState st;
+    BldLink lk;
+    BldRngSeq rs;
+    BldKeySrc ks;
+    BldMenuSel msel;
+    BldHelpersCbt cbt;
+    static TwEvLog log;
+    unsigned i;
+    int ok;
+
+    /* --- 1. 11B8:137F/1441 staging writes: one draw & 3 selects the
+     * constant header/footer writes, 1441 draws one & 3 | 0x40 per cell.
+     * Value 3 is SEVEN cells (bx = 4..0x34 step 8), corrected from the
+     * old 0/5/10/5 audit. Value 2 fills the 24-entry ledger exactly. --- */
+    {
+        static const u8 rngv[4][16] = {
+            { 0u, 0u },
+            { 0u, 1u, 1u, 1u, 1u, 1u, 1u },
+            { 0u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u },
+            { 0u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u }
+        };
+        static const unsigned want_draws[4] = { 2u, 7u, 12u, 9u };
+        static const unsigned want_stage[4] = { 0u, 14u, 24u, 18u };
+        for (i = 0; i < 4u; i++) {
+            bld_dispd2_begin(&st, &log);
+            hosp_link(&st, &lk, &rs, rngv[i], sizeof rngv[i]);
+            (void)bld_dispatch_state(NULL, 0x23u, &st);
+            if (check(lk.rng_draws == want_draws[i] &&
+                      st.arena_render_10 == (u16)i &&
+                      st.arena_stage_n == want_stage[i],
+                      "helpers: 137F/1441 draws+stage")) return 1;
+        }
+        /* Exact ledger for value 1: 137F constants then 1441 header,
+         * five drawn cells and trailer. */
+        bld_dispd2_begin(&st, &log);
+        hosp_link(&st, &lk, &rs, rngv[1], sizeof rngv[1]);
+        (void)bld_dispatch_state(NULL, 0x23u, &st);
+        ok = st.arena_stage_off[0] == 0x1C8Fu &&
+             st.arena_stage_val[0] == 0x6Fu &&
+             st.arena_stage_off[1] == 0x1C90u &&
+             st.arena_stage_val[1] == 0x6Au &&
+             st.arena_stage_off[5] == 0x1C94u &&
+             st.arena_stage_off[6] == 0x1CCDu &&
+             st.arena_stage_val[6] == 0x70u &&
+             st.arena_stage_off[7] == 0x1C8Fu &&
+             st.arena_stage_val[7] == 0x43u &&
+             st.arena_stage_off[8] == 0x1C90u &&
+             st.arena_stage_val[8] == 0x41u &&
+             st.arena_stage_off[13] == 0x1CCDu &&
+             st.arena_stage_val[13] == 0x42u;
+        if (check(ok, "helpers: 137F/1441 ledger bytes")) return 1;
+    }
+
+    /* --- 2. 1467:0002 modes (F5 0x27 arg 1 / 0x1B arg 0). --- */
+    bld_dispc_begin(&st, &log);
+    st.units[0] = 0x11u;
+    st.room.story[0][0] = 0x41u;
+    st.room.story[0][0x79] = 0x55u;
+    st.room.story[0][0x7A] = 0x66u;
+    st.text_y = 0x0Du;
+    (void)bld_dispatch_state(NULL, 0x27u, &st);
+    ok = 1;
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++)
+        ok = ok && st.units[i * BLD_UNIT_STRIDE + 0x0C] == 8u;
+    for (i = 0; i < BLD_ACTIVE_STORY; i++)
+        ok = ok && st.room.story[i][0x79] == 0xFFu &&
+             st.room.story[i][0x7A] == 0xFFu;
+    ok = ok && st.menu17_top == 0x0Du && st.menu17_rows == 2u &&
+         st.text_y == 0x0Au && log.count == 1u &&
+         log.ev[0].arg0 == BLD_UI_1467_0002 && log.ev[0].arg1 == 1u;
+    if (check(ok, "helpers: 1467 arg1 reset")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    st.units[0] = 0x11u;
+    st.units[2 * BLD_UNIT_STRIDE] = 0x22u;
+    st.room.story[0][0] = 0x41u;
+    st.room.story[0][0x79] = 2u;
+    st.room.story[0][0x7A] = 0xFFu;
+    st.room.story[1][0] = 0x42u;
+    st.room.story[1][0x79] = 0xFFu;
+    st.room.story[1][0x7A] = 3u;
+    st.text_y = 0x0Bu;
+    (void)bld_dispatch_state(NULL, 0x1Bu, &st);
+    if (check(st.units[2 * BLD_UNIT_STRIDE + 0x0C] == 0u &&
+              st.units[3 * BLD_UNIT_STRIDE + 0x0C] == 1u &&
+              st.units[0] == 0x11u &&
+              st.menu17_top == 0x0Bu && st.menu17_rows == 3u &&
+              st.text_y == 0x0Au &&
+              log.ev[0].arg0 == BLD_UI_1467_0002 &&
+              log.ev[0].arg1 == 0u,
+              "helpers: 1467 arg0 rebuild")) return 1;
+
+    /* --- 2b. 11B8:152F: party save/clear, cursor pair, 0629(9) request,
+     * restore, then the STINGER template for the first empty slot when
+     * [014A] != 0. [54F2]:03EA identity is inferred from the verified
+     * 0x2F0 template array; the 0x7D bytes are checked against the EXE. */
+    bld_dispc_begin(&st, &log);
+    st.w014a = 1u;
+    st.room.story[0][0] = 0x41u;
+    st.room.story[1][0] = 0x42u;
+    st.room.story[1][0x79] = 2u;
+    st.units[BLD_UNIT_STRIDE] = 0x33u;
+    (void)bld_dispatch_state(NULL, 0x28u, &st);
+    /* story 0/1 were occupied, 2/3 empty: the first empty slot (2) gets the
+     * template and the original's i=5/inc/exit quirk stops there. */
+    if (check(st.room.story[0][0] == 0x41u &&
+              st.room.story[1][0] == 0x42u &&
+              st.room.story[2][0] == 'S' &&
+              st.room.story[2][1] == 'T' &&
+              st.room.story[3][0] == 0xFFu &&
+              st.room.stored[0] == 0xFFu &&
+              st.units[BLD_UNIT_STRIDE] == 0x33u &&
+              st.cursor_x == 0xD00u && st.cursor_y == 0x7014u &&
+              bld_fnv(st.room.story[2], BLD_STORY_STRIDE) == 0xCAC424B6u,
+              "helpers: 152F STINGER template")) return 1;
+    {
+        FILE *tf = open_repo_file("original/exe/UNBTECH.exe");
+        if (!tf) {
+            selftest_skip("helpers STINGER bytes", "original/exe/UNBTECH.exe");
+        } else {
+            u8 tpl[BLD_STORY_STRIDE];
+            int ok2;
+            ok2 = fseek(tf, 0x2B66AL, SEEK_SET) == 0 &&
+                  fread(tpl, 1, sizeof tpl, tf) == sizeof tpl;
+            fclose(tf);
+            if (check(ok2 && memcmp(tpl, st.room.story[2],
+                                    sizeof tpl) == 0,
+                      "helpers: STINGER EXE bytes")) return 1;
+        }
+    }
+
+    /* --- 3. 11B8:1762 ammo purchase: LRM5 (0x1A) costs 0x0A per round
+     * (DS:0x2046[0x1A] = DS:0x2060); capacity = story[0x6B] - story[0x27+i]. --- */
+    bld_dispc_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '3';
+    ks.keys[1] = 0x0D;
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    st.link = &lk;
+    st.room.story[0][0] = 0x41u;
+    st.room.story[0][0x33] = 0x1Au;       /* weapon slot 0: LRM5 */
+    st.room.story[0][0x27] = 2u;          /* rounds owned */
+    st.room.story[0][0x6B] = 10u;         /* capacity ceiling */
+    st.credits = 300u;
+    (void)bld_dispatch_state(NULL, 0x2Cu, &st);
+    if (check(st.credits == 270u && st.room.story[0][0x27] == 5u &&
+              st.party_cur_story == 0u &&
+              bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                   BLD_PRINT_AMMO_TEXT) >= 1u,
+              "helpers: 1762 buys until money runs out")) return 1;
+
+    bld_dispc_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '9';
+    ks.keys[1] = '9';
+    ks.keys[2] = 0x0D;
+    ks.nkeys = 3u;
+    ks.fill = -1;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    st.link = &lk;
+    st.room.story[0][0] = 0x41u;
+    st.room.story[0][0x33] = 0x1Au;
+    st.room.story[0][0x27] = 2u;
+    st.room.story[0][0x6B] = 10u;
+    st.credits = 5000u;
+    (void)bld_dispatch_state(NULL, 0x2Cu, &st);
+    /* qty 99 > capacity 8: buys exactly 8 rounds at 10 = 80. */
+    if (check(st.credits == 4920u && st.room.story[0][0x27] == 10u,
+              "helpers: 1762 capacity clamp")) return 1;
+
+    /* The price bytes are DS:0x2046[0x18..0x20] (file 0x3C20E), inside the
+     * damaged-weapon message text: verify the embedded table vs the EXE. */
+    {
+        static const u8 want_price[9] = {
+            0x2Eu, 0x00u, 0x0Au, 0x0Fu, 0x19u, 0x1Eu, 0x1Eu, 0x3Cu, 0x50u
+        };
+        FILE *pf = open_repo_file("original/exe/UNBTECH.exe");
+        if (!pf) {
+            selftest_skip("helpers ammo price bytes",
+                          "original/exe/UNBTECH.exe");
+        } else {
+            u8 got[9];
+            int okp = fseek(pf, 0x3C20EL, SEEK_SET) == 0 &&
+                      fread(got, 1, sizeof got, pf) == sizeof got;
+            fclose(pf);
+            if (check(okp && memcmp(got, want_price, sizeof got) == 0,
+                      "helpers: 1762 price EXE bytes")) return 1;
+        }
+    }
+
+    /* --- 4. 1543:0CDE erase geometry: x1=(39A0+3748)<<3,
+     * y1=(39A4+374E)<<3, x2=((39A0+3990)<<3)-1, y2=y1+7. --- */
+    bld_dispc_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '5';
+    ks.keys[1] = 0x0D;
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    st.link = &lk;
+    st.num_col_base = 1u;
+    st.num_row_base = 2u;
+    st.num_width = 5u;
+    st.text_x = 3u;
+    st.text_y = 4u;
+    if (check(bld_number_input(&st) == 5u &&
+              st.num_rect_x1 == 32u && st.num_rect_y1 == 48u &&
+              st.num_rect_x2 == 47u && st.num_rect_y2 == 55u,
+              "helpers: 0CDE geometry")) return 1;
+    /* Buffer print events: "0" then the accepted digit. */
+    {
+        unsigned nbuf = 0;
+        int first0 = 0, second5 = 0;
+        for (i = 0; i < log.count; i++) {
+            if (log.ev[i].kind == BLD_EV_PRINT &&
+                log.ev[i].arg0 == BLD_PRINT_NUM_EDIT_BUF) {
+                if (nbuf == 0u && strcmp(log.text[i], "0") == 0)
+                    first0 = 1;
+                if (nbuf == 1u && strcmp(log.text[i], "5") == 0)
+                    second5 = 1;
+                nbuf++;
+            }
+        }
+        if (check(nbuf == 2u && first0 && second5,
+                  "helpers: 0CDE buffer prints")) return 1;
+    }
+
+    /* --- 5. 135D:0004 tail provable writes (w4fbc, 3988, C620). --- */
+    bld_dispc_begin(&st, &log);
+    st.entry_index = 0x14u;
+    st.state[0x36] = 1u;                /* D342 != 0 */
+    st.room.story[0][0] = 0x41u;
+    st.units[0] = 0x33u;
+    bld_outer_cleanup(&st);
+    if (check(st.w4fbc == 1u && st.pos_3988 == 2u &&
+              st.units[0x0C] == 8u && st.units[1 * BLD_UNIT_STRIDE + 0x0C] == 8u &&
+              st.cursor_x == 0x0C06u && st.cursor_y == 0xC07Eu &&
+              st.story_saved_3248[0] == 0x41u &&
+              st.room.story[0][0] == 0xFFu &&
+              st.d118[0][0] == 0u && st.outer_135d_calls == 1u,
+              "helpers: 135D tail writes")) return 1;
+
+    /* --- 6. 183B:000A host dispatch from the 11B8:104E tail. --- */
+    bld_dispc_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    memset(&cbt, 0, sizeof cbt);
+    lk.combat_setup = bld_helpers_combat_cb;
+    lk.combat_setup_ctx = &cbt;
+    st.link = &lk;
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    if (check(cbt.calls == 1 && cbt.arg == -1 &&
+              st.battle_setup_arg == 0xFFFFu &&
+              st.battle_setup_calls == 1u &&
+              bld_helpers_ev_count(&log, BLD_EV_UI,
+                                   BLD_UI_183B_000A) == 0u,
+              "helpers: 183B host call")) return 1;
+    bld_dispc_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    cbt.calls = 0;
+    cbt.ret = 1;
+    lk.combat_setup = bld_helpers_combat_cb;
+    lk.combat_setup_ctx = &cbt;
+    st.link = &lk;
+    if (check(bld_dispatch_state(NULL, 0x1Eu, &st) == 1 &&
+              cbt.calls == 1,
+              "helpers: 183B host yield")) return 1;
+    bld_dispc_begin(&st, &log);
+    (void)bld_dispatch_state(NULL, 0x1Eu, &st);
+    if (check(bld_helpers_ev_count(&log, BLD_EV_UI,
+                                   BLD_UI_183B_000A) == 1u &&
+              st.battle_setup_calls == 1u,
+              "helpers: 183B legacy request")) return 1;
+
+    /* --- 7. 0FDC:17B9 building-talk contract (F5 0x0C). --- */
+    {
+        /* Nobody in the group: count == 0 -> print + one key wait. */
+        bld_dispc_begin(&st, &log);
+        memset(&lk, 0, sizeof lk);
+        memset(&ks, 0, sizeof ks);
+        ks.keys[0] = 0x20;
+        ks.nkeys = 1u;
+        ks.fill = -1;
+        lk.key_read = bld_key_read_cb;
+        lk.key_ctx = &ks;
+        st.link = &lk;
+        st.state[0x0D] = 1u;              /* D319 */
+        st.map4602[0] = 1u;
+        if (check(bld_dispatch_state(NULL, 0x0Cu, &st) == 0 &&
+                  bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                       BLD_PRINT_NOBODY_INTERESTED) == 1u &&
+                  ks.reads == 1,
+                  "helpers: 0C nobody + keywait")) return 1;
+
+        /* Special: D339 != 0, last active group 7, sel 0, flags[0].
+         * No clear and no key wait. */
+        bld_dispc_begin(&st, &log);
+        memset(&lk, 0, sizeof lk);
+        memset(&ks, 0, sizeof ks);
+        ks.fill = -1;
+        lk.key_read = bld_key_read_cb;
+        lk.key_ctx = &ks;
+        st.link = &lk;
+        st.state[0x0D] = 1u;
+        st.state[0x2D] = 1u;              /* D339 */
+        st.map4602[0] = 1u;
+        st.pos_rec[0].b9 = 1u;
+        st.pos_rec[0].b8 = (u8)((0u << 4) | 2u);  /* matched group 0 */
+        st.pos_rec[1].b9 = 1u;
+        st.pos_rec[1].b8 = (u8)((7u << 4) | 3u);  /* last active group 7 */
+        st.menu_cb = bld_menu_sel;
+        st.cb_ctx = &msel;
+        msel.idx = 0;
+        msel.calls = 0;
+        (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+        /* The routine's own initial 1E56:0388 is one CLEAR; the special
+         * path returns before the second one. */
+        if (check(st.state[0x2E] == 1u && st.pos_rec[0].b9 == 0u &&
+                  bld_helpers_ev_count(&log, BLD_EV_CLEAR, 0u) == 1u &&
+                  ks.reads == 0,
+                  "helpers: 0C special no second clear")) return 1;
+
+        /* Bump path: D310 != 0 -> one raw draw & 7 + print + key wait. */
+        bld_dispc_begin(&st, &log);
+        memset(&lk, 0, sizeof lk);
+        memset(&ks, 0, sizeof ks);
+        {
+            static const u8 rngb[1] = { 5u };
+            hosp_link(&st, &lk, &rs, rngb, 1u);
+        }
+        ks.keys[0] = 0x20;
+        ks.nkeys = 1u;
+        ks.fill = -1;
+        lk.key_read = bld_key_read_cb;
+        lk.key_ctx = &ks;
+        st.link = &lk;
+        st.state[0x04] = 1u;              /* D310 */
+        st.state[0x0D] = 1u;
+        st.map4602[0] = 1u;
+        st.pos_rec[0].b9 = 1u;
+        st.pos_rec[0].b8 = (u8)((0u << 4) | 2u);
+        st.menu_cb = bld_menu_sel;
+        st.cb_ctx = &msel;
+        msel.idx = 0;
+        (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+        if (check(lk.rng_draws == 1u && ks.reads == 1 &&
+                  bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                       BLD_PRINT_BUMP) == 1u &&
+                  bld_helpers_ev_count(&log, BLD_EV_CLEAR, 0u) == 2u &&
+                  st.state[0x2E] == 0u,
+                  "helpers: 0C bump draw")) return 1;
+
+        /* Cancel row: sel == count -> no clear, no D33A write, no wait. */
+        bld_dispc_begin(&st, &log);
+        memset(&lk, 0, sizeof lk);
+        memset(&ks, 0, sizeof ks);
+        ks.fill = -1;
+        lk.key_read = bld_key_read_cb;
+        lk.key_ctx = &ks;
+        st.link = &lk;
+        st.state[0x0D] = 1u;
+        st.state[0x2E] = 0x77u;
+        st.map4602[0] = 1u;
+        st.pos_rec[0].b9 = 1u;
+        st.pos_rec[0].b8 = (u8)((0u << 4) | 2u);
+        st.menu_cb = bld_menu_sel;
+        st.cb_ctx = &msel;
+        msel.idx = 1;                    /* count == 1 */
+        (void)bld_dispatch_state(NULL, 0x0Cu, &st);
+        if (check(st.state[0x2E] == 0x77u &&
+                  bld_helpers_ev_count(&log, BLD_EV_CLEAR, 0u) == 1u &&
+                  ks.reads == 0,
+                  "helpers: 0C cancel row")) return 1;
+    }
 
     return 0;
 }

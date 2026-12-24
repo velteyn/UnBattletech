@@ -137,6 +137,10 @@
 #define BLD_SPAWN_N 24u
 /* Entries in each [53CA]:4564 / [53CC]:4596 word table indexed by a byte. */
 #define BLD_POS_TABLE_N 256u
+/* Recorded writes to the arena graphics staging buffer behind [54EC]
+ * (11B8:137F / 11B8:1441).  Each routine writes at most 12 entries (value
+ * 2: 1 + 4 + 6 + 1) and both run in the arena case, so 24 is exact. */
+#define BLD_ARENA_STAGE_N 24u
 
 /* aD118: eight 16-byte records at [545C]:D118 (D118 - D30C = -0x1F4, so
  * outside the 256-byte D30C window: modelled as a dedicated field). The outer
@@ -257,7 +261,7 @@ typedef int (*BldMenuCb)(void *ctx, u8 menu_id);
  * append while len<7 (leading zeros collapse), ESC resets, Backspace
  * truncates. With no key source it returns 0 and consumes nothing
  * (headless default; the original would block on 1F3D:0259). The editor's
- * buffer print / erase-rect rendering stays OPEN (only the WINDOW_FG
+ * buffer print / erase-rect geometry is modelled (only the WINDOW_FG
  * 2-or-1 -> 0x0F request is emitted). */
 typedef u32 (*BldNumberCb)(void *ctx);
 
@@ -279,6 +283,22 @@ typedef int (*BldDispatchCb)(void *ctx, u8 case_id, struct BldState *st);
  * mission (the host must finish it before resuming the script).  NULL keeps
  * the legacy BLD_UI_0FDC_0629 request and the 26 pinned replays unchanged. */
 typedef int (*BldMissionCb)(void *ctx, struct BldState *st, int arg);
+
+/* 183B:000A battle-setup host hook (11B8:104E tail push 0xFFFF, and the
+ * 183B:000A(2) call inside 0FDC:0629(8)). `arg` is the pushed word
+ * (0xFFFF = signed -1). The routine is the 4,000-line combat setup/turn
+ * driver: it clears the path/order/target arrays, rebuilds positions from
+ * the party and story rosters, prints screens and reads the keyboard, and
+ * draws at 183B:0490 (only when arg == 0 and the setup Yes/No answer is 0),
+ * 0660 (only when the 14C3 selection result is neither 0 nor 2),
+ * 0818 (only when all four story slots are occupied and no 14C3 result
+ * exists) and 0EC2 (only when [55FA]:374C is nonzero, then stores
+ * draw&1 back). It is not a BLD-library body (it owns battle state, the
+ * map and the keyboard), so the host may run it. Return 0 when it finished
+ * synchronously (the script continues), nonzero to ask a RESUMABLE walk to
+ * yield BLD_YIELD_DISPATCH while the host drives it. NULL keeps the
+ * legacy append-only BLD_UI_183B_000A request and the pinned replays. */
+typedef int (*BldCombatSetupCb)(void *ctx, struct BldState *st, int arg);
 
 /* Opt-in runtime link: the verified original services the interpreter
  * cannot own, supplied by the host. Attach with BldState.link; all
@@ -327,6 +347,9 @@ typedef struct BldLink {
     /* 0FDC:0629 mission host (see BldMissionCb). */
     BldMissionCb mission;
     void *mission_ctx;
+    /* 183B:000A battle-setup host (see BldCombatSetupCb). */
+    BldCombatSetupCb combat_setup;
+    void *combat_setup_ctx;
     /* Outputs (interpreter-accumulated): */
     unsigned long rng_draws;    /* E8 draws taken through rng_next */
     unsigned long frames_waited;/* display retraces requested */
@@ -569,10 +592,40 @@ typedef enum {
     BLD_PRINT_BLDG_NAME,        /* dynamic BldState.bldg_name[arg1], 16-byte
                                  * NUL-padded MTP string */
     BLD_PRINT_PERIOD,           /* DS:0x178F file 0x3B93F (1 B) "." */
-    BLD_PRINT_BUMP             /* DS:0x4E5E far-pointer table entry (RNG &
+    BLD_PRINT_BUMP,            /* DS:0x4E5E far-pointer table entry (RNG &
                                  * 7) (8 entries, file 0x3F00E); arg1 = the
                                  * drawn row 0..7 */
+    BLD_PRINT_NUM_EDIT_BUF,    /* 1543:0CDE: the current numeric buffer
+                                 * ("0" or the accepted digits) printed via
+                                 * 1E56:03F5 at the saved text cursor before
+                                 * each key read; str/str_len are the exact
+                                 * bytes */
+    BLD_PRINT_AMMO_TEXT        /* 11B8:1762 fixed helper line; arg1 = the
+                                 * BldAmmoText sub-id, str/str_len exact
+                                 * (weapon names reuse BLD_PRINT_WEAPON_NAME
+                                 * with index id-1) */
 } BldPrintSource;
+
+/* Fixed 11B8:1762 ammo-screen lines (BLD_PRINT_AMMO_TEXT arg1). */
+typedef enum {
+    BLD_AMMO_BUY = 0,   /* DS:0x1E99 "Buy ammo for:\r" */
+    BLD_AMMO_NEED,      /* DS:0x1ED1 " could use some ammunition.  You've
+                         * expended " */
+    BLD_AMMO_ROUNDS,    /* DS:0x1EFF "\x06\x0f rounds.\r\rReloads cost " */
+    BLD_AMMO_EACH,      /* DS:0x1F19 "\x06\x0f C-bills each.  How many do
+                         * you want to buy? " */
+    BLD_AMMO_CARRY,     /* DS:0x1F49 "\rThat's more than you can carry for
+                         * that weapon." */
+    BLD_AMMO_MONEY,     /* DS:0x1F94 "\r\rYou ran out of money before the
+                         * ammo bay was filled." */
+    BLD_AMMO_NONE,      /* DS:0x1FC9 "You don't have any functional weapons
+                         * that require ammunition." */
+    BLD_AMMO_DAMAGED,   /* DS:0x2008 "\r\r\rSome of your weaponry is
+                         * damaged, so selling you ammunition for it would
+                         * be a waste." */
+    BLD_AMMO_MAX,       /* DS:0x1EAE " has maximum ammunition right now." */
+    BLD_AMMO_YOUR       /* DS:0x1EA8 "Your " */
+} BldAmmoText;
 
 /* Pilot-table text entries (ids 0..10); ids 11..51 are non-text (OPEN). */
 #define BLD_PILOT_TEXT_COUNT 11u
@@ -585,9 +638,13 @@ typedef enum {
  *   11B8_0002  1CD3:0CD8 case 0x12  main building-interaction screen
  *   11B8_080A  1CD3:0CE8 case 0x13
  *   11B8_0925  1CD3:0CF0 case 0x14
- *   11B8_1762  1CD3:0CE0 case 0x2C
- *   11B8_152F  1CD3:13EC case 0x28  (transitive RNG in the body: OPEN)
- *   1467_0002  1CD3:0E92 cases 0x1B/0x27/0x2E; arg1 = pushed mode (0 or 1)
+ *   11B8_1762  1CD3:0CE0 case 0x2C  (party menu + ammo purchase modelled;
+ *               the interactive key/menu loop is the host's)
+ *   11B8_152F  1CD3:13EC case 0x28  (save/clear/restore + STINGER modelled;
+ *               the nested 0FDC:0629(9) is a mission host call)
+ *   1467_0002  1CD3:0E92 cases 0x1B/0x27/0x2E; arg1 = pushed mode (0 or 1);
+ *               the C620/story state loops and menu 0x17 staging are
+ *               modelled, the assignment loop is the host's
  *   1631_1FDF  1CD3:0961 shared tail of cases 0x0F/0x15 (price display)
  * Slice D1 appends the armour/weapon purchase continuations:
  *   0FDC_13DE   1CD3:0A1E case 0x09 tail: arg1 = armour type index,
@@ -607,18 +664,19 @@ typedef enum {
     BLD_UI_0FDC_13DE,
     BLD_UI_0FDC_15E6,
     BLD_UI_0800_4CAC,   /* 1431:000A heal tail (reached via case 0x18):
-                         * 0800:4CAC(0) roster summary panel. The body
-                         * selects window 3 / frame 3, draws the unit rows
-                         * (DS:0x0ACA text, up to 4 entries at columns
-                         * 0x0E+2*i via CS:4AA6), calls 1631:1FDF and then
-                         * selects window 4 / frame 4; it is delegated to
-                         * the host (body OPEN). arg1 = 0 (the pushed
-                         * argument; 0 skips the 1E56:0388 clear). The outer
-                         * 0FDC:0008 cleanup calls the same routine with
-                         * arg 1 (0800:4CAC(1), so the clear runs); that
-                         * request is recorded in BldState.outer_ui_id/
-                         * outer_ui_arg, not in the generic BLD_EV_UI
-                         * bridge counters. */
+                         * 0800:4CAC(0) roster summary panel. The body is
+                         * implemented by world_panel_draw (M2.3a): select
+                         * window 3 / frame 3, optional 1E56:0388 clear,
+                         * draw the unit rows (DS:0x0ACA text, up to 4
+                         * entries at columns 0x0E+2*i via 0800:4AA6),
+                         * call 1631:1FDF, then select window 4 / frame 4.
+                         * arg1 = 0 (the pushed argument; 0 skips the
+                         * clear). The outer 0FDC:0008 cleanup calls the
+                         * same routine with arg 1 (0800:4CAC(1), clear
+                         * runs); that request is recorded in
+                         * BldState.outer_ui_id/outer_ui_arg, not in the
+                         * generic BLD_EV_UI bridge counters, and the loop
+                         * epilogue runs the panel body for it. */
     /* heavy cases 0x01/0x29 (append-only) */
     BLD_UI_0800_48B7,   /* case 0x01 1CD3:00AC: 0800:48B7(0,0) when
                          * [56A0]:3938 == 0. The routine draws one raw RNG
@@ -633,7 +691,10 @@ typedef enum {
                          * with arg1 = 0. */
     BLD_UI_0FDC_0629,   /* case 0x01 1CD3:015F tail: 0FDC:0629((s8)D30C[0])
                          * scene request. arg1 = the sign-extended scene id
-                         * state[0]; the body is OPEN. */
+                         * state[0]. mission.c implements args 0..9; a
+                         * BldLink.mission host runs it, otherwise this
+                         * request is reported. Also emitted by 11B8:152F
+                         * with arg1 = 9 when no mission host is linked. */
     /* heavy cases (append-only) */
     BLD_UI_11B8_104E,   /* case 0x1E 1CD3:0ED2 (file 0x19002): lcall
                          * 11B8:104E party generation. RETAINED ID: the
@@ -657,16 +718,18 @@ typedef enum {
     BLD_UI_11B8_137F,   /* 1CD3:10D9: 11B8:137F. Stores one raw RNG
                          * (207F:0BC0) & 3 at [54EA]:0010 (mirrored in
                          * BldState.arena_render_10) and then writes
-                         * render sprite ids selected by it. The draw is
-                         * modelled; the sprite writes are OPEN. arg1 = 0. */
+                         * render sprite ids selected by it. The draw and
+                         * the constant sprite writes are modelled
+                         * (arena_stage_*). arg1 = 0. */
     BLD_UI_11B8_1441,   /* 1CD3:114B normal path: 11B8:1441. Reads
                          * [54EA]:0010 (arena_render_10) and, per the
                          * verified switch (11B8:1441..152B), draws
-                         * 0/5/10/5 raw RNG bytes for values 0/1/2/3
+                         * 0/5/10/7 raw RNG bytes for values 0/1/2/3
                          * (value 2 = 4 + 6 draws; value 3 loops
-                         * bx=4,12,20,28,36). The draws are modelled
-                         * through the shared/private 207F:0BC0 roller;
-                         * the sprite-id writes are OPEN. arg1 = 0. */
+                         * bx=4,12,20,28,36,44,52 = 7 draws). The draws
+                         * and the sprite-id staging writes are modelled
+                         * (arena_stage_*) through the shared/private
+                         * 207F:0BC0 roller. arg1 = 0. */
     BLD_UI_207F_104E,   /* 1CD3:12DB: 207F:104E(0x89) party-roster
                          * staging (copies [246C] unit tables). arg1 =
                          * 0x89 (the pushed argument); body OPEN. */
@@ -690,11 +753,20 @@ typedef enum {
     /* 11B8:104E tail (F5 case 0x1E, append-only) */
     BLD_UI_183B_000A,   /* 11B8:136D: push 0xFFFF; lcall 183B:000A (EXE file
                          * 0xE2ED) combat encounter setup. arg1 = 0xFFFF
-                         * (the pushed word). The body is OPEN: it has 4
-                         * direct 207F:0BC0 sites (183B:0490/0660/0818/0EC2)
-                         * plus callees and stages the battle map/party. The
-                         * interpreter emits the request and draws no RNG
-                         * for it.
+                         * (the pushed word). The body is the host battle
+                         * driver (BldCombatSetupCb); the interpreter records
+                         * the call in BldState.battle_setup_arg/calls and
+                         * emits this request only when no host is
+                         * installed, drawing no RNG itself. Verified
+                         * structure: with arg != 0 the 8-record position
+                         * copy is skipped and 183B:0490 is skipped (its
+                         * draw runs only when arg == 0 and the setup Yes/No
+                         * answer is 0); 183B:0660 draws when the 14C3
+                         * selection result is neither 0 nor 2; 183B:0818
+                         * draws when no 14C3 result exists and all four
+                         * story slots are occupied; 183B:0EC2 draws only
+                         * when [55FA]:374C is nonzero (then stores draw&1
+                         * back).
                          * BLD_UI_11B8_104E above is retained (append-only
                          * ids are never renumbered or removed) but is no
                          * longer emitted: case 0x1E now runs the verified
@@ -777,7 +849,7 @@ struct BldState {
      * the values are host-staged (defaults zero):
      *   arena_render_10  [54EA]:0010 render-state word. 11B8:137F stores
      *                    (207F:0BC0() & 3) there and 11B8:1441 switches on
-     *                    it (its draw loops take 0/5/10/5 draws for values
+     *                    it (its draw loops take 0/5/10/7 draws for values
      *                    0/1/2/3). Both the 137F draw/store and the 1441
      *                    draws are modelled.
      *   pos_4036         [56BC]:4036 word array -> cursor_y entry 0
@@ -798,6 +870,42 @@ struct BldState {
     u16 pos_406a[BLD_SPAWN_N]; /* [54DE]:406A word array (arena gate reads
                              * entry 0; 11B8:104E clears all 24 to 0) */
     u8 arena_grid[3][3];    /* [56C4]:0xA8+row*0x10+col */
+    /* 11B8:137F/1441 sprite-id staging writes into the [54EC] graphics
+     * buffer (offsets 0x1A78..0x1CD9).  The buffer identity is a runtime
+     * segment selector (OPEN), so the writes are recorded in order as
+     * (offset, byte) pairs; value 2 of either routine writes 12 entries.
+     * 137F writes constants only after its one draw; 1441 writes one
+     * constant header, one drawn & 3 | 0x40 byte per draw, and one
+     * constant trailer per nonzero arena_render_10 value. */
+    u8 arena_stage_n;
+    u16 arena_stage_off[BLD_ARENA_STAGE_N];
+    u8 arena_stage_val[BLD_ARENA_STAGE_N];
+    /* 1543:0CDE numeric editor erase geometry (1F3D:01FB call before each
+     * key read): x1 = ([555E]:39A0 + text_x) << 3, y1 = ([555E]:39A4 +
+     * text_y) << 3, x2 = (([555E]:39A0 + [5576]:3990) << 3) - 1,
+     * y2 = y1 + 7, colour 0.  The three base values are runtime data, so
+     * they are host-staged (default 0) and their identities are OPEN. */
+    u16 num_col_base;       /* [555E]:39A0 */
+    u16 num_row_base;       /* [555E]:39A4 */
+    u16 num_width;          /* [5576]:3990 */
+    u16 num_rect_x1;
+    u16 num_rect_y1;
+    u16 num_rect_x2;
+    u16 num_rect_y2;
+    /* 11B8:1762 ammo-purchase screen working state. */
+    u16 party_cur_story;    /* [54B6]:0068 selected story slot */
+    u16 party_points;       /* [bp-6] rounds still to buy in the inner loop */
+    /* 11B8:152F / 135D:0004 presentation subset. */
+    u16 pos_3988;           /* [550A]:3988 set to 2 (135D:013D) */
+    /* 183B:000A setup-tail ledger.  The full body is a host battle driver
+     * (see BldCombatSetupCb); the interpreter records what it proved. */
+    u16 mission_pending;    /* nested 0FDC:0629 host asked to yield where the
+                             * caller has no resumable continuation (152F) */
+    u16 battle_setup_arg;   /* argument of the last 183B:000A call */
+    u16 battle_setup_calls;
+    u16 battle_setup_rng;   /* conditional draws the documented path takes */
+    u16 battle_setup_stage; /* modelled setup steps before the host call */
+    u8 battle_setup_window[9]; /* [55D0]:7A4 copied to locals at entry */
     /* 11B8:104E party-generation staging (F5 case 0x1E; 1CD3:0ED2 ->
      * 11B8:104E, ASM 104E..136D, EXE file 0xDFCE). The original keeps each
      * array behind a runtime segment selector, so the identities are OPEN;
@@ -843,16 +951,24 @@ struct BldState {
                              * both via es:[si+...]) and D55E[0x10..0x17]. */
     u8 d118[BLD_D118_N][BLD_D118_STRIDE]; /* [545C]:D118 records; the outer
                              * 0FDC:0008 cleanup clears [i][0] for i<8 when
-                             * entry_index == 0x14 && state[0x36] != 0 */
+                             * entry_index == 0x14 && state[0x36] != 0.
+                             * Identity OPEN: this is the only writer in the
+                             * exported Reko segments and no reader appears
+                             * there (accesses go through [545C]). */
     u8 story_saved_3248[BLD_ACTIVE_STORY]; /* [54FC]:3248 saved story[i][0]
-                             * (135D:0004 state prefix, 4 active slots) */
+                             * (135D:0004 state prefix, 4 active slots).
+                             * Identity OPEN: only 135D:0014 writes it in the
+                             * exported Reko segments; the reader is not
+                             * exported. */
     u16 entry_index;        /* fn0FDC_0008 [bp+6] BLD file index after the
                              * [5460]:4602 slot map; BLD_ENTRY_INDEX_NONE =
                              * unset. Only the outer cleanup conditional
                              * reads it (loop_bld_set_entry_index stages it;
                              * loop_enter_bld_* sets it from the name). */
     u16 outer_ui_id;        /* BLD_UI_0800_4CAC requested by the outer
-                             * 0FDC:0008 cleanup (0800:4CAC(1)) */
+                             * 0FDC:0008 cleanup (0800:4CAC(1)); the loop
+                             * epilogue runs the M2.3a panel body
+                             * (world_panel_draw, clear = arg) */
     u16 outer_ui_arg;       /* 1 (0FDC:0179 pushes 1) */
     u16 outer_135d_calls;   /* times the 135D:0004 state subset ran */
     BldPosRec pos_rec[BLD_POS_RECS]; /* aD390 [569E] saved-position
@@ -1110,6 +1226,15 @@ int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v);
  * unit +0xC/byte-0 staging for slots 1..7 (slot 0 byte 0 untouched). */
 void bld_room_restore(BldState *st);
 
+/* Run the internal 1543:0CDE numeric input editor: print the buffer at the
+ * saved text cursor, erase/redraw the input rectangle (geometry recorded in
+ * BldState.num_rect_*), read keys from the BldLink source, and return the
+ * 32-bit multiply-add of the accepted digits. Returns 0 when no key source
+ * exists or it is dry (no-hang headless behavior; the original blocks).
+ * The BldNumberCb override is not consulted here (dispatcher callers use
+ * it first). */
+u32 bld_number_input(BldState *st);
+
 /* Headless replay from _ip=0 over a DECRYPTED image. Legacy HARNESS text
  * model: text bytes accumulate; F2/FC/FB/F5/FF flush. Verified events are
  * emitted synchronously through st->event_sink (if set) at FE/FD/FA/F0/FC/
@@ -1339,9 +1464,10 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  *                   d4d7/d497/d457[i] = 0.
  *                   P2: w014a == 0 -> state[0x28] = 1 (D334).
  *                   D32F (state[0x23]) == 0 (normal path): 11B8:1441
- *                   (BLD_UI_11B8_1441; draws 0/5/10/5 raw RNG bytes for
+ *                   (BLD_UI_11B8_1441; draws 0/5/10/7 raw RNG bytes for
  *                   arena_render_10 0/1/2/3 - value 2 is 4+6, value 3
- *                   loops bx=4,12,20,28,36 - then writes sprite ids, OPEN),
+ *                   loops bx=4,12,20,28,36,44,52 - then writes sprite
+ *                   ids (recorded in arena_stage_*)),
  *                   0FDC:1B41 (bld_room_restore), cursor_x = 0x0A39,
  *                   cursor_y = 0x805D.
  *                   Else (escape path): cursor_x = 0x0970; cursor_y =

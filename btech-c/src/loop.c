@@ -777,13 +777,14 @@ static void bld_bridge_input_reset(void)
  * selection word is [56B6]:0208, staged here as BldState.menu17_rows and
  * menu_sel[0x17], while the render bridge keeps the static EXE table copy in
  * TextWindowTable. 1CD3:0B46-0B5C writes top=[374E], rows=D31A+1 and
- * selection=0 into the shared record right before 1E56:0B5E(0x17); the row
- * and selection writes are mirrored here (the +2 top sync is not modelled
- * yet, OPEN). Make the runtime values visible to the menu engine before it
- * reads the record. */
+ * selection=0 into the shared record right before 1E56:0B5E(0x17); top,
+ * row and selection writes are all mirrored here. Make the runtime values
+ * visible to the menu engine before it reads the record. */
 static void bld_menu_cells_in(u16 menu_id)
 {
     if (menu_id == 0x17u) {
+        (void)text_menu_set_top(&s_bld_table, 0x17u,
+                                s_bld_state.menu17_top);
         (void)text_menu_set_rows(&s_bld_table, 0x17u,
                                  s_bld_state.menu17_rows);
         (void)text_menu_set_selection(&s_bld_table, 0x17u,
@@ -3172,6 +3173,12 @@ static void bld_outer_epilogue(void)
     bld_outer_window_step((u8)LOOP_BLD_OUTER_UI,
                           s_bld_state.outer_ui_id,
                           s_bld_state.outer_ui_arg);
+    /* 0FDC:017A: 0800:4CAC(1). The routine is the M2.3a panel composer
+     * (`world_panel_draw`, clear = arg), so the body is not OPEN: run it.
+     * It keeps the party rows, C-Bills field and window 4 interior. */
+    if (s_bld_state.outer_ui_id == (u16)BLD_UI_0800_4CAC)
+        (void)loop_world_panel_draw(&g, &s_bld_state,
+                                    (int)s_bld_state.outer_ui_arg);
 }
 
 /* F4 key routing: an active BLD session owns the keyboard; keys are queued
