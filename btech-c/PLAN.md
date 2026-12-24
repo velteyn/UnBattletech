@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **59 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **60 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -235,6 +235,13 @@ default and not requiring bit-exact PC-speaker hardware timing.
   10 03 02 battle 3 rounds/credits 57→60; real SDL natural encounter 9 rounds/49 shots→world
   cursor preserved; group 59 OK; arena/183B presentation HARNESS + live-world prop-0x0F staging
   gap OPEN (U-C12).
+  **M3.2a combat integration closure (`cd21f72`, group 60):** live-world prop-0x0F root cause was
+  `--world` HARNESS origin cursor (0,2) reading dither tail; real cursor 0C45/C019 gives 576/576
+  passable natural encounters; unified 24-slot record views (`400C=4004+8` etc)/`pos_409a` 24/
+  `409A/D55E/40A2` mirrors; 183B args (arg0 save+spawner, arg≠0 forced engagement, arg2 map
+  state); group 60 `selftest_combat_integration` 60 OK; real SDL live MAP1 natural encounter
+  9 rounds/49 shots → world cursor preserved; arena/183B presentation/U-C12 auto-wire + 40A2
+  consumer + party-wipe death prompt remain OPEN (M3.2b).
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -429,6 +436,9 @@ world: tiles, panels, sprites and animated movement.
   mech record layout offsets, optional `32AE/3750/D346` live checks, AI
   `f88978` fixture, movement occupancy/cost/16AB/`0006` parity, full 12-pass
   execution and turn order. Preserve draw ledger 209/209 + full-loop strict.
+  **M3.2a landed `cd21f72` (group 60):** live-world staging root cause/fix,
+  arena 183B args + unified 24-slot record views/`409A/D55E/40A2` mirrors;
+  residual above + arena auto-wire/40A2 consumer/party-wipe death prompt in M3.2b.
 - **M3.3 Combat presentation and post-combat wiring:** battle map/units/
   props/sprite animation, fire beams/missiles, hit/explosion/wreck/death
   animation (`48B7`/ANM), armor/structure/heat bars, left panel/target/LoS
@@ -676,7 +686,7 @@ column** is the minimum proof required to close.
 | U-C9 | AI fixture probe 1/7/f88978 unreproduced | Rerun/derive fixture; explain or pin |
 | U-C10 | Movement occupancy/tile cost/16AB adjacency/`0006` parity, turn/initiative ordering | Scenario differentials + full-loop/corpus records |
 | U-C11 | Combat presentation: beams/missiles/hit/death/wrecks, `48B7` call-conditional `0D39/0D6E`, stale-vs-fresh 42F6 cache | SDK capture/screenshot compare + ledger/full-loop pins |
-| U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | M3.1 `b74b749`: gate/28DB/183B arg0/spawner + AI-executor natural encounter landed; arena `183B(arg1/2)` staging HARNESS/not auto-wired, arena setup/render OPEN; live-world prop-0x0F staging gap OPEN |
+| U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | M3.1 `b74b749` gate/28DB/arg0/spawner+AI executor; M3.2a `cd21f72`: live-world staging root cause `--world` cursor (0,2), real cursor 576/576 passable+natural encounter runs; 183B args 1/2 arena state/HARNESS; arena `0629(8)` auto-wire/render + `3992` host 14C3 + 40A2 consumer remain OPEN |
 | U-C13 | Crit presentation `"\rCritical!"`/`0x4586`, ammo/status display | Implement + screenshot/state check |
 
 ### Economy / equipment / character

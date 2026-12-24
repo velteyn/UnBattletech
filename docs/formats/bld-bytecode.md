@@ -976,8 +976,34 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   0C45/C019; `--new-game --encounter 0x1F --frames N`; `--dump-fb FILE.ppm` 320×200 P6 192015 B
   screenshot; M4.1 training/M4.3 buildings headless groups remain. HARNESS/OPEN: 183B presentation
   replaced by AI executor, 28DB scroll/anim not modeled, arena 183B(arg1/2) HARNESS not auto-wired
-  into mission scene setup (U-C12 arena setup/render OPEN), BldState lacks 400C/403E/4072, 409A
-  only 12/24 slots, 40A2 consumer unknown, party wipe does not invoke death prompt/restart, live
-  MAP1 world segment yields prop 0x0F in combat 0x7AD window (0/4096 passable centers) so natural
-  encounters from live world abort at spawner placement while captured GAME5 battle segment works
-  (world-renderer staging vs combat property window gap). Gates green.
+  into mission scene setup (U-C12 arena setup/render OPEN). **M3.2a `cd21f72`:** live-world prop
+  0x0F was the `--world` HARNESS origin cursor (0,2) reading dither tail; real cursor `0C45/C019`
+  gives 576/576 passable and natural encounters place/run; unified 24-slot record views
+  (`400C=4004+8`, `403E=4036+8`, `4072=406A+8`) + `pos_409a` 24; `40A2` writers only/no reader in
+  exported Reko; party wipe death prompt/restart OPEN. Gates green.
+
+- **M3.2a combat integration closure landed (`cd21f72` cherry-pick `fdc9029`, 2026-12-24, 60 OK):**
+  `bld.h` unified `BLD_REC_X/Y/ACTIVE` (`400C=4004+8`, `403E=4036+8`, `4072=406A+8`), `pos_409a`
+  12→24, removed separate `pos_4072`/`arena_y_403e`; `bld.c` snapshot/`104E`/arena escape updated;
+  `loop.c/.h` staging applies `183B:01F8/025E` writes and mirrors 24-slot `409A/D55E/40A2` both
+  ways; `world_overlay/world_anim/saveload/mission` use unified views/24-slot `409A`;
+  `LoopNaturalResult` adds `saved_positions`, `forced_engaged`, `render_map`, `invasion_prompt`;
+  `main.c` group 60 `selftest_combat_integration`. **Root cause:** live-world prop `0x0F` is not
+  staging — `--world` HARNESS origin cursor (0,2) makes `(x|y)>>8==0`, so `207F:104E` reads
+  `0xB0B-0x11` dither tail (`0x0F`); real new-game cursor `0C45/C019` gives 576/576 passable and
+  natural encounters place/run; dither ruled out. `207F:1314` over all 4096 MAP1 cursors gives
+  identical `0x7AD` windows for 64K segment vs `0x3000` battle copy. **24-slot identity:**
+  `1CD3:283` `[5484]:400C=4004+8`; `183B` one segment for 4004/400C, 4036/403E, 406A/4072; 0800:0C06
+  /11B8:11C6 agree; record 0..7, story 0..3, extended 16..23. **183B args:** arg0 saves
+  4024/4056→D390/D392; arg≠0 skips save and spawner/28DB forcing engagement (047C); arg2 runs
+  1314/1DF8 map state (presentation 18EF/0E4B/06C3 HARNESS); [5474]:3772 drives pre-loop prompt
+  latch. `40A2` writers `0DAB:1925/2230`, `0FDC:2086`, `11B8:1818`; no reader → OPEN.
+  Group 60: 24-slot stage/mirror/twins, arena args 1/2 (forced_engaged/render_map/invasion_prompt,
+  0 spawner draws), NULL rng, data-backed live MAP1 natural encounter active `00A40000`/91
+  spawner draws/6 rejects/12 rounds/39 shots/cursor `0C45/C019`/world 1DE9 retained; **60 OK**
+  data/no-data; 59 prior groups/26 BLD pins/fresh pins unchanged. Real SDL :97 title→prompt→
+  O15→MAP1 (638 frames DONE); `--encounter 0x1F` live MAP1 active 00EF0000/193 draws/16 rejects/
+  9 rounds/49 shots/party wipe/RNG 27AD85/cursor preserved; further encounters staged/returned.
+  OPEN M3.2b: 183B presentation, arena 0629(8) not auto-wired (`scene_setup(2)` counter,
+  loop_combat_arena HARNESS), 3992 host 14C3, 40A2 consumer, 4014/4024 overlap, D55E live
+  capture, remaining U-C11, party wipe death prompt/restart. Gates green.

@@ -742,8 +742,50 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 - **HARNESS/OPEN:** 183B presentation (menus/messages/animation/27C9 call sites) replaced by
   AI executor; 28DB scroll/anim presentation not modeled; arena `183B(arg1/2)` staging HARNESS
   (`loop_combat_arena` + `pos_4014/4046` mirrors; not auto-wired into mission scene setup; U-C12
-  arena setup/render OPEN); `BldState` does not model 400C/403E/4072; `409A` only 12/24 slots;
-  `40A2` consumer unknown; party wipe in `loop_run` does not invoke death prompt/restart; live
-  MAP1 world segment yields prop `0x0F` in combat `0x7AD` window (0/4096 passable centers) so
-  natural encounters staged from live world segment abort at spawner placement while captured
-  GAME5 battle segment works (world-renderer staging vs combat property window integration gap).
+  arena setup/render OPEN). **Closed/revised M3.2a `cd21f72`:** live-world prop `0x0F` was the
+  `--world` HARNESS origin cursor `(0,2)` reading `0xB0B-0x11` dither tail; real cursor
+  `0C45/C019` gives 576/576 passable and natural encounters place/run; unified 24-slot record
+  views + `409A` 24; `40A2` writers only/no reader in exported Reko; party-wipe death prompt/
+  restart still OPEN.
+
+### M3.2a combat integration closure — landed 2026-12-24 (`cd21f72`, 60 OK)
+
+- **Live-world prop-`0x0F` root cause:** not a staging bug — the `--world` HARNESS origin cursor
+  `(0,2)` makes `((x|y)>>8)==0`, so `207F:104E` reads tile types at `0xB0B-0x11` (dither tail),
+  yielding `0x0F` everywhere. With the real new-game cursor `0C45/C019` the same live MAP1
+  segment gives a fully passable window (**576/576**) and natural encounters place and run.
+  Dither tested and not the cause. `207F:1314` over all 4096 MAP1 cursors produced identical
+  `0x7AD` windows with the 64K segment vs the `0x3000` battle copy, so `BATTLE_MAP_RAW_MAX` is
+  sufficient for MAP1.
+- **24-slot unified views:** `1CD3:283` states `[5484]:400C = 4004+8`; `183B` uses one segment
+  for `4004/400C`, `4036/403E`, `406A/4072`, and `0800:0C06`/`11B8:11C6` agree. Record slots
+  0..7, story 0..3, extended units 16..23. `bld.h` now exposes `BLD_REC_X/Y/ACTIVE`
+  (`400C = 4004+8`, `403E = 4036+8`, `4072 = 406A+8`); `pos_409a` widened 12→24; removed the
+  separate `pos_4072`/`arena_y_403e` fields; snapshot/`104E`/arena escape updated to unified
+  views; `loop.c` combat staging applies `183B:01F8/025E` writes and mirrors 24-slot
+  `409A/D55E/40A2` both ways.
+- **183B args:** arg 0 saves `4024/4056→D390/D392`; arg≠0 skips the save and spawner/`28DB`,
+  forcing engagement (`047C`); arg 2 runs the `1314/1DF8` map state (presentation
+  `18EF/0E4B/06C3` remains HARNESS); `[5474]:3772` drives the pre-loop prompt latch.
+  `LoopNaturalResult` adds `saved_positions`, `forced_engaged`, `render_map`, `invasion_prompt`.
+- **`40A2`:** only writers exist (`0DAB:1925/2230`, `0FDC:2086`, `11B8:1818`); no reader in the
+  exported Reko segments → consumer OPEN.
+
+### M3.2a landing continued / OPEN
+
+- **Tests/pins:** group 60 `selftest_combat_integration` — 24-slot stage/mirror + twin
+  determinism, arena args 1/2 (`forced_engaged`, `render_map`, `invasion_prompt`, no spawner
+  draws), NULL rng, data-backed live MAP1 natural encounter: active `00A40000`, 91 spawner
+  draws, 6 rejects, **12 rounds/39 shots**, cursor `0C45/C019` preserved, world `1DE9` image
+  retained; **60 OK** data/no-data (data 1 skip, no-data 103 skips); all 59 prior groups/26 BLD
+  replay pins/fresh pins unchanged.
+- **Real play:** Xvfb :97 SDL default title→prompt Yes→O15→MAP1 (startup 638 frames, phase
+  DONE); `--encounter 0x1F` from fresh live MAP1 state: first natural encounter placed (active
+  `00EF0000`, 193 draws/16 rejects), 9 rounds/49 shots, party wipe, RNG `27AD85`, cursor
+  preserved; further encounters staged and returned without abort; `--dump-fb` 320×200 P6
+  screenshot.
+- **OPEN (M3.2b):** `183B` presentation menus/messages/animation/27C9 call sites; `0629(8)`
+  arena fight not auto-wired into `loop_mission_scene_setup` (`scene_setup(2)` remains a counter,
+  `loop_combat_arena` HARNESS); `3992` condition depends on host `14C3`; `40A2` consumer;
+  `4014/4024` same-segment overlap; `D55E` live-capture staging; remaining U-C11 items; party
+  wipe death prompt/restart.
