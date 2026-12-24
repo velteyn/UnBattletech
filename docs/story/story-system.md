@@ -215,9 +215,11 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 - `b0057 = 0` (training mode) is the documented cold-boot BSS premise; `4DC7` itself
   writes only byte0=FF of each story slot, so it does not initialize `b0057` on a restart.
 - `bD330 = 0` (mask value only — training has no random encounters because the
-  main-loop encounter roll never runs there (own loop, `D323` frozen; `bD310`
-  gate), NOT because of the mask: `RNG & 0 == 0` always matches, so a zero mask
-  would mean an encounter every frame — live-confirmed 2026-12-15)
+  main-loop encounter roll never runs there (own loop, `D323` frozen) and pristine
+  `bD310` = `D30C[4]` invasion flag is 0, NOT because of the mask: `RNG & 0 == 0`
+  always matches, so a zero mask would mean an encounter every frame — live-confirmed
+  2026-12-15; M3.1 `5ff15cd` verified the exact gate draw-unconditional →
+  `RNG & (s16)D330 == 0 && D310 != 0 && D346 == 0`)
 
 #### Phase 2: Training (TRAINING.BLD / MAP1)
 - Player starts on the MAP1 exterior and walks to the Training Center entrance tile
@@ -268,7 +270,8 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
     and clears 3988; MTP read skipped for n=1, 0xB, ≥0xE. Full 2DA8 graphics body/3×3
     map-number block/`[014C]` gate remains OPEN.
   - `bD330` set to `0x1F` (encounter probability 1/32 per frame — world becomes dangerous)
-  - `bD310` gates world map interactions (enabled after attack)
+  - `bD310` = `D30C[4]` invasion flag set by `0FDC:0629` grading when `[3772]` armed;
+    gates the world encounter roll and allowance/economy (enabled at invasion)
   - Story state penalty `+2` to-hit modifier activated in combat (checked at `C79B`)
 
 #### Phase 4: Post-Attack Free-Roam (World Map)
@@ -421,7 +424,7 @@ Per-story-slot structure at `aC744[]` (stride 0x7D = 125 bytes), segment pointed
 
 The game is NOT driven by a linear script or trigger table. The story is **emergent** from:
 
-1. **World map state controls availability**: `bD330` (encounter probability), `bD310` (world map active), `bD346` (star map mode) gate what happens
+1. **World map state controls availability**: `bD330` (encounter probability), `bD310` (`D30C[4]` invasion flag; old "world map active" label corrected M3.1 `5ff15cd`), `bD346` (star map mode) gate the encounter roll
 2. **Citadel attack state gates the world**: `b0057 = 0` means training mode (locked city tiles, no encounters); `b0057 ≥ 1` opens the world
 3. **BLD scripts contain their own logic**: Each building's script has conditionals (`0xEB`/`0xEC`/`0xF7`) that check flags and state array values, producing different dialogue/outcomes based on story progress
 4. **State array persists across visits**: Modifications through `0xF1`/`0xF4` in one building affect condition checks in another — creating the illusion of a persistent world

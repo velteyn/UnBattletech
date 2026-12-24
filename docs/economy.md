@@ -17,7 +17,7 @@
   All three prospectuses exist; `COMSTAR.BLD` drives the market through shop cases
   `0x06/0x07/0x08/0x0C` with a stock strategy.
 - **Stock holdings/value change tick (the economy block, `0800:037A-0448`):** on `D323` wrap,
-  only while `bD310 == 0` (pre-entry boot/title/load windows), with `wealth >= threshold`
+  only while `bD310 == 0` (pre-invasion; `D310`=`D30C[4]` invasion flag set by `0FDC:0629` mission grading — old "world-map active/writer 0FDC:1075" claim corrected M3.1 `5ff15cd`), with `wealth >= threshold`
   (threshold word `D340:D33F`: **50** at new-game init, **3000** in the GAME5 save):
   for each stock `i=0..2`, `cx = RNG_draw & mask[i]` where masks at `[0x3858:0x2A2]` =
   `{255, 7, 1}`; if `cx != 0`: `holdings[i] = holdings[i] * 100 / divisor[i]` where divisors at
@@ -93,8 +93,10 @@ under the threshold — this is the decoded form of the +15 rule
 (story-system §17.11). Machine-verified 2026-12-15 (r2 disasm at image
 0x329-0x37A): both gates require `bD310 == 0` (`JNE` skips), compares are
 unsigned and complementary (allowance iff wealth < T, growth iff wealth ≥ T).
-`bD310` has exactly one writer in the image (`0FDC:1075` sets =1 on world-map
-entry), so the gates open only PRE-ENTRY (boot/title/load windows). The
+`bD310` has exactly one writer in the image: mission grading `0FDC:0629` (`r2 0x8ABE`) sets it
+=1 when `[3772]` is armed (`D311=1` when `C724!=0xFF`), so the gates open only **PRE-INVASION**
+(boot/title/load windows before the invasion; old "`0FDC:1075` world-map entry" label was wrong,
+corrected M3.1 `5ff15cd`). The
 threshold word is SAVE-DEPENDENT: 50 at init, `0x0BB8` = 3000 in the GAME5 save
 (the progression writer is unmapped) — which dissolves the 2026-12-14
 "growth at wealth 16508 >> 50" contradiction (16508 ≥ 3000: growth side;
@@ -111,8 +113,8 @@ Machine-decoded gates (r2 disasm at image `0x329-0x37A`):
   - if `bD310 == 0` and `wealth < threshold` → allowance `+15` to `D370` (and credit format via
     `fn1631:1FDF`).
   - if `bD310 == 0` and `wealth >= threshold` → growth loop below. If `bD310 != 0` both passes
-    are skipped (single writer `0FDC:1075` sets `bD310=1` on world-map entry, so only
-    pre-entry boot/title/load windows run the block).
+    are skipped (single writer `0FDC:0629` mission grading sets `D310=1` at invasion, so only
+    pre-invasion boot/title/load windows run the block; corrected M3.1 `5ff15cd`).
 - Wealth = `D370 + D374 + D378 + D37C` (32-bit); threshold = `D340:D33F` (50 at init; 3000 in
   GAME5). Growth math lives in the main segment `[0x3858]` tables, not `0x2A0F`:
   - masks at `[0x3858:0x2A2]` (word array, indexed `i*2`): **255 / 7 / 1**;
@@ -255,6 +257,6 @@ Fresh boot (init 20 + 2 ticks → settled 50, wealth-capped ⇒ tick-free sessio
 - **Growth tick (GAME5 save, same day):** NasDiv `D378 16451 → 18278`, credits untouched,
   finance byte `+14 146→0` — exact ×100/90 (NasDiv divisor). Resolved 2026-12-15: the
   threshold word is save-dependent (50 init, **3000** in GAME5), so `16508 ≥ 3000` is the
-  growth side, and the `bD310 == 0` gate means it fired on load/pre-entry ticks, not on the
-  map. Full formula/gates: **Stock holdings change tick** above. GAME5's 16451 NasDiv is a
+  growth side, and the `bD310 == 0` gate means it fired on load/pre-invasion ticks, not on the
+  post-invasion map. Full formula/gates: **Stock holdings change tick** above. GAME5's 16451 NasDiv is a
   legitimate mid-game portfolio (D374/D37C stayed 0/0 through battles/walks).

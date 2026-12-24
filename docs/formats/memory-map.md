@@ -118,7 +118,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 |--------|------|------|-------------|
 | `0x0D30C` | 256 | `aD30C[256]` | **Generic state array** — modified by BLD opcodes F1/F4, checked by F7/F3 |
 | `0x0D30E` | 2 | `tD30E` | State array sub-field |
-| `0x0D310` | 2 | `bD310` | **World map active flag** (0=not world map, !=0=world map active) |
+| `0x0D310` | 1 | `bD310` | **Invasion flag (`D30C[4]`)** — only writer mission grading `0FDC:0629` (`r2 0x8ABE`) sets 1 when `[3772]` armed; gates world encounter roll + allowance/economy; pristine 0 → no random encounters until invasion (old "world map active" label wrong; M3.1 `5ff15cd`); `bD311`=5 |
 | `0x0D314` | 1 | `bD314` | **Shop selection index** (0-2, current selected item slot) |
 | `0x0D315` | 1 | `bD315` | Shop state byte |
 | `0x0D316` | 1 | `bD316` | Alternative price flag (hospital: `!=0` uses `w0168`) |
@@ -136,7 +136,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x0D333` | 1 | `bD333` | **Traitor latched** (1 = aboard; cleared post-combat `183B:0Cxx`) |
 | `0x0374A` | 2 | `w374A` | **Traitor event armed** (1 = sabotage/resolution eligible; cleared at load `017D:354D`, set `0DAB_18E8`/`0728:19xx`/`1467` assign paths) |
 | `0x0D334` | 1 | `bD334` | Encounter timer / state |
-| `0x0D335` | 1 | `bD335` | **Encounter cooldown timer** (0x3F=63 frames prevents re-encounter) |
+| `0x0D335` | 1 | `bD335` | **Cooldown/timer byte** — decremented at `0800:0224` but **not tested** by the encounter gate (M3.1 `5ff15cd`); hospital/cross-call timer role elsewhere |
 | `0x0D343` | 1 | `bD343` | Compound movement timer 1 |
 | `0x0D344` | 1 | `bD344` | Compound movement timer 2 |
 | `0x0D345` | 1 | `bD345` | Compound movement timer 3 (citadel attack trigger) |
@@ -1116,10 +1116,10 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 
 | Name | Address | Type | Purpose |
 |------|---------|------|---------|
-| `bD310` | `0xD310` | byte | World map active flag (0/1) |
+| `bD310` | `0xD310` | byte | Invasion flag (`D30C[4]`; set by `0FDC:0629` grading when `3772` armed; gates encounter roll/economy; pristine 0 = no random encounters) |
 | `bD330` | `0xD330` | byte | Encounter probability mask (`0x1F`=1/32, `0x7F`=1/128) |
 | `bD346` | `0xD346` | byte | Star map / alternate view flag |
-| `bD335` | `0xD335` | byte | Encounter movement cooldown timer (0x3F=63 frames) |
+| `bD335` | `0xD335` | byte | Timer byte; decremented `0800:0224` but not tested by world encounter gate (M3.1); hospital/other roles |
 | `bD343` | `0xD343` | byte | Timer cascade part 1 (citadel attack trigger) |
 | `bD344` | `0xD344` | byte | Timer cascade part 2 |
 | `bD345` | `0xD345` | byte | Timer cascade part 3 |

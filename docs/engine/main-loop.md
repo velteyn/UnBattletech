@@ -28,6 +28,10 @@ fn0800_0000(wArg04):
         fn0800_231D(key)
         if (key == 0x20): fn0800_2C50()          // Space → action menu
         // visibility/order update (bD33D/bD346 guarded; 40B4 is path steps, not fog)
+        // ENCOUNTER ROLL (0800:0287..02B5, M3.1 b74b749/5ff15cd): one unconditional RNG draw
+        // (207F:0BC0); accept iff (RNG & (s16)D330)==0 && D310!=0 && D346==0 -> 183B:000A
+        // (D310 = D30C[4] invasion flag, only writer 0FDC:0629 mission grading when 3772 armed;
+        //  pristine D310=0 -> no random encounters until invasion; D335 decremented but untested)
         // PHASE 3: TIMER
         Decrement bD335, bD343/44/45, bD329, bD320/21/22, bD323 (economy, 3-day cycle)
         // PHASE 4: ECONOMY  (when bD323 wraps 0→0xFF)

@@ -679,7 +679,8 @@ FIXTURE OK).
   consulted by AI (twin identical; derived pins not fitted). **Follow-ups:** L-AI-3 party-wipe/
   game-over + story/unit writeback (`183B:0CA1` traitor cleanup C614[sel]=FF/4072=0/D333=0/D330=0x7F,
   `183B:1251` 0DAB:094B+D335=0; party-wipe reset decode OPEN); C1 spawner `0DAB:0D3D` decoded
-  structure; templates static exact, C1a library landed above a12fb6d/group 39; C1b/28DB OPEN. Docs
+  structure; templates static exact, C1a library landed above a12fb6d/group 39; C1b/28DB later
+  landed M3.1 `b74b749`. Docs
   combat-system §20.3b/§20.3c/WIP/wiki synced; implemented `f8204a3`/`558a5ad` (see above).
 - **BLD outer `0FDC:0008` cleanup landed (`645efcf` cherry-pick `7234fbc`):** bld.c/.h,
   loop.c/.h, main.c (+489/-2). Verified bytes: epilogue `0FDC:015D..01BB` (file `0xB31D`):
@@ -1093,6 +1094,41 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M3.1 natural encounters + spawner integration landed (`b74b749`, 2026-12-24, group 59):**
+  `loop.c/.h`: `loop_encounter_gate`/`loop_encounter_roll` (exact `0800:0287..02B5`: one
+  unconditional `207F:0BC0` draw then `(RNG & (s16)D330)==0 && D310!=0 && D346==0`; D335
+  decremented 0800:0224 but never tested; D33D/w014A/b0057/D30C[0] not gates);
+  `LoopCombatSource` STAGED/NATURAL + `loop_set_combat_source`/`loop_combat_source`,
+  `LoopNaturalResult`/`loop_natural_result`/`loop_arena_result`, `loop_stage_natural_bld`/
+  `loop_natural_bld`, `loop_combat_arena`; internal stage/map/story/AI/outcome/restore/141a/
+  bld-return/sync; `phase_timer` skips 0800 body while BLD/quiz/prompt/mission owns flow;
+  `new_game_session_in/out` sync D310/D330/D335/D346; `loop_run` NATURAL; `battle.c/.h`
+  `battle_setup_scan_28db`/`battle_marker_27c9`; CLI `--encounter MASK`. **D310 correction:**
+  D310 is D30C[4] invasion flag, only writer 0FDC:0629 mission grading (r2 0x8ABE) when 3772
+  armed (D311=1 if C724!=FF); pristine game has no random encounters until invasion; old
+  "world-map active flag/writer 0FDC:1075" wrong. **28DB decoded:** center slot
+  C620==8?4:(s8)C620 via 17BB+1314+1DF8, [5614/5616] step cursor, first active slot 12..23,
+  budget 0x1E, origin (26,12), 1631:0006 with [458E/4590] advances, restore 2AA3; immediate
+  loop-top match returns 0, in-loop reach 1. **183B:000A arg0:** saves 4024/4056→D390/D392
+  stride 0x1A, clears arrays, places story 0..3 (3A26/2A) and records 0..7 C620>=8 (3A16/1E),
+  spawner arg0 only, 37FE=0x0F, active scan 12..23, 28DB replaces flag, 141A. **RNG:** 1 raw
+  draw per 0800 iteration (0 suspended); natural pin seed 04 03 02 spawner 92 draws/6 rejection/
+  end DB D6 35 records 10/13/15 story7 WASP/active {15,18,21,23} (matches C1a reference); GAME5+
+  captured battle map seed 04 03 02 91 draws/6 rej/B6 EB 1A/rec A4/story0/active A40000/28DB0
+  abort; seed 10 03 02 43 draws/3 rej/C0 40 50/rec04/story01/active 00041000/28DB1 → 3 rounds/
+  3 shots/final B9 D9 6B credits 57→60 D335=0; arena HARNESS 0 spawner draws/21 rounds/271
+  shots/RNG B3 07 B1; traitor D330 0xFB→0x7F/C614[2] byte0=FF; real play 9 rounds/49 shots/RNG
+  27AD85 party wipe cursor 0C45/C019 preserved. Group 59 `selftest_encounter_spawn` **59 OK**
+  data/no-data; 58 prior/26 BLD pins/fresh pins unchanged. Real SDL :97 title→prompt Yes→O15→
+  MAP1 startup 425 frames DONE; `--encounter 0x1F` natural encounter 9 rounds/49 shots returned
+  world cursor 0C45/C019; `--new-game --encounter 0x1F --frames N`; `--dump-fb FILE.ppm` 320×200
+  P6 192015B. HARNESS/OPEN: 183B presentation replaced by AI executor; 28DB scroll/anim not
+  modeled; arena 183B(arg1/2) HARNESS not auto-wired into mission scene setup (U-C12 arena
+  setup/render OPEN); BldState lacks 400C/403E/4072; 409A only 12/24 slots; 40A2 consumer
+  unknown; party wipe no death prompt/restart; live MAP1 world segment prop 0x0F gives 0/4096
+  passable centers so natural encounters from live world abort at spawner placement while
+  captured GAME5 battle segment works (world-renderer staging vs combat property window gap).
+  Gates green.
 - **M4.4a map transition + story-progress/flag closure landed (`59275a0`, 2026-12-24, group 58):**
   new `story.c/.h`: `story_prop_11ab` + `StoryPropHost`/`StoryPropResult`, crit tables
   (`story_crit_band_start/len` DS:318A/3192, `story_nib_lo/hi_test/clear` DS:316A/3172/317A/3182,
@@ -1601,7 +1637,7 @@ FIXTURE OK).
   story slot 7) yields 91 draws; party story 0 empty still 92 draws (story4 gate even).
   HARNESS: cap deterministic remaining failure writes; props mirror fallback. OPEN: 40A2
   consumer/C620 band/D55E/pathological termination/sprite link/slots4..11, 28DB trace,
-  C1b integration into 183B/loop. New selftest_combat_spawner group 39 (39 OK data+no-data;
+  C1b integration into 183B/loop (later landed M3.1 `b74b749`). New selftest_combat_spawner group 39 (39 OK data+no-data;
   38 prior groups/26 BLD pins unchanged). Gates clean make/CMake 0 warnings/39 OK/ASan+UBSan
   clean/combat_diff 209/209/ai/full-loop strict/ledger/live_shots(4 notes,7 controls)/fixture/
   bld_tools green. Docs combat-system §20.3e/WIP/README/PLAN/AGENTS/wiki synced.
@@ -1628,7 +1664,7 @@ FIXTURE OK).
   D55E[8..15], 406A/4004/4036[12..23], 4014/4046[12..23], 40A2[8..15] (consumer OPEN).
   OPEN 40A2, C620 band, D55E, pathological termination, sprite link, slots4..11 alive.
   Recommended C1a `battle_spawn_enemies` + static data + exact placement/staged map (landed
-  above a12fb6d/group 39); C1b integration/28DB OPEN. No code changed by audit; docs/WIP/wiki/memory synced.
+  above a12fb6d/group 39); C1b integration/28DB later landed M3.1 `b74b749`. No code changed by audit; docs/WIP/wiki/memory synced.
 - **Next-slice audit: `phase_combat` autonomous executor + C6 save (read-only, 2026-12-19):**
   **Verified original encounter flow:** `0800:0287..02B5` draws one RNG word masked by `D330`
   requires `D310!=0 && D346==0`, then calls `183B:000A(0)` synchronously BEFORE economy body
@@ -2256,8 +2292,9 @@ FIXTURE OK).
 
 ### Story / manual gaps (detail in [`story/story-system.md`](story/story-system.md) §17.11 and [`combat-system.md`](combat-system.md) §25.6)
 - **S3** micro: `C724=='L'` writer proof, `C61B/C61C` consumers + strided alias, `458C` purpose,
-  HOSPITAL `SET 05=FA` collision, `0xD310` alias audit; `0x1BEE` text is reachable on
-  TRAINING entry while `D320!=0` (corrected 2026-12-22).
+  HOSPITAL `SET 05=FA` collision; `0xD310` alias resolved M3.1 `b74b749` (`D30C[4]` invasion
+  flag, only writer `0FDC:0629` grading); `0x1BEE` text is reachable on TRAINING entry while
+  `D320!=0` (corrected 2026-12-22).
 - **S4** exact cap-gate branch mapping (needs `_ip`-base resolution).
 - **S5** cap=2 source, loadout-effect proof, "stack small lasers" vs flavor.
 - **S6** ammo-price segment anomaly, cap=2 source, garage fees (S7).
@@ -2339,6 +2376,12 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M3.1 encounters: gate `(RNG & (s16)D330)==0 && D310!=0 && D346==0` with unconditional
+  `207F:0BC0` draw each 0800 iteration; `D310` = `D30C[4]` invasion flag (only writer
+  `0FDC:0629` mission grading when `3772` armed), pristine 0 = no random encounters; D335
+  decremented but untested; 28DB immediate loop-top match returns 0; natural spawner pin 92
+  draws/records 10/13/15/active `{15,18,21,23}`; GAME5 map seed 10 03 02 battle 3 rounds/
+  credits 57→60; arena/183B presentation HARNESS — [`combat-system.md`](combat-system.md) M3.1.
 - M4.4a story state: `[53D0]:0xFC/+0x64` & `[5604]:0xFC` write-only (no reader); MAP11 via explicit
   `2DA8(0x0B,4)` + different MTP; `2DA8` DESTRUCT.ICN(w4FBC=1/latch3988)/restore BTTLTECH 4621;
   **no runtime tile-property writer**; `1631:11AB` budget loop & prop20 b0055(r2>3 cap3)/

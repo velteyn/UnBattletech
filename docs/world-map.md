@@ -481,8 +481,9 @@ The random encounter system is triggered by **walking on the world map** (not by
 ```c
 int16 ax_540 = fn207F_0BC0();          // RNG → random byte (0-255)
 selector es_547 = ...;
-if ((ax_540 & es_547->bD330) == 0x00   // Probability mask check
-    && es_547->bD310 != 0x00           // On world map
+ax_540 = fn207F_0BC0();                // draw is UNCONDITIONAL (M3.1)
+if ((ax_540 & (s16)es_547->bD330) == 0x00   // Probability mask check (cbw)
+    && es_547->bD310 != 0x00           // invasion flag D30C[4] (not world-map-active)
     && es_547->bD346 == 0x00)          // NOT on star map / alternate view
 {
     fn183B_000A(..., 0, ...);          // Initiate encounter → combat setup
@@ -497,7 +498,7 @@ The check is: **`RNG_byte & bD330 == 0`**. Since RNG returns 0-255 uniformly, th
 |-------|--------|----------------|-------------|---------|
 | `0x1F` | `00011111` | 8/256 values match (0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0) | **1/32 ≈ 3.125% per frame** | World map walking (set at `UNBTECH_11B8.c:1120`) |
 | `0x7F` | `01111111` | 2/256 values match (0x00, 0x80) | **1/128 ≈ 0.78% per frame** | After encounter/combat (set at `UNBTECH_183B.c:804`) |
-| `0x00` | `00000000` | 256/256 match (`RNG & 0 == 0` always) | **every frame** | Zeroed mask = MAXIMUM rate, not suppression — live 2026-12-15: encounter fired on the immediate next step after zeroing. Never use 0 to suppress; the suppression gate is `bD310` (off-world-map). |
+| `0x00` | `00000000` | 256/256 match (`RNG & 0 == 0` always) | **every frame** | Zeroed mask = MAXIMUM rate, not suppression — live 2026-12-15: encounter fired on the immediate next step after zeroing. Never use 0 to suppress; the suppression gate is `bD310` (=`D30C[4]` invasion flag; pristine game 0 → no random encounters until invasion). |
 
 **There is NO terrain/tile modifier**: the probability is flat regardless of which tile the player is on. No encounter rate table per tile type exists.
 
@@ -524,9 +525,17 @@ Enemy placement on the encounter map (`fn183B_28DB`) is combat setup; moved to
 
 #### 17.5 Mode Guards
 
-**`bD310`** (at `0xD310`) — **World map active flag**:
-- Set to `0x01` when entering the world map view (`UNBTECH_0FDC.c:1075` / `GeneratedCode7.cs:2754`)
-- Must be non-zero for encounters (player must be on world map, not in a building/menu)
+**Exact gate (M3.1 `5ff15cd`, `0800:0287..02B5`):** the `207F:0BC0` draw is **unconditional**,
+then the roll accepts iff `(RNG & (s16)D330) == 0 && D310 != 0 && D346 == 0` (mask `cbw`;
+`D310`/`D346` are zero/nonzero byte tests). **D335 is decremented at `0800:0224` but never
+tested**; `D33D`, `w014A`, `b0057`, `D30C[0]` are **not** encounter gates.
+
+**`bD310`** (at `0xD310`; byte alias `D30C[4]`) — **invasion flag, NOT "world-map active"**:
+- The only EXE writer is mission grading `0FDC:0629` (`r2 0x8ABE`): sets `D310=1` when
+  `[3772]` is armed (and `D311=1` when `C724!=0xFF`), then clears `3772`.
+- Must be non-zero for the encounter roll — therefore a pristine new game has **no random
+  encounters until the invasion** (old "world-map active flag / writer 0FDC:1075" claim was
+  wrong; corrected M3.1 `5ff15cd`).
 
 **`bD346`** (at `0xD346`) — **Star map / alternate view flag**:
 - Set to `0x01` by `fn0800_2DA8` when `wArg06 == 0x0E` (`UNBTECH_0800.c:2913-2917`)
@@ -671,7 +680,7 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 5. Special cases:
    - If `bD339 != 0 && current_dir == 7 && selection == 0 && some_flag != 0`:
      Sets `bD33A = 1`, resets `bD399[slot] = 0` (story trigger)
-   - If world map not active (`bD310 == 0`): loads additional room-specific text
+   - If `bD310 == 0` (invasion flag off; old "world map not active" label wrong): loads additional room-specific text
 
 ### 18.5 Key Observations
 
@@ -690,3 +699,51 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 
 ---
 
+
+### M3.1 natural encounters + spawner integration — landed 2026-12-24 (`b74b749` / `5ff15cd`, 59 OK)
+
+- **Code/APIs:** `loop.c/.h`: `loop_encounter_gate(gs, draw)` / `loop_encounter_roll(gs, &draw)`
+  (pure `0800:0287..02B5` gate + one-draw roller), `LoopCombatSource`
+  (`STAGED` default / `NATURAL`) + `loop_set_combat_source`/`loop_combat_source`,
+  `LoopNaturalResult` + `loop_natural_result`/`loop_arena_result`, `loop_stage_natural_bld`/
+  `loop_natural_bld`, `loop_combat_arena(arg, rng)`; internal `combat_stage_map`,
+  `combat_bld_story`, `combat_stage_from_bld`, `combat_run_ai`, `combat_apply_outcome`,
+  `combat_restore_141a`, `combat_bld_return`, `combat_run_from_bld`, `combat_sync_shared`,
+  `loop_encounter_suspended`. `phase_timer` skips the whole `0800` body while a BLD/quiz/world
+  prompt/mission owns flow; `new_game_session_in/out` sync `D310/D330/D335/D346`; `loop_run`
+  selects `NATURAL`. `battle.c/.h`: `battle_setup_scan_28db`, `battle_marker_27c9`. CLI
+  `--encounter MASK` stages `D310=1`, `D330=MASK` for HARNESS/real-play acceptance.
+- **Exact gate (corrected):** draw is unconditional, then `RNG & (s16)D330 == 0 && D310 != 0 &&
+  D346 == 0`; `D335` decremented but untested; `D33D/w014A/b0057/D30C[0]` not gates. `D310`
+  is `D30C[4]` invasion flag; only EXE writer `0FDC:0629` mission grading (`r2 0x8ABE`), set
+  when `3772` armed (`D311=1` if `C724!=0xFF`); pristine game has no random encounters until
+  invasion.
+- **`183B:28DB` decoded:** center slot `C620==8 ? 4 : (s8)C620` via `17BB` seek + `1314` +
+  `1DF8`, `[5614/5616]` step cursor, first active slot 12..23, budget `0x1E`, origin `(26,12)`,
+  `1631:0006` with `[458E/4590]` advances, restore via `2AA3` (`17BB`+`1314`); quirk: immediate
+  match at loop top returns **0**, only in-loop reach sets 1. `183B:000A` arg0 saves
+  4024/4056→D390/D392, clears arrays, places story 0..3 (3A26/2A) and records 0..7 `C620>=8`
+  (3A16/1E), calls spawner only for arg0, sets `37FE=0x0F`, active scan 12..23, 28DB result
+  replaces flag, then 141A.
+- **RNG sequences:** exactly 1 raw draw per `0800` iteration (0 while suspended). Natural pin
+  seed `04 03 02`: spawner **92 draws / 6 rejection re-rolls**, end `DB D6 35`, records
+  10/13/15, story 7 WASP selector 1, active `{15,18,21,23}` (matches C1a reference). GAME5 +
+  captured live battle map seed `04 03 02`: 91 draws/6 rej/`B6 EB 1A`/rec `A4`/story 0/active
+  `A40000`/28DB 0 → abort; seed `10 03 02`: 43 draws/3 rej/`C0 40 50`/rec `04`/story `01`/
+  active `00041000`/28DB 1 → 3 rounds/3 shots/final `B9 D9 6B`, credits 57→60, D335=0. Arena
+  HARNESS 0 spawner draws/21 rounds/271 shots/RNG `B3 07 B1`. Traitor `D330 0xFB→0x7F`,
+  `C614[2] byte0=FF`. Real play first battle 9 rounds/49 shots/RNG `27AD85` (fresh party wipe),
+  cursor `0C45/C019` preserved.
+- **Tests:** new group 59 `selftest_encounter_spawn` (gate truth table masks `00/1F/7F/80/FB`,
+  D310/D346/NULL, cadence, 28DB reach/budget/no-target/NULL/immediate quirk, natural spawner
+  pin `D55E[15]=0x92`, 409A mirror, 141A restore, twin determinism, blocked-map no-engagement,
+  traitor cleanup, arena runner, GAME5/captured-map abort+battle pins, BLD suspension); **59 OK**
+  data/no-data; 58 prior groups/26 BLD pins/fresh pins unchanged.
+- **HARNESS/OPEN:** 183B presentation (menus/messages/animation/27C9 call sites) replaced by
+  AI executor; 28DB scroll/anim presentation not modeled; arena `183B(arg1/2)` staging HARNESS
+  (`loop_combat_arena` + `pos_4014/4046` mirrors; not auto-wired into mission scene setup; U-C12
+  arena setup/render OPEN); `BldState` does not model 400C/403E/4072; `409A` only 12/24 slots;
+  `40A2` consumer unknown; party wipe in `loop_run` does not invoke death prompt/restart; live
+  MAP1 world segment yields prop `0x0F` in combat `0x7AD` window (0/4096 passable centers) so
+  natural encounters staged from live world segment abort at spawner placement while captured
+  GAME5 battle segment works (world-renderer staging vs combat property window integration gap).

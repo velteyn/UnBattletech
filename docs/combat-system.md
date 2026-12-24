@@ -2759,7 +2759,9 @@ not an encounter-position generator and does not use terrain. Verified body:
    advances `[561C]:458E`/`[561E]:4590` to `(bp-8,bp-0A)`, decrements the budget, and stops when
    the saved cursor matches the target coords (or the budget hits 0).
 6. Restores the saved cursor via `2AA3(savedX, savedY)` (`17BB` → `1314`) and returns `[bp-2]`
-   (1 iff an active extended unit was found; 0 otherwise).
+   (**1 only when the in-loop path trace actually reaches the unit**; an immediate match at
+   loop top returns **0** — M3.1 `5ff15cd` corrected the earlier "1 iff active extended unit"
+   claim).
 
 `183B:000A` then prints the encounter header/count strings directly (`1E56:03F5` at `ds:3402`,
 `3414`, `341B`, `3421`, `3428`), asks messages/graphics options (`24F0`/`2556`), and enters the
@@ -4743,9 +4745,10 @@ binary has it neutered with a **one-byte patch**.
 - **Correction:** *"We haven't prepared…"* (`0x1BEE`) is reachable on TRAINING.BLD entry
   while `D320!=0` (the quiz-fail cooldown branch), not dead/post-STOP; HOSPITAL `SET 05=FA` collides with
   TRAINING `F7 05` (same global array → a hospital visit would skip the
-  Jenner crush; intent OPEN); `0xD310` byte (`D30C[4]`) vs memory-map's word
-  "world map active flag" alias audit OPEN (8 byte-readers `es:[0D310]`
-  consistent with invasion flag; no word access located).
+  Jenner crush; intent OPEN). **`0xD310` resolved M3.1 `5ff15cd`:** `D310` is the byte
+  alias `D30C[4]` (invasion flag), only EXE writer `0FDC:0629` mission grading (`r2 0x8ABE`)
+  when `[3772]` armed (`D311=1` if `C724!=0xFF`); the old "world map active flag" label was
+  wrong (8 byte-readers `es:[0D310]`, no word access located).
 
 **M4.1 `fn0FDC_0629` mission engine — full audit (2026-12-23 read-only):** module base
 `0FDC` file `0xB1C0` (`0FDC:0629` file `0xB7E9`, prologue `55 8B EC B8 24 00 9A DC 2F 7F 18`);
@@ -5345,3 +5348,53 @@ identities; `1AE8_12C7 [bp-24]` source; `2556` outcome enum; `0x4586` exact
 lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
 
 **M4.2b sound hooks landed (`54bbcbc`, 2026-12-24, group 54):** `audio.c/.h` adds `audio_set_cue_cb`, `audio_set_enabled`/`audio_enabled` (`[015C]` image initial word 1 at DS:0x15C/file 0x3A30C; toggled by options menu `xor byte [015C],1` at `0800:3CE4`), `audio_last_cue`; `battle.c/.h` adds `BattleSoundCb`/`battle_set_sound_cb`. E4 `0FDC:0599`→`0800:19BF` guard `[015C]` then `1000:7C52` (`1FC5:0002`) with 0 RNG; event bridge plays when a sink is installed and legacy/one-shot/scripted paths call `audio_play_cue` directly (never dropped); hit cue 4 (`1AE8:1A14`) wired through `battle_set_sound_cb`. Audited 19BF sites: `0800:4A7A`=0C, E4=operand, `11B8:1739`=0E, `135D`=0F/10/11/0A, `1631:1A13`=12, `1AE8`=0D/03/05/06/0B/01/09-or-02/04/08/07. Other 19BF presentation sites not run by the C model (range cues, `19FE`, `1C7A`, `1CA3`, `48B7(0,0)`, `11B8/135D/1631` UI) remain OPEN/HARNESS; exact leaf/PIT timing and runtime `0x5006` calibration remain HARNESS/OPEN. Also corrected: `1F3D:0287` remaps `'h'(0x68)→'H'(0x48)`, not F10 (`207F:0B8A` negates extended keys; F10=`0xFFBC`).
+
+### M3.1 natural encounters + spawner integration — landed 2026-12-24 (`b74b749` / `5ff15cd`, 59 OK)
+
+- **Trigger/gate (`0800:0287..02B5`):** `207F:0BC0` draw is unconditional, then
+  `(RNG & (s16)D330)==0 && D310!=0 && D346==0`. `D335` is decremented at `0800:0224` but never
+  tested; `D33D`/`w014A`/`b0057`/`D30C[0]` are not gates. **`D310` correction:** it is
+  `D30C[4]`, the invasion flag — only EXE writer is mission grading `0FDC:0629` (`r2 0x8ABE`),
+  set when `[3772]` is armed (`D311=1` if `C724!=0xFF`); pristine game has **no random
+  encounters until invasion**. Old "world-map active flag / writer 0FDC:1075" label wrong.
+- **Code/APIs:** `loop.c/.h` `loop_encounter_gate`/`loop_encounter_roll`, `LoopCombatSource`
+  STAGED/NATURAL, `loop_set_combat_source`, `LoopNaturalResult` + `loop_natural_result`/
+  `loop_arena_result`, `loop_stage_natural_bld`/`loop_natural_bld`, `loop_combat_arena`, internal
+  stage/AI/outcome/141a/bld-return/sync helpers; `phase_timer` skips the `0800` body while
+  BLD/quiz/prompt/mission owns flow; `new_game_session_in/out` sync D310/D330/D335/D346;
+  `loop_run` selects NATURAL; `battle.c/.h` `battle_setup_scan_28db`, `battle_marker_27c9`; CLI
+  `--encounter MASK` stages D310=1/D330=MASK for acceptance.
+- **`183B:28DB` exact:** center slot `C620==8 ? 4 : (s8)C620` via `17BB` seek + `1314` + `1DF8`;
+  `[5614/5616]` step cursor; first active slot 12..23; budget `0x1E`; origin `(26,12)`;
+  `1631:0006` with `[458E/4590]` advances; restore `2AA3` (`17BB`+`1314`). Quirk: immediate
+  match at loop top returns 0, only in-loop reach sets 1. **`183B:000A` arg0:** saves 4024/4056
+  → D390/D392 (stride 0x1A), clears arrays, places story 0..3 (3A26/2A) and records 0..7 with
+  `C620>=8` (3A16/1E), calls the spawner only for arg0, sets `37FE=0x0F`, scans active 12..23,
+  replaces flag with 28DB result, then 141A.
+- **RNG sequences:** exactly 1 raw draw per `0800` iteration (0 while suspended in frame-
+  interleaved loop). Natural pin seed `04 03 02`: spawner **92 draws / 6 rejection re-rolls**,
+  end `DB D6 35`, records 10/13/15, story 7 WASP selector 1, active `{15,18,21,23}` (matches
+  C1a reference). GAME5+captured live battle map seed `04 03 02`: 91 draws/6 rej/`B6 EB 1A`/
+  rec `A4`/story 0/active `A40000`/28DB 0 abort; seed `10 03 02`: 43 draws/3 rej/`C0 40 50`/
+  rec `04`/story `01`/active `00041000`/28DB 1 → 3 rounds/3 shots/final `B9 D9 6B`, credits
+  57→60, D335=0. Arena HARNESS: 0 spawner draws/21 rounds/271 shots/RNG `B3 07 B1`. Traitor
+  `D330 0xFB→0x7F`, `C614[2] byte0=FF`. Real play first battle: 9 rounds/49 shots, RNG
+  `27AD85` (fresh party wipe), cursor `0C45/C019` preserved.
+- **Tests/real play:** new group 59 `selftest_encounter_spawn` (gate truth table masks
+  `00/1F/7F/80/FB`, D310/D346/NULL, cadence, 28DB reach/budget/no-target/NULL/immediate quirk,
+  natural spawner pin + `D55E[15]=0x92`, 409A mirror, 141A restore, twin determinism,
+  blocked-map no-engagement, traitor cleanup, arena runner, GAME5/captured-map abort+battle
+  pins, BLD suspension); **59 OK** data/no-data; 58 prior groups/26 BLD pins/fresh pins
+  unchanged. Real SDL Xvfb :97 default title→prompt Yes→O15→MAP1 (startup 425 frames, phase
+  DONE); `--encounter 0x1F` fired natural encounter → 9 rounds/49 shots → returned to world
+  cursor `0C45/C019` without wipe-flag corruption; `--new-game --encounter 0x1F --frames N`;
+  screenshots via `--dump-fb FILE.ppm` (320×200 P6, 192015 B; no interactive screenshot tool).
+  M4.1 training/M4.3 building-entry regressions remain covered by headless groups 52/56/57/58.
+- **HARNESS/OPEN:** 183B presentation (menus/messages/animation/27C9 call sites) replaced by
+  AI executor; 28DB scroll/anim presentation not modeled; arena `183B(arg1/2)` staging HARNESS
+  (`loop_combat_arena` + `pos_4014/4046` mirrors; deliberately not auto-wired into mission
+  scene setup; U-C12 arena setup/render OPEN); `BldState` lacks `400C/403E/4072`; `409A` only
+  12/24 slots; `40A2` consumer unknown; party wipe in `loop_run` does not invoke death prompt/
+  restart; live MAP1 world segment yields prop `0x0F` in combat `0x7AD` window (0/4096 passable
+  centers) so natural encounters staged from live world abort at spawner placement, while
+  captured GAME5 battle segment works (world-renderer staging vs combat property window gap).

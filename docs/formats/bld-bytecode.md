@@ -425,7 +425,7 @@ post-decrypt garbles text. Concretely: `0x6B` is literal `'k'`
 | `DS:0x545C` | main state | struct | Main game state structure |
 | `DS:0x545C->bD30C` | `bD30C` | byte | Room/building type index |
 | `DS:0x545C->bD30E` | `bD30E` | byte | Story state variant (0=normal, 2=post-attack) |
-| `DS:0x545C->bD310` | `bD310` | byte | Special mode flag |
+| `DS:0x545C->bD310` | `bD310` | byte | Invasion flag (`D30C[4]`); set by `0FDC:0629` mission grading when `3772` armed; gates world encounter roll + allowance/economy (M3.1 `5ff15cd`) |
 | `DS:0x545C->bD314` | `bD314` | byte | Selected item index |
 | `DS:0x545C->bD315` | `bD315` | byte | Item purchase in progress |
 | `DS:0x545C->bD316` | `bD316` | byte | Hospital healing tier |
@@ -946,3 +946,38 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   presentation OPEN. OPEN: `[53D0]:0xFC` aliasing caveat, full 2DA8 graphics/3×3 map block/[014C],
   DS:2E38 source/4586/E484 consumers/slot>7 OOB, NPC schedules high nibble/initial, D311 reader,
   D333 reader branches, MAP11 tile-data diff, D390 row meaning. Gates green.
+
+- **M3.1 natural encounters + spawner integration landed (`b74b749` cherry-pick `5ff15cd`, 2026-12-24, 59 OK):**
+  `loop.c/.h`: `loop_encounter_gate`/`loop_encounter_roll` (pure `0800:0287..02B5` gate,
+  1 unconditional `207F:0BC0` draw then `(RNG & (s16)D330)==0 && D310!=0 && D346==0`; D335
+  decremented but untested; D33D/w014A/b0057/D30C[0] not gates); `LoopCombatSource`
+  STAGED/NATURAL + `loop_set_combat_source`, `LoopNaturalResult`/`loop_natural_result`/
+  `loop_arena_result`, `loop_stage_natural_bld`/`loop_natural_bld`, `loop_combat_arena`;
+  internal stage/AI/outcome/restore/141a/bld-return/sync routines; `phase_timer` skips 0800 body
+  while BLD/quiz/prompt/mission owns flow; `new_game_session_in/out` sync D310/D330/D335/D346;
+  `loop_run` selects NATURAL; `battle.c/.h` `battle_setup_scan_28db`/`battle_marker_27c9`; CLI
+  `--encounter MASK`. **D310 correction:** D310 is `D30C[4]` invasion flag, only writer
+  `0FDC:0629` mission grading (r2 0x8ABE) when `3772` armed (`D311=1` if C724!=FF); pristine
+  game has no random encounters until invasion; old "world-map active flag/writer 0FDC:1075"
+  wrong. **28DB decoded:** center slot C620==8?4:(s8)C620 via 17BB+1314+1DF8, [5614/5616]
+  step cursor, first active slot 12..23, budget 0x1E, origin (26,12), 1631:0006 with [458E/4590]
+  advances, restore 2AA3; immediate loop-top match returns 0, only in-loop reach returns 1.
+  **183B:000A arg0:** saves 4024/4056→D390/D392 stride 0x1A, clears arrays, places story 0..3
+  (3A26/2A) and records 0..7 C620>=8 (3A16/1E), spawner only arg0, 37FE=0x0F, active scan 12..23,
+  28DB replaces flag, 141A. RNG: natural pin seed 04 03 02 spawner 92 draws/6 rejection/end
+  DB D6 35 records 10/13/15 story7 WASP/active {15,18,21,23}; GAME5+captured battle map seed
+  04 03 02 91 draws/6 rej/B6 EB 1A/rec A4/story0/active A40000/28DB0 abort; seed 10 03 02 43
+  draws/3 rej/C0 40 50/rec04/story01/active 00041000/28DB1 → 3 rounds/3 shots/final B9 D9 6B,
+  credits 57→60, D335=0; arena HARNESS 0 spawner draws/21 rounds/271 shots/RNG B3 07 B1;
+  traitor D330 0xFB→0x7F/C614[2] byte0=FF; real play 9 rounds/49 shots/RNG 27AD85 party wipe,
+  cursor 0C45/C019 preserved. Group 59 `selftest_encounter_spawn` **59 OK** data/no-data; 58
+  prior groups/26 BLD pins/fresh pins unchanged. Real SDL: title→prompt Yes→O15→MAP1 startup
+  425 frames phase DONE; `--encounter 0x1F` fired natural encounter, returned to world cursor
+  0C45/C019; `--new-game --encounter 0x1F --frames N`; `--dump-fb FILE.ppm` 320×200 P6 192015 B
+  screenshot; M4.1 training/M4.3 buildings headless groups remain. HARNESS/OPEN: 183B presentation
+  replaced by AI executor, 28DB scroll/anim not modeled, arena 183B(arg1/2) HARNESS not auto-wired
+  into mission scene setup (U-C12 arena setup/render OPEN), BldState lacks 400C/403E/4072, 409A
+  only 12/24 slots, 40A2 consumer unknown, party wipe does not invoke death prompt/restart, live
+  MAP1 world segment yields prop 0x0F in combat 0x7AD window (0/4096 passable centers) so natural
+  encounters from live world abort at spawner placement while captured GAME5 battle segment works
+  (world-renderer staging vs combat property window gap). Gates green.

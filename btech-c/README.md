@@ -36,7 +36,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN; 0629 later landed M4.1 `e03ac64`).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
-      with BARRACKS yield integration selftest (58 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation + M2.4 traversal/passability/deep-water/formation/scroll + M4.1 mission engine/TRAINING routing + M4.2a BLD helpers/tails/contracts + M4.2b BLD runtime/sound hooks + M4.3a story-hub buildings + M4.3b service/amenity buildings + M4.3c cache/endgame buildings + M4.4a map transition/story-state closure added). **Render event bridge**
+      with BARRACKS yield integration selftest (59 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation + M2.4 traversal/passability/deep-water/formation/scroll + M4.1 mission engine/TRAINING routing + M4.2a BLD helpers/tails/contracts + M4.2b BLD runtime/sound hooks + M4.3a story-hub buildings + M4.3b service/amenity buildings + M4.3c cache/endgame buildings + M4.4a map transition/story-state closure + M3.1 natural encounters/spawner integration added). **Render event bridge**
       (`f6810ec`): verified `BldEvent`/`BldEventSink` (TEXT/WINDOW/CLEAR/FRAME/
       CURSOR/WAIT/DISPATCH/HALT/SOUND) emitted at original opcode sites while
       legacy harness text/yield/FNV stream stays pinned; embedded static
@@ -290,6 +290,17 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       sub3/sub4; marker D517 never cleared; D333/D335 ref counts; group 58
       `selftest_story_state` -> **58 OK groups**; 57 prior groups/26 BLD pins/fresh pins
       unchanged; playtest replay helpers link `story.c`.
+      **M3.1 natural encounters + spawner (`b74b749`):** `loop_encounter_gate/roll` exact gate
+      (unconditional `207F:0BC0` draw then `(RNG&(s16)D330)==0 && D310!=0 && D346==0`; D335
+      decremented but untested; D310 = D30C[4] invasion flag, only writer `0FDC:0629` mission
+      grading -> pristine no encounters until invasion); `LoopCombatSource` STAGED/NATURAL,
+      `loop_combat_arena`, `loop_stage_natural_bld`, `battle_setup_scan_28db`/`battle_marker_27c9`,
+      `phase_timer` 0800 suspension, `loop_run` NATURAL, CLI `--encounter MASK`; natural pin
+      92 draws/records 10/13/15/active {15,18,21,23}, GAME5 captured-map seed 10 03 02 battle
+      3 rounds/credits 57→60, real SDL natural encounter 9 rounds/49 shots → world cursor
+      preserved; `selftest_encounter_spawn` -> **59 OK groups**; 58 prior groups/26 BLD pins/
+      fresh pins unchanged; arena/183B presentation HARNESS + live-world prop-0x0F staging gap
+      OPEN (U-C12).
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

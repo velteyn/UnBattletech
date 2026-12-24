@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **58 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **59 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -226,6 +226,15 @@ default and not requiring bit-exact PC-speaker hardware timing.
   different MTP; `1631:11AB` budget-loop/prop20 counter swap corrections; marker D517 never
   cleared; flag refs D333/D335 decoded; no runtime tile-property writer; group 58
   `selftest_story_state` 58 OK; playtest replay compile lists link `story.c`.
+  **M3.1 natural encounters + spawner integration (`b74b749`, group 59):** `loop_encounter_gate/
+  roll` exact gate (unconditional draw; `(RNG&(s16)D330)==0 && D310!=0 && D346==0`), `D310` =
+  `D30C[4]` invasion flag (only writer `0FDC:0629`, pristine no encounters until invasion),
+  `LoopCombatSource` STAGED/NATURAL, `loop_combat_arena`, `battle_setup_scan_28db`/
+  `battle_marker_27c9`, `phase_timer` suspension, `loop_run` NATURAL, `--encounter MASK`;
+  natural spawner pin 92 draws/records 10/13/15/active {15,18,21,23}; GAME5 captured-map seed
+  10 03 02 battle 3 rounds/credits 57→60; real SDL natural encounter 9 rounds/49 shots→world
+  cursor preserved; group 59 OK; arena/183B presentation HARNESS + live-world prop-0x0F staging
+  gap OPEN (U-C12).
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -408,7 +417,11 @@ world: tiles, panels, sprites and animated movement.
 - **M3.1 Natural encounters/spawner integration:** wire `C1b`/`28DB` entry,
   `0DAB:0D3D` spawner from world encounters (`RNG & D330==0` during world/
   vehicle contexts, map/party staging), arena case `0x23`, enemy props/marker
-  overlay, battle start/return transitions; close U-C12.
+  overlay, battle start/return transitions; close U-C12. **Landed `b74b749` (group 59):**
+  exact gate/28DB/183B arg0/spawner integration + AI-executor battle start/return, natural
+  encounter pin + GAME5 captured-map battle pin; `D310` corrected to `D30C[4]` invasion flag;
+  arena `183B(arg1/2)` staging HARNESS (U-C12 arena setup/render remains OPEN) + live-world
+  prop-0x0F staging gap OPEN.
 - **M3.2 Combat engine residual closure:** close engine unknowns listed in §5
   U-C1..U-C11: `D55E` staging, marker `0x7C`/`D497/D517`, tail scratch gate,
   `C620` alias, room `[569A]:0x65B`, dummy flag, `16AB` presentation, manual
@@ -663,7 +676,7 @@ column** is the minimum proof required to close.
 | U-C9 | AI fixture probe 1/7/f88978 unreproduced | Rerun/derive fixture; explain or pin |
 | U-C10 | Movement occupancy/tile cost/16AB adjacency/`0006` parity, turn/initiative ordering | Scenario differentials + full-loop/corpus records |
 | U-C11 | Combat presentation: beams/missiles/hit/death/wrecks, `48B7` call-conditional `0D39/0D6E`, stale-vs-fresh 42F6 cache | SDK capture/screenshot compare + ledger/full-loop pins |
-| U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | Live encounter capture + scenario fixture |
+| U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | M3.1 `b74b749`: gate/28DB/183B arg0/spawner + AI-executor natural encounter landed; arena `183B(arg1/2)` staging HARNESS/not auto-wired, arena setup/render OPEN; live-world prop-0x0F staging gap OPEN |
 | U-C13 | Crit presentation `"\rCritical!"`/`0x4586`, ammo/status display | Implement + screenshot/state check |
 
 ### Economy / equipment / character
@@ -708,7 +721,8 @@ column** is the minimum proof required to close.
    missions/Citadel attack trigger (engine + routing landed `e03ac64`; host
    callback bodies/post-raid BLD remain HARNESS/OPEN).
 8. **M3.1 + M3.2** C1b/28DB natural spawner integration + combat executor
-   residual closure (full-loop/ledger/corpus gates).
+   residual closure (full-loop/ledger/corpus gates; M3.1 landed `b74b749`, M3.2
+   residual closure + arena setup/render + presentation follow).
 9. **M3.3** combat presentation/UI/animations + post-combat/salvage/repair/
    death/restart loop wiring; real-play combat acceptance.
 10. **M4.2/M4.3 + M5.1/M5.2 + M6 + M7** remaining BLD UI/story buildings,
