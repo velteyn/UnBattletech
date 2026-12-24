@@ -143,6 +143,7 @@ static int selftest_world_overlay(void);  /* HARNESS: defined below selftest */
 static int selftest_world_anim(void);     /* HARNESS: defined below selftest */
 static int selftest_world_traverse(void); /* HARNESS: defined below selftest */
 static int selftest_mission(void); /* HARNESS: defined below selftest */
+static int selftest_story_hub_buildings(void); /* HARNESS: defined below selftest */
 static u32 s_fnv(const u8 *d, size_t n);  /* HARNESS: defined with scene */
 
 static int selftest(void)
@@ -411,6 +412,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M2.4 world traversal passability/deep-water/formation/scroll green)\n");
     if (selftest_mission() != 0) return 1;
     printf("selftest: OK (phaseC: M4.1 0FDC:0629 mission engine args 0-9 + 0D49 spawn + 134B + TRAINING routing green)\n");
+    if (selftest_story_hub_buildings() != 0) return 1;
+    printf("selftest: OK (phaseB: M4.3a story-hub CITADEL/BARRACKS/BARRACK2/COMSTAR/LOUNGE/PARTY/MAYOR/JAIL branch replay + E9/EA hooks green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -22621,6 +22624,671 @@ static int selftest_mission(void)
         int pr = bld_replay_pins(0);
         if (check(pr != 1, "mission: 26 BLD pins unchanged"))
             return 1;
+    }
+    return 0;
+}
+
+/* ==========================================================================
+ * Group 55 (M4.3a): story-hub buildings + post-raid branches.
+ *
+ * Replays the shipped CITADEL / BARRACKS / BARRACK2 / COMSTAR / LOUNGE /
+ * PARTY / MAYOR / JAIL payloads through the real 0FDC:01C0 interpreter with
+ * scripted F9/F6/number answers, staged D30C state and the host hooks, and
+ * checks the exact branch text plus the state writes. Every scenario runs
+ * twice and must be byte-identical (deterministic). The in-code vectors run
+ * without game data and cover the E9/EA hook contracts (0FDC:04CC /
+ * 0FDC:0494 including the [3938] block gate) and the branch opcodes.
+ *
+ * HARNESS: the scripted answers are the host side of 1E56:0B5E / 0800:1A13 /
+ * 1543:0CDE. E9's 11B8:0D58 hireling body and EA's 0800:48B7 presentation
+ * body are host hooks (not modelled here); the tests count and inspect
+ * their arguments. OPEN: the [5462]:3938 block word identity, and the
+ * runtime NPC/position tables feeding case 0x0C talk.
+ * ========================================================================== */
+typedef struct {
+    u16 idx;
+    u8 val;
+} HubByte;
+typedef struct {
+    u8 menu;
+    int ans;
+} HubMenuStep;
+
+typedef struct {
+    const char *bld;              /* BLD file stem */
+    const char *label;            /* scenario label */
+    const HubByte *stage;         /* D30C writes before the run, {0xFFFF,0} */
+    const HubMenuStep *menus;     /* F9 answers in call order, {0xFF,0} */
+    const int *yesnos;            /* F6 answers, terminated by 2 */
+    const u32 *numbers;           /* number-editor values, 0xFFFFFFFF end */
+    u32 credits;
+    int check_credits;
+    u32 expect_credits;
+    const char *must[4];          /* substrings required in the trace */
+    const HubByte *expect;        /* D30C after the run, {0xFFFF,0} */
+    unsigned units;               /* occupied unit slots staged (records
+                                   * 0..units-1, byte 0 = slot index) */
+    const HubByte *unit0;         /* unit record 0 byte writes, {0xFFFF,0} */
+    const HubByte *expect_unit0;  /* unit record 0 after the run */
+    u16 w014a;                    /* world-render gate staged for the run */
+    unsigned e9, ea;              /* expected hook call counts */
+    u8 ea_cond, ea_act;           /* last EA arguments when ea != 0 */
+    BldStatus want;
+} HubScenario;
+
+typedef struct {
+    const HubScenario *sc;
+    size_t mi, yi, ni;
+    unsigned menu_calls, yesno_calls, number_calls, e9, ea;
+    u8 e9_last, ea_cond, ea_act;
+    int mismatch;                 /* a callback was called off-script */
+    /* Concatenated BLD_EV_PRINT / BLD_EV_DRAW_TEXT strings: F5 dispatch text
+     * never reaches the legacy trace stream, so branch assertions search
+     * both. */
+    char evtext[16384];
+    size_t evlen;
+} HubRun;
+
+static void hub_event_sink(void *ctx, const BldEvent *ev)
+{
+    HubRun *r = (HubRun *)ctx;
+    if ((ev->kind != BLD_EV_PRINT && ev->kind != BLD_EV_DRAW_TEXT) ||
+        ev->str == NULL || ev->str_len == 0)
+        return;
+    if (r->evlen + ev->str_len < sizeof r->evtext) {
+        memcpy(r->evtext + r->evlen, ev->str, ev->str_len);
+        r->evlen += ev->str_len;
+    }
+}
+
+/* Substring in either the legacy trace or the captured dispatch text. */
+static int hub_has(const HubRun *r, const BldState *st, const char *sub)
+{
+    return buf_has(st->trace, st->trace_len, sub) ||
+           buf_has(r->evtext, r->evlen, sub);
+}
+
+static int hub_menu_cb(void *ctx, u8 menu)
+{
+    HubRun *r = (HubRun *)ctx;
+    const HubMenuStep *m = r->sc->menus;
+    r->menu_calls++;
+    if (m != NULL && m[r->mi].menu != 0xFFu && m[r->mi].menu == menu)
+        return m[r->mi++].ans;
+    r->mismatch = 1;
+    return 0;
+}
+
+static int hub_yesno_cb(void *ctx)
+{
+    HubRun *r = (HubRun *)ctx;
+    const int *y = r->sc->yesnos;
+    r->yesno_calls++;
+    if (y != NULL && y[r->yi] != 2)
+        return y[r->yi++];
+    r->mismatch = 1;
+    return 1;
+}
+
+static u32 hub_number_cb(void *ctx)
+{
+    HubRun *r = (HubRun *)ctx;
+    const u32 *n = r->sc->numbers;
+    r->number_calls++;
+    if (n != NULL && n[r->ni] != 0xFFFFFFFFu)
+        return n[r->ni++];
+    r->mismatch = 1;
+    return 0u;
+}
+
+static int hub_e9_cb(void *ctx, u8 handler, BldState *st)
+{
+    HubRun *r = (HubRun *)ctx;
+    (void)st;
+    r->e9++;
+    r->e9_last = handler;
+    return 0;
+}
+
+static int hub_ea_cb(void *ctx, u8 cond, u8 action, BldState *st)
+{
+    HubRun *r = (HubRun *)ctx;
+    (void)st;
+    r->ea++;
+    r->ea_cond = cond;
+    r->ea_act = action;
+    return 0;
+}
+
+/* Install the scripted host side + staged state on a freshly reset state. */
+static void hub_setup(BldState *st, HubRun *r, const HubScenario *sc)
+{
+    size_t i;
+    st->menu_cb = hub_menu_cb;
+    st->cb_ctx = r;
+    st->yesno_cb = hub_yesno_cb;
+    st->number_cb = hub_number_cb;
+    st->number_ctx = r;
+    st->dispatch_cb = bld_dispatch_state;
+    st->dispatch_ctx = NULL;
+    st->room_handler_cb = hub_e9_cb;
+    st->room_handler_ctx = r;
+    st->cond_action_cb = hub_ea_cb;
+    st->cond_action_ctx = r;
+    st->event_sink = hub_event_sink;
+    st->event_ctx = r;
+    if (sc->stage != NULL) {
+        for (i = 0; sc->stage[i].idx != 0xFFFFu; i++)
+            st->state[sc->stage[i].idx] = sc->stage[i].val;
+    }
+    /* 1CD3:0AF2 counts occupied slots 1..7 (slot 0 is not counted), so
+     * stage the occupied records from slot 1. */
+    for (i = 0; i < sc->units && i + 1u < BLD_ACTIVE_UNITS; i++)
+        st->units[(i + 1u) * BLD_UNIT_STRIDE] = (u8)i;
+    if (sc->unit0 != NULL) {
+        for (i = 0; sc->unit0[i].idx != 0xFFFFu; i++)
+            st->units[sc->unit0[i].idx] = sc->unit0[i].val;
+    }
+    st->w014a = sc->w014a;
+    st->credits = sc->credits;
+}
+
+/* Run one synthetic payload with the scripted host side. */
+static BldStatus hub_run_synth(const u8 *payload, size_t n, HubRun *r,
+                               const HubScenario *sc, BldState *st,
+                               int cond_block)
+{
+    static u8 img[BLD_BASE + 64u];
+    if (n > 64u)
+        return BLD_ERR_TRUNC;
+    memset(img, 0, sizeof img);
+    memcpy(img + BLD_BASE, payload, n);
+    memset(r, 0, sizeof *r);
+    r->sc = sc;
+    bld_state_reset(st);
+    hub_setup(st, r, sc);
+    st->cond_block = (u16)cond_block;
+    return bld_run(img, BLD_BASE + n, st, 1000);
+}
+
+static BldState hub_st2;   /* second run for the determinism twin */
+
+/* One building scenario: replay twice, compare everything observable. */
+static int hub_check_scenario(const HubScenario *sc)
+{
+    static u8 img[32768];
+    HubRun r1, r2;
+    BldState *s1 = &bld_st;
+    BldState *s2 = &hub_st2;
+    BldStatus st1, st2;
+    size_t n, staged, i;
+
+    n = bld_load(sc->bld);
+    if (n == 0)
+        return -1;            /* no original/bld: caller reports the skip */
+    staged = bld_load_raw(img, sizeof img, bld_filebuf, n);
+    if (check(staged != 0, "hub: stage"))
+        return 1;
+
+    memset(&r1, 0, sizeof r1);
+    r1.sc = sc;
+    bld_state_reset(s1);
+    hub_setup(s1, &r1, sc);
+    st1 = bld_run(img, staged, s1, 200000);
+
+    memset(&r2, 0, sizeof r2);
+    r2.sc = sc;
+    bld_state_reset(s2);
+    hub_setup(s2, &r2, sc);
+    st2 = bld_run(img, staged, s2, 200000);
+
+    if (st1 != sc->want) {
+        fprintf(stderr, "selftest: hub %s/%s: status %s want %s\n",
+                sc->bld, sc->label, bld_stname(st1), bld_stname(sc->want));
+        return 1;
+    }
+    if (check(st2 == st1, "hub: deterministic status"))
+        return 1;
+    if (r1.mismatch != 0 || r2.mismatch != 0) {
+        fprintf(stderr, "selftest: hub %s/%s: callback off script\n",
+                sc->bld, sc->label);
+        return 1;
+    }
+    if (check(r1.menu_calls == r2.menu_calls &&
+              r1.yesno_calls == r2.yesno_calls &&
+              r1.number_calls == r2.number_calls &&
+              r1.e9 == r2.e9 && r1.ea == r2.ea,
+              "hub: deterministic callback counts"))
+        return 1;
+    if (sc->menus != NULL &&
+        check(sc->menus[r1.mi].menu == 0xFFu, "hub: menu script consumed"))
+        return 1;
+    if (sc->yesnos != NULL &&
+        check(sc->yesnos[r1.yi] == 2, "hub: yesno script consumed"))
+        return 1;
+    if (sc->numbers != NULL &&
+        check(sc->numbers[r1.ni] == 0xFFFFFFFFu,
+              "hub: number script consumed"))
+        return 1;
+    for (i = 0; i < 4u && sc->must[i] != NULL; i++) {
+        if (!hub_has(&r1, s1, sc->must[i])) {
+            fprintf(stderr, "selftest: hub %s/%s: missing text \"%s\"\n",
+                    sc->bld, sc->label, sc->must[i]);
+            return 1;
+        }
+    }
+    if (sc->expect != NULL) {
+        for (i = 0; sc->expect[i].idx != 0xFFFFu; i++) {
+            u16 idx = sc->expect[i].idx;
+            if (s1->state[idx] != sc->expect[i].val) {
+                fprintf(stderr,
+                        "selftest: hub %s/%s: state[%02X]=%02X want %02X\n",
+                        sc->bld, sc->label, idx, s1->state[idx],
+                        sc->expect[i].val);
+                return 1;
+            }
+        }
+    }
+    if (sc->expect_unit0 != NULL) {
+        for (i = 0; sc->expect_unit0[i].idx != 0xFFFFu; i++) {
+            u16 idx = sc->expect_unit0[i].idx;
+            if (s1->units[idx] != sc->expect_unit0[i].val) {
+                fprintf(stderr,
+                        "selftest: hub %s/%s: unit0[%02X]=%02X want %02X\n",
+                        sc->bld, sc->label, idx, s1->units[idx],
+                        sc->expect_unit0[i].val);
+                return 1;
+            }
+        }
+    }
+    if (sc->check_credits && s1->credits != sc->expect_credits) {
+        fprintf(stderr, "selftest: hub %s/%s: credits %u want %u\n",
+                sc->bld, sc->label, s1->credits, sc->expect_credits);
+        return 1;
+    }
+    if (check(r1.e9 == sc->e9 && r2.e9 == sc->e9, "hub: E9 hook count"))
+        return 1;
+    if (check(r1.ea == sc->ea && r2.ea == sc->ea, "hub: EA hook count"))
+        return 1;
+    if (sc->ea != 0u &&
+        check(r1.ea_cond == sc->ea_cond && r1.ea_act == sc->ea_act,
+              "hub: EA hook arguments"))
+        return 1;
+    if (check(s1->text_len == s2->text_len &&
+              memcmp(s1->text, s2->text, s1->text_len) == 0,
+              "hub: deterministic text"))
+        return 1;
+    if (check(s1->trace_len == s2->trace_len &&
+              memcmp(s1->trace, s2->trace, s1->trace_len) == 0,
+              "hub: deterministic trace"))
+        return 1;
+    if (check(r1.evlen == r2.evlen &&
+              memcmp(r1.evtext, r2.evtext, r1.evlen) == 0,
+              "hub: deterministic dispatch text"))
+        return 1;
+    if (check(memcmp(s1->state, s2->state, sizeof s1->state) == 0 &&
+              s1->credits == s2->credits,
+              "hub: deterministic state"))
+        return 1;
+    return 0;
+}
+
+/* Real-building branch scenarios. Scripts are in exact callback order, so an
+ * unexpected extra menu/yesno/number call fails the run instead of being
+ * silently defaulted. Stage values are the D30C bytes the original scripts
+ * read; expected values are the writes the replay produced. */
+static const HubScenario HUB_SCENARIOS[] = {
+    /* CITADEL (menu 8: Katrina/Hall/class/talk/leave). */
+    { .bld = "CITADEL", .label = "hall",
+      .menus = (const HubMenuStep[]){ {8, 1}, {8, 4}, {0xFF, 0} },
+      .must = { "Our first exhibit is a portrait of the Archon",
+                "Battle of Mallory's World" },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "katrina-first",
+      .menus = (const HubMenuStep[]){ {8, 0}, {8, 4}, {0xFF, 0} },
+      .must = { "Hellooo, Jason", "n't completed a mission" },
+      .expect = (const HubByte[]){ {6, 1}, {0x16, 0xFF}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "katrina-mission-success",
+      .stage = (const HubByte[]){ {0, 1}, {1, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {8, 0}, {8, 4}, {0xFF, 0} },
+      .must = { "been to the training center", "quite successful" },
+      .expect = (const HubByte[]){ {6, 1}, {0x16, 0xFF}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "katrina-mission-disaster",
+      .stage = (const HubByte[]){ {0, 1}, {1, 0}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {8, 0}, {8, 4}, {0xFF, 0} },
+      .must = { "been to the training center", "a bit of a disaster" },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "katrina-congrats",
+      .stage = (const HubByte[]){ {0, 1}, {6, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {8, 0}, {8, 4}, {0xFF, 0} },
+      .must = { "Katrina congratulates you" },
+      .expect = (const HubByte[]){ {6, 2}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "katrina-secretary",
+      .stage = (const HubByte[]){ {0, 1}, {6, 1}, {0x16, 0xFF},
+                                  {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {8, 0}, {8, 4}, {0xFF, 0} },
+      .must = { "secretary informs you" },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "combat-class",
+      .credits = 100,
+      .check_credits = 1,
+      .expect_credits = 25,
+      .menus = (const HubMenuStep[]){ {8, 2}, {9, 0}, {8, 2}, {8, 4},
+                                     {0xFF, 0} },
+      .must = { "Welcome to the Combat Skills Training Center",
+                "passing grade", "next courses won't be offered" },
+      .expect = (const HubByte[]){ {7, 1}, {8, 0}, {9, 1}, {0x15, 0xFF},
+                                   {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "CITADEL", .label = "talk-to-others",
+      .menus = (const HubMenuStep[]){ {8, 3}, {8, 4}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* BARRACKS (menu 0x13: leave/sleep/talk). */
+    { .bld = "BARRACKS", .label = "sleep-no-mission",
+      .menus = (const HubMenuStep[]){ {0x13, 1}, {0xFF, 0} },
+      .must = { "haven't even gone on a training mission" },
+      .want = BLD_HALT_FF },
+    { .bld = "BARRACKS", .label = "sleep-after-failure",
+      .stage = (const HubByte[]){ {0, 1}, {1, 0}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x13, 1}, {0xFF, 0} },
+      .must = { "anxiety you feel" },
+      .want = BLD_HALT_FF },
+    { .bld = "BARRACKS", .label = "dream-then-rest",
+      .stage = (const HubByte[]){ {0, 1}, {1, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x13, 1}, {0x13, 1}, {0x13, 0},
+                                     {0xFF, 0} },
+      .must = { "contented sleep",
+                "report to the MechWarrior Training Center",
+                "good night's sleep" },
+      .expect = (const HubByte[]){ {0x13, 1}, {0x14, 0}, {0xFFFF, 0} },
+      .ea = 1, .ea_cond = 8, .ea_act = 1,
+      .want = BLD_HALT_FF },
+    { .bld = "BARRACKS", .label = "talk-to-others",
+      .menus = (const HubMenuStep[]){ {0x13, 2}, {0x13, 0}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 6}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* BARRACK2: post-raid wreckage keyed on D30C[0x0E]. */
+    { .bld = "BARRACK2", .label = "pre-raid",
+      .stage = (const HubByte[]){ {0x0E, 0}, {0xFFFF, 0} },
+      .must = { "holodisks were destroyed" },
+      .want = BLD_HALT_FF },
+    { .bld = "BARRACK2", .label = "post-raid",
+      .units = 1,
+      .must = { "Rex waits outside" },
+      .want = BLD_HALT_FF },
+
+    /* COMSTAR (menu 0x0A accounts/talk/leave, 0x0B investments). */
+    { .bld = "COMSTAR", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x0A, 2}, {0xFF, 0} },
+      .must = { "entry hall of an official ComStar" },
+      .want = BLD_HALT_FF },
+    { .bld = "COMSTAR", .label = "accounts",
+      .menus = (const HubMenuStep[]){ {0x0A, 0}, {0x0B, 2}, {0xFF, 0} },
+      .must = { "C-bill account:", "Current investments:" },
+      .want = BLD_HALT_FF },
+    { .bld = "COMSTAR", .label = "prospectus",
+      .menus = (const HubMenuStep[]){ {0x0A, 0}, {0x0B, 1}, {7, 0},
+                                     {0x0B, 2}, {0xFF, 0} },
+      .must = { "Defiance Industries of Hesperus" },
+      .want = BLD_HALT_FF },
+    { .bld = "COMSTAR", .label = "buy-stock",
+      .credits = 1000,
+      .check_credits = 1,
+      .expect_credits = 950,
+      .menus = (const HubMenuStep[]){ {0x0A, 0}, {0x0B, 0}, {7, 0}, {7, 1},
+                                     {0x0B, 2}, {0xFF, 0} },
+      .numbers = (const u32[]){ 50, 0xFFFFFFFFu },
+      .must = { "Invest in which stock?",
+                "You have invested a total of" },
+      .expect = (const HubByte[]){ {0x6C, 50}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "COMSTAR", .label = "talk-to-others",
+      .menus = (const HubMenuStep[]){ {0x0A, 1}, {0x0A, 2}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 2}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* LOUNGE (menu 0x18 talk/leave; Rick event gated on D33A=state[0x2E]). */
+    { .bld = "LOUNGE", .label = "leave",
+      .menus = (const HubMenuStep[]){ {0x18, 1}, {0xFF, 0} },
+      .must = { "small lounge" },
+      .want = BLD_HALT_FF },
+    { .bld = "LOUNGE", .label = "post-raid-stare",
+      .stage = (const HubByte[]){ {0x27, 1}, {0xFFFF, 0} },
+      .must = { "stop and stare" },
+      .want = BLD_HALT_FF },
+    { .bld = "LOUNGE", .label = "talk-no-rick",
+      .menus = (const HubMenuStep[]){ {0x18, 0}, {0x18, 1}, {0xFF, 0} },
+      .expect = (const HubByte[]){ {0x0D, 7}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "LOUNGE", .label = "rick-device",
+      .stage = (const HubByte[]){ {0x2D, 1}, {0x2E, 1}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x18, 0}, {0xFF, 0} },
+      .must = { "Rick invites you to sit at his table",
+                "small electronic device" },
+      .expect = (const HubByte[]){ {0x2D, 0}, {0x2E, 0}, {0x2F, 1},
+                                   {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+
+    /* PARTY: pre/post-raid gates and the Rex rescue. */
+    { .bld = "PARTY", .label = "first-entry",
+      .must = { "huge auditorium", "Lyran Special Forces uniform" },
+      .want = BLD_HALT_FF },
+    { .bld = "PARTY", .label = "civilian-clothes",
+      .stage = (const HubByte[]){ {0x1E, 1}, {0xFFFF, 0} },
+      .must = { "wearing civilian clothes" },
+      .expect = (const HubByte[]){ {0x1C, 1}, {0x1D, 0xFF}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "PARTY", .label = "rex-rescue",
+      .stage = (const HubByte[]){ {0x1C, 1}, {0x1D, 0}, {0x1E, 1},
+                                  {0xFFFF, 0} },
+      .must = { "Rex Pearce", "biochip and a holodisk" },
+      .ea = 1, .ea_cond = 6, .ea_act = 1,
+      .want = BLD_HALT_FF },
+    { .bld = "PARTY", .label = "not-time-yet",
+      .stage = (const HubByte[]){ {0x1C, 1}, {0x1D, 1}, {0xFFFF, 0} },
+      .must = { "not time yet" },
+      .want = BLD_HALT_FF },
+    { .bld = "PARTY", .label = "post-raid",
+      .units = 1,
+      .must = { "Draconian soldiers" },
+      .want = BLD_HALT_FF },
+
+    /* MAYOR: pre/post-raid newspaper+holodisk editions and the chow escape. */
+    { .bld = "MAYOR", .label = "pre-raid-newspaper-holodisk",
+      .menus = (const HubMenuStep[]){ {0x20, 0}, {0x20, 1}, {0xFF, 0} },
+      .must = { "pick the lock", "PACIFICA HERALD-TRIBUNE", "a renegade",
+                "documentary on Steiner offensive actions" },
+      .expect = (const HubByte[]){ {0x2B, 1}, {0xFFFF, 0} },
+      .want = BLD_HALT_FF },
+    { .bld = "MAYOR", .label = "post-raid-newspaper-holodisk",
+      .units = 1,
+      .menus = (const HubMenuStep[]){ {0x20, 0}, {0x20, 1}, {0xFF, 0} },
+      .must = { "Rex agrees that you should go in alone",
+                "took power",
+                "You open the box your father gave you" },
+      .want = BLD_HALT_FF },
+    { .bld = "MAYOR", .label = "chow-escape",
+      .unit0 = (const HubByte[]){ {0x0F, 9}, {0xFFFF, 0} },
+      .expect_unit0 = (const HubByte[]){ {0x0F, 5}, {0xFFFF, 0} },
+      .menus = (const HubMenuStep[]){ {0x20, 2}, {0xFF, 0} },
+      .must = { "famished", "mayor's here", "hibachi" },
+      .want = BLD_HALT_FF },
+    { .bld = "MAYOR", .label = "second-entry-blocked",
+      .stage = (const HubByte[]){ {0x2B, 1}, {0xFFFF, 0} },
+      .must = { "fancy new security system" },
+      .want = BLD_HALT_FF },
+
+    /* JAIL: visitor menu 0x1F, brother thread (E9 04), Stinger, ambush. */
+    { .bld = "JAIL", .label = "leave",
+      .units = 1,
+      .menus = (const HubMenuStep[]){ {0x1F, 1}, {0xFF, 0} },
+      .must = { "visitor's section", "poring over a magazine" },
+      .want = BLD_HALT_FF },
+    { .bld = "JAIL", .label = "brother-no-mech",
+      .units = 1,
+      .menus = (const HubMenuStep[]){ {0x1F, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 0, 2 },
+      .must = { "Congratulations!  You have found one of the Crescent"
+                " Hawk agents!",
+                "Your group rushes out the front doors" },
+      .expect = (const HubByte[]){ {0x2A, 1}, {0xFFFF, 0} },
+      .ea = 1, .ea_cond = 6, .ea_act = 1,
+      .e9 = 1,
+      .want = BLD_HALT_FF },
+    { .bld = "JAIL", .label = "brother-yes-mech",
+      .units = 1,
+      .menus = (const HubMenuStep[]){ {0x1F, 0}, {0xFF, 0} },
+      .yesnos = (const int[]){ 1, 2 },
+      .must = { "gunfire", "Stinger" },
+      .w014a = 1,
+      .ea = 1, .ea_cond = 6, .ea_act = 1,
+      .expect = (const HubByte[]){ {0x28, 0}, {0xFFFF, 0} },
+      .e9 = 1,
+      .want = BLD_HALT_FF },
+    { .bld = "JAIL", .label = "pre-raid-apprehended",
+      .stage = (const HubByte[]){ {0x0E, 0}, {0xFFFF, 0} },
+      .must = { "immediately apprehended", "execute you" },
+      .want = BLD_HALT_FF },
+    { .bld = "JAIL", .label = "post-raid-apprehended",
+      .stage = (const HubByte[]){ {0x2A, 1}, {0xFFFF, 0} },
+      .must = { "immediately apprehended", "execute you" },
+      .want = BLD_HALT_FF },
+    { .bld = "JAIL", .label = "ambush-double-agent",
+      .stage = (const HubByte[]){ {0x27, 1}, {0x1E, 1}, {0xFFFF, 0} },
+      .must = { "double agent", "pull the trigger" },
+      .want = BLD_HALT_FF },
+};
+
+static int selftest_story_hub_buildings(void)
+{
+    /* Branch opcode vectors (payload-relative bytes; the image is staged at
+     * BLD_BASE so ip 0 is the first byte below). */
+    static const u8 E9EA[] = { 0xEA, 0x06, 0x01, 0xE9, 0x04, 0xFF };
+    static const u8 F7V[] = { 0xF7, 0x02, 0x0A, 0x00,
+                              0xF4, 0x03, 0x01,
+                              0xF8, 0x0D, 0x00,
+                              0xF4, 0x03, 0x02, 0xFF };
+    static const u8 F3V[] = { 0xF3, 0x00, 0x06, 0x00, 0x0C, 0x00,
+                              0xF4, 0x03, 0x01,
+                              0xF8, 0x0F, 0x00,
+                              0xF4, 0x03, 0x02, 0xFF };
+    static const u8 F9V[] = { 0xF9, 0x05, 0x06, 0x00, 0x09, 0x00,
+                              0xF4, 0x03, 0x01,
+                              0xF4, 0x03, 0x02, 0xFF };
+    static const u8 F6V[] = { 0xF6, 0x09, 0x00,
+                              0xF4, 0x03, 0x01,
+                              0xF8, 0x0C, 0x00,
+                              0xF4, 0x03, 0x02, 0xFF };
+    static const u8 F9BAD[] = { 0xF9, 0x00 };
+    static const u8 E9TRUNC[] = { 0xE9 };
+    static const u8 EATRUNC[] = { 0xEA, 0x01 };
+    HubScenario vsc;
+    HubRun vr;
+    BldState *vs = &hub_st2;
+    BldStatus s;
+    size_t i;
+    int data_available = 1;
+
+    /* --- E9/EA hooks: both fire with their operand arguments --- */
+    memset(&vsc, 0, sizeof vsc);
+    s = hub_run_synth(E9EA, sizeof E9EA, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF, "hub: e9ea status")) return 1;
+    if (check(vr.e9 == 1 && vr.e9_last == 4u, "hub: E9 hook 04")) return 1;
+    if (check(vr.ea == 1 && vr.ea_cond == 6u && vr.ea_act == 1u,
+              "hub: EA hook 06/01")) return 1;
+    if (check(buf_has(vs->trace, vs->trace_len, "HOOK EA cond=06 act=01") &&
+              buf_has(vs->trace, vs->trace_len, "HOOK E9 idx=04"),
+              "hub: EA/E9 trace")) return 1;
+
+    /* --- [5462]:3938 nonzero suppresses the EA action, operands consumed --- */
+    s = hub_run_synth(E9EA, sizeof E9EA, &vr, &vsc, vs, 1);
+    if (check(s == BLD_HALT_FF, "hub: ea-blocked status")) return 1;
+    if (check(vr.ea == 0 && vr.e9 == 1, "hub: EA blocked by [3938]")) return 1;
+
+    /* --- no hooks: legacy record-only behavior, same trace --- */
+    {
+        static u8 simg[BLD_BASE + 64u];
+        memset(simg, 0, sizeof simg);
+        memcpy(simg + BLD_BASE, E9EA, sizeof E9EA);
+        memset(&vr, 0, sizeof vr);
+        vr.sc = &vsc;
+        bld_state_reset(vs);
+        s = bld_run(simg, BLD_BASE + sizeof E9EA, vs, 1000);
+        if (check(s == BLD_HALT_FF, "hub: no-hook status")) return 1;
+        if (check(vr.e9 == 0 && vr.ea == 0, "hub: no hooks called")) return 1;
+        if (check(buf_has(vs->trace, vs->trace_len, "HOOK EA cond=06 act=01") &&
+                  buf_has(vs->trace, vs->trace_len, "HOOK E9 idx=04"),
+                  "hub: no-hook trace unchanged")) return 1;
+    }
+
+    /* --- F7: state[idx] != 0 jumps --- */
+    s = hub_run_synth(F7V, sizeof F7V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "hub: F7 not taken")) return 1;
+    vsc.stage = (const HubByte[]){ {2, 1}, {0xFFFF, 0} };
+    s = hub_run_synth(F7V, sizeof F7V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 2u,
+              "hub: F7 taken")) return 1;
+    vsc.stage = NULL;
+
+    /* --- F3: state[idx] selects the inline word table --- */
+    s = hub_run_synth(F3V, sizeof F3V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "hub: F3 index 0")) return 1;
+    vsc.stage = (const HubByte[]){ {0, 1}, {0xFFFF, 0} };
+    s = hub_run_synth(F3V, sizeof F3V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 2u,
+              "hub: F3 index 1")) return 1;
+    vsc.stage = NULL;
+
+    /* --- F9: menu callback selects the inline word table entry --- */
+    vsc.menus = (const HubMenuStep[]){ {5, 1}, {0xFF, 0} };
+    s = hub_run_synth(F9V, sizeof F9V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 2u &&
+              vr.menu_calls == 1, "hub: F9 index 1")) return 1;
+    vsc.menus = NULL;
+
+    /* --- F6: Yes jumps, No falls through --- */
+    vsc.yesnos = (const int[]){ 1, 2 };
+    s = hub_run_synth(F6V, sizeof F6V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 2u,
+              "hub: F6 Yes")) return 1;
+    vsc.yesnos = (const int[]){ 0, 2 };
+    s = hub_run_synth(F6V, sizeof F6V, &vr, &vsc, vs, 0);
+    if (check(s == BLD_HALT_FF && vs->state[3] == 1u,
+              "hub: F6 No")) return 1;
+    vsc.yesnos = NULL;
+
+    /* --- invalid/truncated operands: explicit errors, no hang --- */
+    s = hub_run_synth(F9BAD, sizeof F9BAD, &vr, &vsc, vs, 0);
+    if (check(s == BLD_ERR_TRUNC, "hub: F9 bad table")) return 1;
+    s = hub_run_synth(E9TRUNC, sizeof E9TRUNC, &vr, &vsc, vs, 0);
+    if (check(s == BLD_ERR_TRUNC, "hub: E9 truncated")) return 1;
+    s = hub_run_synth(EATRUNC, sizeof EATRUNC, &vr, &vsc, vs, 0);
+    if (check(s == BLD_ERR_TRUNC, "hub: EA truncated")) return 1;
+    if (check(bld_run(NULL, 16, vs, 10) == BLD_ERR_NULL &&
+              bld_run(E9EA, sizeof E9EA, NULL, 10) == BLD_ERR_NULL,
+              "hub: NULL args")) return 1;
+
+    /* --- data: the eight story-hub BLDs through their real branches --- */
+    for (i = 0; i < sizeof HUB_SCENARIOS / sizeof HUB_SCENARIOS[0]; i++) {
+        int rc = hub_check_scenario(&HUB_SCENARIOS[i]);
+        if (rc == -1) {
+            data_available = 0;
+            break;
+        }
+        if (rc != 0)
+            return 1;
+    }
+    if (!data_available) {
+        selftest_skip("story-hub BLD branch replays",
+                      "original/bld/CITADEL.BLD");
     }
     return 0;
 }

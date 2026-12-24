@@ -276,6 +276,21 @@ struct BldState; /* tagged definition below (BldState) */
  * at F5, keeping the 26 pinned replays byte-identical. */
 typedef int (*BldDispatchCb)(void *ctx, u8 case_id, struct BldState *st);
 
+/* E9 CALL_ROOM_HANDLER hook: 0FDC:04CC reads the handler index and calls
+ * 11B8:0D58(idx) synchronously (the hireling-generation screen: candidate
+ * name display, key wait, 207F:0BC0 draws, D330..D333 writes and a copy
+ * into the first empty unit slot). The body owns the keyboard and UI, so
+ * the library exposes it as a host hook. NULL = legacy record-only
+ * behavior (the trace HOOK E9 line is unchanged). */
+typedef int (*BldRoomHandlerCb)(void *ctx, u8 handler, struct BldState *st);
+
+/* EA COND_STATE_ACTION hook: 0FDC:0494 reads cond then action, and calls
+ * 0800:48B7(cond, action) only when the global block word [5462]:3938 is
+ * zero (a nonzero word suppresses the call but still consumes both
+ * operands). NULL = legacy record-only behavior. */
+typedef int (*BldCondActionCb)(void *ctx, u8 cond, u8 action,
+                               struct BldState *st);
+
 /* 0FDC:0629 mission host hook (F5 dispatch case 0x01 tail, and arena arg 8 /
  * arg 9 from other callers).  `arg` is (s8)D30C[0].  Return 0 when the
  * mission completed synchronously (the script continues), nonzero to ask a
@@ -1078,6 +1093,16 @@ struct BldState {
                                 * HARNESS flush/yield, pinned replays) */
     void *cb_ctx;           /* opaque callback context */
     void *dispatch_ctx;     /* opaque F5 dispatcher context */
+    BldRoomHandlerCb room_handler_cb; /* E9 11B8:0D58(idx) hook (NULL =
+                                * legacy record-only HOOK E9) */
+    void *room_handler_ctx; /* opaque context for room_handler_cb */
+    BldCondActionCb cond_action_cb; /* EA 0800:48B7(cond, action) hook */
+    void *cond_action_ctx;  /* opaque context for cond_action_cb */
+    u16 cond_block;         /* [5462]:3938 global block word gating EA:
+                             * nonzero suppresses the 48B7 call. Identity
+                             * of the [5462] segment data is OPEN; the
+                             * control-flow test (== 0 runs the action) is
+                             * verified from 0FDC:04B0/04C6. */
     BldLink *link;          /* opt-in verified runtime services (E8 RNG,
                              * F2/FB waits and keys); NULL = legacy
                              * private-rng/no-wait behavior. Preserved
@@ -1265,8 +1290,9 @@ u32 bld_number_input(BldState *st);
  * model: text bytes accumulate; F2/FC/FB/F5/FF flush. Verified events are
  * emitted synchronously through st->event_sink (if set) at FE/FD/FA/F0/FC/
  * F2/FB/F5/FF/E4. Branches follow staged/default inputs; F5 runs
- * dispatch_cb when installed (else the legacy flush/yield), while EA/E9/FA
- * bodies only RECORD (bodies are the NEXT work order). E8 draws exactly one RNG
+ * dispatch_cb when installed (else the legacy flush/yield), EA calls
+ * cond_action_cb when [3938] is zero, and E9 calls room_handler_cb; without
+ * those hooks EA/E9 only record (their bodies are host UI). E8 draws exactly one RNG
  * byte (BldLink.rng_next when linked, else combat_rng_next on st->rng) and
  * tests (draw & mask). ED scans the staged 8-slot
  * unit array (empty slots skipped; signed byte >= threshold matches).

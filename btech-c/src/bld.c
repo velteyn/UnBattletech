@@ -342,7 +342,7 @@ static int loop_seen(unsigned ip, const BldState *st)
      * answer is produced after the snapshot). The step cap still guards
      * runaway scripts. */
     if ((st->link && st->link->rng_next) || st->menu_cb || st->yesno_cb ||
-        st->number_cb)
+        st->number_cb || st->room_handler_cb || st->cond_action_cb)
         return 0;
     snap_take(st, &snap);
     for (i = 0; i < (unsigned)BLD_LOOP_SLOTS; i++) {
@@ -3924,7 +3924,10 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
             }
             break;
         }
-        case 0xE9u: { /* CALL_ROOM_HANDLER: record only (body: NEXT order). */
+        case 0xE9u: { /* CALL_ROOM_HANDLER: 0FDC:04CC reads the index and
+                       * calls 11B8:0D58(idx). The body is a UI/keyboard
+                       * hireling generator owned by the host; the hook
+                       * runs it when installed. */
             u8 idx;
             if (!have(len, ip, 2u)) {
                 tr_err(st, "e9-trunc");
@@ -3936,10 +3939,14 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                 !tr_s(st, "HOOK E9 idx=") || !tr_u8h(st, idx) ||
                 !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
+            if (st->room_handler_cb)
+                (void)st->room_handler_cb(st->room_handler_ctx, idx, st);
             ip += 2u;
             break;
         }
-        case 0xEAu: { /* COND_STATE_ACTION: record pair, no branch. */
+        case 0xEAu: { /* COND_STATE_ACTION: 0FDC:0494 reads cond, then the
+                       * action, and calls 0800:48B7(cond, action) only when
+                       * [5462]:3938 is zero. */
             u8 cond, act;
             if (!have(len, ip, 3u)) {
                 tr_err(st, "ea-trunc");
@@ -3954,6 +3961,8 @@ static BldStatus bld_exec(const u8 *img, size_t len, BldState *st,
                 !tr_s(st, " act=") || !tr_u8h(st, act) ||
                 !tr_c(st, '\n'))
                 return BLD_ERR_OVERFLOW;
+            if (st->cond_block == 0u && st->cond_action_cb)
+                (void)st->cond_action_cb(st->cond_action_ctx, cond, act, st);
             ip += 3u;
             break;
         }
