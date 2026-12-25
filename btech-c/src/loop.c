@@ -14,6 +14,8 @@
 #include "world_overlay.h"
 #include "world_anim.h"
 #include "saveload.h"
+#include "scene.h"
+#include "assets.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1340,7 +1342,7 @@ static void new_game_carry_fields(BldState *d, const BldState *s)
     CPM(state); CPM(units); CP(credits); CP(cursor_x); CP(cursor_y);
     CP(stream_01f6); CP(stream_01f8); CP(render_3ff4);
     CP(margin_l); CP(margin_r); CP(training_complete); CP(milestone);
-    CPM(room); CP(w014c); CP(w0150); CP(arena_render_10);
+    CPM(heat); CPM(room); CP(w014c); CP(w0150); CP(arena_render_10);
     CPM(pos_4036); CPM(pos_406a); CPM(arena_grid);
     CPM(pos_393c); CPM(pos_4004); CPM(pos_407a); CPM(pos_4014);
     CPM(pos_4046); CPM(stream_0216); CPM(pos_40a2); CPM(pos_3928);
@@ -1733,6 +1735,7 @@ static void world_render_reset(void)
     s_world_render_inited = 0;
     s_world_render_ok = 0;
     s_world_paint_w = -1;
+    memset(&s_world_seg[MAP_WINDOW_CODES_OFF], 0, 9u);
 }
 
 /* Original 1DE9 EXE image base in UNBTECH.exe (runtime_phys = file - 0x1C30). */
@@ -1899,6 +1902,23 @@ static void loop_world_anim_step(void)
     } else {
         s_world_anim.spin_57fe++;
     }
+}
+
+/* [53C8]:0x7A4..0x7AC = the 1DE9 render-segment 3x3 block-code table
+ * (1DE9 live segment; live GAME5 bytes verified in
+ * /mnt/data/opencode/live-capture4/ev028_03AB_map.bin at offset 0x7A4:
+ * 9d 9e 9f 3e 3c 26 3f 39 27). */
+const u8 *loop_world_block_codes(void)
+{
+    return &s_world_seg[MAP_WINDOW_CODES_OFF];
+}
+
+int loop_world_block_codes_set(const u8 codes[9])
+{
+    if (!codes)
+        return 0;
+    memcpy(&s_world_seg[MAP_WINDOW_CODES_OFF], codes, 9u);
+    return 1;
 }
 
 const u8 *loop_world_a400_plane(int plane)
@@ -2733,6 +2753,11 @@ static int s_menu_table_init;
 static int s_menu_window_id;
 static int s_menu_menu_id;
 static int s_menu_frame_id;
+static LoopInspectDetail s_inspect_detail;
+static LoopInspectCharacter s_inspect_char;
+static u8 s_inspect_bg[SCREEN_N];
+static int s_inspect_bg_loaded;
+static int s_inspect_bg_ok;
 
 static void menu_put16(u8 *p, u16 v)
 {
@@ -2795,7 +2820,9 @@ static void menu_sync_audit(void)
         s_menu_kind == LOOP_MENU_SETTINGS ||
         s_menu_kind == LOOP_MENU_SETTINGS_MOVE ||
         s_menu_kind == LOOP_MENU_SETTINGS_SPEED ||
-        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE) {
+        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE ||
+        s_menu_kind == LOOP_MENU_INSPECT_MECH ||
+        s_menu_kind == LOOP_MENU_INSPECT_CHAR) {
         s_menu_audit.selection = s_menu_state.selection;
         s_menu_audit.menu_sel = s_menu_state.selection;
     }
@@ -3481,6 +3508,835 @@ int loop_menu_open_action(void)
     return 1;
 }
 
+/* --- M5.3c Allocate (0800:4D57) + Inspect Character (0800:378D) --------
+ * All strings below are byte-verified from original/exe/UNBTECH.exe at
+ * DS offset + 0x3A1B0 (file offsets in the comments). */
+static const char MI_S_Q_MECH[] =
+    "You can inspect a man or a 'Mech.  Do you want to inspect a 'Mech?"; /* DS:06FF file 0x3A8AF */
+static const char MI_S_MECH_PROMPT[] = "Examine which 'Mech?\r"; /* DS:0742 */
+static const char MI_S_CHAR_PROMPT[] = "Examine which character?\r"; /* DS:0758 */
+static const char MI_S_CHAR_LABELS1[] =
+    "Name  :\rWeapon:\rArmor :\r\rHealth:\r\r\r\r\r\r\rSkills:\r\r"; /* DS:0772 */
+static const char MI_S_CHAR_LABELS2[] =
+    "Bow & Blade\rPistol\rRifle\rGunnery\rPiloting\rTech\rMedical\r\r"
+    "MedKit:\t\x0c" "Mapper:\rField Surgery Kit:"; /* DS:07A3 (0x09 0x0C) */
+static const char MI_S_TELL[] =
+    "You don't like the way he's acting.  He makes you uneasy."; /* DS:07FF */
+static const char MI_S_ARMOR_LABEL[] = "Armor "; /* DS:0839 */
+static const char MI_S_ARMOR_OK[] = "has not been injured."; /* DS:0840 */
+static const char MI_S_ARMOR_LOST[] = "has lost "; /* DS:0856 */
+static const char MI_S_ARMOR_ALL[] = "all"; /* DS:0860 */
+static const char MI_S_ARMOR_OF[] = " of its "; /* DS:0864 */
+static const char MI_S_ARMOR_PTS[] = " protective points."; /* DS:086D */
+static const char MI_S_YES[] = "Yes"; /* DS:0881/0888/088F */
+static const char MI_S_NO[] = "No";   /* DS:0885/088C/0893 */
+static const char MI_S_ALLOC_DANGER[] =
+    "It would be dangerous to dismount so close to a populated area."; /* DS:0ACE */
+
+static const char MI_S_DETAIL_HEADER[] =
+    "Type :\rTons :\rPilot:\rRider:\r\rArmament   Loc"; /* DS:127E */
+static const char MI_S_NONE[] = "None"; /* DS:12AA */
+static const char MI_S_UNKNOWN[] = "Unknown\rUnknown"; /* DS:12AF */
+static const char MI_S_ACTUATORS[] = "Actuators"; /* DS:12D6 */
+static const char MI_S_ACT_LABELS[] =
+    "Left Leg\rRight Leg\rLeft Arm\rRight Arm"; /* DS:12E0 */
+static const char *const MI_S_ACT_STATE[3] = { " OK", "Hit", "Gone" };
+static const char *const MI_S_LOC[8] = {
+    "LA", "LT", "RA", "RT", "LL", "RL", "CT", "H" /* DS:12BF.. */
+};
+static const char *const MI_S_SKILL[5] = {
+    "Unskilled", "Amateur", "Adequate", "Good", "Excellent" /* DS:0194 */
+};
+/* DS:2E0C far-pointer table (0x2BB4..0x2CC5): 1631:02E4 health phrase,
+ * indexed by (s8)C623 / (s8)C615. */
+static const char *const MI_S_HEALTH[11] = {
+    " looks like Death himself.",
+    " amazingly, is still standing.",
+    " can't take another hit.",
+    " is bleeding pretty hard.",
+    " has definitely been injured.",
+    " is grimacing in pain.",
+    " is showing some wear and tear.",
+    " could use some bandages.",
+    " is starting to get mad.",
+    " is just getting warmed up.",
+    " is the picture of health."
+};
+/* DS:131C / DS:1332 / DS:1306 (verified fixture tables). */
+static const u16 MI_ARMOR_X[11] = {
+    248u, 208u, 224u, 192u, 192u, 136u, 176u, 160u, 272u, 288u, 304u
+};
+static const u16 MI_ARMOR_Y[11] = {
+    87u, 55u, 151u, 31u, 71u, 87u, 55u, 151u, 135u, 143u, 135u
+};
+static const u16 MI_AUX_OFF[11] = {
+    0x1Cu, 0x1Du, 0x1Eu, 0x1Fu, 0x20u, 0x21u, 0x22u, 0x23u, 0u, 0u, 0u
+};
+
+/* 2867: set window cursor / fg 0F, then 03F5 the value at (x,y). */
+static void mi_print_at(u16 x, u16 y, u8 fg, const u8 *s, size_t n)
+{
+    s_menu_window.cur_x = x;
+    s_menu_window.cur_y = y;
+    s_menu_window.fg = fg;
+    if (s != NULL && n != 0u)
+        (void)text_03f5_len(&s_menu_window, s, n);
+}
+
+/* 1F3D:0053 (207F:3BB6 signed 16-bit decimal) at the current window cursor. */
+static void mi_print_num16(s16 v)
+{
+    char num[16];
+    size_t n = bld_format_num16(num, sizeof num, (u16)v, 10u);
+    if (n != 0u)
+        (void)text_03f5_len(&s_menu_window, (const u8 *)num, n);
+}
+
+/* 1F3D:01FB inclusive filled rect (shared chunky helper). */
+static void mi_fill_rect(int x1, int y1, int x2, int y2, u8 color)
+{
+    world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, x1, y1, x2, y2, color);
+}
+
+/* 0DAB:174C armour/aux (and heat) bar: bottom aux colour 4/2 then upper
+ * armour colour 2/1, exact heights, stacked without gap. The y==0xB7 heat
+ * blink timer (1218/121A/121C) and palette cycling are HARNESS/OPEN: the
+ * bar is drawn once with the steady colours (heat bottom aux colour4). */
+static void mi_draw_174c(int x, int y, int armor, int aux)
+{
+    int cy = y;
+    if (aux != 0) {
+        u8 c = (g.w4FBA == 0u) ? 2u : 4u;
+        int top = cy;
+        if (aux > 1)
+            top = cy - aux + 1;
+        mi_fill_rect(x, top, x + 5, cy, c);
+        cy = top - 1;
+    }
+    if (armor != 0) {
+        u8 c = (g.w4FBA == 0u) ? 1u : 2u;
+        int top = cy;
+        if (armor > 1)
+            top = cy - armor + 1;
+        mi_fill_rect(x, top, x + 5, cy, c);
+    }
+}
+
+/* 0DAB:1858: count 3x3-px cells, 5 per row, switching from colour 2 (1 on
+ * CGA) to colour 4 (2 on CGA) at idx == fill. */
+static void mi_draw_1858(int x, int y, int count, int fill)
+{
+    int idx;
+    int cx = x, cy = y;
+    u8 color = (g.w4FBA == 0u) ? 1u : 2u;
+    for (idx = 0; idx < count; idx++) {
+        if (idx == 5) {
+            cx -= 5;
+            cy += 1;
+        }
+        if (idx == fill)
+            color = (g.w4FBA == 0u) ? 2u : 4u;
+        mi_fill_rect((cx << 3) + 2, (cy << 3) + 3,
+                     (cx << 3) + 4, (cy << 3) + 5, color);
+        cx++;
+    }
+}
+
+static const char *mi_loc_name(int prop_index)
+{
+    if (prop_index >= 0x55)
+        return MI_S_LOC[7];
+    if (prop_index >= 0x53)
+        return MI_S_LOC[6];
+    if (prop_index >= 0x51)
+        return MI_S_LOC[5];
+    if (prop_index >= 0x4F)
+        return MI_S_LOC[4];
+    if (prop_index >= 0x48)
+        return MI_S_LOC[3];
+    if (prop_index >= 0x41)
+        return MI_S_LOC[2];
+    if (prop_index >= 0x3A)
+        return MI_S_LOC[1];
+    return MI_S_LOC[0];
+}
+
+/* BTSTATS.CMP background for 0DAB:1AFE (load-once [5454]:4594; 063B/049D
+ * decode shared with training.c). Missing/invalid data leaves black. */
+static int mi_load_bg(void)
+{
+    static u8 raw[0x8000];
+    u8 nib[ASSET_FULL];
+    size_t len = 0;
+    if (s_inspect_bg_loaded)
+        return s_inspect_bg_ok;
+    s_inspect_bg_loaded = 1;
+    s_inspect_bg_ok = 0;
+    memset(s_inspect_bg, 0, sizeof s_inspect_bg);
+    if (!world_read_file("original/cmp/BTSTATS.CMP", raw, sizeof raw, &len))
+        return 0;
+    if (!render_icn_load(raw, len, nib))
+        return 0;
+    scene_unpack(nib, s_inspect_bg);
+    s_inspect_bg_ok = 1;
+    return 1;
+}
+
+/* Gate: [53C8]:0x7A4..0x7AC (1DE9 block codes) bit7 scan (bx=0..8). */
+static int mi_allocate_gate(u8 codes[9])
+{
+    const u8 *src = loop_world_block_codes();
+    int i, pass = 1;
+    for (i = 0; i < 9; i++) {
+        codes[i] = src ? src[i] : 0u;
+        if ((codes[i] & 0x80u) != 0u)
+            pass = 0;
+    }
+    return pass;
+}
+
+/* 0DAB:1AFE detail view into g_fb + LoopInspectDetail snapshot. */
+static void mi_render_mech_detail(BldState *bs, unsigned slot)
+{
+    const u8 *story;
+    char dec[16];
+    size_t n, len;
+    int i, y, p;
+    int user_slot = (int)slot;
+
+    if (!bs)
+        return;
+    if (slot >= BLD_STORY_CAP)
+        slot = 0;
+    story = bs->room.story[slot];
+    memset(&s_inspect_detail, 0, sizeof s_inspect_detail);
+    s_inspect_detail.valid = 1;
+    s_inspect_detail.slot = user_slot;
+    s_inspect_detail.pilot_id = -1;
+    s_inspect_detail.rider_id = -1;
+
+    /* 1AFE prefix: 1E56:0281(4); 0388. */
+    menu_ensure_table();
+    (void)text_window_select(&s_menu_table, &s_menu_window, 4u);
+    text_window_clear(&s_menu_window);
+    s_menu_audit.inspect_clear_calls++;
+    s_menu_window_id = 4;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+
+    s_inspect_detail.bg_ok = mi_load_bg();
+    memcpy(g_fb, s_inspect_bg, sizeof s_inspect_bg);
+
+    /* Header DS:127E at (0,0) fg 0F. */
+    (void)font_draw_00d5(0, 0, 0x0F, 0x00,
+                         (const u8 *)MI_S_DETAIL_HEADER,
+                         sizeof MI_S_DETAIL_HEADER - 1u);
+
+    /* Unit name: copy NUL-terminated story name, draw at (6,0) fg 0E. */
+    len = 0;
+    while (len < BLD_STORY_STRIDE && story[len] != 0u &&
+           len + 1u < sizeof s_inspect_detail.name)
+        len++;
+    memcpy(s_inspect_detail.name, story, len);
+    s_inspect_detail.name[len] = '\0';
+    (void)font_draw_00d5(6, 0, 0x0E, 0x00, (const u8 *)s_inspect_detail.name,
+                         len);
+
+    /* Tons: story +0x10 unsigned decimal at (6,1) fg 0E. */
+    s_inspect_detail.tons = (int)story[0x10];
+    n = (size_t)snprintf(dec, sizeof dec, "%u",
+                         (unsigned)s_inspect_detail.tons);
+    (void)font_draw_00d5(6, 1, 0x0E, 0x00, (const u8 *)dec, n);
+
+    /* Pilot / Rider: slot < 4 uses roster links story+0x79/+0x7A. */
+    if (slot < 4u) {
+        u8 pidx = story[0x79];
+        const char *pn = NULL;
+        if (pidx < BLD_UNIT_CAP) {
+            s_inspect_detail.pilot_id =
+                (int)(s8)bs->units[(size_t)pidx * BLD_UNIT_STRIDE];
+            pn = world_panel_pilot_name(s_inspect_detail.pilot_id);
+        }
+        if (pn != NULL) {
+            snprintf(s_inspect_detail.pilot, sizeof s_inspect_detail.pilot,
+                     "%s", pn);
+            (void)font_draw_00d5(6, 2, 0x02, 0x00, (const u8 *)pn,
+                                 strlen(pn));
+        }
+        if (story[0x7A] == 0xFFu) {
+            snprintf(s_inspect_detail.rider, sizeof s_inspect_detail.rider,
+                     "%s", MI_S_NONE);
+            (void)font_draw_00d5(6, 3, 0x03, 0x00,
+                                 (const u8 *)s_inspect_detail.rider,
+                                 strlen(s_inspect_detail.rider));
+        } else if (story[0x7A] < BLD_UNIT_CAP) {
+            const char *rn;
+            s_inspect_detail.rider_id =
+                (int)(s8)bs->units[(size_t)story[0x7A] * BLD_UNIT_STRIDE];
+            rn = world_panel_pilot_name(s_inspect_detail.rider_id);
+            if (rn != NULL) {
+                snprintf(s_inspect_detail.rider,
+                         sizeof s_inspect_detail.rider, "%s", rn);
+                (void)font_draw_00d5(6, 3, 0x03, 0x00, (const u8 *)rn,
+                                     strlen(rn));
+            }
+        }
+    } else {
+        snprintf(s_inspect_detail.pilot, sizeof s_inspect_detail.pilot,
+                 "Unknown");
+        snprintf(s_inspect_detail.rider, sizeof s_inspect_detail.rider,
+                 "Unknown");
+        (void)font_draw_00d5(6, 2, 0x02, 0x00,
+                             (const u8 *)MI_S_UNKNOWN,
+                             sizeof MI_S_UNKNOWN - 1u);
+    }
+
+    /* 3 skill bars: fills 3-C799, 2-C79A, 2-C79B at x=0x25 y=0..2. */
+    for (i = 0; i < 3; i++) {
+        int count = (i == 0) ? 3 : 2;
+        s_inspect_detail.story_skill[i] = story[0x75 + i];
+        s_inspect_detail.skill_bar_count[i] = count;
+        s_inspect_detail.skill_bar_fill[i] =
+            count - (int)s_inspect_detail.story_skill[i];
+        mi_draw_1858(0x25, i, count, s_inspect_detail.skill_bar_fill[i]);
+    }
+
+    /* Armament bar: fill = story+0x26 + count(story[0x33..0x55]==0x22). */
+    s_inspect_detail.arm_fill = (int)story[0x26];
+    for (p = 0x33; p <= 0x55; p++) {
+        if (story[p] == 0x22u)
+            s_inspect_detail.arm_fill++;
+    }
+    mi_draw_1858(0x22, 6, 10, s_inspect_detail.arm_fill);
+
+    /* Armament rows y=6+: val=raw&0x7F in 0x10..0x20; name idx = val-1. */
+    y = 6;
+    for (p = 0x33; p <= 0x55; p++) {
+        u8 raw = story[p];
+        int v = (int)(raw & 0x7Fu);
+        if (v < 0x10 || v > 0x20)
+            continue;
+        {
+            u8 fg = (g.w4FBA == 0u) ? 1u : 0x0Eu;
+            const char *wn;
+            const char *loc = mi_loc_name(p);
+            if ((raw & 0x80u) != 0u)
+                fg = (g.w4FBA == 0u) ? 2u : 8u;
+            wn = battle_weapon_name(v - 1);
+            if (wn != NULL)
+                (void)font_draw_00d5(0, (u16)y, fg, 0x00,
+                                     (const u8 *)wn, strlen(wn));
+            (void)font_draw_00d5(0x0B, (u16)y, fg, 0x00,
+                                 (const u8 *)loc, strlen(loc));
+            if (s_inspect_detail.arm_count < LOOP_INSPECT_ARMS_MAX) {
+                LoopInspectArm *a =
+                    &s_inspect_detail.arms[s_inspect_detail.arm_count++];
+                a->prop_index = p;
+                a->raw = raw;
+                a->weapon_id = v;
+                a->weapon = wn;
+                a->loc = loc;
+                a->fg = fg;
+                a->row = y;
+            }
+            y++;
+        }
+    }
+
+    /* Actuators block: header (0,0x14) + labels rows 0x14..0x17; conditions
+     * at x=0x0A. Legs: low nibble vs 0xF/0; arms: high nibble vs story
+     * +0x69/+0x6A high nibble. */
+    (void)font_draw_00d5(0, 0x13, 0x0F, 0x00,
+                         (const u8 *)MI_S_ACTUATORS,
+                         sizeof MI_S_ACTUATORS - 1u);
+    (void)font_draw_00d5(0, 0x14, 0x0F, 0x00,
+                         (const u8 *)MI_S_ACT_LABELS,
+                         sizeof MI_S_ACT_LABELS - 1u);
+    for (i = 0; i < 4; i++) {
+        u8 val, mx;
+        int state;
+        u8 fg;
+        if (i < 2) {
+            val = (u8)(story[0x24 + i] & 0x0Fu);
+            mx = 0x0Fu;
+            state = (val == mx) ? 0 : (val == 0u ? 2 : 1);
+        } else {
+            val = (u8)((story[0x24 + (i - 2)] & 0xF0u) >> 4);
+            mx = (u8)((story[0x69 + (i - 2)] & 0xF0u) >> 4);
+            state = (val == mx) ? 0 : (val == 0u ? 2 : 1);
+        }
+        s_inspect_detail.actuator_nibble[i] = val;
+        s_inspect_detail.actuator_max[i] = mx;
+        s_inspect_detail.actuator_state[i] = state;
+        fg = (state == 2)
+                 ? ((g.w4FBA == 0u) ? 2u : 8u)
+                 : 0x0Fu;
+        (void)font_draw_00d5(0x0A, (u16)(0x14 + i), fg, 0x00,
+                             (const u8 *)MI_S_ACT_STATE[state],
+                             strlen(MI_S_ACT_STATE[state]));
+    }
+
+    /* 11 location bars: armor story+0x11+i, aux via DS:1306 table. */
+    for (i = 0; i < 11; i++) {
+        u8 aux = 0;
+        if (MI_AUX_OFF[i] != 0u)
+            aux = story[MI_AUX_OFF[i]];
+        s_inspect_detail.armor[i] = story[0x11 + i];
+        s_inspect_detail.aux[i] = aux;
+        mi_draw_174c((int)MI_ARMOR_X[i], (int)MI_ARMOR_Y[i],
+                     (int)s_inspect_detail.armor[i], (int)aux);
+    }
+
+    /* Heat bar: signed clamp 0..0x1E of [5458]:slot+0x6E (BldState.heat). */
+    {
+        int heat = (int)(s8)bs->heat[slot];
+        if (heat < 0)
+            heat = 0;
+        if (heat > 0x1E)
+            heat = 0x1E;
+        bs->heat[slot] = (u8)heat;
+        s_inspect_detail.heat = heat;
+        mi_draw_174c(0x100, 0xB7, 0x1E - heat, heat);
+    }
+
+    s_menu_window.fg = 0x0F;
+    s_menu_kind = LOOP_MENU_INSPECT_MECH_DETAIL;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = 4;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+    s_menu_audit.inspect_detail_opens++;
+    s_menu_audit.inspect_stage = LOOP_INSPECT_MECH_DETAIL;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+/* 1467:0B98 interactive party-mech picker for 378D (menu 0x17). */
+static void mi_begin_mech(BldState *bs)
+{
+    u8 list[BLD_ACTIVE_STORY];
+    unsigned count, i;
+
+    text_window_clear(&s_menu_window);   /* 1E56:0388 */
+    s_menu_audit.inspect_clear_calls++;
+    (void)text_03f5_len(&s_menu_window, (const u8 *)MI_S_MECH_PROMPT,
+                        sizeof MI_S_MECH_PROMPT - 1u);
+    bs->text_y = s_menu_window.cur_y;    /* [374E] after the trailing CR */
+    bs->menu17_top = bs->text_y;
+    count = bld_party_menu_candidates(bs, list);
+    bs->room.cur_story = count ? list[0] : 0u;
+    for (i = 0; i < count; i++) {
+        unsigned slot = list[i];
+        const u8 *s = bs->room.story[slot];
+        size_t len = 0;
+        bs->room.cur_story = (u16)slot;
+        while (len < BLD_STORY_STRIDE && s[len] != 0u)
+            len++;
+        (void)text_03f5_len(&s_menu_window, s, len);
+        (void)text_03f5_len(&s_menu_window, (const u8 *)"\r", 1u);
+    }
+    bs->text_y = s_menu_window.cur_y;
+    bs->menu17_rows = (u16)count;
+    bs->menu_sel[0x17] = 0u;
+    bs->menu17_top = 1u;                 /* 0B98 tail sets top=1 */
+    (void)text_menu_set_top(&s_menu_table, 0x17u, bs->menu17_top);
+    (void)text_menu_set_rows(&s_menu_table, 0x17u, bs->menu17_rows);
+    (void)text_menu_set_selection(&s_menu_table, 0x17u, bs->menu_sel[0x17]);
+    if (!text_menu_begin(&s_menu_table, &s_menu_window, 0x17u,
+                         &s_menu_state)) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_kind = LOOP_MENU_INSPECT_MECH;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = 6;
+    s_menu_menu_id = 0x17;
+    s_menu_frame_id = 0;
+    s_menu_audit.inspect_mech_opens++;
+    s_menu_audit.inspect_stage = LOOP_INSPECT_MECH_LIST;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static unsigned mi_char_list(const BldState *bs, u8 list[BLD_ACTIVE_UNITS])
+{
+    unsigned i, n = 0;
+    memset(list, 0, BLD_ACTIVE_UNITS);
+    if (!bs)
+        return 0;
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
+        if (bs->units[(size_t)i * BLD_UNIT_STRIDE] != BLD_UNIT_EMPTY)
+            list[n++] = (u8)i;
+    }
+    return n;
+}
+
+/* 0800:378D character status screen (clear, DS:0772/07A3, 2867 fields,
+ * 1631:02E4 health phrase, armor paragraph / traitor tell, skills, flags). */
+static void mi_show_char(BldState *bs, unsigned slot)
+{
+    const u8 *rec;
+    int pid, wid, atype;
+    const char *pname, *wname, *aname;
+    int hmax, health, tier;
+    int i;
+
+    if (!bs)
+        return;
+    if (slot >= BLD_ACTIVE_UNITS)
+        slot = 0;
+    rec = bs->units + (size_t)slot * BLD_UNIT_STRIDE;
+    memset(&s_inspect_char, 0, sizeof s_inspect_char);
+    s_inspect_char.valid = 1;
+    s_inspect_char.slot = (int)slot;
+
+    /* 1E56:0388; 0800:28A2 fg = 0x0A (1 on CGA); DS:0772 then DS:07A3. */
+    text_window_clear(&s_menu_window);
+    s_menu_audit.inspect_clear_calls++;
+    s_menu_window.fg = (g.w4FBA == 0u) ? 0x01u : 0x0Au;
+    (void)text_03f5_len(&s_menu_window, (const u8 *)MI_S_CHAR_LABELS1,
+                        sizeof MI_S_CHAR_LABELS1 - 1u);
+    (void)text_03f5_len(&s_menu_window, (const u8 *)MI_S_CHAR_LABELS2,
+                        sizeof MI_S_CHAR_LABELS2 - 1u);
+
+    /* Name (8,0) fg 0F: pilot id units[slot].byte0 -> DS:01CA. */
+    pid = (int)(s8)rec[0];
+    s_inspect_char.pilot_id = pid;
+    pname = world_panel_pilot_name(pid);
+    if (pname != NULL) {
+        snprintf(s_inspect_char.name, sizeof s_inspect_char.name, "%s", pname);
+        mi_print_at(8, 0, 0x0F, (const u8 *)pname, strlen(pname));
+    } else {
+        mi_print_at(8, 0, 0x0F, NULL, 0u);
+    }
+
+    /* Weapon (8,1) fg 0F: signed units[slot].+0x0B -> DS:2ED8 + 0x11*id. */
+    wid = (int)(s8)rec[0x0B];
+    s_inspect_char.weapon_id = wid;
+    wname = battle_weapon_name(wid);
+    if (wname != NULL) {
+        snprintf(s_inspect_char.weapon, sizeof s_inspect_char.weapon, "%s",
+                 wname);
+        mi_print_at(8, 1, 0x0F, (const u8 *)wname, strlen(wname));
+    } else {
+        mi_print_at(8, 1, 0x0F, NULL, 0u);
+    }
+
+    /* Armor type (8,2) fg 0F: signed units[slot].+0x0D -> DS:4E8A. */
+    atype = (int)(s8)rec[0x0D];
+    s_inspect_char.armor_type = atype;
+    aname = battle_armor_type_name(atype);
+    if (aname != NULL) {
+        snprintf(s_inspect_char.armor_name,
+                 sizeof s_inspect_char.armor_name, "%s", aname);
+        mi_print_at(8, 2, 0x0F, (const u8 *)aname, strlen(aname));
+    } else {
+        mi_print_at(8, 2, 0x0F, NULL, 0u);
+    }
+
+    /* Pilot again at (0,4) fg 0F, then 1631:02E4 health phrase continues at
+     * the current cursor: (s8)C623 / (s8)C615 -> DS:2E0C far-pointer table. */
+    if (pname != NULL)
+        mi_print_at(0, 4, 0x0F, (const u8 *)pname, strlen(pname));
+    else
+        mi_print_at(0, 4, 0x0F, NULL, 0u);
+    hmax = (int)(s8)rec[0x01];
+    health = (int)(s8)rec[0x0F];
+    s_inspect_char.health = health;
+    s_inspect_char.health_max = hmax;
+    tier = (hmax != 0) ? (health / hmax) : 0;
+    s_inspect_char.health_tier = tier;
+    if (tier >= 0 && tier < 11) {
+        const char *ht = MI_S_HEALTH[tier];
+        snprintf(s_inspect_char.health_text,
+                 sizeof s_inspect_char.health_text, "%s", ht);
+        (void)text_03f5_len(&s_menu_window, (const u8 *)ht, strlen(ht));
+    }
+
+    /* Traitor tell: D333 (state[0x27]) != 0 && D331 (state[0x25]) == slot;
+     * prints DS:07FF at (0,8) fg 0E, 1F3D:086A delay, 374A=1, and skips the
+     * armour paragraph. */
+    if (bs->state[0x27] != 0u &&
+        (int)(s8)bs->state[0x25] == (int)slot) {
+        s_inspect_char.traitor_tell = 1;
+        mi_print_at(0, 8, 0x0E, (const u8 *)MI_S_TELL,
+                    sizeof MI_S_TELL - 1u);
+        s_menu_window.fg = 0x0F;
+        s_menu_audit.inspect_delays++;
+        s_inspect_char.delay_count++;
+        bs->ui_53ec_374a = 1u;
+        s_menu_audit.inspect_traitor_tells++;
+    } else if (atype != 0) {
+        int amax = battle_armor_type_max(atype);
+        int cur = (int)(s8)rec[0x0E];
+        int diff = amax - cur;
+        s_inspect_char.armor_max = amax;
+        s_inspect_char.armor_cur = cur;
+        s_inspect_char.armor_diff = diff;
+        mi_print_at(0, 8, 0x0F, (const u8 *)MI_S_ARMOR_LABEL,
+                    sizeof MI_S_ARMOR_LABEL - 1u);
+        if (diff == 0) {
+            s_inspect_char.armor_status = 1;
+            (void)text_03f5_len(&s_menu_window,
+                                (const u8 *)MI_S_ARMOR_OK,
+                                sizeof MI_S_ARMOR_OK - 1u);
+        } else {
+            (void)text_03f5_len(&s_menu_window,
+                                (const u8 *)MI_S_ARMOR_LOST,
+                                sizeof MI_S_ARMOR_LOST - 1u);
+            if (cur == 0) {
+                s_inspect_char.armor_status = 2;
+                (void)text_03f5_len(&s_menu_window,
+                                    (const u8 *)MI_S_ARMOR_ALL,
+                                    sizeof MI_S_ARMOR_ALL - 1u);
+            } else {
+                s_inspect_char.armor_status = 3;
+                s_menu_window.fg = (g.w4FBA == 0u) ? 0x01u : 0x0Au;
+                mi_print_num16((s16)diff);
+                s_menu_window.fg = 0x0F;
+            }
+            (void)text_03f5_len(&s_menu_window,
+                                (const u8 *)MI_S_ARMOR_OF,
+                                sizeof MI_S_ARMOR_OF - 1u);
+            mi_print_num16((s16)amax);
+            (void)text_03f5_len(&s_menu_window,
+                                (const u8 *)MI_S_ARMOR_PTS,
+                                sizeof MI_S_ARMOR_PTS - 1u);
+        }
+    }
+
+    /* 7 skills: (s16)(s8)C618[slot*0x11+i] -> upper clamp 4; 2867 name at
+     * (0x0C, 0x0D+i) fg 0F (DS:0194 Unskilled..Excellent). */
+    for (i = 0; i < LOOP_INSPECT_SKILLS; i++) {
+        u8 raw = rec[4 + i];
+        int val = (int)(s8)raw;
+        int lvl = val;
+        s_inspect_char.skills[i] = raw;
+        if (lvl > 4)
+            lvl = 4;
+        if (lvl < 0) {
+            s_inspect_char.skill_level[i] = -1;
+            s_inspect_char.skill_name[i] = NULL;
+            continue;
+        }
+        s_inspect_char.skill_level[i] = lvl;
+        s_inspect_char.skill_name[i] = MI_S_SKILL[lvl];
+        mi_print_at(0x0C, (u16)(0x0D + i), 0x0F,
+                    (const u8 *)MI_S_SKILL[lvl], strlen(MI_S_SKILL[lvl]));
+    }
+
+    /* MedKit/Mapper/Field Surgery Kit flags. */
+    s_inspect_char.medkit = bs->training_complete != 0u;
+    s_inspect_char.mapper = bs->state[0x31] != 0u;
+    s_inspect_char.field_surgery = bs->milestone != 0u;
+    mi_print_at(8, 0x15, 0x0F,
+                (const u8 *)(s_inspect_char.medkit ? MI_S_YES : MI_S_NO),
+                strlen(s_inspect_char.medkit ? MI_S_YES : MI_S_NO));
+    mi_print_at(0x14, 0x15, 0x0F,
+                (const u8 *)(s_inspect_char.mapper ? MI_S_YES : MI_S_NO),
+                strlen(s_inspect_char.mapper ? MI_S_YES : MI_S_NO));
+    mi_print_at(0x13, 0x16, 0x0F,
+                (const u8 *)(s_inspect_char.field_surgery ? MI_S_YES
+                                                         : MI_S_NO),
+                strlen(s_inspect_char.field_surgery ? MI_S_YES : MI_S_NO));
+
+    /* Tail 1F3D:086A delay (counted) + 1F3D:0259 any-key state. */
+    s_menu_audit.inspect_delays++;
+    s_inspect_char.delay_count++;
+    s_menu_kind = LOOP_MENU_INSPECT_CHAR_DETAIL;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = 6;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = 0;
+    s_menu_audit.inspect_char_detail_opens++;
+    s_menu_audit.inspect_stage = LOOP_INSPECT_CHAR_DETAIL;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+/* 378D character phase: 1CD3:000E count -> optional DS:0758 prompt +
+ * 1CD3:000D picker -> slot0 or picked slot -> status screen. */
+static void mi_begin_char(BldState *bs)
+{
+    (void)bld_dispatch_state(NULL, 0x0Eu, bs);   /* D31A = slots 1..7 count */
+    if (bs->state[BLD_STATE_31A] != 0u) {
+        u8 list[BLD_ACTIVE_UNITS];
+        unsigned n, i;
+        text_window_clear(&s_menu_window);
+        s_menu_audit.inspect_clear_calls++;
+        (void)text_03f5_len(&s_menu_window, (const u8 *)MI_S_CHAR_PROMPT,
+                            sizeof MI_S_CHAR_PROMPT - 1u);
+        bs->text_y = s_menu_window.cur_y;
+        bs->menu17_top = bs->text_y;
+        bs->menu17_rows =
+            (u16)((s16)(s8)bs->state[BLD_STATE_31A] + 1);
+        bs->menu_sel[0x17] = 0u;
+        n = mi_char_list(bs, list);
+        for (i = 0; i < n; i++) {
+            const char *pn = world_panel_pilot_name(
+                (int)(s8)bs->units[(size_t)list[i] * BLD_UNIT_STRIDE]);
+            if (pn != NULL)
+                (void)text_03f5_len(&s_menu_window, (const u8 *)pn,
+                                    strlen(pn));
+            (void)text_03f5_len(&s_menu_window, (const u8 *)"\r", 1u);
+        }
+        bs->text_y = s_menu_window.cur_y;
+        (void)text_menu_set_top(&s_menu_table, 0x17u, bs->menu17_top);
+        (void)text_menu_set_rows(&s_menu_table, 0x17u, bs->menu17_rows);
+        (void)text_menu_set_selection(&s_menu_table, 0x17u,
+                                      bs->menu_sel[0x17]);
+        s_menu_audit.inspect_char_prompts++;
+        if (!text_menu_begin(&s_menu_table, &s_menu_window, 0x17u,
+                             &s_menu_state)) {
+            menu_close_repaint();
+            return;
+        }
+        s_menu_kind = LOOP_MENU_INSPECT_CHAR;
+        s_menu_message = LOOP_MENU_MSG_NONE;
+        s_menu_window_id = 6;
+        s_menu_menu_id = 0x17;
+        s_menu_frame_id = 0;
+        s_menu_audit.inspect_char_roster_opens++;
+        s_menu_audit.inspect_stage = LOOP_INSPECT_CHAR_ROSTER;
+        s_menu_audit.open_count++;
+        menu_sync_audit();
+        return;
+    }
+    s_menu_audit.inspect_char_selected = 0;
+    mi_show_char(bs, 0u);
+}
+
+static void mi_confirm_mech(int sel)
+{
+    BldState *bs = menu_bld();
+    u8 list[BLD_ACTIVE_STORY];
+    unsigned count = bld_party_menu_candidates(bs, list);
+    unsigned slot;
+    if (sel < 0 || (unsigned)sel >= count)
+        sel = 0;
+    slot = count ? list[sel] : 0u;
+    bs->menu_sel[0x17] = (u16)sel;
+    bs->menu17_top = 1u;
+    bs->room.cur_story = (u16)slot;
+    s_menu_audit.inspect_mech_selected = (int)slot;
+    if (bs->heat[slot] != 0u)
+        s_menu_audit.inspect_heat_zeroed++;
+    bs->heat[slot] = 0u;               /* [53F0]:cur_story+0x6E = 0 */
+    mi_render_mech_detail(bs, slot);
+}
+
+static void mi_confirm_char(int sel)
+{
+    BldState *bs = menu_bld();
+    u8 list[BLD_ACTIVE_UNITS];
+    unsigned slot;
+    (void)mi_char_list(bs, list);
+    if (sel < 0 || sel >= (int)BLD_ACTIVE_UNITS)
+        sel = 0;
+    slot = list[sel];                  /* list[8] initialized zero -> slot0 */
+    bs->state[BLD_STATE_31A] = (u8)slot;
+    bs->menu_sel[0x17] = (u16)sel;
+    s_menu_audit.inspect_char_selected = (int)slot;
+    mi_show_char(bs, slot);
+}
+
+/* 0800:378D entry (action row Inspect Character). */
+static void menu_open_inspect(void)
+{
+    BldState *bs = menu_bld();
+    s_menu_audit.inspect_calls++;
+    if (!s_game_bld_valid) {
+        s_menu_audit.inspect_stage = LOOP_INSPECT_NONE;
+        menu_close_repaint();
+        return;
+    }
+    menu_ensure_table();
+    /* 1E56:0281(6); 0388; 1E56:0004(0). */
+    (void)text_window_select(&s_menu_table, &s_menu_window, 6u);
+    text_window_clear(&s_menu_window);
+    s_menu_audit.inspect_clear_calls++;
+    (void)text_frame_draw(&s_menu_table, &s_menu_window, 0u);
+    s_menu_window_id = 6;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = 0;
+    /* 1CD3:0004(0x11) -> D31C count of story slots 0..3. */
+    (void)bld_dispatch_state(NULL, 0x11u, bs);
+    if (bs->state[BLD_STATE_31C] != 0u) {
+        (void)text_03f5_len(&s_menu_window, (const u8 *)MI_S_Q_MECH,
+                            sizeof MI_S_Q_MECH - 1u);
+        (void)text_yesno_begin(&s_menu_window, 1, &s_menu_yesno);
+        s_menu_kind = LOOP_MENU_INSPECT_PROMPT;
+        s_menu_message = LOOP_MENU_MSG_NONE;
+        s_menu_window_id = 6;
+        s_menu_menu_id = -1;
+        s_menu_frame_id = 0;
+        s_menu_audit.inspect_prompt_opens++;
+        s_menu_audit.inspect_prompt_answer = -1;
+        s_menu_audit.inspect_stage = LOOP_INSPECT_PROMPT;
+        s_menu_audit.open_count++;
+        menu_sync_audit();
+        return;
+    }
+    mi_begin_char(bs);
+}
+
+/* 0800:4D57 entry (action row Allocate men in 'Mechs). */
+static void menu_open_allocate(void)
+{
+    BldState *bs = menu_bld();
+    u8 codes[9];
+    int i, pass;
+    s_menu_audit.allocate_calls++;
+    s_menu_audit.allocate_gate_checks++;
+    pass = mi_allocate_gate(codes);
+    s_menu_audit.allocate_gate_pass = pass;
+    for (i = 0; i < 9; i++)
+        s_menu_audit.allocate_gate_codes[i] = codes[i];
+    if (!s_game_bld_valid) {
+        menu_close_repaint();
+        return;
+    }
+    if (pass) {
+        /* 1467:0002(0), 0800:4CAC(1), 1E56:0388, return. */
+        bld_assign_1467_0002(bs, 0u);
+        s_menu_audit.allocate_1467_0002_calls++;
+        s_menu_audit.allocate_1467_0002_arg = 0;
+        (void)loop_world_panel_draw(&g, bs, 1);
+        s_menu_audit.allocate_4cac_calls++;
+        s_menu_audit.allocate_4cac_arg = 1;
+        menu_ensure_table();
+        (void)text_window_select(&s_menu_table, &s_menu_window, 4u);
+        text_window_clear(&s_menu_window);
+        s_menu_window_id = 4;
+        s_menu_menu_id = -1;
+        s_menu_frame_id = -1;
+        s_menu_audit.allocate_clear_calls++;
+        s_menu_audit.inspect_stage = LOOP_INSPECT_NONE;
+        menu_close_repaint();
+        return;
+    }
+    /* Fail: 1CD3:17C6 window7/clear/frame0; 1CD3:17EA DS:0ACE + 086A;
+     * 1F3D:0259 any-key wait -> message state. */
+    menu_ensure_table();
+    (void)text_window_select(&s_menu_table, &s_menu_window, 7u);
+    text_window_clear(&s_menu_window);
+    (void)text_frame_draw(&s_menu_table, &s_menu_window, 0u);
+    s_menu_window_id = 7;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = 0;
+    (void)text_03f5_len(&s_menu_window, (const u8 *)MI_S_ALLOC_DANGER,
+                        sizeof MI_S_ALLOC_DANGER - 1u);
+    s_menu_audit.allocate_delays++;
+    s_menu_audit.allocate_refusals++;
+    s_menu_audit.message_opens++;
+    s_menu_audit.open_count++;
+    s_menu_kind = LOOP_MENU_MESSAGE;
+    s_menu_message = LOOP_MENU_MSG_ALLOCATE_DANGER;
+    snprintf(s_menu_audit.message_text, sizeof s_menu_audit.message_text,
+             "%s", MI_S_ALLOC_DANGER);
+    menu_sync_audit();
+}
+
 static void menu_action_confirm(int row)
 {
     int party = s_menu_audit.action_party;
@@ -3508,8 +4364,18 @@ static void menu_action_confirm(int row)
         menu_open_heal();
         return;
     }
-    /* Return closes; Allocate/Inspect/Show are HARNESS/OPEN (no ported
-     * body) and close cleanly with the tail repaint. */
+    if (act == MENU_ACT_ALLOC) {
+        s_menu_audit.action_unsupported = 0;
+        menu_open_allocate();
+        return;
+    }
+    if (act == MENU_ACT_INSPECT) {
+        s_menu_audit.action_unsupported = 0;
+        menu_open_inspect();
+        return;
+    }
+    /* Return closes; Show Overhead Map (3D40) remains the M5.3d stub and
+     * closes cleanly with action_unsupported=1. */
     if (act == MENU_ACT_RETURN) {
         s_menu_audit.action_unsupported = 0;
     } else {
@@ -3628,6 +4494,8 @@ static int menu_dispatch_key(int key)
         s_menu_audit.key_count++;
         s_menu_audit.last_key = key;
         s_menu_audit.message_dismissed++;
+        if (s_menu_message == LOOP_MENU_MSG_ALLOCATE_DANGER)
+            s_menu_audit.allocate_key_waits++;
         menu_close_repaint();
         return 1;
     }
@@ -3637,6 +4505,57 @@ static int menu_dispatch_key(int key)
         s_menu_audit.last_key = key;
         s_menu_audit.heal_dismissed++;
         menu_close_repaint();
+        return 1;
+    }
+    if (s_menu_kind == LOOP_MENU_INSPECT_CHAR_DETAIL) {
+        /* 378D tail 1F3D:0259 (any key) -> return to game / repaint. */
+        s_menu_audit.key_count++;
+        s_menu_audit.last_key = key;
+        s_menu_audit.inspect_key_waits++;
+        s_menu_audit.inspect_char_dismissed++;
+        menu_close_repaint();
+        return 1;
+    }
+    if (s_menu_kind == LOOP_MENU_INSPECT_MECH_DETAIL) {
+        /* 0DAB:1AFE 1F3D:0259 -> 378D tail 0800:4CAC(1), 1E56:0388. */
+        s_menu_audit.key_count++;
+        s_menu_audit.last_key = key;
+        s_menu_audit.inspect_key_waits++;
+        s_menu_audit.inspect_detail_dismissed++;
+        (void)loop_world_panel_draw(&g, menu_bld(), 1);
+        s_menu_audit.inspect_4cac_calls++;
+        s_menu_audit.inspect_4cac_arg = 1;
+        menu_ensure_table();
+        (void)text_window_select(&s_menu_table, &s_menu_window, 4u);
+        text_window_clear(&s_menu_window);
+        s_menu_audit.inspect_clear_calls++;
+        menu_close_repaint();
+        return 1;
+    }
+    if (s_menu_kind == LOOP_MENU_INSPECT_PROMPT) {
+        /* 0800:1A13(1) party prompt: Yes -> 'Mech picker, No -> character. */
+        s_menu_audit.key_count++;
+        r = text_yesno_step(&s_menu_window, &s_menu_yesno, key);
+        s_menu_audit.last_key = s_menu_yesno.last_key;
+        if (r < 0) {
+            menu_close_repaint();
+            return 1;
+        }
+        if (r == 1) {
+            int ans = s_menu_yesno.returned ? 1 : 0;
+            s_menu_audit.confirm_count++;
+            s_menu_audit.inspect_prompt_answer = ans;
+            if (ans)
+                s_menu_audit.inspect_prompt_yes++;
+            else
+                s_menu_audit.inspect_prompt_no++;
+            if (ans)
+                mi_begin_mech(menu_bld());
+            else
+                mi_begin_char(menu_bld());
+            return 1;
+        }
+        menu_sync_audit();
         return 1;
     }
     if (s_menu_kind == LOOP_MENU_QUIT) {
@@ -3685,6 +4604,10 @@ static int menu_dispatch_key(int key)
             menu_settings_speed_confirm(sel);
         else if (s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE)
             menu_settings_outtake_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_INSPECT_MECH)
+            mi_confirm_mech(sel);
+        else if (s_menu_kind == LOOP_MENU_INSPECT_CHAR)
+            mi_confirm_char(sel);
         return 1;
     }
     if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
@@ -3692,7 +4615,9 @@ static int menu_dispatch_key(int key)
         s_menu_kind == LOOP_MENU_SETTINGS ||
         s_menu_kind == LOOP_MENU_SETTINGS_MOVE ||
         s_menu_kind == LOOP_MENU_SETTINGS_SPEED ||
-        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE)
+        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE ||
+        s_menu_kind == LOOP_MENU_INSPECT_MECH ||
+        s_menu_kind == LOOP_MENU_INSPECT_CHAR)
         s_menu_audit.selection = s_menu_state.selection;
     menu_sync_audit();
     return 1;
@@ -3713,6 +4638,13 @@ void loop_menu_reset(void)
     s_menu_audit.settings_quit_answer = -1;
     s_menu_audit.settings_4cac_arg = -1;
     s_menu_audit.heal_4cac_arg = -1;
+    s_menu_audit.allocate_1467_0002_arg = -1;
+    s_menu_audit.allocate_4cac_arg = -1;
+    s_menu_audit.inspect_prompt_answer = -1;
+    s_menu_audit.inspect_mech_selected = -1;
+    s_menu_audit.inspect_char_selected = -1;
+    s_menu_audit.inspect_4cac_arg = -1;
+    s_menu_audit.inspect_stage = LOOP_INSPECT_NONE;
     s_menu_audit.menu_id = -1;
     s_menu_audit.frame_id = -1;
     s_menu_kind = LOOP_MENU_NONE;
@@ -3727,6 +4659,11 @@ void loop_menu_reset(void)
     memset(&s_menu_window, 0, sizeof s_menu_window);
     memset(&s_menu_state, 0, sizeof s_menu_state);
     memset(&s_menu_yesno, 0, sizeof s_menu_yesno);
+    memset(&s_inspect_detail, 0, sizeof s_inspect_detail);
+    memset(&s_inspect_char, 0, sizeof s_inspect_char);
+    memset(s_inspect_bg, 0, sizeof s_inspect_bg);
+    s_inspect_bg_loaded = 0;
+    s_inspect_bg_ok = 0;
 }
 
 int loop_menu_active(void)
@@ -3756,14 +4693,29 @@ const TextMenuState *loop_menu_state(void)
         s_menu_kind == LOOP_MENU_SETTINGS ||
         s_menu_kind == LOOP_MENU_SETTINGS_MOVE ||
         s_menu_kind == LOOP_MENU_SETTINGS_SPEED ||
-        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE)
+        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE ||
+        s_menu_kind == LOOP_MENU_INSPECT_MECH ||
+        s_menu_kind == LOOP_MENU_INSPECT_CHAR)
         return &s_menu_state;
     return NULL;
 }
 
 const TextYesNoState *loop_menu_yesno_state(void)
 {
-    return (s_menu_kind == LOOP_MENU_QUIT) ? &s_menu_yesno : NULL;
+    if (s_menu_kind == LOOP_MENU_QUIT ||
+        s_menu_kind == LOOP_MENU_INSPECT_PROMPT)
+        return &s_menu_yesno;
+    return NULL;
+}
+
+const LoopInspectDetail *loop_menu_inspect_detail(void)
+{
+    return s_inspect_detail.valid ? &s_inspect_detail : NULL;
+}
+
+const LoopInspectCharacter *loop_menu_inspect_character(void)
+{
+    return s_inspect_char.valid ? &s_inspect_char : NULL;
 }
 
 LoopSettingsKind loop_settings_kind(void)

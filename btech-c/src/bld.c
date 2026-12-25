@@ -2868,6 +2868,36 @@ static void bld_disp_1467_0002(BldState *st, u16 arg)
     bld_disp_ui(st, BLD_UI_1467_0002, arg);
 }
 
+void bld_assign_1467_0002(BldState *st, u16 arg)
+{
+    if (!st)
+        return;
+    bld_disp_1467_0002(st, arg);
+}
+
+unsigned bld_party_menu_candidates(const BldState *st,
+                                   u8 list[BLD_ACTIVE_STORY])
+{
+    unsigned i, count = 0;
+    if (!list)
+        return 0;
+    memset(list, 0, BLD_ACTIVE_STORY);
+    if (!st)
+        return 0;
+    if (st->state[0x18u] != 0u) {          /* D324 stored-party filter */
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+            if (st->room.stored[i] != 0xFFu)
+                list[count++] = (u8)i;
+        }
+    } else {
+        for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+            if (st->room.story[i][0] != 0xFFu)
+                list[count++] = (u8)i;
+        }
+    }
+    return count;
+}
+
 /* 11B8:1762 (file 0xE752): ammo-purchase screen, called by F5 case 0x2C
  * (1CD3:0CE0). It first runs the 1467:0B98 party-mech menu (modelled below:
  * prompt, candidate list, menu 0x17, selected story slot), then scans

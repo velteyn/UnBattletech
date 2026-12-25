@@ -138,6 +138,7 @@ static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_restart_4dc7(void); /* HARNESS: defined below selftest */
 static int selftest_save_load_menus(void); /* HARNESS: defined below selftest */
 static int selftest_action_settings_heal(void); /* HARNESS: defined below selftest */
+static int selftest_action_allocate_inspect(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -450,6 +451,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M5.3a SPACE action menu 2C50 + Load 32B3/Save 35D3 menus green)\n");
     if (selftest_action_settings_heal() != 0) return 1;
     printf("selftest: OK (phaseC: M5.3b SPACE settings 3BD0/submenus/quit + Heal Characters 2D72/1431:000A(0) green)\n");
+    if (selftest_action_allocate_inspect() != 0) return 1;
+    printf("selftest: OK (phaseC: M5.3c Allocate 4D57 + Inspect Character 378D/0DAB:1AFE green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -27516,6 +27519,12 @@ static int selftest_save_load_menus(void)
                          a->heal_calls == 1 &&
                          a->heal_result == LOOP_HEAL_NOBODY,
                          "menu: fresh Heal opens free heal (M5.3b)");
+        } else if (i == 2) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_INSPECT_CHAR_DETAIL &&
+                         a->action_unsupported == 0 &&
+                         a->inspect_calls == 1,
+                         "menu: fresh Inspect opens 378D (M5.3c)");
         } else {
             bad |= check(!loop_menu_active() &&
                          a->kind == LOOP_MENU_NONE &&
@@ -27604,6 +27613,20 @@ static int selftest_save_load_menus(void)
                          a->action_unsupported == 0 &&
                          a->heal_calls == 1,
                          "menu: party Heal opens free heal (M5.3b)");
+        } else if (i == 2) {
+            bad |= check(!loop_menu_active() &&
+                         a->action_unsupported == 0 &&
+                         a->allocate_calls == 1 &&
+                         a->allocate_gate_pass == 1 &&
+                         a->allocate_1467_0002_calls == 1 &&
+                         a->allocate_4cac_calls == 1,
+                         "menu: party Allocate opens 4D57 pass (M5.3c)");
+        } else if (i == 3) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_INSPECT_PROMPT &&
+                         a->action_unsupported == 0 &&
+                         a->inspect_calls == 1,
+                         "menu: party Inspect opens 378D prompt (M5.3c)");
         } else {
             bad |= check(!loop_menu_active() &&
                          a->action_unsupported == (i == 0 ? 0 : 1),
@@ -29102,4 +29125,931 @@ static int selftest_action_settings_heal(void)
     audio_set_enabled(1);
     g.w0152 = 0;
     return bad;
+}
+
+/* --- M5.3c SPACE action rows Allocate men in 'Mechs (0800:4D57) +
+ * Inspect Character (0800:378D + 0DAB:1AFE) (group 67) --------------------
+ * Covers the 9-byte [53C8]:0x7A4 gate pass/fail, 1467:0002(0) state/UI call,
+ * 4CAC(1)/0388 tail, DS:0ACE window7/frame0 refusal + any-key; Inspect fresh/
+ * party routing, 1A13(1) prompt wrap/Yes/No, 1CD3:0B98 and 1CD3:0D menu 0x17
+ * rosters/selection, 378D character screen labels/fields/armor/traitor/skills/
+ * flags, 0DAB:1AFE detail fields/bars/actuators/heat, exact state/no RNG,
+ * guards/reset/twins, and GAME5 data (live block-code table). */
+static int t67_text_eq(int x0, int x1, int row, const char *want);
+static void t67_party(BldState *mb)
+{
+    u8 *s0, *s1;
+    int i;
+    bld_state_reset(mb);
+    mb->units[0] = 0u;                  /* Jason */
+    mb->units[1 * BLD_UNIT_STRIDE] = 1u; /* Rex */
+    mb->units[2 * BLD_UNIT_STRIDE] = 2u; /* Edward */
+    s0 = mb->room.story[0];
+    memcpy(s0, "MECHONE", 7);
+    s0[0x10] = 45u;                     /* tons */
+    s0[0x79] = 0u;                      /* pilot roster slot */
+    s0[0x7A] = 1u;                      /* rider roster slot */
+    s0[0x75] = 1u; s0[0x76] = 0u; s0[0x77] = 2u; /* C799..C79B */
+    s0[0x26] = 1u;                      /* C74A arm fill base */
+    s0[0x39] = 0x22u;                   /* counts toward arm fill */
+    s0[0x33] = 0x10u;                   /* SmallLaser  (LA) */
+    s0[0x34] = 0x91u;                   /* Med Laser (LA, dim) */
+    s0[0x3A] = 0x20u;                   /* SRMissile6 (LT) */
+    s0[0x41] = 0x12u;                   /* LargeLaser (RA) */
+    s0[0x48] = 0x13u;                   /* PPC (RT) */
+    s0[0x4F] = 0x14u;                   /* AutoCann/2 (LL) */
+    s0[0x51] = 0x15u;                   /* AutoCann/5 (RL) */
+    s0[0x53] = 0x16u;                   /* AutoCann10 (CT) */
+    s0[0x55] = 0x17u;                   /* AutoCann20 (H) */
+    s0[0x24] = 0xF0u; s0[0x25] = 0x53u; /* actuators */
+    s0[0x69] = 0xF0u; s0[0x6A] = 0x70u;
+    for (i = 0; i < 11; i++)
+        s0[0x11 + i] = (u8)(i + 1);
+    s0[0x1C] = 1u; s0[0x1D] = 0u; s0[0x1E] = 2u; s0[0x1F] = 0u;
+    s0[0x20] = 0u; s0[0x21] = 3u; s0[0x22] = 0u; s0[0x23] = 0u;
+    s1 = mb->room.story[1];
+    memcpy(s1, "MECHTWO", 7);
+    s1[0x79] = 2u; s1[0x7A] = 0xFFu;
+}
+
+static void t67_char_unit(BldState *mb, int type, int cur, int health,
+                          int traitor, int medkit, int mapper, int mile)
+{
+    u8 *r;
+    bld_state_reset(mb);
+    r = mb->units;
+    r[0] = 0u;                /* Jason */
+    r[1] = 8u;                /* C615 body */
+    r[4] = 1u; r[5] = 2u; r[6] = 3u; r[7] = 4u; r[8] = 0u;
+    r[9] = 5u; r[10] = 0u;    /* skills, Medical=5 clamps to 4 */
+    r[0x0B] = 8u;             /* Rifle */
+    r[0x0D] = (u8)type;
+    r[0x0E] = (u8)cur;
+    r[0x0F] = (u8)health;
+    mb->training_complete = medkit ? 1u : 0u;
+    mb->milestone = mile ? 1u : 0u;
+    mb->state[0x31] = mapper ? 1u : 0u;  /* D33D */
+    mb->state[0x27] = traitor ? 1u : 0u; /* D333 */
+    mb->state[0x25] = 0u;                /* D331 */
+}
+
+static int selftest_action_allocate_inspect(void)
+{
+    static BldState mb, snapb;
+    static LoopMenuAudit a1, a2;
+    static const u8 live_codes[9] = {
+        0x9d, 0x9e, 0x9f, 0x3e, 0x3c, 0x26, 0x3f, 0x39, 0x27
+    };
+    static const u8 pass_codes[9] = {
+        0x1f, 0x19, 0x07, 0x19, 0x06, 0x00, 0x06, 0x0f, 0x0f
+    };
+    const LoopMenuAudit *a;
+    const LoopInspectCharacter *ch;
+    const LoopInspectDetail *dt;
+    const u8 *codes;
+    const TextWindow *w;
+    GameState rgs;
+    u8 clear_codes[9];
+    int i, bad = 0;
+
+    /* --- 0. Guards + block-code accessor/reset. --- */
+    mn_reset();
+    loop_menu_reset();
+    codes = loop_world_block_codes();
+    bad |= check(codes != NULL &&
+                 codes[0] == 0 && codes[8] == 0 &&
+                 loop_world_block_codes_set(NULL) == 0 &&
+                 loop_world_block_codes_set(live_codes) == 1 &&
+                 memcmp(loop_world_block_codes(), live_codes, 9) == 0,
+                 "inspect: block-code accessor/set/zero-reset");
+    bad |= check(loop_menu_inspect_detail() == NULL &&
+                 loop_menu_inspect_character() == NULL &&
+                 loop_menu_yesno_state() == NULL &&
+                 loop_menu_state() == NULL,
+                 "inspect: accessors NULL when idle");
+    /* Guard: no natural BldState -> Inspect closes cleanly. */
+    mn_reset();
+    loop_stage_natural_bld(NULL);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && a->inspect_calls == 1 &&
+                 a->action_result == 2 && a->action_unsupported == 0,
+                 "inspect: invalid BldState guard closes cleanly");
+
+    /* --- 1. Allocate gate FAIL (live GAME5 code table, window7/frame0). --- */
+    mn_reset();
+    t67_party(&mb);
+    mb.text_y = 6u;
+    (void)loop_stage_natural_bld(&mb);
+    (void)loop_world_block_codes_set(live_codes);
+    snapb = *loop_new_game_bld_mut();
+    rgs = g;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    w = loop_menu_window();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                 a->message == LOOP_MENU_MSG_ALLOCATE_DANGER &&
+                 a->action_result == 2 &&
+                 strcmp(a->action_name, "Allocate men in 'Mechs") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->allocate_calls == 1 && a->allocate_gate_checks == 1 &&
+                 a->allocate_gate_pass == 0 &&
+                 memcmp(a->allocate_gate_codes, live_codes, 9) == 0 &&
+                 a->allocate_refusals == 1 && a->allocate_delays == 1 &&
+                 a->allocate_key_waits == 0 &&
+                 a->allocate_1467_0002_calls == 0 &&
+                 a->allocate_4cac_calls == 0 &&
+                 a->allocate_clear_calls == 0 &&
+                 a->window_id == 7 && a->frame_id == 0 && a->menu_id == -1 &&
+                 a->win_x == 14 && a->win_y == 10 && a->win_w == 25 &&
+                 a->win_h == 5 && w != NULL &&
+                 strcmp(a->message_text,
+                        "It would be dangerous to dismount so close to a "
+                        "populated area.") == 0,
+                 "allocate: gate fail -> DS:0ACE window7 frame0");
+    bad |= check(t44_text_eq(14, 39, 10, "It would be dangerous to") &&
+                 t44_text_eq(14, 39, 11, "dismount so close to a") &&
+                 t44_text_eq(14, 39, 12, "populated area."),
+                 "allocate: DS:0ACE rendered rows 10-12");
+    bad |= check(memcmp(loop_new_game_bld(), &snapb, sizeof snapb) == 0 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "allocate: fail leaves BldState/RNG unchanged");
+    loop_dispatch_key(KEY_ENTER);   /* any key dismisses 1F3D:0259 */
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 a->allocate_key_waits == 1 && a->message_dismissed == 1 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "allocate: refusal key wait dismisses, no RNG");
+
+    /* Gate fail also for a single bit7 at last slot. */
+    {
+        u8 one[9] = { 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x99 };
+        mn_reset();
+        t67_party(&mb);
+        (void)loop_stage_natural_bld(&mb);
+        (void)loop_world_block_codes_set(one);
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(2);
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        bad |= check(loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                     a->allocate_gate_pass == 0 &&
+                     a->allocate_refusals == 1 &&
+                     memcmp(a->allocate_gate_codes, one, 9) == 0,
+                     "allocate: gate fail on single last byte bit7");
+        loop_dispatch_key(KEY_SPACE);
+        bad |= check(!loop_menu_active() && a->allocate_key_waits == 1,
+                     "allocate: last-byte refusal dismiss");
+    }
+
+    /* --- 2. Allocate gate PASS: 1467:0002(0) state, 4CAC(1), 0388. --- */
+    mn_reset();
+    t67_party(&mb);
+    mb.text_y = 6u;
+    mb.units[1 * BLD_UNIT_STRIDE + 0x0C] = 0xFFu;
+    mb.units[2 * BLD_UNIT_STRIDE + 0x0C] = 0xFFu;
+    (void)loop_stage_natural_bld(&mb);
+    (void)loop_world_block_codes_set(pass_codes);
+    rgs = g;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && loop_menu_kind() == LOOP_MENU_NONE &&
+                 a->action_result == 2 &&
+                 strcmp(a->action_name, "Allocate men in 'Mechs") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->allocate_calls == 1 && a->allocate_gate_checks == 1 &&
+                 a->allocate_gate_pass == 1 &&
+                 memcmp(a->allocate_gate_codes, pass_codes, 9) == 0 &&
+                 a->allocate_1467_0002_calls == 1 &&
+                 a->allocate_1467_0002_arg == 0 &&
+                 a->allocate_4cac_calls == 1 &&
+                 a->allocate_4cac_arg == 1 &&
+                 a->allocate_clear_calls == 1 &&
+                 a->allocate_refusals == 0 &&
+                 a->window_id == 4 && a->frame_id == -1,
+                 "allocate: gate pass calls 1467:0002(0)+4CAC(1)+0388");
+    bad |= check(loop_new_game_bld()->units[0 * BLD_UNIT_STRIDE + 0x0Cu] == 0u &&
+                 loop_new_game_bld()->units[1 * BLD_UNIT_STRIDE + 0x0Cu] == 0u &&
+                 loop_new_game_bld()->units[2 * BLD_UNIT_STRIDE + 0x0Cu] == 1u &&
+                 loop_new_game_bld()->menu17_rows == 4u &&
+                 loop_new_game_bld()->menu17_top == 6u &&
+                 loop_new_game_bld()->text_y == 0x0Au,
+                 "allocate: 1467:0002(0) maps C620 + menu17 rows/top/text_y");
+    bad |= check(g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "allocate: pass draws no RNG");
+
+    /* --- 3. Inspect fresh/no party -> character status screen. --- */
+    mn_reset();
+    t67_char_unit(&mb, 2, 10, 70, 0, 1, 1, 1);
+    (void)loop_stage_natural_bld(&mb);
+    snapb = *loop_new_game_bld_mut();
+    rgs = g;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);            /* fresh row2 = Inspect */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    ch = loop_menu_inspect_character();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_INSPECT_CHAR_DETAIL &&
+                 a->action_result == 2 &&
+                 strcmp(a->action_name, "Inspect Character") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->inspect_calls == 1 &&
+                 a->inspect_stage == LOOP_INSPECT_CHAR_DETAIL &&
+                 a->inspect_prompt_opens == 0 &&
+                 a->inspect_prompt_answer == -1 &&
+                 a->inspect_prompt_yes == 0 &&
+                 a->inspect_prompt_no == 0 &&
+                 a->inspect_char_prompts == 0 &&
+                 a->inspect_char_roster_opens == 0 &&
+                 a->inspect_char_selected == 0 &&
+                 a->inspect_char_detail_opens == 1 &&
+                 a->inspect_detail_opens == 0 &&
+                 a->inspect_delays == 1 &&
+                 a->inspect_clear_calls == 2 &&
+                 a->inspect_key_waits == 0 &&
+                 a->inspect_traitor_tells == 0,
+                 "inspect: fresh no-party routes directly to character");
+    bad |= check(a->window_id == 6 && a->frame_id == 0 &&
+                 a->menu_id == -1 && a->win_x == 14 && a->win_y == 1 &&
+                 a->win_w == 25 && a->win_h == 23 &&
+                 a->win_fg == 0x0F && a->win_bg == 0 &&
+                 a->win_cur_x == 22 && a->win_cur_y == 22 &&
+                 loop_menu_window() != NULL &&
+                 loop_menu_state() == NULL &&
+                 loop_menu_yesno_state() == NULL,
+                 "inspect: char window6 geometry/cursor/accessors");
+    bad |= check(ch != NULL && ch->valid && ch->slot == 0 &&
+                 ch->pilot_id == 0 && strcmp(ch->name, "Jason") == 0 &&
+                 ch->weapon_id == 8 && strcmp(ch->weapon, "Rifle") == 0 &&
+                 ch->armor_type == 2 &&
+                 strcmp(ch->armor_name, "Flak Suit") == 0 &&
+                 ch->armor_cur == 10 && ch->armor_max == 40 &&
+                 ch->armor_diff == 30 && ch->armor_status == 3 &&
+                 ch->health == 70 && ch->health_max == 8 &&
+                 ch->health_tier == 8 &&
+                 strcmp(ch->health_text, " is starting to get mad.") == 0 &&
+                 ch->skills[0] == 1u && ch->skills[5] == 5u &&
+                 ch->skills[6] == 0u &&
+                 ch->skill_level[0] == 1 && ch->skill_level[3] == 4 &&
+                 ch->skill_level[4] == 0 && ch->skill_level[5] == 4 &&
+                 ch->skill_name[0] != NULL &&
+                 strcmp(ch->skill_name[0], "Amateur") == 0 &&
+                 strcmp(ch->skill_name[3], "Excellent") == 0 &&
+                 strcmp(ch->skill_name[4], "Unskilled") == 0 &&
+                 strcmp(ch->skill_name[5], "Excellent") == 0 &&
+                 ch->medkit == 1 && ch->mapper == 1 &&
+                 ch->field_surgery == 1 &&
+                 ch->traitor_tell == 0 && ch->delay_count == 1,
+                 "inspect: char fields/health/armor/skills/flags snapshot");
+    bad |= check(t67_text_eq(14, 39, 1, "Name  : Jason") &&
+                 t67_text_eq(14, 39, 2, "Weapon: Rifle") &&
+                 t67_text_eq(14, 39, 3, "Armor : Flak Suit") &&
+                 t67_text_eq(14, 39, 5, "Jason is starting to get") &&
+                 t67_text_eq(14, 39, 6, "mad.") &&
+                 t67_text_eq(14, 39, 9, "Armor has lost 30 of its") &&
+                 t67_text_eq(14, 39, 10, "40 protective points.") &&
+                 t67_text_eq(14, 39, 14, "Bow & Blade Amateur") &&
+                 t67_text_eq(14, 39, 15, "Pistol      Adequate") &&
+                 t67_text_eq(14, 39, 16, "Rifle       Good") &&
+                 t67_text_eq(14, 39, 17, "Gunnery     Excellent") &&
+                 t67_text_eq(14, 39, 18, "Piloting    Unskilled") &&
+                 t67_text_eq(14, 39, 19, "Tech        Excellent") &&
+                 t67_text_eq(14, 39, 20, "Medical     Unskilled") &&
+                 t67_text_eq(14, 39, 22, "MedKit: Yes Mapper: Yes") &&
+                 t67_text_eq(14, 39, 23, "Field Surgery Kit: Yes"),
+                 "inspect: char screen exact labels/values rows");
+    bad |= check(memcmp(loop_new_game_bld(), &snapb, sizeof snapb) == 0 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "inspect: char screen state/RNG unchanged");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 a->inspect_key_waits == 1 &&
+                 a->inspect_char_dismissed == 1 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "inspect: char any-key dismiss/repaint no RNG");
+
+    /* (b) traitor tell + skipped armor paragraph + No flags + 374A=1. */
+    mn_reset();
+    t67_char_unit(&mb, 2, 10, 70, 1, 0, 0, 0);
+    (void)loop_stage_natural_bld(&mb);
+    rgs = g;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    ch = loop_menu_inspect_character();
+    bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_CHAR_DETAIL &&
+                 a->inspect_traitor_tells == 1 &&
+                 a->inspect_delays == 2 &&
+                 ch != NULL && ch->traitor_tell == 1 &&
+                 ch->armor_status == 0 && ch->armor_diff == 0 &&
+                 ch->medkit == 0 && ch->mapper == 0 &&
+                 ch->field_surgery == 0 &&
+                 ch->delay_count == 2 &&
+                 loop_new_game_bld()->ui_53ec_374a == 1u &&
+                 g.rng_s0 == rgs.rng_s0,
+                 "inspect: D333/D331 traitor tell + 374A=1, armor skipped");
+    bad |= check(t67_text_eq(14, 39, 9, "You don't like the way") &&
+                 t67_text_eq(14, 39, 22, "MedKit: No  Mapper: No") &&
+                 t67_text_eq(14, 39, 23, "Field Surgery Kit: No"),
+                 "inspect: traitor tell row8 + No flags rendered");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* (c) armor uninjured + lost all branches. */
+    mn_reset();
+    t67_char_unit(&mb, 1, 25, 80, 0, 0, 0, 0);
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    ch = loop_menu_inspect_character();
+    bad |= check(ch != NULL && ch->armor_type == 1 &&
+                 strcmp(ch->armor_name, "Flak Vest") == 0 &&
+                 ch->armor_max == 25 && ch->armor_cur == 25 &&
+                 ch->armor_diff == 0 && ch->armor_status == 1 &&
+                 ch->health_tier == 10 &&
+                 strcmp(ch->health_text, " is the picture of health.") == 0 &&
+                 t67_text_eq(14, 39, 9, "Armor has not been") &&
+                 t67_text_eq(14, 39, 10, "injured."),
+                 "inspect: armor uninjured + picture of health");
+    loop_dispatch_key(KEY_ENTER);
+    mn_reset();
+    t67_char_unit(&mb, 1, 0, 0, 0, 0, 0, 0);
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    ch = loop_menu_inspect_character();
+    bad |= check(ch != NULL && ch->armor_status == 2 &&
+                 ch->health == 0 && ch->health_tier == 0 &&
+                 strcmp(ch->health_text,
+                        " looks like Death himself.") == 0 &&
+                 t67_text_eq(14, 39, 9, "Armor has lost all of its") &&
+                 t67_text_eq(14, 39, 10, "25 protective points."),
+                 "inspect: armor lost all + death health tier");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* --- 4. Inspect party prompt: wrap/Yes-No, No -> char roster. --- */
+    mn_reset();
+    t67_party(&mb);
+    (void)loop_stage_natural_bld(&mb);
+    rgs = g;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);            /* party row3 = Inspect */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_INSPECT_PROMPT &&
+                 a->action_result == 3 &&
+                 strcmp(a->action_name, "Inspect Character") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->inspect_calls == 1 &&
+                 a->inspect_stage == LOOP_INSPECT_PROMPT &&
+                 a->inspect_prompt_opens == 1 &&
+                 a->inspect_prompt_answer == -1 &&
+                 a->inspect_clear_calls == 1 &&
+                 a->window_id == 6 && a->frame_id == 0 &&
+                 a->win_x == 14 && a->win_y == 1 &&
+                 a->win_w == 25 && a->win_h == 23 &&
+                 a->win_fg == 0x0F &&
+                 loop_menu_yesno_state() != NULL &&
+                 loop_menu_yesno_state()->active &&
+                 loop_menu_yesno_state()->default_yes == 1 &&
+                 loop_menu_yesno_state()->answer == 1,
+                 "inspect: party prompt window6/1A13(1) default Yes");
+    bad |= check(t44_text_eq(14, 39, 1, "You can inspect a man or") &&
+                 t44_text_eq(14, 39, 2, "a 'Mech.  Do you want to") &&
+                 t44_text_eq(14, 39, 3, "inspect a 'Mech?") &&
+                 t44_text_eq(14, 39, 4, "Yes No") &&
+                 t44_count_color(14 * 8, 4 * 8, 15 * 8, 5 * 8, 0x0E) > 0 &&
+                 t44_count_color(18 * 8, 4 * 8, 19 * 8, 5 * 8, 0x0E) == 0,
+                 "inspect: prompt exact wrap rows1-4 + default Yes bar");
+    loop_dispatch_key(0x1B);        /* ESC ignored by 1A13 */
+    bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_PROMPT &&
+                 loop_menu_yesno_state()->answer == 1,
+                 "inspect: prompt ESC ignored");
+    loop_dispatch_key(KEY_NO);      /* N -> No immediately */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_INSPECT_CHAR &&
+                 a->inspect_prompt_answer == 0 &&
+                 a->inspect_prompt_no == 1 &&
+                 a->inspect_prompt_yes == 0 &&
+                 a->inspect_char_prompts == 1 &&
+                 a->inspect_char_roster_opens == 1 &&
+                 a->inspect_clear_calls == 2 &&
+                 a->window_id == 6 && a->frame_id == 0 &&
+                 a->menu_id == 0x17 &&
+                 a->win_x == 14 && a->win_y == 1 &&
+                 a->menu_yoff == 1 && a->menu_width == 25 &&
+                 a->menu_rows == 3 && a->menu_sel == 0 &&
+                 a->menu_colour == 0x0E &&
+                 loop_menu_yesno_state() == NULL &&
+                 loop_menu_state() != NULL &&
+                 loop_menu_state()->selection == 0 &&
+                 loop_menu_state()->rec.rows == 3,
+                 "inspect: No -> 1CD3:0D character roster menu 0x17");
+    bad |= check(t44_text_eq(14, 39, 1, "Examine which character?") &&
+                 t44_text_eq(14, 39, 2, "Jason") &&
+                 t44_text_eq(14, 39, 3, "Rex") &&
+                 t44_text_eq(14, 39, 4, "Edward") &&
+                 t44_count_color(14 * 8, 2 * 8, 39 * 8, 3 * 8, 0x0E) > 0 &&
+                 t44_count_color(14 * 8, 3 * 8, 39 * 8, 4 * 8, 0x0E) == 0,
+                 "inspect: character roster prompt+names+bar row2");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_state()->selection == 1 &&
+                 loop_menu_audit()->selection == 1 &&
+                 t44_count_color(14 * 8, 3 * 8, 39 * 8, 4 * 8, 0x0E) > 0,
+                 "inspect: char roster Down -> Rex bar row3");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    ch = loop_menu_inspect_character();
+    bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_CHAR_DETAIL &&
+                 a->inspect_char_selected == 1 &&
+                 loop_new_game_bld()->state[BLD_STATE_31A] == 1u &&
+                 loop_new_game_bld()->menu_sel[0x17] == 1u &&
+                 ch != NULL && ch->slot == 1 && ch->pilot_id == 1 &&
+                 strcmp(ch->name, "Rex") == 0 &&
+                 ch->weapon_id == 0 && strcmp(ch->weapon, "Cudgel") == 0 &&
+                 ch->armor_type == 0 && ch->armor_status == 0 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "inspect: char roster select row1 -> Rex slot1 screen");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* Extra roster row: slot0 empty, slots1/2 occupied -> rows=3, row2
+     * selects list[2] = 0 (initialized list reads slot0). */
+    mn_reset();
+    t67_party(&mb);
+    bld_state_reset(&mb);
+    mb.units[1 * BLD_UNIT_STRIDE] = 1u; /* Rex */
+    mb.units[2 * BLD_UNIT_STRIDE] = 2u; /* Edward */
+    mb.room.story[0][0] = 0x00u;        /* party gate only */
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_NO);
+    bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_CHAR &&
+                 loop_menu_audit()->menu_rows == 3 &&
+                 loop_menu_audit()->inspect_char_selected == -1,
+                 "inspect: char roster rows=D31A+1 when slot0 empty");
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_audit()->inspect_char_selected == 0 &&
+                 loop_new_game_bld()->state[BLD_STATE_31A] == 0u &&
+                 loop_menu_inspect_character() != NULL &&
+                 loop_menu_inspect_character()->slot == 0,
+                 "inspect: char roster extra row -> list[2]=0 slot0");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* --- 5. Inspect party Yes -> 'Mech roster -> 1AFE detail. --- */
+    mn_reset();
+    t67_party(&mb);
+    mb.heat[0] = 12u;
+    (void)loop_stage_natural_bld(&mb);
+    rgs = g;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);   /* default Yes */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_INSPECT_MECH &&
+                 a->inspect_prompt_answer == 1 &&
+                 a->inspect_prompt_yes == 1 &&
+                 a->inspect_prompt_no == 0 &&
+                 a->inspect_mech_opens == 1 &&
+                 a->inspect_clear_calls == 2 &&
+                 a->window_id == 6 && a->menu_id == 0x17 &&
+                 a->menu_yoff == 1 && a->menu_rows == 2 &&
+                 a->menu_sel == 0 &&
+                 loop_menu_state() != NULL &&
+                 loop_menu_state()->selection == 0,
+                 "inspect: Yes -> 1467:0B98 'Mech roster menu 0x17");
+    bad |= check(t44_text_eq(14, 39, 1, "Examine which 'Mech?") &&
+                 t44_text_eq(14, 39, 2, "MECHONE") &&
+                 t44_text_eq(14, 39, 3, "MECHTWO"),
+                 "inspect: 'Mech roster prompt+story names rows1-3");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_state()->selection == 1 &&
+                 loop_new_game_bld()->menu_sel[0x17] == 0u &&
+                 t44_count_color(14 * 8, 3 * 8, 39 * 8, 4 * 8, 0x0E) > 0,
+                 "inspect: 'Mech roster Down -> row1 bar row3");
+    loop_dispatch_key(KEY_UP);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    dt = loop_menu_inspect_detail();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_INSPECT_MECH_DETAIL &&
+                 a->inspect_mech_selected == 0 &&
+                 a->inspect_detail_opens == 1 &&
+                 a->inspect_stage == LOOP_INSPECT_MECH_DETAIL &&
+                 a->inspect_heat_zeroed == 1 &&
+                 a->inspect_clear_calls == 3 &&
+                 a->window_id == 4 && a->frame_id == -1 &&
+                 a->menu_id == -1 && loop_menu_state() == NULL &&
+                 loop_new_game_bld()->heat[0] == 0u &&
+                 loop_new_game_bld()->menu_sel[0x17] == 0u &&
+                 loop_new_game_bld()->menu17_top == 1u &&
+                 loop_new_game_bld()->room.cur_story == 0u,
+                 "inspect: mech select -> detail, heat cleared, menu state");
+    bad |= check(dt != NULL && dt->valid && dt->slot == 0 &&
+                 strcmp(dt->name, "MECHONE") == 0 && dt->tons == 45 &&
+                 dt->pilot_id == 0 && strcmp(dt->pilot, "Jason") == 0 &&
+                 dt->rider_id == 1 && strcmp(dt->rider, "Rex") == 0 &&
+                 dt->skill_bar_fill[0] == 2 &&
+                 dt->skill_bar_fill[1] == 2 &&
+                 dt->skill_bar_fill[2] == 0 &&
+                 dt->skill_bar_count[0] == 3 &&
+                 dt->skill_bar_count[1] == 2 &&
+                 dt->skill_bar_count[2] == 2 &&
+                 dt->story_skill[0] == 1u && dt->story_skill[1] == 0u &&
+                 dt->story_skill[2] == 2u &&
+                 dt->arm_fill == 2 && dt->arm_count == 9 &&
+                 dt->actuator_state[0] == 2 &&
+                 dt->actuator_state[1] == 1 &&
+                 dt->actuator_state[2] == 0 &&
+                 dt->actuator_state[3] == 1 &&
+                 dt->actuator_nibble[0] == 0u &&
+                 dt->actuator_nibble[1] == 3u &&
+                 dt->actuator_nibble[2] == 15u &&
+                 dt->actuator_nibble[3] == 5u &&
+                 dt->actuator_max[0] == 15u && dt->actuator_max[2] == 15u &&
+                 dt->actuator_max[3] == 7u &&
+                 dt->heat == 0 &&
+                 dt->armor[0] == 1u && dt->armor[10] == 11u &&
+                 dt->aux[0] == 1u && dt->aux[1] == 0u &&
+                 dt->aux[2] == 2u && dt->aux[5] == 3u &&
+                 dt->aux[8] == 0u,
+                 "inspect: 1AFE detail fields snapshot (bars/arms/act/armor)");
+    bad |= check(dt != NULL && dt->arm_count == 9 &&
+                 dt->arms[0].prop_index == 0x33 &&
+                 dt->arms[0].weapon_id == 0x10 &&
+                 dt->arms[0].weapon != NULL &&
+                 strcmp(dt->arms[0].weapon, "SmallLaser") == 0 &&
+                 strcmp(dt->arms[0].loc, "LA") == 0 &&
+                 dt->arms[0].fg == 0x0E && dt->arms[0].row == 6 &&
+                 dt->arms[1].raw == 0x91u &&
+                 dt->arms[1].weapon_id == 0x11 &&
+                 strcmp(dt->arms[1].weapon, "Med Laser") == 0 &&
+                 dt->arms[1].fg == 0x08u &&
+                 dt->arms[2].weapon_id == 0x20 &&
+                 strcmp(dt->arms[2].weapon, "SRMissile6") == 0 &&
+                 strcmp(dt->arms[2].loc, "LT") == 0 &&
+                 strcmp(dt->arms[3].loc, "RA") == 0 &&
+                 strcmp(dt->arms[4].loc, "RT") == 0 &&
+                 strcmp(dt->arms[5].loc, "LL") == 0 &&
+                 strcmp(dt->arms[6].loc, "RL") == 0 &&
+                 strcmp(dt->arms[7].loc, "CT") == 0 &&
+                 strcmp(dt->arms[8].loc, "H") == 0 &&
+                 dt->arms[8].row == 14,
+                 "inspect: 1AFE armament rows names/dim/loc bands");
+    if (dt != NULL && dt->bg_ok == 0) {
+        bad |= check(t67_text_eq(0, 25, 0, "Type :MECHONE") &&
+                     t67_text_eq(0, 25, 1, "Tons :45") &&
+                     t67_text_eq(0, 25, 2, "Pilot:Jason") &&
+                     t67_text_eq(0, 25, 3, "Rider:Rex") &&
+                     t67_text_eq(0, 25, 5, "Armament   Loc") &&
+                     t67_text_eq(0, 25, 6, "SmallLaser LA") &&
+                     t67_text_eq(0, 25, 7, "Med Laser  LA") &&
+                     t67_text_eq(0, 25, 19, "Actuators") &&
+                     t67_text_eq(0, 25, 21, "Right Leg Hit") &&
+                     t67_text_eq(0, 25, 22, "Left Arm   OK") &&
+                     t67_text_eq(0, 25, 23, "Right Arm Hit"),
+                     "inspect: 1AFE direct text render (no bg data)");
+    }
+    bad |= check(g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "inspect: mech detail draws no RNG");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 a->inspect_key_waits == 1 &&
+                 a->inspect_detail_dismissed == 1 &&
+                 a->inspect_4cac_calls == 1 &&
+                 a->inspect_4cac_arg == 1 &&
+                 a->inspect_clear_calls == 4 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "inspect: detail key -> 4CAC(1)+0388+close, no RNG");
+
+    /* --- 6. Roster select second candidate (MECHTWO) covers list[1]. --- */
+    mn_reset();
+    t67_party(&mb);
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);   /* Yes */
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    dt = loop_menu_inspect_detail();
+    bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_MECH_DETAIL &&
+                 a->inspect_mech_selected == 1 &&
+                 loop_new_game_bld()->menu_sel[0x17] == 1u &&
+                 loop_new_game_bld()->room.cur_story == 1u &&
+                 dt != NULL && dt->slot == 1 &&
+                 strcmp(dt->name, "MECHTWO") == 0 &&
+                 dt->pilot_id == 2 && strcmp(dt->pilot, "Edward") == 0 &&
+                 dt->rider_id == -1 && strcmp(dt->rider, "None") == 0 &&
+                 dt->arm_count == 0 && dt->arm_fill == 0,
+                 "inspect: roster row1 selects MECHTWO detail + None rider");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* --- 7. Twin determinism: repeat fresh Inspect audit/detail. --- */
+    mn_reset();
+    t67_char_unit(&mb, 2, 10, 70, 0, 1, 1, 1);
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    a1 = *loop_menu_audit();
+    loop_dispatch_key(KEY_ENTER);
+    mn_reset();
+    t67_char_unit(&mb, 2, 10, 70, 0, 1, 1, 1);
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(2);
+    loop_dispatch_key(KEY_ENTER);
+    a2 = *loop_menu_audit();
+    bad |= check(memcmp(&a1, &a2, sizeof a1) == 0 &&
+                 loop_menu_inspect_character() != NULL &&
+                 loop_menu_inspect_character()->armor_diff == 30 &&
+                 loop_menu_inspect_character()->health_tier == 8,
+                 "inspect: twin char audit/detail deterministic");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* --- 8. Data GAME5: party 8 rows, live block-code fail then pass,
+     * mech detail CHAMELEON + character detail Jason. --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/mtp/MAP1.MTP") ||
+        !t44_have("original/cmp/INFOCOM.CMP")) {
+        selftest_skip("M5.3c GAME5 allocate/inspect",
+                      "original/saves/GAME5");
+    } else {
+        mn_reset();
+        if (!loop_world_load("MAP1")) {
+            selftest_skip("M5.3c MAP1", "original/mtp/MAP1.MTP");
+        } else {
+            bld_state_reset(&mb);
+            memset(&g, 0, sizeof g);
+            g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+            saveload_session_reset();
+            bad |= check(saveload_load_path("original/saves/GAME5",
+                                            &g, &mb),
+                         "inspect: GAME5 load");
+            (void)loop_stage_natural_bld(&mb);
+            loop_menu_reset();
+            (void)loop_world_block_codes_set(live_codes);
+            rgs = g;
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            bad |= check(loop_menu_audit()->action_party == 1 &&
+                         loop_menu_audit()->action_rows == 8,
+                         "inspect: GAME5 party 8 rows");
+            mn_action_select(2);    /* Allocate */
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                         a->message == LOOP_MENU_MSG_ALLOCATE_DANGER &&
+                         a->allocate_gate_pass == 0 &&
+                         a->allocate_refusals == 1 &&
+                         memcmp(a->allocate_gate_codes, live_codes, 9) == 0 &&
+                         g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                         g.rng_s2 == rgs.rng_s2,
+                         "inspect: GAME5 live block codes -> Allocate refusal");
+            loop_dispatch_key(KEY_ENTER);
+            /* Clear bit7 -> gate passes; 1467:0002(0) maps GAME5 story
+             * slots 0/1 links (units 0,1,2 positions). */
+            loop_menu_reset();
+            for (i = 0; i < 9; i++)
+                clear_codes[i] = (u8)(live_codes[i] & 0x7Fu);
+            (void)loop_world_block_codes_set(clear_codes);
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(2);
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(!loop_menu_active() &&
+                         a->allocate_gate_pass == 1 &&
+                         a->allocate_1467_0002_calls == 1 &&
+                         a->allocate_4cac_calls == 1 &&
+                         loop_new_game_bld()->text_y == 0x0Au &&
+                         loop_new_game_bld()->menu17_rows == 4u &&
+                         loop_new_game_bld()->units[0x0Cu] == 0u &&
+                         loop_new_game_bld()->units[BLD_UNIT_STRIDE + 0x0Cu] == 1u &&
+                         loop_new_game_bld()->units[2u * BLD_UNIT_STRIDE + 0x0Cu] == 0u &&
+                         g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                         g.rng_s2 == rgs.rng_s2,
+                         "inspect: GAME5 clear codes -> Allocate pass state");
+            /* Inspect Character: party prompt Yes, default first 'Mech. */
+            loop_menu_reset();
+            (void)loop_world_block_codes_set(clear_codes);
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(3);
+            loop_dispatch_key(KEY_ENTER);
+            bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_PROMPT,
+                         "inspect: GAME5 Inspect prompt");
+            loop_dispatch_key(KEY_ENTER);   /* default Yes */
+            bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_MECH &&
+                         loop_menu_audit()->menu_rows == 2 &&
+                         t44_text_eq(14, 39, 2, "CHAMELEON") &&
+                         t44_text_eq(14, 39, 3, "COMMANDO"),
+                         "inspect: GAME5 'Mech roster CHAMELEON/COMMANDO");
+            loop_dispatch_key(KEY_ENTER);
+            dt = loop_menu_inspect_detail();
+            bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_MECH_DETAIL &&
+                         dt != NULL && dt->valid &&
+                         strncmp(dt->name, "CHAMELEON", 9) == 0 &&
+                         dt->tons == 50 &&
+                         dt->pilot_id == 0 &&
+                         strcmp(dt->pilot, "Jason") == 0 &&
+                         dt->rider_id == 3 &&
+                         strcmp(dt->rider, "Russ") == 0 &&
+                         dt->skill_bar_fill[0] == 3 &&
+                         dt->skill_bar_fill[1] == 2 &&
+                         dt->skill_bar_fill[2] == 2 &&
+                         dt->arm_fill == 9 &&
+                         dt->arm_count == 9 &&
+                         dt->arms[0].weapon_id == 0x11 &&
+                         strcmp(dt->arms[0].weapon, "Med Laser") == 0 &&
+                         dt->actuator_state[0] == 0 &&
+                         dt->actuator_state[1] == 0 &&
+                         dt->armor[0] == 10u && dt->armor[8] == 2u &&
+                         dt->aux[3] == 1u && dt->aux[4] == 1u &&
+                         dt->heat == 0,
+                         "inspect: GAME5 CHAMELEON detail fields");
+            if (t44_have("original/cmp/BTSTATS.CMP")) {
+                bad |= check(dt != NULL && dt->bg_ok == 1,
+                             "inspect: GAME5 BTSTATS.CMP detail bg loaded");
+            }
+            loop_dispatch_key(KEY_ENTER);
+            /* Inspect -> No -> character roster -> Jason char screen. */
+            loop_menu_reset();
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(3);
+            loop_dispatch_key(KEY_ENTER);
+            loop_dispatch_key(KEY_NO);
+            bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_CHAR &&
+                         loop_menu_audit()->menu_rows == 3 &&
+                         t44_text_eq(14, 39, 2, "Jason") &&
+                         t44_text_eq(14, 39, 3, "Rex") &&
+                         t44_text_eq(14, 39, 4, "Russ"),
+                         "inspect: GAME5 character roster Jason/Rex/Russ");
+            loop_dispatch_key(KEY_ENTER);
+            ch = loop_menu_inspect_character();
+            bad |= check(loop_menu_kind() == LOOP_MENU_INSPECT_CHAR_DETAIL &&
+                         ch != NULL && ch->valid && ch->slot == 0 &&
+                         ch->pilot_id == 0 && strcmp(ch->name, "Jason") == 0 &&
+                         ch->weapon_id == 0x0B &&
+                         strcmp(ch->weapon, "Inferno") == 0 &&
+                         ch->armor_type == 2 &&
+                         strcmp(ch->armor_name, "Flak Suit") == 0 &&
+                         ch->armor_cur == 40 && ch->armor_max == 40 &&
+                         ch->armor_diff == 0 && ch->armor_status == 1 &&
+                         ch->health == 80 && ch->health_max == 8 &&
+                         ch->health_tier == 10 &&
+                         strcmp(ch->health_text,
+                                " is the picture of health.") == 0 &&
+                         ch->medkit == 1 && ch->mapper == 0 &&
+                         ch->field_surgery == 0 && ch->traitor_tell == 0 &&
+                         ch->skill_level[0] == 1 &&
+                         ch->skill_level[1] == 1 &&
+                         ch->skill_level[2] == 3 &&
+                         ch->skill_level[3] == 1 &&
+                         ch->skill_level[4] == 4 &&
+                         ch->skill_level[5] == 1 &&
+                         ch->skill_level[6] == 1 &&
+                         t67_text_eq(14, 39, 3, "Armor : Flak Suit") &&
+                         t67_text_eq(14, 39, 9, "Armor has not been") &&
+                         t67_text_eq(14, 39, 10, "injured.") &&
+                         t67_text_eq(14, 39, 22, "MedKit: Yes Mapper: No") &&
+                         t67_text_eq(14, 39, 23, "Field Surgery Kit: No"),
+                         "inspect: GAME5 Jason char screen fields/rows");
+            loop_dispatch_key(KEY_ENTER);
+            loop_world_unload();
+        }
+        /* Complete roster row2 on GAME5 where slot0..2 are occupied: cover
+         * slot2 via Down/Down/Enter detail (Russ). */
+        mn_reset();
+        if (loop_world_load("MAP1")) {
+            bld_state_reset(&mb);
+            memset(&g, 0, sizeof g);
+            g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+            saveload_session_reset();
+            if (saveload_load_path("original/saves/GAME5", &g, &mb)) {
+                (void)loop_stage_natural_bld(&mb);
+                loop_menu_reset();
+                t44_font();
+                render_clear(0);
+                loop_dispatch_key(KEY_SPACE);
+                mn_action_select(3);   /* party row3 Inspect */
+                loop_dispatch_key(KEY_ENTER);
+                loop_dispatch_key(KEY_NO);
+                loop_dispatch_key(KEY_DOWN);
+                loop_dispatch_key(KEY_DOWN);
+                loop_dispatch_key(KEY_ENTER);
+                ch = loop_menu_inspect_character();
+                bad |= check(ch != NULL && ch->slot == 2 &&
+                             ch->pilot_id == 3 &&
+                             strcmp(ch->name, "Russ") == 0,
+                             "inspect: GAME5 roster slot2 -> Russ char");
+                loop_dispatch_key(KEY_ENTER);
+            }
+            loop_world_unload();
+        }
+    }
+
+    loop_world_unload();
+    saveload_set_save_override(NULL);
+    saveload_set_load_override(NULL);
+    saveload_session_reset();
+    loop_menu_reset();
+    g.w0152 = 0;
+    return bad;
+}
+
+
+static int t67_text_eq(int x0, int x1, int row, const char *want)
+{
+    char got[80];
+    int col, n = 0;
+    if (x1 - x0 >= (int)sizeof got)
+        x1 = x0 + (int)sizeof got - 1;
+    for (col = x0; col < x1; col++) {
+        const u8 *p = g_fb + (size_t)(row * 8) * SCREEN_W + (size_t)col * 8;
+        int x, ch = 0;
+        u8 fgc = 0;
+        for (x = 0; x < 8; x++) {
+            if (p[x] != 0u) {
+                if (fgc == 0u)
+                    fgc = p[x];
+                else if (fgc != p[x])
+                    fgc = 0xFFu;
+            }
+        }
+        if (fgc != 0u && fgc != 0xFFu) {
+            for (x = 0; x < 8; x++)
+                ch = (ch << 1) | (p[x] == fgc);
+            got[n++] = (char)ch;
+        } else {
+            got[n++] = ' ';
+        }
+    }
+    while (n > 0 && got[n - 1] == ' ')
+        n--;
+    got[n] = '\0';
+    return strcmp(got, want) == 0;
 }

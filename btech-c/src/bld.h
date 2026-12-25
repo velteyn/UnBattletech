@@ -880,6 +880,11 @@ struct BldState {
                              * original F0 writes text cursor 2A0F:374E */
     u8 training_complete;   /* bD450 story flag (EC gate; dispatcher 0x19) */
     u8 milestone;           /* bD451 story flag (EB gate; dispatcher 0x1A) */
+    /* Per-slot player heat penalty accumulator at [5458]:slot+0x6E
+     * (1CD3/0800:378D clears story slot sel; 0DAB:1AFE reads/clamps 0..30
+     * for its heat bar). Runtime-only: the save body starts at C614, so
+     * this is not in SaveGame; zeroed by bld_state_reset. */
+    u8 heat[BLD_ACTIVE_UNITS];
     BldRoomState room;      /* aC724 story slots + aD452 stored party */
     u16 w014a;              /* staged mirror of the world-render gate word
                              * [2A0F:014A] (original reaches it via [56BA]);
@@ -1325,6 +1330,19 @@ void bld_room_restore(BldState *st);
  * RNG/waits/keys exactly like the F5 case (no extra RNG, no 1631:1FDF).
  * Returns 1 when st != NULL, 0 on NULL. */
 int bld_hospital_free(BldState *st);
+
+/* 1467:0002 party-mech assignment screen (file 0xEED2): public wrapper over
+ * the verified state/UI-request body used by F5 cases 0x1B/0x27/0x2E. arg 0
+ * maps story +0x79/+0x7A into unit +0xC and builds menu 0x17/top/text_y;
+ * arg 1 clears the mapping. Emits the same BLD_UI_1467_0002 event (the
+ * interactive assignment loop is delegated/OPEN). No RNG; NULL is a no-op. */
+void bld_assign_1467_0002(BldState *st, u16 arg);
+
+/* 1467:0B98 candidate-list model (D558[4]): fills list[0..count) with the
+ * story slot indices shown by the party-mech menu (stored[i] != 0xFF when
+ * D324 = state[0x18] != 0, else story[i][0] != 0xFF) and returns count.
+ * list must hold BLD_ACTIVE_STORY bytes; NULL returns 0. */
+unsigned bld_party_menu_candidates(const BldState *st, u8 list[BLD_ACTIVE_STORY]);
 
 /* Run the internal 1543:0CDE numeric input editor: print the buffer at the
  * saved text cursor, erase/redraw the input rectangle (geometry recorded in

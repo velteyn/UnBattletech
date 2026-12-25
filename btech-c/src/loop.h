@@ -1170,9 +1170,9 @@ void loop_set_death_prompt_cb(LoopDeathPromptCb cb, void *user);
  *   Load/Save transition to the 32B3/35D3 menus. M5.3b wires Change game
  *   settings (3BD0: main menu 0x21 + movement 0x27/speed 0x22/outtake 0x26
  *   submenus + quit 1A13(0)) and Heal Characters (0800:2D72 ->
- *   1431:000A(0) via bld_hospital_free). Allocate (4D57), Inspect (378D) and
- *   Show Overhead Map (3D40) remain close-clean HARNESS/OPEN rows with
- *   action_unsupported=1.
+ *   1431:000A(0) via bld_hospital_free). M5.3c wires Allocate (4D57) and
+ *   Inspect Character (378D -> 0DAB:1AFE); Show Overhead Map (3D40) remains
+ *   the close-clean HARNESS/OPEN row with action_unsupported=1.
  *
  * 0800:32B3 Load / 0800:35D3 Save: window 3 (1,0x0D,11x11), 0388 clear,
  * exact DS:0x5C7/0x673 string, menu 0x28 (y_off=1,width=11,rows=7,colour
@@ -1207,7 +1207,13 @@ typedef enum {
     LOOP_MENU_SETTINGS_SPEED,
     LOOP_MENU_SETTINGS_OUTTAKE,
     LOOP_MENU_QUIT,
-    LOOP_MENU_HEAL
+    LOOP_MENU_HEAL,
+    /* M5.3c (append-only): 0800:378D Inspect Character flow. */
+    LOOP_MENU_INSPECT_PROMPT,     /* party 1A13(1) "inspect a 'Mech?" */
+    LOOP_MENU_INSPECT_MECH,       /* 1467:0B98 menu 0x17 'Mech picker */
+    LOOP_MENU_INSPECT_CHAR,       /* 1CD3:0D unit picker menu 0x17 */
+    LOOP_MENU_INSPECT_CHAR_DETAIL,/* 378D character status screen, any key */
+    LOOP_MENU_INSPECT_MECH_DETAIL /* 0DAB:1AFE detail screen, any key */
 } LoopMenuKind;
 
 typedef enum {
@@ -1215,8 +1221,90 @@ typedef enum {
     LOOP_MENU_MSG_LOAD_NOT_FOUND, /* DS:640 + GameN + DS:658 */
     LOOP_MENU_MSG_LOAD_INVALID,   /* DS:601 */
     LOOP_MENU_MSG_SAVE_FAILED,    /* DS:6AD (window3, fg 4/2) */
-    LOOP_MENU_MSG_SAVE_MAP_ROOM   /* DS:6D2 (window7, frame0) */
+    LOOP_MENU_MSG_SAVE_MAP_ROOM,  /* DS:6D2 (window7, frame0) */
+    LOOP_MENU_MSG_ALLOCATE_DANGER /* DS:0ACE window7/frame0 4D57 fail */
 } LoopMenuMessage;
+
+/* Current/last 0800:378D Inspect Character stage. */
+typedef enum {
+    LOOP_INSPECT_NONE = 0,
+    LOOP_INSPECT_PROMPT,
+    LOOP_INSPECT_MECH_LIST,
+    LOOP_INSPECT_CHAR_ROSTER,
+    LOOP_INSPECT_CHAR_DETAIL,
+    LOOP_INSPECT_MECH_DETAIL
+} LoopInspectStage;
+
+#define LOOP_INSPECT_ARMS_MAX 35
+#define LOOP_INSPECT_SKILLS 7
+#define LOOP_INSPECT_ARMOR_LOCS 11
+
+/* One armament row on the 0DAB:1AFE detail view (story props 0x33..0x55
+ * whose raw&0x7F lands in 0x10..0x20; weapon name index = v-1). */
+typedef struct {
+    int prop_index;      /* 0x33..0x55 */
+    u8 raw;              /* full story byte (bit7 = damaged/dim) */
+    int weapon_id;       /* raw & 0x7F */
+    const char *weapon;  /* DS:0x2ED8+0x11*(v-1) name (NULL if out-of-table) */
+    const char *loc;     /* DS:0x12BF.. band label */
+    u8 fg;               /* 0x0E / 0x01 CGA, or dim 0x08/0x02 if bit7 */
+    int row;             /* screen row (starts at 6) */
+} LoopInspectArm;
+
+/* Data snapshot of the 0DAB:1AFE detail view (fields verified from asm;
+ * screen geometry/background pixels are rendered into g_fb by loop.c). */
+typedef struct {
+    int valid;
+    int slot;            /* story slot passed to 1AFE (arg<12; 0..7) */
+    char name[32];       /* story +0x00 NUL-terminated mech name */
+    int tons;            /* story +0x10 */
+    int pilot_id;        /* units[story+0x79].byte0 or -1 */
+    char pilot[24];      /* DS:0x1CA name or "" */
+    int rider_id;        /* units[story+0x7A].byte0, -1 when None/unknown */
+    char rider[24];      /* "None"/name or "" */
+    int skill_bar_fill[3];   /* 3-C799, 2-C79A, 2-C79B */
+    int skill_bar_count[3];  /* 3, 2, 2 */
+    u8 story_skill[3];       /* story +0x75/+0x76/+0x77 raw */
+    int arm_fill;            /* story+0x26 + count(prop==0x22) */
+    int arm_count;
+    LoopInspectArm arms[LOOP_INSPECT_ARMS_MAX];
+    u8 actuator_nibble[4];   /* tested nibble 0..15 */
+    u8 actuator_max[4];      /* max nibble 0..15 (legs 0xF) */
+    int actuator_state[4];   /* 0 OK, 1 Hit, 2 Gone */
+    u8 armor[LOOP_INSPECT_ARMOR_LOCS]; /* story +0x11..+0x1B */
+    u8 aux[LOOP_INSPECT_ARMOR_LOCS];   /* story +0x1C..+0x23 via DS:1306 */
+    int heat;                /* clamped 0..30 from BldState.heat[slot] */
+    int bg_ok;               /* BTSTATS.CMP decode succeeded (data files) */
+} LoopInspectDetail;
+
+/* Data snapshot of the 0800:378D character status screen. */
+typedef struct {
+    int valid;
+    int slot;                /* unit record slot 0..7 */
+    int pilot_id;            /* units[slot].byte0 */
+    char name[24];           /* pilot name (DS:0x1CA) */
+    int weapon_id;           /* signed units[slot].+0x0B */
+    char weapon[24];         /* DS:0x2ED8 + 0x11*id */
+    int armor_type;          /* signed units[slot].+0x0D */
+    char armor_name[24];     /* DS:0x4E8A[type] */
+    int armor_cur;           /* signed units[slot].+0x0E */
+    int armor_max;           /* DS:0x4DDB[type] */
+    int armor_diff;          /* max - cur */
+    int armor_status;        /* 0 type0/skipped, 1 uninjured, 2 lost all,
+                              * 3 lost numeric */
+    int health;              /* signed units[slot].+0x0F */
+    int health_max;          /* signed units[slot].+0x01 */
+    int health_tier;         /* health / health_max (0..10 text index) */
+    char health_text[64];    /* DS:0x2E0C table string (leading space) */
+    u8 skills[LOOP_INSPECT_SKILLS];         /* raw +4..+0A */
+    int skill_level[LOOP_INSPECT_SKILLS];   /* 0..4, -1 OPEN/negative */
+    const char *skill_name[LOOP_INSPECT_SKILLS]; /* DS:0x194 names */
+    int medkit;              /* D450 != 0 ("MedKit" Yes/No) */
+    int mapper;              /* D33D = state[0x31] != 0 */
+    int field_surgery;       /* D451 != 0 */
+    int traitor_tell;        /* D333 && D331 == slot */
+    int delay_count;         /* 1F3D:086A calls */
+} LoopInspectCharacter;
 
 /* Last/active 0800:3BD0 submenu (main menu 0x21 + three submenus + quit). */
 typedef enum {
@@ -1326,6 +1414,41 @@ typedef struct {
     int heal_4cac_arg;            /* last heal 4CAC arg (0), -1 none */
     int heal_dismissed;           /* any-key dismiss count for HEAL screen */
     char heal_text[192];          /* printable print stream (CR -> newline) */
+    /* --- M5.3c allocate (0800:4D57) + inspect (0800:378D) ------------- */
+    LoopInspectStage inspect_stage; /* current/last 378D stage */
+    int allocate_calls;           /* Allocate row confirmed */
+    int allocate_gate_checks;     /* 9-byte block-code scans */
+    int allocate_gate_pass;       /* last scan: all bit7 clear */
+    u8 allocate_gate_codes[9];    /* last [53C8]:0x7A4..0x7AC snapshot */
+    int allocate_1467_0002_calls; /* bld_assign_1467_0002(0) calls */
+    int allocate_1467_0002_arg;   /* last arg, -1 none */
+    int allocate_4cac_calls;      /* 0800:4CAC(1) calls */
+    int allocate_4cac_arg;        /* last 4CAC arg, -1 none */
+    int allocate_clear_calls;     /* 1E56:0388 after 4CAC */
+    int allocate_refusals;        /* gate-fail DS:0ACE branch count */
+    int allocate_delays;          /* 1CD3:17EA 1F3D:086A delay count */
+    int allocate_key_waits;       /* refusal message dismissed keys */
+    int inspect_calls;            /* Inspect row confirmed (378D entry) */
+    int inspect_prompt_opens;     /* party 1A13(1) prompt opens */
+    int inspect_prompt_answer;    /* last answer -1 none/0 No/1 Yes */
+    int inspect_prompt_yes;       /* Yes count */
+    int inspect_prompt_no;        /* No count */
+    int inspect_mech_opens;       /* 1467:0B98 'Mech roster opens */
+    int inspect_mech_selected;    /* selected story slot 0..3, -1 none */
+    int inspect_char_prompts;     /* "Examine which character?" opens */
+    int inspect_char_roster_opens;/* 1CD3:0D unit picker opens */
+    int inspect_char_selected;    /* selected unit slot 0..7, -1 none */
+    int inspect_detail_opens;     /* 0DAB:1AFE detail opens */
+    int inspect_char_detail_opens;/* 378D character screen opens */
+    int inspect_key_waits;        /* detail-screen any-key dismiss count */
+    int inspect_detail_dismissed; /* mech detail dismissed count */
+    int inspect_char_dismissed;   /* char screen dismissed count */
+    int inspect_delays;           /* 1F3D:086A counts in 378D */
+    int inspect_4cac_calls;       /* 0800:4CAC(1) after mech detail */
+    int inspect_4cac_arg;         /* last inspect 4CAC arg, -1 none */
+    int inspect_clear_calls;      /* 1E56:0388 calls inside 378D */
+    int inspect_traitor_tells;    /* DS:0x7FF unease line printed */
+    int inspect_heat_zeroed;      /* nonzero heat cleared before detail */
 } LoopMenuAudit;
 
 /* Reset all menu state/audit and the loop-owned TextWindowTable to the
@@ -1357,5 +1480,56 @@ u16 loop_settings_outtake_mask(int level);
 /* Open the 0800:2C50 action menu directly (SPACE calls this). Returns 1
  * when opened, 0 when another menu is already active. */
 int loop_menu_open_action(void);
+
+/* --- M5.3c Allocate (0800:4D57) + Inspect Character (0800:378D) ---------
+ * Action row mappings: party row2 = Allocate, row3 = Inspect; fresh row2 =
+ * Inspect (Show Overhead Map 3D40 stays the close-clean action_unsupported
+ * stub).
+ *
+ * Allocate: scans the 9 bytes at [53C8]:0x7A4..0x7AC (1DE9 block codes) for
+ * any bit7 (0x80). Pass: 1467:0002(0) state + BLD_UI_1467_0002 request via
+ * bld_assign_1467_0002, then 0800:4CAC(1) panel draw, then 1E56:0388 clear,
+ * then close/repaint (the interactive 1467:0002 assignment loop remains
+ * delegated/OPEN). Fail: 1CD3:17C6 (window 7 select/clear/frame 0),
+ * 1CD3:17EA DS:0xACE text (delay counted HARNESS), 1F3D:0259 any-key
+ * wait -> message state; any key dismisses and repaints. No RNG.
+ *
+ * Inspect: window6/clear/frame0; 1CD3:0004(0x11) sets D31C; party prompt
+ * DS:0x6FF 1A13(1) when nonzero. Yes -> clear + DS:0x742 + 1467:0B98 party
+ * menu (menu 0x17 over the candidate story names) -> selected story slot,
+ * clear heat[slot] -> 0DAB:1AFE detail view (BTSTATS.CMP background load
+ * once, header/name/tons/pilot/rider, 3 skill bars + armament bar, armament
+ * rows, actuators, 11 armor/aux bars, heat bar 0..30) -> any key -> 4CAC(1)
+ * + 0388 -> close/repaint. No -> character phase. No party prompt when
+ * D31C==0 also goes straight to character phase.
+ * Character phase: 1CD3:0004(0x0E) counts occupied slots 1..7 into D31A; if
+ * nonzero clear + DS:0x758 + 1CD3:000D roster (occupied slots 0..7, menu
+ * 0x17, rows=D31A+1, top=text_y, sel=0; extra row selects list[sel]=0);
+ * otherwise slot0. Clear, fg 0A (1 CGA), DS:0x772/0x7A3 labels, then the
+ * 2867-positioned fields: pilot name (8,0), weapon (8,1), armour type
+ * (8,2), pilot (0,4) + 1631:02E4 health phrase, armour condition paragraph
+ * at row 8 (or DS:0x7FF traitor tell if D333 && D331==slot -> 374A=1,
+ * armor paragraph skipped), 7 skill names at (12, 13..19), Yes/No flags
+ * MedKit (8,21)=D450, Mapper (20,21)=D33D, Field Surgery Kit (19,22)=D451;
+ * 1F3D:086A delay counted + 1F3D:0259 any-key -> close/repaint. No RNG.
+ *
+ * HARNESS/OPEN (not faked): the interactive 1467:0002 assignment loop is
+ * still delegated as BLD_UI_1467_0002 (state/UI request verified); the
+ * 0DAB:1AFE multi-pass presentation loop is drawn once with steady colours
+ * (the 16-pass palette-cycling 1F3D:0525/134C/1360 updates and the heat-bar
+ * y==0xB7 blink timer 1218/121A/121C are OPEN); 1F3D:086A delays are
+ * counted not timed; out-of-range story/unit indices (signed C614/C621/
+ * work C799.. values, arg>=12) are guarded OPEN.
+ *
+ * Accessors below expose the current/last decoded detail and character
+ * field snapshots for tests (valid reset by loop_menu_reset). */
+const LoopInspectDetail *loop_menu_inspect_detail(void);
+const LoopInspectCharacter *loop_menu_inspect_character(void);
+/* [53C8]:0x7A4..0x7AC 9-byte block-code window used by the Allocate gate.
+ * loop_world_block_codes returns a pointer to the 9 live bytes (zeroed on
+ * world unload; stable lifetime); _set copies 9 bytes and returns 1 (0 on
+ * NULL). Test/staging helper; also the real 1DE9 segment used by the game. */
+const u8 *loop_world_block_codes(void);
+int loop_world_block_codes_set(const u8 codes[9]);
 
 #endif /* BTECH_LOOP_H */
