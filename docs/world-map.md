@@ -784,8 +784,41 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
   `00EF0000`, 193 draws/16 rejects), 9 rounds/49 shots, party wipe, RNG `27AD85`, cursor
   preserved; further encounters staged and returned without abort; `--dump-fb` 320×200 P6
   screenshot.
-- **OPEN (M3.2b):** `183B` presentation menus/messages/animation/27C9 call sites; `0629(8)`
-  arena fight not auto-wired into `loop_mission_scene_setup` (`scene_setup(2)` remains a counter,
-  `loop_combat_arena` HARNESS); `3992` condition depends on host `14C3`; `40A2` consumer;
-  `4014/4024` same-segment overlap; `D55E` live-capture staging; remaining U-C11 items; party
-  wipe death prompt/restart.
+- **OPEN (M3.2b; closed/revised by M3.2b `0a531c5` below):** `183B` presentation menus/
+  messages/animation/27C9; `0629(8)` arena auto-wire (`scene_setup(2)`/`loop_combat_arena`);
+  `3992` host `14C3`/`40A2` consumer/`4014/4024` overlap; `D55E` live-capture staging; remaining
+  U-C11; party wipe death prompt/restart. **Closed M3.2b:** arena synchronous auto-wire +
+  D32D verdict, 3992 shared word/writers/readers, 4014/4024 view sync, 40A2 write-only/no
+  consumer, `[569A]:0x65B` URBANMECH, marker 0x7C unpack/toggle.
+
+### M3.2b combat residual closure — landed 2026-12-25 (`0a531c5`, 61 OK)
+
+- **Arena auto-wire:** `1CD3:1082` (file `0x191B2`) `push 8; lcall 0FDC:0629`; `0FDC:07F7` =
+  `0D49(0x81,0)` → `183B:000A(2)` → `jmp 0745`; `0FDC:0894` forces `[bp-10]=1` for arg 8 so
+  inner world loop never runs and epilogue `0D1D` is in the same far call (synchronous).
+  `bld.c` arena case 0x23 routes `0629(8)` through `BldLink.mission`; `loop_mission_start`,
+  `scene_setup(2)` runs `loop_combat_arena(2, rng)`; `combat_arena_verdict` (D32D):
+  `[014A]==0`/no write, `3772!=0` elude, `[bp-0C]!=0` no write ([bp-0C] set at 183B:0D09 iff
+  `D32F!=0 && 406A[0]!=0 && 0x900<4004[0]<0xA07`), else `D32D=1` cleared if `C724[0]==FF`;
+  ARENA.BLD `F7 21` pays +500/loss. `3992` shared word `BldState.ui_3992` (writers 183B:056B,
+  183B:06D1 flee arg>0, 1631:06EC attacker<0xC; readers 183B:07D0..0812, 0FDC:0C88); loop
+  mirrors 3992+credits; `4014/4024` overlap resolved (4024=4014+0x10, 4056=4046+0x10,
+  `bld_pos_4024_sync`, synced at 0D49/141A; sites 0FDC:0D70, 183B:0067/141A, 0800:2517/31C8/
+  6006…, 11B8:1725, 1CD3:2242/2267).
+- **`[569A]:0x65B` resolved:** DS:0x569A file 0x3F84A = 0x27E8 = DS:0x54F2/DS:0x2DF8 far ptrs;
+  runtime 0x2965; `0x65B = 0x2F0+7*0x7D` = URBANMECH (EXE file 0x2B8DB, FNV-1a32 0824F0ED);
+  battle default `room_story_src` URBANMECH. **Marker 0x7C resolved:** 27C9 packs
+  D497=(x|y)>>8/D4D7=x&0x7F/D517=y&0x7F; 2A93 unpacks; 2AF7/2B0C toggles bit0 when
+  `(id&0x7E)==0x7C` → two-frame impact animation (`story_marker_unpack/anim_toggle`).
+  **40A2 write-only:** whole-EXE `A2 40` scan finds exactly 4 hits, all writer stores
+  (0DAB:1925/2230, 0FDC:2086, 11B8:1818) → no consumer in shipped image.
+- **Tests/real play:** group 61 `selftest_combat_residual` — 4024↔4014 sync, marker vectors,
+  URBANMECH FNV, flee 3992, full arena BLD run (`F5 23`→`0629(8)`→combat→D32D→F7 21/E5) win/
+  loss, credits, D390 alias save/restore, twin determinism; **61 OK** data/no-data; 60 prior/
+  26 BLD pins/fresh pins unchanged. Real SDL: `--new-game` MAP1 rendered (`--dump-fb` P6 192015 B);
+  title→MUSIC_WAIT without keys (key-injection limitation); gdb -O0 natural encounter 183B arg0
+  spawn=1/9 rounds/49 shots/193 draws/active 00EF0000/cursor preserved; ALSA non-fatal.
+- **Still OPEN:** D55E clip identity 1AE8:1623/1639 live capture, C620 band/writer unification,
+  dummy-flag live writer, 16AB presentation/manual redraw, tail scratch-gate attribution,
+  unbounded no-target/193B originals (C guards kept), AI f88978, movement/0006 parity/full
+  12-pass turn order, 183B presentation, party-wipe death prompt/restart, 32AE/3750/D346 live checks.

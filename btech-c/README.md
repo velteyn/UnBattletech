@@ -309,7 +309,17 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `selftest_combat_integration` group 60 — 24-slot stage/mirror/twins, arena args, live MAP1
       natural encounter active 00A40000/91 spawner draws/12 rounds/39 shots → **60 OK groups**;
       real SDL live MAP1 natural encounter 9 rounds/49 shots party wipe kills with cursor/RNG
-      27AD85 preserved; 59 prior/26 pins/fresh pins unchanged; M3.2b residual OPEN.
+      27AD85 preserved; 59 prior/26 pins/fresh pins unchanged.
+      **M3.2b combat residual closure (`0a531c5`):** arena `0629(8)` synchronous auto-wire via
+      `BldLink.mission`/`scene_setup(2)`/`loop_combat_arena` + D32D verdict (`183B:136D`);
+      `3992` shared word (`BldState.ui_3992`) writers/readers; `4014/4024 = +0x10` view macros/
+      sync; `40A2` write-only (whole-EXE `A2 40` scan: 4 writer hits, no consumer);
+      `[569A]:0x65B` = runtime URBANMECH template `0x2965:0x65B` (file 0x2B8DB FNV 0824F0ED);
+      marker 0x7C pack/unpack/bit0 toggle two-frame impact (`story_marker_*`); group 61
+      `selftest_combat_residual` -> **61 OK groups**; 60 prior groups/26 BLD pins/fresh pins
+      unchanged; real SDL MAP1 render + gdb natural encounter 9 rounds/49 shots; residual D55E
+      live staging/C620/dummy/16AB/AI f88978/movement-turn-order/183B presentation/party-wipe
+      death prompt OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

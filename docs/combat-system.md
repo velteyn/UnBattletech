@@ -753,7 +753,7 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   2E3A!=0 call 48B7(5,0) — each entry 1 raw draw, at most one unless 3986 clear. E48E room
   branch `battle_present_room_dummy` (1C82..1D58; guard dummy arg7!=0, E48E!=0, target 0x0D):
   17BB/1314/1ECE/18EF/0E4B(1D0C)/06C3, 0x7D copy to story slots 6/7 ([5648]:CA12/CA8F) from
-  staged room_story_src ([569A]:0x65B OPEN), 40A8/A9=0, D56C/D=0, 392E/397A=4 & 392F/397B=0,
+  staged room_story_src (**[569A]:0x65B resolved M3.2b `3a23991`** — see below), 40A8/A9=0, D56C/D=0, 392E/397A=4 & 392F/397B=0,
   stream 0x02A0/0x27E8 both, 4088/4086=1, E48E=0, D32F=1, 4004 slots 14/15=0x097D, 4036
   slots14/15=0x8030/0x8070, window 4; 0 RNG, 0E4B called once. **Combat audit slice landed
   2026-12-19 (`2a577ca`, v35/v37/v39/v40):** `battle_apply_damage_loop` sets `flag_3986`
@@ -763,10 +763,15 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   on the stale value, `1E46` tail appends marker 0x7C to mirrored ring arrays
   `marker_d457/d497/d4d7/d517` (`battle_marker_append`, target + Path A (-1,0) / Path B
   (0,-1) with `&0xF7F`/`&0xF07F` normalization; roll 5..9 no-op; no extra RNG), and
-  `combat_text_to_stats[0x1C]=0x1D` skew pin corrected. OPEN: room source segment identity
-  [569A]:0x65B, C620 alias b->c620 vs infantry_records[0][0xC] (alias proven statically,
-  writer semantics open), staged dummy_flag live writer (0CAF), 40A8/A9 slot inference,
-  marker id 0x7C meaning / D497/D517 semantics. Remaining opens: `D55E` staging (clip
+  `combat_text_to_stats[0x1C]=0x1D` skew pin corrected. **M3.2b `3a23991`: room source
+  `[569A]:0x65B` resolved** (DS:0x569A file 0x3F84A = 0x27E8, same as DS:0x54F2 file 0x3F6A2
+  and far ptrs DS:0x2DF8; runtime 0x2965; `0x65B = 0x2F0 + 7*0x7D` = URBANMECH template, EXE
+  file 0x2B8DB FNV-1a32 `0824F0ED`; `room_story_src` default URBANMECH); **marker 0x7C
+  resolved:** 27C9 packs D497=(x|y)>>8, D4D7=x&0x7F, D517=y&0x7F; 2A93 unpacks; 2AF7/2B0C
+  toggles bit0 when `(id&0x7E)==0x7C` → two-frame impact animation; **40A2 write-only** (below).
+  OPEN: C620 alias b->c620 vs infantry_records[0][0xC] (alias proven statically, writer
+  semantics open), staged dummy_flag live writer (0CAF), 40A8/A9 slot inference. Remaining
+  opens: `D55E` staging (clip
   identity only; needs live capture), exotic no-target wrap (C guard; original unbounded),
   193B past-array-end (C guard equivalent for reachable states), tail scratch-gate
   attribution, 16AB presentation (`1E56:0281(4)`, `0388`, `1DAB` name/`DS:0x31A6`,
@@ -816,8 +821,8 @@ bytes, counts raw&0x7F in 0x10..0x20; on count==stage returns raw−1 (bit7 pres
   `C614 + 0x0C == C620` (record byte 0x0C is literally C620 — alias statically proven; unifying
   C fields semantics still open); SRM2 text index `0x1C -> stats 0x1D` (record 0x1C is LRM20;
   `combat.c` comment/pin fixed `2a577ca`; full 33-entry skew pin).
-- **Must not change without live capture:** D55E staging/clip identity, `[569A]:0x65B`
-  room-story source segment, C620/infantry_records[0][0x0C] writer unification, unbounded 193B
+- **Must not change without live capture:** D55E staging/clip identity, C620/infantry_records[0][0x0C]
+  writer unification (M3.2b closed `[569A]:0x65B` = URBANMECH template as above), unbounded 193B
   path/order overruns, no-target re-wrap past 0x17, E484 0x1F/0x20 continuation.
 
 ##### §3.10 Live golden capture — GAME5 AI plan + executor round (2026-12-18)
@@ -2971,7 +2976,7 @@ fixture `DS_2CF4_equip_index`); gate `t0150=0x55` DS:0x0150 file `0x3A300` (fixt
    paths); original scan is unbounded — C needs a HARNESS candidate cap.
 
 **Writes summary:** only `C614[8..15]`, `C724[4..7]`, `D55E[8..15]`, `406A/4004/4036[12..23]`,
-`4014/4046[12..23]`, `40A2[8..15]` (M3.2a: only writers `0DAB:1925/2230`, `0FDC:2086`, `11B8:1818` exist — no reader in exported Reko, consumer OPEN). It does **not** touch
+`4014/4046[12..23]`, `40A2[8..15]` (**40A2 write-only:** exhaustive whole-EXE scan for byte pair `A2 40` finds exactly 4 hits, all writer stores at `0DAB:1925/2230`, `0FDC:2086`, `11B8:1818`; **no consumer exists in the shipped image** — M3.2b `3a23991`). It does **not** touch
 `393C/3954`, `409A`, `32AE`, `3750`, `D330` or `374A`. `28DB` expects cursor, live 1DE9 map,
 party story 0..3, record0 `+0xC` and active flags; it scans slots 12..23 and is behavior-
 equivalent to the active-slot gate (path trace presentation OPEN).
@@ -5416,8 +5421,8 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   engagement (`047C`); arg 2 runs `1314/1DF8` map state (presentation `18EF/0E4B/06C3` HARNESS);
   `[5474]:3772` drives pre-loop prompt latch. `LoopNaturalResult` adds `saved_positions`,
   `forced_engaged`, `render_map`, `invasion_prompt`.
-- **`40A2`:** writers `0DAB:1925/2230`, `0FDC:2086`, `11B8:1818`; no reader in exported Reko —
-  consumer OPEN.
+- **`40A2`:** writers `0DAB:1925/2230`, `0FDC:2086`, `11B8:1818`; **M3.2b `3a23991`
+  exhaustive whole-EXE `A2 40` scan finds exactly those 4 writer stores and no consumer → write-only**.
 - **Tests/real play:** group 60 `selftest_combat_integration` — 24-slot stage/mirror/twins,
   arena args 1/2 (`forced_engaged`, `render_map`, `invasion_prompt`, 0 spawner draws), NULL rng,
   data-backed live MAP1 natural encounter active `00A40000`/91 spawner draws/6 rejects/**12
@@ -5426,7 +5431,58 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   (638 frames, DONE); `--encounter 0x1F` live MAP1 first natural encounter active `00EF0000`,
   193 draws/16 rejects, 9 rounds/49 shots, party wipe, RNG `27AD85`, cursor preserved; further
   encounters staged/returned without abort.
-- **OPEN (M3.2b):** `183B` presentation menus/messages/animation; `0629(8)` arena fight not
-  auto-wired into `loop_mission_scene_setup` (`scene_setup(2)` counter, `loop_combat_arena`
-  HARNESS); `3992` host `14C3` dependency; `40A2` consumer; `4014/4024` same-segment overlap;
-  `D55E` live-capture staging; remaining U-C11 items; party wipe death prompt/restart.
+- **OPEN (M3.2b; closed/revised by M3.2b `3a23991` below):** `183B` presentation menus/
+  messages/animation; `0629(8)` arena auto-wire (`scene_setup(2)`/`loop_combat_arena`);
+  `3992` host `14C3`; `40A2` consumer; `4014/4024` same-segment overlap; `D55E` live-capture
+  staging; remaining U-C11 items; party wipe death prompt/restart. **Closed M3.2b:** arena
+  `0629(8)` auto-wire/scene_setup(2) + synchronous chain, D32D verdict, 3992 shared word/writers/
+  readers, 4014/4024 overlap view sync, 40A2 write-only/no consumer, [569A]:0x65B URBANMECH,
+  marker 0x7C unpack/toggle two-frame animation.
+
+### M3.2b combat engine residual closure — landed 2026-12-25 (`0a531c5` / `3a23991`, 61 OK)
+
+- **Arena auto-wire U-C12:** `1CD3:1082` (file `0x191B2`) `push 8; lcall 0FDC:0629`; `0FDC:07F7`
+  = `0D49(0x81,0)` → `183B:000A(2)` → `jmp 0745`; `0FDC:0894` forces `[bp-10]=1` for arg 8 so
+  the world inner loop never runs and epilogue `0D1D` is in the same far call → **synchronous**.
+  `bld.c` arena case 0x23 routes `0629(8)` through `BldLink.mission` when present (legacy
+  `BLD_UI_0FDC_0629` otherwise); `loop.h/.c` `loop_mission_start(st, arg)` thin wrapper, arg 8
+  driven synchronously, `scene_setup(2)` runs `loop_combat_arena(2, rng)`;
+  `combat_arena_verdict` (D32D) + `setup_arg`/3992 staging in `combat_stage_from_bld`.
+- **D32D verdict (`183B:136D`):** `[014A]==0` → no write; `3772!=0` → elude path; `[bp-0C]!=0` →
+  no write where `[bp-0C]` is set at `183B:0D09` iff `D32F!=0 && 406A[0]!=0 && 0x900<4004[0]<0xA07`;
+  else `D32D=1`, cleared to 0 if `C724[0]==FF`. ARENA.BLD `F7 21` pays +500 or takes loss branch.
+- **`3992` shared word:** `BldState.ui_3992` ([547C]/[55F8]/[559E], added to `BldSnap`); writers
+  `183B:056B` (clear at entry), `183B:06D1` (flee && arg>0), `1631:06EC` (attacker slot <0xC);
+  readers `183B:07D0..0812`, `0FDC:0C88` (mission args 2–7 pass gate); loop mirrors 3992 +
+  credits shared-word sync; `battle` ORDER_FLEE writes `3992`.
+- **`4014/4024` same-segment overlap resolved:** `4024 = 4014+0x10`, `4056 = 4046+0x10`; macros
+  `BLD_POS_4024_X/Y`, `BLD_POS_4056_Y`, `bld_pos_4024_sync(st, to_4014)`; sites `0FDC:0D70`,
+  `183B:0067/141A`, `0800:2517/31C8/6006…`, `11B8:1725`, `1CD3:2242/2267`, synced at arena
+  boundary (`0D49` read, `141A` restore).
+- **`[569A]:0x65B` resolved:** DS:0x569A file `0x3F84A` = `0x27E8`, identical to DS:0x54F2
+  (file `0x3F6A2`) and far pointers DS:0x2DF8; runtime `0x2965`; `0x65B = 0x2F0 + 7*0x7D` =
+  **URBANMECH** template (EXE file `0x2B8DB`, FNV-1a32 `0824F0ED`); `battle.c` default
+  `room_story_src` = URBANMECH.
+- **Marker 0x7C / D497/D517 resolved:** `183B:27C9` packs `D497=(x|y)>>8`, `D4D7=x&0x7F`,
+  `D517=y&0x7F`; `0800:2A93` unpacks `x=D4D7|((D497&0x0F)<<8)`, `y=D517|((D497&0xF0)<<8)`;
+  `0800:2AF7/2B0C` toggles bit0 when `(id&0x7E)==0x7C` → two-frame impact animation.
+  `story.h/.c` `story_marker_unpack`, `story_marker_anim_toggle`.
+- **`40A2` closed as write-only:** exhaustive whole-EXE scan for byte pair `A2 40` (direct
+  operands, register loads, stored pointers) finds exactly 4 hits, all writer stores
+  (`0DAB:1925/2230`, `0FDC:2086`, `11B8:1818`) → **no consumer exists in shipped image**.
+- **Tests/real play:** new group 61 `selftest_combat_residual` — 4024↔4014 view sync both
+  directions/NULL, marker pack/unpack/toggle/ring wrap, URBANMECH identity+FNV, flee 3992
+  (arg2 vs arg0), full arena BLD run (`F5 23` → mission `0629(8)` → combat → D32D → `F7 21`/
+  `E5` reward) win/loss verdicts, credits consistency, D390 save/restore through alias, twin
+  determinism; **61 OK** data/no-data; 60 prior groups/26 BLD pins/fresh pins unchanged.
+  Real SDL: `--new-game` MAP1 rendered (`--dump-fb` 320×200 P6 192015 B); title runs to
+  `MUSIC_WAIT` without keys (key injection limitation); natural encounter verified under gdb
+  on `-O0` build: 183B arg0, spawn=1, 9 rounds/49 shots, 193 spawner draws, active `00EF0000`,
+  cursor `0C45/C019` preserved; ALSA "Unknown PCM default" non-fatal (exit 0). Real arena play
+  needs menu keys; group 61 covers deterministically.
+- **Still OPEN:** `D55E` clip identity at `1AE8:1623/1639` (live capture; all exported sites
+  already modelled), C620 band/writer unification, dummy-flag live writer, `16AB` presentation/
+  manual redraw, tail scratch-gate attribution, unbounded no-target/193B originals (C guards
+  kept), AI `f88978` probe, movement/`0006` parity/full 12-pass turn order beyond sequenced
+  engine, `183B` presentation menus/messages, party-wipe death prompt/restart in `loop_run`,
+  `32AE/3750/D346` live checks.

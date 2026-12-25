@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **60 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **61 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -242,6 +242,12 @@ default and not requiring bit-exact PC-speaker hardware timing.
   state); group 60 `selftest_combat_integration` 60 OK; real SDL live MAP1 natural encounter
   9 rounds/49 shots → world cursor preserved; arena/183B presentation/U-C12 auto-wire + 40A2
   consumer + party-wipe death prompt remain OPEN (M3.2b).
+  **M3.2b combat residual closure (`0a531c5`, group 61):** arena `0629(8)` synchronous auto-wire
+  via `BldLink.mission` + `scene_setup(2)`/`loop_combat_arena` + D32D verdict; 3992 shared
+  word/writers/readers; 4014/4024 view sync; 40A2 write-only/no consumer (whole-EXE scan);
+  [569A]:0x65B=URBANMECH template; marker 0x7C pack/unpack/bit0 toggle; group 61; 60 prior
+  groups/26 BLD pins/fresh pins unchanged; residual D55E live staging/C620/dummy/16AB/AI f88978/
+  movement-turn-order/183B presentation/party-wipe death prompt OPEN.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -439,6 +445,9 @@ world: tiles, panels, sprites and animated movement.
   **M3.2a landed `cd21f72` (group 60):** live-world staging root cause/fix,
   arena 183B args + unified 24-slot record views/`409A/D55E/40A2` mirrors;
   residual above + arena auto-wire/40A2 consumer/party-wipe death prompt in M3.2b.
+  **M3.2b landed `0a531c5` (group 61):** arena `0629(8)` auto-wire/D32D, 3992, 4014/4024,
+  40A2 write-only, [569A]:0x65B=URBANMECH, marker 0x7C; remaining U-C11/U-C3/C620/dummy/16AB/
+  AI f88978/movement/183B presentation/party-wipe death prompt tracked.
 - **M3.3 Combat presentation and post-combat wiring:** battle map/units/
   props/sprite animation, fire beams/missiles, hit/explosion/wreck/death
   animation (`48B7`/ANM), armor/structure/heat bars, left panel/target/LoS
@@ -677,7 +686,7 @@ column** is the minimum proof required to close.
 |---|---|---|
 | U-C1 | `D55E` staging/clip identity (AI/combat) | Live capture + fixture; compare draws/state |
 | U-C2 | Marker id `0x7C` identity, `D497/D517` semantics | Static + live watchpoint/capture |
-| U-C3 | Tail scratch gate, `C620` alias writer, room `[569A]:0x65B`, dummy-flag writer | Live watchpoints + code decode |
+| U-C3 | Tail scratch gate, `C620` alias writer, room `[569A]:0x65B`, dummy-flag writer | M3.2b `0a531c5`: `[569A]:0x65B` = URBANMECH template (`0x2965:0x65B`, file 0x2B8DB FNV 0824F0ED); 40A2 write-only; tail scratch/C620 writer/dummy-flag live writer OPEN |
 | U-C4 | `16AB` presentation/manual redraw, `17BB`/`0D39`/`0D6E` presentation calls | Static + capture; model call-conditional draws in ledger |
 | U-C5 | No-target/193B degenerate guard differences (original unbounded) | Keep C guards; prove parity on reachable inputs; document divergence |
 | U-C6 | A4 halve listing gap `07EB-084A` / scratch-only hypothesis | Live watchpoint sweep; record artifact |
@@ -686,7 +695,7 @@ column** is the minimum proof required to close.
 | U-C9 | AI fixture probe 1/7/f88978 unreproduced | Rerun/derive fixture; explain or pin |
 | U-C10 | Movement occupancy/tile cost/16AB adjacency/`0006` parity, turn/initiative ordering | Scenario differentials + full-loop/corpus records |
 | U-C11 | Combat presentation: beams/missiles/hit/death/wrecks, `48B7` call-conditional `0D39/0D6E`, stale-vs-fresh 42F6 cache | SDK capture/screenshot compare + ledger/full-loop pins |
-| U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | M3.1 `b74b749` gate/28DB/arg0/spawner+AI executor; M3.2a `cd21f72`: live-world staging root cause `--world` cursor (0,2), real cursor 576/576 passable+natural encounter runs; 183B args 1/2 arena state/HARNESS; arena `0629(8)` auto-wire/render + `3992` host 14C3 + 40A2 consumer remain OPEN |
+| U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | M3.1 gate/28DB/arg0/spawner+AI executor; M3.2a live-world cursor root cause+24-slot; M3.2b `0a531c5`: arena `0629(8)` synchronous auto-wire via `BldLink.mission`/`scene_setup(2)`/`loop_combat_arena`+D32D, 3992 shared word, 4014/4024 sync, 40A2 write-only; 183B render/prsentation HARNESS remains |
 | U-C13 | Crit presentation `"\rCritical!"`/`0x4586`, ammo/status display | Implement + screenshot/state check |
 
 ### Economy / equipment / character
