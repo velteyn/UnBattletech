@@ -319,7 +319,19 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `selftest_combat_residual` -> **61 OK groups**; 60 prior groups/26 BLD pins/fresh pins
       unchanged; real SDL MAP1 render + gdb natural encounter 9 rounds/49 shots; residual D55E
       live staging/C620/dummy/16AB/AI f88978/movement-turn-order/183B presentation/party-wipe
-      death prompt OPEN.
+      death prompt (later closed M3.3a `4964d7b`).
+      **M3.3a combat loop wiring + battle presentation bridge (`4964d7b`):** `LoopBattleMessage`
+      + `LoopBattlePresentFn`/callback, `loop_battle_view_draw`/`LoopBattleViewAudit` (map/units
+      `(rel&0x7F)<<3`/panel armor-structure-heat bars/messages), `loop_combat_death_pending`/
+      `loop_combat_aftermath_reset`/`loop_combat_death_restart`, salvage/swap callbacks; natural/
+      arena drivers clear `[014A]`/latch 0800:0496, `loop_run` live death prompt Yes→exact 4DC7
+      vector+8 draws+051B (no 2DA8; callers 0501/50C8)/No→[0152]=1; 04F9 salvage before wrap-up/
+      scrap/1251 tail (grant consumes wreck→no scrap); real screenshot decoded PARTY WIPED/
+      Killed him!; `S62_PANEL_FNV 0x1200A640`, `S62_REAL_FNV 0x04B9A7F9`; group 62
+      `selftest_combat_presentation` -> **62 OK groups**; 61 prior/26 BLD/fresh pins unchanged;
+      real SDL natural encounter battle+wipe frame37, `--death-answer no` exits/yes restarts
+      200 frames MAP1 4DC7 cursor; M3.3b residual interactive turns/exact panel/beams/ANM/crit/
+      ammo text/LoS/presentation menu OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

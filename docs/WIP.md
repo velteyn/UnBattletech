@@ -1094,6 +1094,40 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M3.3a combat loop wiring + battle presentation bridge landed (`4964d7b`, 2026-12-25,
+  group 62):** `loop.h/.c` `LoopBattleMessage` SETUP/ROUND/HIT/MISS/KILL/VICTORY/ELUDE/WIPE,
+  `LoopBattlePresentFn`/`loop_set_battle_present_cb`, `loop_battle_view_draw`+
+  `LoopBattleViewAudit` (frames/units_drawn/last_fnv/panel_fnv/last_message/panel_unit/bars)/
+  reset, `loop_set_battle_shot_path`, `loop_stage_combat_salvage_cb`/`swap_cb`,
+  `loop_combat_death_pending`/`loop_combat_aftermath_reset`/`LoopCombatDeathAudit`/
+  `loop_combat_death_restart`/`loop_set_death_prompt_cb`; LoopCombatResult salvage/loot swap
+  fields; `BattleState.last_shot_msg`/BATTLE_MSG_*. **Victory order:** 04F9 salvage gate/body
+  (183B:117C..124C) BEFORE wrap-up/scrap and 1251 tail (094B cash→swap tail→D335=0→heal sum/
+  1431:000A(0)); salvage grant consumes wreck marker so wrap-up scrap sees none. **Death/
+  restart:** [014A] party-wipe finish; battle clears on party death (1631:1A9F/1AE8:1BD7/
+  1CD3:139A); natural/arena drivers clear g.w014A/bs.w014a and latch 0800:0496 prompt; staged
+  HARNESS keeps old gate; loop_run runs prompt after synchronous BLD/combat stack, live Yes/No
+  (default Yes), Yes→0800:4DC7 + world render invalidation, No→[0152]=1. **0800:4DC7 does not
+  call 2DA8(4,1)** (callers 0800:0501 death-Yes/0800:50C8 boot); restart exact vector + exactly
+  8 raw draws + 051B, no map re-stage; map segment after restart left as-is (identity OPEN).
+  **Presentation:** battle map/units `(rel&0x7F)<<3` (051B/2A93 formula) + 0E4B windows (mech
+  relX 0x0B..0x27/infantry 0x0D..0x27/relY 0..0x1A|0x18); panel bars half armor 6/full14/heat
+  0x1E→14/0x0F→7/empty structure 0, C620 fallback, messages/shot message record; real captured
+  screenshot glyph-match decoded `PARTY WIPED`/`Killed him!`; S62_PANEL_FNV 0x1200A640,
+  S62_REAL_FNV 0x04B9A7F9. Current panel HARNESS layout with clipped top-left labels — exact
+  original combat panel layout OPEN. Group 62 `selftest_combat_presentation`: view draw/units/
+  bars/twins/perturb/NULL/C620/shot message; sink order SETUP→ROUND n→outcome + no-side-effect
+  twins; death Yes/No/Jason/Rex/[01A8] gate/closed/NULL default Yes/pending; salvage ordering
+  gate 0xF/2 draws/marker consumed/No 0 draws/scrap-before-loot/credits/15E6 swap; data MAP1
+  battle frame; **62 OK** data/no-data; 61 prior/26 BLD/fresh pins unchanged. Real SDL:
+  --frames 120 title INFOCOM; --new-game MAP1; --encounter 0x1F battle map+units+panel+messages
+  party wipe frame37; --death-answer no exits/yes restarts 200 frames MAP1 4DC7 cursor;
+  deterministic reruns; screenshots title/world/battle/after/restart. HARNESS/OPEN M3.3b:
+  interactive player turns/orders (AI drives battle), exact panel layout, per-class sprite-id
+  composition (1000:5EDB 0x68/6022 0xFA), beam/missile steppers, movement-path visuals, crit
+  text/4586, ammo/heat text, LoS display, combat ANM clips, 183B:000A presentation menu/
+  message sequence + 24F0/2556 outcome enum, room/dummy FX chain, arena death prompt while BLD
+  active, weapon-swap menu geometry/C6EB. Gates green.
 - **M3.2b combat residual closure landed (`0a531c5`, 2026-12-25, group 61):**
   `bld.h/.c`: `BldState.ui_3992` ([547C]/[55F8]/[559E] shared word, in BldSnap);
   `BLD_POS_4024_X/Y`/`BLD_POS_4056_Y`, `bld_pos_4024_sync(st,to_4014)`; arena case 0x23 routes
@@ -1125,8 +1159,8 @@ FIXTURE OK).
   preserved; ALSA non-fatal. OPEN: D55E clip identity 1AE8:1623/1639 live capture, C620 band/
   writer unification, dummy-flag live writer, 16AB presentation/manual redraw, tail scratch-gate
   attribution, unbounded no-target/193B originals (C guards kept), AI f88978, movement/0006
-  parity/full 12-pass turn order, 183B presentation, party-wipe death prompt/restart,
-  32AE/3750/D346 live checks. Gates green.
+  parity/full 12-pass turn order, 183B presentation, party-wipe death prompt/restart (closed
+  M3.3a `4964d7b`), 32AE/3750/D346 live checks. Gates green.
 - **M3.2a combat integration closure landed (`cd21f72`, 2026-12-24, group 60):**
   `bld.h` unified `BLD_REC_X/Y/ACTIVE` (`400C=4004+8`, `403E=4036+8`, `4072=406A+8`), `pos_409a`
   12→24, removed separate `pos_4072`/`arena_y_403e`; `bld.c` snapshot/`104E`/arena escape
@@ -1190,7 +1224,7 @@ FIXTURE OK).
   setup/render OPEN). **Revised M3.2a `cd21f72`:** live-world prop 0x0F was the `--world`
   HARNESS origin cursor (0,2) dither-tail read; real cursor 0C45/C019 gives 576/576 passable and
   natural encounters place/run; unified 24-slot views + pos_409a 24; 40A2 writers only/no reader
-  in exported Reko; party wipe death prompt/restart OPEN. Gates green.
+  in exported Reko; party wipe death prompt/restart later closed M3.3a `4964d7b`. Gates green.
 - **M4.4a map transition + story-progress/flag closure landed (`59275a0`, 2026-12-24, group 58):**
   new `story.c/.h`: `story_prop_11ab` + `StoryPropHost`/`StoryPropResult`, crit tables
   (`story_crit_band_start/len` DS:318A/3192, `story_nib_lo/hi_test/clear` DS:316A/3172/317A/3182,
@@ -1746,7 +1780,8 @@ FIXTURE OK).
   enemy gives 1 round/7 shots/RNG f88978, twin identical, seed 9 gives 2 rounds/9 shots/fafa06
   (probe; setup unrecorded; audit values did not reproduce, derived deterministic pins
   documented above). Follow-ups L-AI-3 state subset landed `6f74ce4` above; remaining
-  L-AI-3b prompt/restart/04F9/swap, C1 spawner 0DAB:0D3D (L-AI-2 map staging landed
+  L-AI-3b prompt/restart/04F9/swap (prompt/restart/04F9/swap later wired M3.3a `4964d7b`),
+  C1 spawner 0DAB:0D3D (L-AI-2 map staging landed
   `558a5ad` above).
   **C6 save container fully decoded:** 0xF49 = 1 byte 0x0C + 0xF44 body `[0x3092]:C614..D557`
   + 2-byte `A44B` cursor X + 2-byte `A44D` cursor Y (LE); no checksum/compression/overlay
@@ -2438,6 +2473,12 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M3.3a combat presentation: victory order 04F9 salvage before wrap-up/scrap/1251 tail (grant
+  consumes wreck → no scrap); party-wipe [014A] cleared by battle, latch 0800:0496, loop_run
+  prompt default Yes→4DC7 exact vector+8 draws+051B (no 2DA8; callers 0501/50C8), No→[0152]=1;
+  battle view map+units `(rel&0x7F)<<3` + panel bars/messages (`S62_PANEL_FNV 0x1200A640`,
+  `S62_REAL_FNV 0x04B9A7F9`; panel HARNESS layout/exact original OPEN); [569A]:0x65B noted
+  elsewhere — [`combat-system.md`](combat-system.md) M3.3a.
 - M3.2b combat residual: `[569A]:0x65B` = runtime `0x2965:0x65B` = URBANMECH template (DS:0x569A
   file 0x3F84A=0x27E8 = DS:0x54F2/0x2DF8; EXE file 0x2B8DB FNV 0824F0ED); marker 0x7C packs
   D497=(x|y)>>8/D4D7=x&0x7F/D517=y&0x7F, bit0 toggle `(id&0x7E)==0x7C` two-frame impact;

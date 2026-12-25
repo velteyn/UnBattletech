@@ -5402,7 +5402,7 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   prop `0x0F` is the `--world` HARNESS origin cursor `(0,2)` reading `0xB0B-0x11` dither tail;
   real cursor `0C45/C019` gives passable window 576/576 and natural encounters place/run; unified
   24-slot record views (`400C=4004+8` etc) + `409A` 24 slots; `40A2` writers only (no reader in
-  exported Reko); party-wipe death prompt/restart OPEN.
+  exported Reko); party-wipe death prompt/restart later closed M3.3a `4964d7b`.
 
 ### M3.2a combat integration closure — landed 2026-12-24 (`cd21f72`, 60 OK)
 
@@ -5434,7 +5434,7 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
 - **OPEN (M3.2b; closed/revised by M3.2b `3a23991` below):** `183B` presentation menus/
   messages/animation; `0629(8)` arena auto-wire (`scene_setup(2)`/`loop_combat_arena`);
   `3992` host `14C3`; `40A2` consumer; `4014/4024` same-segment overlap; `D55E` live-capture
-  staging; remaining U-C11 items; party wipe death prompt/restart. **Closed M3.2b:** arena
+  staging; remaining U-C11 items; party wipe death prompt/restart (closed M3.3a `4964d7b`). **Closed M3.2b:** arena
   `0629(8)` auto-wire/scene_setup(2) + synchronous chain, D32D verdict, 3992 shared word/writers/
   readers, 4014/4024 overlap view sync, 40A2 write-only/no consumer, [569A]:0x65B URBANMECH,
   marker 0x7C unpack/toggle two-frame animation.
@@ -5484,5 +5484,57 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   already modelled), C620 band/writer unification, dummy-flag live writer, `16AB` presentation/
   manual redraw, tail scratch-gate attribution, unbounded no-target/193B originals (C guards
   kept), AI `f88978` probe, movement/`0006` parity/full 12-pass turn order beyond sequenced
-  engine, `183B` presentation menus/messages, party-wipe death prompt/restart in `loop_run`,
-  `32AE/3750/D346` live checks.
+  engine, `183B` presentation menus/messages, party-wipe death prompt/restart in `loop_run`
+  (closed M3.3a `4964d7b`), `32AE/3750/D346` live checks.
+
+### M3.3a combat loop wiring + battle presentation bridge — landed 2026-12-25 (`4964d7b`, 62 OK)
+
+- **Loop wiring (natural/arena):** `loop.h/.c` adds `LoopBattleMessage` (`SETUP/ROUND/HIT/MISS/
+  KILL/VICTORY/ELUDE/WIPE`), `LoopBattlePresentFn` + `loop_set_battle_present_cb`,
+  `loop_battle_view_draw(const BattleState*, message, text)` + `LoopBattleViewAudit` (`frames`,
+  `units_drawn`, `last_fnv`, data-independent `panel_fnv`, `last_message`, `panel_unit`,
+  armor/structure/heat bar values) + `loop_battle_view_reset`, `loop_set_battle_shot_path`
+  (HARNESS PPM capture), `loop_stage_combat_salvage_cb`/`loop_stage_combat_swap_cb`,
+  `loop_combat_death_pending`, `loop_combat_aftermath_reset`, `LoopCombatDeathAudit`,
+  `loop_combat_death_restart`, `loop_set_death_prompt_cb`. `LoopCombatResult` extended with
+  `salvage_gate/salvage_ran/salvage` and `loot_swap_ran/loot_swap`. `battle.h/.c`
+  `BATTLE_MSG_*` + `BattleState.last_shot_msg`, recorded by `battle_fire_shot_exec` from the
+  resolved shot (`exited` → none).
+- **Victory epilogue order (fixed):** `04F9` salvage gate/body (`183B:117C..124C`) runs
+  **before** wrap-up/scrap and the `1251` tail (`094B` cash → swap tail → `D335=0` → heal sum/
+  `1431:000A(0)`). Test-visible consequence: a salvage grant consumes the wreck marker, so
+  wrap-up scrap then sees no wreck and awards no scrap.
+- **Death/restart:** `[014A]` is the party-wipe finish; the battle clears it when the party dies
+  (`1631:1A9F`/`1AE8:1BD7`/`1CD3:139A`). Natural/arena drivers now clear `g.w014A`/`bs.w014a`
+  and latch the `0800:0496` prompt; staged HARNESS path keeps the old gate to preserve pins.
+  `loop_run` runs the prompt after the synchronous BLD/combat stack returns, with live Yes/No
+  key UI (default Yes): Yes → `0800:4DC7` + world render-state invalidation; No → `[0152]=1`.
+  **`0800:4DC7` does not call `2DA8(4,1)`** — callers are `0800:0501` death-Yes and `0800:50C8`
+  boot; restart = exact state vector + exactly 8 raw draws + `051B`, no map re-stage; map
+  segment after restart left as-is (identity OPEN).
+- **Presentation bridge:** battle map/terrain + unit sprites at `(rel & 0x7F) << 3` (the
+  `051B`/`2A93` formula) with `0E4B` windows (mech relX `0x0B..0x27`, infantry `0x0D..0x27`,
+  relY `0..0x1A`/`0x18`), panel/arms bars (half armor 6, full 14, heat `0x1E`→14, `0x0F`→7,
+  empty structure 0), C620 panel fallback, messages and shot message recording. Real captured
+  battle screenshot decoded via glyph match against `font_live.bin`: panel shows `PARTY WIPED`
+  and `Killed him!`; screen pin `S62_PANEL_FNV 0x1200A640`, real MAP1 frame pin
+  `S62_REAL_FNV 0x04B9A7F9`. Current panel is a HARNESS/simple layout (top-left label strips
+  visibly clipped in screenshot); **exact original combat panel layout OPEN**.
+- **Tests/real play:** new group 62 `selftest_combat_presentation` — view draws/units/panel
+  bars, twin determinism, position/message perturbation, NULL, C620 fallback, shot message,
+  natural-encounter sink order `SETUP → ROUND n → outcome` and no-side-effect twins (record vs
+  drawing sink identical RNG/credits/rounds/shots/wipe), death prompt Yes/No/Jason/Rex/`[01A8]`
+  gate/closed/NULL default Yes/pending consumption, salvage ordering (gate 0xF, Yes 2 draws/
+  grant/marker consumed, No 0 draws, scrap-before-loot in No case, credits = base + ledger tail,
+  `15E6` swap tail), data-backed MAP1 battle frame; **62 OK** data/no-data; 61 prior groups/
+  26 BLD replay pins/fresh pins unchanged. Real SDL (Xvfb): `--frames 120` title reaches INFOCOM
+  phase; `--new-game --frames 120 --dump-fb` MAP1; `--encounter 0x1F` natural encounter
+  presented map+units+panel+messages, party wiped at frame 37; `--death-answer no` exits,
+  `--death-answer yes` restarts and runs 200 frames back on world map at `4DC7` cursor;
+  deterministic across reruns; screenshots title/world/battle/after/restart captured.
+- **HARNESS/OPEN (M3.3b):** interactive player battle turns/orders (AI still drives battle);
+  exact original combat panel layout; per-class sprite-id composition (`1000:5EDB` base `0x68`/
+  `6022` `0xFA`); beam/missile steppers; movement-path visuals; crit text/`4586`; ammo/heat
+  status text; LoS display; combat ANM left-panel clips; `183B:000A` presentation menu/message
+  sequence and `24F0/2556` outcome enum; room/dummy FX chain; arena death prompt while BLD
+  active (split-mirror identity); weapon-swap menu geometry/`C6EB` semantics.

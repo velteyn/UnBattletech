@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **61 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **62 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -248,6 +248,13 @@ default and not requiring bit-exact PC-speaker hardware timing.
   [569A]:0x65B=URBANMECH template; marker 0x7C pack/unpack/bit0 toggle; group 61; 60 prior
   groups/26 BLD pins/fresh pins unchanged; residual D55E live staging/C620/dummy/16AB/AI f88978/
   movement-turn-order/183B presentation/party-wipe death prompt OPEN.
+  **M3.3a combat loop wiring + battle presentation bridge (`4964d7b`, group 62):**
+  `loop_battle_view_draw`/audit + battle message sink, natural/arena party-wipe clears [014A]/
+  latches 0800:0496, loop_run live death prompt Yes→4DC7+8 draws+051B/No→[0152]=1 (no 2DA8;
+  callers 0501/50C8); salvage 04F9 before wrap-up/scrap/1251 tail (grant consumes wreck/no scrap);
+  battle map+units `(rel&0x7F)<<3`/panel bars/messages; screenshots decoded PARTY WIPED/Killed
+  him!; S62_PANEL_FNV 0x1200A640, S62_REAL_FNV 0x04B9A7F9; group 62 `selftest_combat_presentation`
+  62 OK; 61 prior/26 BLD/fresh pins unchanged; M3.3b residual presentation details OPEN.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -454,6 +461,10 @@ world: tiles, panels, sprites and animated movement.
   display, messages (`0FAE`/`1000:5847`), critical messages/`4586`, ammo/
   heat status, movement path animation, salvage/loot/weapon-swap UI, repair/
   heal/credit sync, death prompt/restart/traitor cleanup wired into `loop_run`.
+  **M3.3a landed `4964d7b` (group 62):** loop death prompt/restart/traitor
+  cleanup wired into `loop_run`, salvage 04F9 ordering, battle map/units/panel
+  bars/messages presentation bridge; residual interactive turns/exact panel/
+  beams/animation/ANM/crit/ammo text/LoS/presentation menu OPEN (M3.3b).
 - **M3 gate:** real SDL play from world map through natural combat, all weapon/
   melee/ammo/heat/crit/kill/salvage/repair paths, victory/flee/defeat and
   restart; presentation screenshots and draw/state/RNG/full-loop differential
@@ -743,7 +754,8 @@ column** is the minimum proof required to close.
    residual closure (full-loop/ledger/corpus gates; M3.1 landed `b74b749`, M3.2
    residual closure + arena setup/render + presentation follow).
 9. **M3.3** combat presentation/UI/animations + post-combat/salvage/repair/
-   death/restart loop wiring; real-play combat acceptance.
+   death/restart loop wiring; real-play combat acceptance (M3.3a `4964d7b`
+   loop wiring/battle bridge landed; M3.3b exact presentation/interactive turns).
 10. **M4.2/M4.3 + M5.1/M5.2 + M6 + M7** remaining BLD UI/story buildings,
     economy/equipment/save completeness, audio/ANM edge cases, scripted full
     campaign + original-save acceptance + release gates.

@@ -787,7 +787,7 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 - **OPEN (M3.2b; closed/revised by M3.2b `0a531c5` below):** `183B` presentation menus/
   messages/animation/27C9; `0629(8)` arena auto-wire (`scene_setup(2)`/`loop_combat_arena`);
   `3992` host `14C3`/`40A2` consumer/`4014/4024` overlap; `D55E` live-capture staging; remaining
-  U-C11; party wipe death prompt/restart. **Closed M3.2b:** arena synchronous auto-wire +
+  U-C11; party wipe death prompt/restart (closed M3.3a `4964d7b`). **Closed M3.2b:** arena synchronous auto-wire +
   D32D verdict, 3992 shared word/writers/readers, 4014/4024 view sync, 40A2 write-only/no
   consumer, `[569A]:0x65B` URBANMECH, marker 0x7C unpack/toggle.
 
@@ -821,4 +821,14 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 - **Still OPEN:** D55E clip identity 1AE8:1623/1639 live capture, C620 band/writer unification,
   dummy-flag live writer, 16AB presentation/manual redraw, tail scratch-gate attribution,
   unbounded no-target/193B originals (C guards kept), AI f88978, movement/0006 parity/full
-  12-pass turn order, 183B presentation, party-wipe death prompt/restart, 32AE/3750/D346 live checks.
+  12-pass turn order, 183B presentation, party-wipe death prompt/restart (closed M3.3a `4964d7b`),
+  32AE/3750/D346 live checks.
+
+### M3.3a combat presentation bridge — landed 2026-12-25 (`4964d7b`, 62 OK)
+
+- `loop_battle_view_draw` renders battle map + units `(rel&0x7F)<<3` + panel bars/messages
+  (`S62_PANEL_FNV 0x1200A640`, real MAP1 frame `0x04B9A7F9`); natural encounter presents live
+  battle, party wipe prompts death (`--death-answer no` exits / `yes` restarts 4DC7 state+8
+  draws+051B back at MAP1 cursor); `0800:4DC7` does not call `2DA8(4,1)`. Panel is HARNESS
+  layout (clipped label strips; exact original layout OPEN). Full details/Open list in
+  `combat-system.md` M3.3a.
