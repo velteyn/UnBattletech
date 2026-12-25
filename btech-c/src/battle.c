@@ -8812,3 +8812,248 @@ int selftest_battle(void)
         return 1;
     return 0;
 }
+
+/* --- M3.3b combat presentation helpers (see battle.h) ------------------
+ * Decoded from the shipped EXE data and the Reko combat listing; no
+ * fitting: every table below is a byte-for-byte copy of an EXE table and
+ * every branch mirrors a verified instruction sequence. */
+
+/* DS:0x41D8 (file 0x3E388): fire-FX stream, FF-terminated. Consumed by the
+ * 1000:5847 target-unit loop after 1000:5FBB re-arms 1F6[0x18] to it. */
+static const u8 s_battle_fire_stream[3] = { 0x7C, 0x7D, 0x7C };
+
+/* DS:0x3B06 (file 0x3DCB6): path-direction glyph ids, indexed
+ * (dy + 1) * 4 + (dx + 1) by 183B:1774. */
+static const u8 s_battle_path_glyph[16] = {
+    0x08, 0x01, 0x02, 0x00, 0x07, 0x00, 0x03, 0x00,
+    0x06, 0x05, 0x04, 0x00, 0x09, 0x03, 0x0C, 0x06
+};
+
+/* DS:0x2ED8 stride 0x11 (file 0x3D088): 33 weapon names, printed by
+ * 0DAB:18E8 / the combat message composer. Entry 32 really has six trailing
+ * spaces before its NUL. */
+static const char *const s_battle_weapon_name[33] = {
+    "Cudgel", "Knife", "Sword", "VibroBlade", "Shortbow", "Longbow",
+    "Crossbow", "Pistol", "Rifle", "MachineGun", "SR Missile", "Inferno",
+    "LaserPistl", "LaserRifle", "Flamer", "SmallLaser", "Med Laser",
+    "LargeLaser", "PPC", "AutoCann/2", "AutoCann/5", "AutoCann10",
+    "AutoCann20", "MachineGun", "Flamer", "LRMissile5", "LRMissil10",
+    "LRMissil15", "LRMissil20", "SRMissile2", "SRMissile4", "SRMissile6",
+    "Kick      "
+};
+
+/* DS:0x4DDB (file 0x3EF8B): max armour points per type (8 bytes). */
+static const u8 s_battle_armor_max[8] = {
+    0x00, 0x19, 0x28, 0x1E, 0x32, 0x32, 0x00, 0x6E
+};
+
+/* DS:0x4E8A far pointers -> DS:0x46A2 etc. (file 0x3EF3A): armour type
+ * display names. Entries 6/7 point at pilot-skill strings in the same DS
+ * area; they are kept verbatim because 0DAB:18E8 indexes with the raw
+ * C621 byte and has no range check. */
+static const char *const s_battle_armor_name[8] = {
+    "None", "Flak Vest", "Flak Suit", "Lt Env Suit", "Hv Env Suit",
+    "Ablative", "completely unskilled", "an amateur"
+};
+
+int battle_fire_stream(int step)
+{
+    if (step < 0 || step >= 3)
+        return -1;
+    return s_battle_fire_stream[step];
+}
+
+u8 battle_marker_frame(u8 id, unsigned paint)
+{
+    /* 0800:2AF7: and al,7E / cmp al,7C / jnz; 0800:2B0C: xor byte [D457],1 */
+    if ((id & 0x7Eu) == 0x7Cu)
+        return (u8)(id ^ (u8)(paint & 1u));
+    return id;
+}
+
+int battle_walk_draw_pass(unsigned pass, int adapter)
+{
+    /* 1000:5EB6: cmp word [4FBA],1 / jnz draw; TEST [bp-4],3 / JNZ skip */
+    if (adapter == 1)
+        return (pass & 3u) == 0;
+    return 1;
+}
+
+int battle_unit_blit_id(int stream_value, int target)
+{
+    if (stream_value < 0)
+        return -1;
+    return stream_value + (target ? BATTLE_BLIT_BASE_TARGET
+                                  : BATTLE_BLIT_BASE_ACTING);
+}
+
+u8 battle_path_glyph(int dx, int dy)
+{
+    int idx;
+    if (dx < -1 || dx > 1 || dy < -1 || dy > 1)
+        return 0;
+    idx = (dy + 1) * 4 + (dx + 1);
+    return s_battle_path_glyph[idx];
+}
+
+int battle_path_marker_width(int slot)
+{
+    /* 183B:17D4..1802: slots 0..3 and 12..15 use width 3. */
+    if ((slot >= 0 && slot < 4) || (slot >= 12 && slot < 16))
+        return 3;
+    return 1;
+}
+
+int battle_path_glyph_run(const u8 *path_row, int row_len, u8 *out, int cap)
+{
+    int i = 0, n = 0;
+    if (path_row == NULL || row_len <= 0)
+        return 0;
+    /* 183B:189A: read dx, dy; accumulate; glyph = 3B06[(dy+1)*4+(dx+1)];
+     * continue while the next first byte is not the 0x02 sentinel. */
+    while (i + 1 < row_len && path_row[i] != 0x02u) {
+        int dx = (int)(s8)path_row[i];
+        int dy = (int)(s8)path_row[i + 1];
+        i += 2;
+        if (out != NULL && n < cap)
+            out[n] = battle_path_glyph(dx, dy);
+        n++;
+    }
+    return (out != NULL && n > cap) ? cap : n;
+}
+
+int battle_setup_force_text(int mechs, int humans, char *out, size_t cap)
+{
+    int n = 0, k;
+    if (out == NULL || cap == 0)
+        return -1;
+    out[0] = '\0';
+    k = snprintf(out, cap, "Attacking force:\r");
+    if (k < 0 || (size_t)k >= cap)
+        return -1;
+    n = k;
+    if (mechs > 0) {
+        /* 1F3D:0053 decimal + DS:0x3414 + optional 0800:2A69 "s"
+         * + DS:0x341B " and\r". */
+        k = snprintf(out + n, cap - (size_t)n, "%d 'Mech%s and\r", mechs,
+                     mechs > 1 ? "s" : "");
+        if (k < 0 || (size_t)(n + k) >= cap)
+            return -1;
+        n += k;
+    }
+    /* 1F3D:0053 + DS:0x3421 + ("s" unless exactly 1) + 0800:2A7E ".". */
+    k = snprintf(out + n, cap - (size_t)n, "%d human%s.", humans,
+                 humans != 1 ? "s" : "");
+    if (k < 0 || (size_t)(n + k) >= cap)
+        return -1;
+    n += k;
+    return n;
+}
+
+const char *battle_setup_text(int id)
+{
+    static const char *const texts[BATTLE_TEXT_COUNT] = {
+        "Engage in combat?",                     /* DS:0x3428 */
+        "You did not evade them!",               /* DS:0x343A */
+        "These 'Mechs are unlike any you've fought against.  You feel uneasy.",
+                                                 /* DS:0x3452 */
+        "\rPress a key.",                        /* DS:0x050D */
+        "You have eluded your enemies!",         /* DS:0x3936 */
+        "You cannot escape these Jenners!",      /* DS:0x3497 */
+        "You do not escape! The enemies engage in combat." /* DS:0x34B8 */
+    };
+    if (id < 0 || id >= BATTLE_TEXT_COUNT)
+        return NULL;
+    return texts[id];
+}
+
+int battle_setup_engage(int engage_yes, int uneasy, u8 rng[3],
+                        BattleEngage *out)
+{
+    BattleEngage e;
+    memset(&e, 0, sizeof e);
+    if (uneasy)
+        e.uneasy = "These 'Mechs are unlike any you've fought against.  "
+                   "You feel uneasy.";
+    if (engage_yes) {
+        e.fight = 1;
+    } else {
+        /* 183B:0490: one raw 207F:0BC0 draw; al&3 != 0 leaves the battle. */
+        if (rng == NULL)
+            return 0;
+        e.draw = combat_rng_next(rng);
+        e.drew = 1;
+        if ((e.draw & 3u) != 0) {
+            e.evaded = 1;
+        } else {
+            e.fight = 1;
+            e.text = "You did not evade them!";
+        }
+    }
+    if (out != NULL)
+        *out = e;
+    return 1;
+}
+
+const char *battle_shot_text(u8 msg)
+{
+    switch (msg) {
+    case BATTLE_MSG_MISS: return "\rMissed!";     /* DS:0x3EDE */
+    case BATTLE_MSG_HIT:  return "\r\x06\rHit ";  /* DS:0x3EE7 */
+    case BATTLE_MSG_KILL: return "\rKilled him!"; /* DS:0x41FC */
+    default: return NULL;
+    }
+}
+
+const char *battle_critical_text(void)
+{
+    return "\rCritical!"; /* DS:0x315E (file 0x3D30E) */
+}
+
+const char *battle_weapon_name(int idx)
+{
+    if (idx < 0 || idx >= 33)
+        return NULL;
+    return s_battle_weapon_name[idx];
+}
+
+const char *battle_armor_type_name(int type)
+{
+    if (type < 0 || type >= 8)
+        return NULL;
+    return s_battle_armor_name[type];
+}
+
+int battle_armor_type_max(int type)
+{
+    if (type < 0 || type >= 8)
+        return 0;
+    return (int)s_battle_armor_max[type];
+}
+
+const char *battle_hud_armor_text(int type, int cur)
+{
+    /* 0DAB:18E8: C621 == 0 -> DS:0x46A2 "None" (via 4E8A[0]); else
+     * C622 == 0 -> DS:0x1257 "Ruined"; else 4E8A[C621] name. */
+    if (type < 0 || type >= 8)
+        return NULL;
+    if (type == 0)
+        return s_battle_armor_name[0];
+    if (cur == 0)
+        return "Ruined"; /* DS:0x1257 (file 0x3B407) */
+    return s_battle_armor_name[type];
+}
+
+int battle_hud_party_text(const char *pilot, const char *mech,
+                          char *out, size_t cap)
+{
+    int k;
+    if (pilot == NULL || mech == NULL || out == NULL || cap == 0)
+        return -1;
+    /* 0DAB:18E8 <4: pilot name (DS:0x1CA table) + DS:0x121E "'s\r" +
+     * mech name (3092:C724 story record). */
+    k = snprintf(out, cap, "%s's\r%s", pilot, mech);
+    if (k < 0 || (size_t)k >= cap)
+        return -1;
+    return k;
+}

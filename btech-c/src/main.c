@@ -143,6 +143,7 @@ static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_combat_integration(void); /* HARNESS: defined below selftest */
 static int selftest_combat_residual(void); /* HARNESS: defined below selftest */
 static int selftest_combat_presentation(void); /* HARNESS: defined below selftest */
+static int selftest_combat_hud(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
@@ -435,6 +436,7 @@ static int selftest(void)
     if (selftest_story_state() != 0) return 1;
     printf("selftest: OK (phaseB: M4.4a story-state 1631:11AB caps/latches + map-number/MAP11 latch + marker arrays + NPC schedule green)\n");
     if (selftest_combat_presentation() != 0) return 1;
+    if (selftest_combat_hud() != 0) return 1;
     if (selftest_combat_integration() != 0) return 1;
     printf("selftest: OK (ring5: M3.2a combat integration live-world staging/arena args/24-slot arrays green)\n");
     if (selftest_combat_residual() != 0) return 1;
@@ -26359,11 +26361,13 @@ static void s62_make_battle(BattleState *b)
 }
 
 /* Panel pin: the same panel inputs in every run (message SETUP, text TEST,
- * unit 0 with half armour, zero heat, no shot message); captured from the
- * deterministic panel renderer. Data-independent by construction. */
-#define S62_PANEL_FNV 0x1200A640u
-/* Captured full-frame pin for the real-MAP1 battle view (data run only). */
-#define S62_REAL_FNV 0x04B9A7F9u
+ * unit 0 with half armour, zero heat, no shot message). Refreshed for the
+ * M3.3b exact-window HUD (1E56 descriptors 4/3) which replaced the M3.3a
+ * HARNESS label strips; data-independent by construction. */
+#define S62_PANEL_FNV 0x19FE7E9Eu
+/* Captured full-frame pin for the real-MAP1 battle view (data run only);
+ * refreshed with the same M3.3b HUD replacement. */
+#define S62_REAL_FNV 0x55A6723Bu
 
 static int s62_view(void)
 {
@@ -26754,5 +26758,320 @@ static int selftest_combat_presentation(void)
     if (s62_view_data() != 0) return 1;
     printf("selftest: OK (ring5: M3.3a battle view map/units/panel/messages + "
            "death/restart wiring + salvage/loot/swap order green)\n");
+    return 0;
+}
+
+/* --- M3.3b combat HUD/effects (group 63) --------------------------------
+ * Pure battle presentation helpers decoded from the shipped EXE
+ * (battle.h M3.3b) plus the exact 1E56 window HUD geometry. */
+
+static int check_u32(u32 actual, u32 expected, const char *msg)
+{
+    if (actual != expected) {
+        fprintf(stderr, "selftest: %s (got 0x%08X want 0x%08X)\n",
+                msg, actual, expected);
+        return 1;
+    }
+    return 0;
+}
+
+static int s63_pure(void)
+{
+    char buf[96];
+    u8 rng[3], ref[3];
+    BattleEngage e;
+
+    /* Fire-FX stream DS:0x41D8 = 7C 7D 7C FF (1000:5FBB/601E). */
+    if (check(battle_fire_stream(0) == 0x7C &&
+              battle_fire_stream(1) == 0x7D &&
+              battle_fire_stream(2) == 0x7C &&
+              battle_fire_stream(3) == -1 &&
+              battle_fire_stream(-1) == -1, "v63 fire stream")) return 1;
+    /* 0800:2AF7/2B0C two-frame marker toggle. */
+    if (check(battle_marker_frame(0x7C, 0) == 0x7C &&
+              battle_marker_frame(0x7C, 1) == 0x7D &&
+              battle_marker_frame(0x7D, 1) == 0x7C &&
+              battle_marker_frame(0x7E, 3) == 0x7E &&
+              battle_marker_frame(0x7F, 3) == 0x7F &&
+              battle_marker_frame(0x80, 1) == 0x80,
+              "v63 marker frame")) return 1;
+    /* 1000:5EB6: adapter 1 draws every 4th pass, others every pass. */
+    if (check(battle_walk_draw_pass(0, 2) &&
+              battle_walk_draw_pass(1, 2) &&
+              battle_walk_draw_pass(0, 0) &&
+              battle_walk_draw_pass(0, 1) &&
+              !battle_walk_draw_pass(1, 1) &&
+              !battle_walk_draw_pass(3, 1) &&
+              battle_walk_draw_pass(4, 1), "v63 walk pass")) return 1;
+    /* 1000:5E8F/601E blit id = stream + base. */
+    if (check(battle_unit_blit_id(0x7C, 0) == 0xE4 &&
+              battle_unit_blit_id(0x7C, 1) == 0x176 &&
+              battle_unit_blit_id(-1, 1) == -1, "v63 blit id")) return 1;
+    /* DS:0x3B06 path glyph table. */
+    if (check(battle_path_glyph(0, 0) == 0x00 &&
+              battle_path_glyph(1, 1) == 0x04 &&
+              battle_path_glyph(-1, -1) == 0x08 &&
+              battle_path_glyph(1, -1) == 0x02 &&
+              battle_path_glyph(-1, 1) == 0x06 &&
+              battle_path_glyph(2, 0) == 0 &&
+              battle_path_glyph(0, -2) == 0, "v63 path glyph")) return 1;
+    if (check(battle_path_marker_width(0) == 3 &&
+              battle_path_marker_width(3) == 3 &&
+              battle_path_marker_width(4) == 1 &&
+              battle_path_marker_width(11) == 1 &&
+              battle_path_marker_width(12) == 3 &&
+              battle_path_marker_width(15) == 3 &&
+              battle_path_marker_width(16) == 1 &&
+              battle_path_marker_width(-1) == 1,
+              "v63 marker width")) return 1;
+    {
+        static const u8 row[8] = { 1, 1, 0, 1, 2, 0, 1, 1 };
+        u8 gl[4];
+        if (check(battle_path_glyph_run(row, 8, gl, 4) == 2 &&
+                  gl[0] == 0x04 && gl[1] == 0x05, "v63 glyph run")) return 1;
+        gl[0] = 0xAA; gl[1] = 0xAA;
+        if (check(battle_path_glyph_run(row, 8, gl, 1) == 1 &&
+                  gl[0] == 0x04 && gl[1] == 0xAA,
+                  "v63 glyph run cap")) return 1;
+        if (check(battle_path_glyph_run(NULL, 8, gl, 4) == 0 &&
+                  battle_path_glyph_run(row, 1, gl, 4) == 0,
+                  "v63 glyph run guard")) return 1;
+    }
+    /* Exact 183B:000A force text incl. plural quirks. */
+    if (check(battle_setup_force_text(2, 3, buf, sizeof buf) > 0 &&
+              strcmp(buf, "Attacking force:\r2 'Mechs and\r3 humans.") == 0,
+              "v63 force 2/3")) return 1;
+    if (check(battle_setup_force_text(1, 1, buf, sizeof buf) > 0 &&
+              strcmp(buf, "Attacking force:\r1 'Mech and\r1 human.") == 0,
+              "v63 force 1/1")) return 1;
+    if (check(battle_setup_force_text(0, 2, buf, sizeof buf) > 0 &&
+              strcmp(buf, "Attacking force:\r2 humans.") == 0,
+              "v63 force 0/2")) return 1;
+    if (check(battle_setup_force_text(1, 0, buf, sizeof buf) > 0 &&
+              strcmp(buf, "Attacking force:\r1 'Mech and\r0 humans.") == 0,
+              "v63 force 1/0")) return 1;
+    if (check(battle_setup_force_text(2, 3, NULL, 8) == -1 &&
+              battle_setup_force_text(2, 3, buf, 4) == -1,
+              "v63 force guards")) return 1;
+    if (check(strcmp(battle_setup_text(BATTLE_TEXT_ENGAGE),
+                     "Engage in combat?") == 0 &&
+              strcmp(battle_setup_text(BATTLE_TEXT_EVADE_FAIL),
+                     "You did not evade them!") == 0 &&
+              strcmp(battle_setup_text(BATTLE_TEXT_ELUDED),
+                     "You have eluded your enemies!") == 0 &&
+              strcmp(battle_setup_text(BATTLE_TEXT_NO_ESCAPE),
+                     "You cannot escape these Jenners!") == 0 &&
+              strcmp(battle_setup_text(BATTLE_TEXT_ENGAGED),
+                     "You do not escape! The enemies engage in combat.") == 0 &&
+              battle_setup_text(BATTLE_TEXT_COUNT) == NULL &&
+              battle_setup_text(-1) == NULL,
+              "v63 setup texts")) return 1;
+    /* 183B:048A..04BE engage/evade gate. Reference draws computed with an
+     * independent Python transcription of 19FC:0BC0: seed {8,198,28} ->
+     * 0x88 (&3==0, fight), seed {0x55,0xAA,0x12} -> 0x7E (&3==2, evade). */
+    rng[0] = 8; rng[1] = 198; rng[2] = 28;
+    ref[0] = rng[0]; ref[1] = rng[1]; ref[2] = rng[2];
+    if (check(battle_setup_engage(1, 0, rng, &e) == 1 && e.fight &&
+              !e.evaded && !e.drew && e.text == NULL &&
+              rng[0] == ref[0] && rng[1] == ref[1] && rng[2] == ref[2],
+              "v63 engage yes no draw")) return 1;
+    rng[0] = 8; rng[1] = 198; rng[2] = 28;
+    if (check(battle_setup_engage(0, 0, rng, &e) == 1 && e.drew &&
+              e.draw == 0x88 && e.fight && !e.evaded &&
+              e.text != NULL && strcmp(e.text, "You did not evade them!") == 0,
+              "v63 engage no not evaded")) return 1;
+    rng[0] = 0x55; rng[1] = 0xAA; rng[2] = 0x12;
+    if (check(battle_setup_engage(0, 0, rng, &e) == 1 && e.drew &&
+              e.draw == 0x7E && !e.fight && e.evaded && e.text == NULL,
+              "v63 engage no evaded")) return 1;
+    rng[0] = 8; rng[1] = 198; rng[2] = 28;
+    if (check(battle_setup_engage(1, 1, rng, &e) == 1 && e.uneasy != NULL &&
+              strstr(e.uneasy, "You feel uneasy.") != NULL,
+              "v63 engage uneasy")) return 1;
+    if (check(battle_setup_engage(0, 0, NULL, &e) == 0,
+              "v63 engage null rng")) return 1;
+    /* Exact message strings (control bytes kept). */
+    if (check(battle_shot_text(BATTLE_MSG_MISS) != NULL &&
+              strcmp(battle_shot_text(BATTLE_MSG_MISS), "\rMissed!") == 0 &&
+              memcmp(battle_shot_text(BATTLE_MSG_HIT), "\r\x06\rHit ", 8) == 0 &&
+              strcmp(battle_shot_text(BATTLE_MSG_KILL), "\rKilled him!") == 0 &&
+              battle_shot_text(BATTLE_MSG_NONE) == NULL &&
+              strcmp(battle_critical_text(), "\rCritical!") == 0,
+              "v63 message strings")) return 1;
+    /* Weapon names DS:0x2ED8 stride 0x11. */
+    if (check(battle_weapon_name(0) != NULL &&
+              strcmp(battle_weapon_name(0), "Cudgel") == 0 &&
+              strcmp(battle_weapon_name(16), "Med Laser") == 0 &&
+              strcmp(battle_weapon_name(32), "Kick      ") == 0 &&
+              battle_weapon_name(33) == NULL &&
+              battle_weapon_name(-1) == NULL, "v63 weapon names")) return 1;
+    /* Armour display tables DS:0x4DDB / DS:0x4E8A. */
+    if (check(battle_armor_type_max(0) == 0 &&
+              battle_armor_type_max(1) == 0x19 &&
+              battle_armor_type_max(2) == 0x28 &&
+              battle_armor_type_max(3) == 0x1E &&
+              battle_armor_type_max(4) == 0x32 &&
+              battle_armor_type_max(5) == 0x32 &&
+              battle_armor_type_max(6) == 0 &&
+              battle_armor_type_max(7) == 0x6E &&
+              battle_armor_type_max(8) == 0 &&
+              battle_armor_type_name(8) == NULL,
+              "v63 armor tables")) return 1;
+    if (check(strcmp(battle_armor_type_name(0), "None") == 0 &&
+              strcmp(battle_armor_type_name(1), "Flak Vest") == 0 &&
+              strcmp(battle_armor_type_name(2), "Flak Suit") == 0 &&
+              strcmp(battle_armor_type_name(3), "Lt Env Suit") == 0 &&
+              strcmp(battle_armor_type_name(4), "Hv Env Suit") == 0 &&
+              strcmp(battle_armor_type_name(5), "Ablative") == 0,
+              "v63 armor names")) return 1;
+    if (check(strcmp(battle_hud_armor_text(0, 5), "None") == 0 &&
+              strcmp(battle_hud_armor_text(1, 0), "Ruined") == 0 &&
+              strcmp(battle_hud_armor_text(1, 25), "Flak Vest") == 0 &&
+              strcmp(battle_hud_armor_text(2, 10), "Flak Suit") == 0 &&
+              battle_hud_armor_text(8, 0) == NULL,
+              "v63 armor text")) return 1;
+    if (check(battle_hud_party_text("Jason", "CHAMELEON", buf,
+                                   sizeof buf) == (int)strlen("Jason's\rCHAMELEON") &&
+              strcmp(buf, "Jason's\rCHAMELEON") == 0 &&
+              battle_hud_party_text("Jason", "CHAMELEON", buf, 4) == -1 &&
+              battle_hud_party_text(NULL, "X", buf, sizeof buf) == -1,
+              "v63 party text")) return 1;
+    return 0;
+}
+
+/* Panel pin for the exact-window HUD (same panel inputs every run; the
+ * font table is the synthetic one installed by s63_hud_view, and the data
+ * section runs after it, so the pin is identical in both modes). */
+#define S63_PANEL_FNV 0x19FE7E9Eu
+/* Captured full-frame pin for the real-MAP1 battle HUD (data run only). */
+#define S63_REAL_FNV 0x55A6723Bu
+
+static int s63_hud_view(void)
+{
+    BattleState b;
+    const LoopBattleViewAudit *a;
+    u32 hud, panel;
+    int fx[4];
+
+    s62_install_synthetic_assets();
+    s62_make_battle(&b);
+    loop_battle_view_reset();
+    if (check(loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, NULL) == 1,
+              "v63 H setup draws")) return 1;
+    a = loop_battle_view_audit();
+    if (check(a->win_unit_x == 8 && a->win_unit_y == 8 &&
+              a->win_unit_w == 88 && a->win_unit_h == 88 &&
+              a->win_menu_x == 8 && a->win_menu_y == 104 &&
+              a->win_menu_w == 88 && a->win_menu_h == 88 &&
+              a->hud_windows == 2, "v63 H window geometry")) return 1;
+    if (check(a->hud_menu_items == 0 && a->fx_sprite == -1,
+              "v63 H setup menu/fx")) return 1;
+    hud = a->hud_fnv;
+    panel = a->panel_fnv;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, NULL);
+    if (check(a->hud_fnv == hud && a->panel_fnv == panel,
+              "v63 H twin deterministic")) return 1;
+    if (check_u32(panel, S63_PANEL_FNV, "v63 H panel pin")) return 1;
+    /* Party mech slot 0 -> 10-item menu, slot 4 -> 8-item menu
+     * (183B:15A4 cmp slot,4). */
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+    if (check(a->hud_menu_items == 10 && a->hud_menu_sel == 0,
+              "v63 H menu mech")) return 1;
+    b.current_unit = 4;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+    if (check(a->hud_menu_items == 8, "v63 H menu other")) return 1;
+    /* Message perturbation changes the HUD text and the panel pixels. */
+    {
+        u32 h0 = a->hud_fnv;
+        b.last_shot_msg = BATTLE_MSG_MISS;
+        (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_MISS, NULL);
+        if (check(a->hud_fnv != h0, "v63 H message perturbs")) return 1;
+        b.last_shot_msg = BATTLE_MSG_HIT;
+        (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_HIT, NULL);
+        if (check(a->hud_fnv != h0, "v63 H hit perturbs")) return 1;
+    }
+    if (check(loop_battle_view_draw(NULL, LOOP_BATTLE_MSG_SETUP, NULL) == 0,
+              "v63 H NULL rejected")) return 1;
+    /* 0x4586 crit notification appends the exact DS:0x315E string. */
+    {
+        u32 h0;
+        b.last_shot_msg = BATTLE_MSG_NONE;
+        (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+        h0 = a->hud_fnv;
+        b.flag_4586 = 1;
+        (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+        if (check(a->hud_fnv != h0, "v63 H crit flag perturbs")) return 1;
+        b.flag_4586 = 0;
+    }
+    /* Fire-FX stream over successive draws: 0x7C,0x7D,0x7C then done
+     * (DS:0x41D8; descriptor id = raw + 0xFA). */
+    b.current_unit = 0;
+    b.last_shot_msg = BATTLE_MSG_HIT;
+    b.target_table[0][0] = 12;
+    loop_battle_view_reset();
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_HIT, NULL);
+    fx[0] = a->fx_sprite;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_HIT, NULL);
+    fx[1] = a->fx_sprite;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_HIT, NULL);
+    fx[2] = a->fx_sprite;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_HIT, NULL);
+    fx[3] = a->fx_sprite;
+    if (check(fx[0] == 0x176 && fx[1] == 0x177 && fx[2] == 0x176 &&
+              fx[3] == -1, "v63 H fx stream")) return 1;
+    /* No shot message -> no FX. */
+    b.last_shot_msg = BATTLE_MSG_NONE;
+    loop_battle_view_reset();
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+    if (check(a->fx_sprite == -1, "v63 H no fx without shot")) return 1;
+    return 0;
+}
+
+static int s63_view_data(void)
+{
+    BattleState b;
+    const LoopBattleViewAudit *a;
+
+    memset(&g, 0, sizeof g);
+    g.w4FBA = 2;
+    g.w014A = 1;
+    if (!loop_world_load("MAP1")) {
+        selftest_skip("M3.3b HUD real map", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    g.cursor_x = 0xC45;
+    g.cursor_y = 0xC019;
+    if (!loop_world_render_init()) {
+        selftest_skip("M3.3b HUD real map", "original/icn/BTTLTECH.ICN");
+        return 0;
+    }
+    s62_make_battle(&b);
+    b.cursor_x = g.cursor_x;
+    b.cursor_y = g.cursor_y;
+    b.units[0].x = (int)g.cursor_x;
+    b.units[0].y = (int)g.cursor_y;
+    b.units[4].x = (int)g.cursor_x + 2;
+    b.units[4].y = (int)g.cursor_y;
+    b.units[12].x = (int)g.cursor_x;
+    b.units[12].y = (int)g.cursor_y + 8;
+    loop_battle_view_reset();
+    if (check(loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, NULL) == 1,
+              "v63 D real frame draws")) return 1;
+    a = loop_battle_view_audit();
+    if (check_u32(a->last_fnv, S63_REAL_FNV, "v63 D real frame pin"))
+        return 1;
+    if (check_u32(a->panel_fnv, S63_PANEL_FNV, "v63 D panel pin"))
+        return 1;
+    loop_world_unload();
+    return 0;
+}
+
+static int selftest_combat_hud(void)
+{
+    if (s63_pure() != 0) return 1;
+    if (s63_hud_view() != 0) return 1;
+    if (s63_view_data() != 0) return 1;
+    printf("selftest: OK (ring5: M3.3b combat HUD windows/menu/force text + "
+           "sprite/FX stream + message/armour tables green)\n");
     return 0;
 }

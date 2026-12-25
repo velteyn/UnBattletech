@@ -3549,6 +3549,9 @@ static LoopBattlePresentFn s_battle_present_cb;
 static void *s_battle_present_user;
 static const char *s_battle_shot_path;
 static LoopBattleViewAudit s_battle_view;
+/* Fire-FX stream index (DS:0x41D8 7C 7D 7C FF), advanced once per battle
+ * view draw and reset with the view. */
+static int s_battle_fx_step;
 
 void loop_stage_combat_story(const u8 *story, size_t stride)
 {
@@ -4379,6 +4382,7 @@ static u32 battle_view_panel_fnv(const u8 *fb)
 void loop_battle_view_reset(void)
 {
     memset(&s_battle_view, 0, sizeof s_battle_view);
+    s_battle_fx_step = 0;
 }
 
 const LoopBattleViewAudit *loop_battle_view_audit(void)
@@ -4449,6 +4453,8 @@ static void battle_build_segment(const BattleState *b)
 typedef struct {
     BattleState *b;
     int drawn;
+    int fx_step;     /* fire-FX stream index 0..2, 3 = done */
+    int fx_sprite;   /* fire-FX descriptor id drawn this frame or -1 */
 } BattleViewOverlay;
 
 static int battle_view_sprite_id(const BattleState *b, int slot)
@@ -4462,8 +4468,42 @@ static int battle_view_sprite_id(const BattleState *b, int slot)
      * per-class composition (1000:5EDB base 0x68 acting / 6022 base 0xFA
      * target) is OPEN (docs/combat-system.md 28.1). */
     if (battle_is_mech_slot(slot))
-        return u->side == SIDE_PARTY ? 0x78 : 0x7B;
+        return u->side == SIDE_PARTY ? BATTLE_SPRITE_LOCUST_RIGHT0
+                                     : BATTLE_SPRITE_LOCUST_LEFT1;
     return 0x18;
+}
+
+/* 051B/2A93 placement: packed map coordinate -> relative cell, culled to the
+ * visible map window (rx <= 0x27, ry <= 0x1A). Returns 1 when visible. */
+static int battle_view_cell(const BattleState *b, u16 X, u16 Y,
+                           u16 *rx_out, u16 *ry_out)
+{
+    s16 relx = (s16)(u16)(X - b->cursor_x + 0x1Au);
+    s16 rely = (s16)(u16)(Y - b->cursor_y + 0x0Cu);
+    u16 rx = (u16)relx & 0x7Fu;
+    u16 ry = (u16)rely & 0x7Fu;
+    if (rx > 0x27u || ry > 0x1Au)
+        return 0;
+    *rx_out = rx;
+    *ry_out = ry;
+    return 1;
+}
+
+/* First live target in the unit's 0x3800 stage row (masked 0x7F). Used only
+ * to place the fire-FX sprite; the original uses the 324C/327C position
+ * arrays of the target unit, which hold the same tile coordinates. HARNESS
+ * target-selection detail. */
+static int battle_view_first_target(const BattleState *b, int unit)
+{
+    int st;
+    if (unit < 0 || unit >= BATTLE_UNITS)
+        return -1;
+    for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+        int t = (int)(b->target_table[unit][st] & 0x7Fu);
+        if (t < BATTLE_UNITS && b->units[t].alive && t != unit)
+            return t;
+    }
+    return -1;
 }
 
 static void battle_view_overlay_cb(u8 ac00[4][RENDER_PLANE_BYTES], void *user)
@@ -4478,19 +4518,12 @@ static void battle_view_overlay_cb(u8 ac00[4][RENDER_PLANE_BYTES], void *user)
         const BattleUnit *u = &b->units[i];
         u16 X = (u16)u->x;
         u16 Y, rx, ry;
-        s16 relx, rely;
         int id, trim;
         const MechshapDesc *d;
         if (X == 0xFFFFu || !b->visible[i])
             continue;
         Y = (u16)u->y;
-        if (Y == 0xFFFFu)
-            continue;
-        relx = (s16)(u16)(X - b->cursor_x + 0x1Au);
-        rely = (s16)(u16)(Y - b->cursor_y + 0x0Cu);
-        rx = (u16)relx & 0x7Fu;
-        ry = (u16)rely & 0x7Fu;
-        if (rx > 0x27u || ry > 0x1Au)
+        if (Y == 0xFFFFu || !battle_view_cell(b, X, Y, &rx, &ry))
             continue;
         id = battle_view_sprite_id(b, i);
         d = mechshap_desc((unsigned)id);
@@ -4502,19 +4535,28 @@ static void battle_view_overlay_cb(u8 ac00[4][RENDER_PLANE_BYTES], void *user)
         world_overlay_blit(ac00, d, (int)rx << 3, (int)ry << 3, trim);
         o->drawn++;
     }
-}
-
-static int battle_view_target(const BattleState *b, int unit)
-{
-    int st;
-    if (unit < 0 || unit >= BATTLE_UNITS)
-        return -1;
-    for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
-        int t = (int)(b->target_table[unit][st] & 0x7Fu);
-        if (t < BATTLE_UNITS && b->units[t].alive && t != unit)
-            return t;
+    /* Fire-FX stream: DS:0x41D8 7C 7D 7C FF consumed by the 1000:5847
+     * target-unit loop (1000:5FBB re-arms 1F6[0x18]); the blitted descriptor
+     * id is stream + 0xFA (1000:601E). The art identity of that descriptor
+     * is OPEN; the stream and base are exact. Drawn on the first three
+     * presentation passes of a hit/kill shot. */
+    if (b->last_shot_msg == BATTLE_MSG_HIT ||
+        b->last_shot_msg == BATTLE_MSG_KILL) {
+        int t = battle_view_first_target(b, b->current_unit);
+        int raw = battle_fire_stream(o->fx_step);
+        int fid = battle_unit_blit_id(raw, 1);
+        u16 frx, fry;
+        if (t >= 0 && fid >= 0 &&
+            b->units[t].x != 0xFFFF && b->units[t].y != 0xFFFF &&
+            battle_view_cell(b, (u16)b->units[t].x, (u16)b->units[t].y,
+                             &frx, &fry)) {
+            const MechshapDesc *fd = mechshap_desc((unsigned)fid);
+            if (fd != NULL) {
+                world_overlay_blit(ac00, fd, (int)frx << 3, (int)fry << 3, 0);
+                o->fx_sprite = fid;
+            }
+        }
     }
-    return -1;
 }
 
 static u8 battle_view_armor_bar(const BattleUnit *u)
@@ -4549,46 +4591,70 @@ static u8 battle_view_heat_bar(const BattleUnit *u)
     return (u8)((h * 14u) / 0x1Eu);
 }
 
-static const char *battle_view_msg_name(int m)
+static void battle_view_bar_values(const BattleUnit *u,
+                                   u8 *armor_out, u8 *struct_out,
+                                   u8 *heat_out)
 {
-    switch (m) {
-    case LOOP_BATTLE_MSG_SETUP:   return "SETUP";
-    case LOOP_BATTLE_MSG_ROUND:   return "ROUND";
-    case LOOP_BATTLE_MSG_HIT:     return "HIT";
-    case LOOP_BATTLE_MSG_MISS:    return "MISS";
-    case LOOP_BATTLE_MSG_KILL:    return "KILL";
-    case LOOP_BATTLE_MSG_VICTORY: return "VICTORY";
-    case LOOP_BATTLE_MSG_ELUDE:   return "ELUDED";
-    case LOOP_BATTLE_MSG_WIPE:    return "PARTY WIPED";
-    default:                     return "";
-    }
+    if (armor_out) *armor_out = battle_view_armor_bar(u);
+    if (struct_out) *struct_out = battle_view_struct_bar(u);
+    if (heat_out) *heat_out = battle_view_heat_bar(u);
 }
 
-static const char *battle_view_shot_text(u8 msg)
+/* --- M3.3b exact combat HUD -------------------------------------------
+ * Window geometry comes from the pinned 1E56 descriptor table (EXE file
+ * 0x2B9B0; records 0..8):
+ *   window 4 = char (1,1)  11x11 chars = pixels (8,8)..(95,95)
+ *   window 3 = char (1,13) 11x11 chars = pixels (8,104)..(95,191)
+ * 183B:000A selects window 4 for the attacking-force text and window 3 for
+ * the engage prompt; 183B:14C3 selects window 4 for the unit display
+ * (0DAB:18E8) and window 3 for the command menu (1E56:0B5E). The panel
+ * background outside the windows is HARNESS (the original left-panel writer
+ * is 1F3D:06C3 border art, still OPEN in C). Frame shape id is HARNESS: the
+ * only combat frame call decoded is 1E56:0004(0) at 183B:08BE for window 6. */
+#define BATTLE_HUD_WIN_UNIT 4u
+#define BATTLE_HUD_WIN_MENU 3u
+#define BATTLE_HUD_FRAME_ID 0u
+
+/* 183B:14C3 command menu strings (DS:0x3A6F / DS:0x3ABC), CR-separated.
+ * The 10-item list is printed only for slots 0..3 (party mechs); every other
+ * slot gets the 8-item list (183B:15A4 cmp slot,4 / jge). */
+static const char s_battle_menu_mech[] =
+    "Walk\rRun\rJump\rUse Weapons\rKick\rComputer\rScan Unit\rNext Unit\r"
+    "Flee\rBegin Fight";
+static const char s_battle_menu_other[] =
+    "Move\rClear Moves\rUse Weapon\rComputer\rScan Unit\rNext Unit\rFlee\r"
+    "Begin Fight";
+
+static unsigned battle_hud_hash(unsigned h, const char *s)
 {
-    switch (msg) {
-    case BATTLE_MSG_MISS: return "Missed!";
-    case BATTLE_MSG_HIT:  return "Hit!";
-    case BATTLE_MSG_KILL: return "Killed him!";
-    default: return NULL;
+    if (s == NULL)
+        return h;
+    while (*s != '\0') {
+        h ^= (u8)*s++;
+        h *= 0x01000193u;
     }
+    return h;
 }
 
-static void battle_view_bars(const BattleUnit *u, int row,
-                             u8 *armor_out, u8 *struct_out, u8 *heat_out)
+/* Select a window id, clear it and run 1E56:03F5 over the string. */
+static void battle_hud_window(TextWindowTable *t, TextWindow *w, u16 id,
+                              const char *text)
 {
-    u8 ar = battle_view_armor_bar(u);
-    u8 st = battle_view_struct_bar(u);
-    u8 ht = battle_view_heat_bar(u);
-    battle_view_text(0, (u16)row, 0x0F, 0x01, "AR");
-    world_panel_draw_bar(g_fb, SCREEN_W, SCREEN_H, ar, 3, row * 8, 2);
-    battle_view_text(0, (u16)(row + 2), 0x0F, 0x01, "ST");
-    world_panel_draw_bar(g_fb, SCREEN_W, SCREEN_H, st, 3, (row + 2) * 8, 2);
-    battle_view_text(0, (u16)(row + 4), 0x0F, 0x01, "HT");
-    world_panel_draw_bar(g_fb, SCREEN_W, SCREEN_H, ht, 3, (row + 4) * 8, 2);
-    if (armor_out) *armor_out = ar;
-    if (struct_out) *struct_out = st;
-    if (heat_out) *heat_out = ht;
+    (void)text_window_select(t, w, id);
+    text_window_clear(w);
+    if (text != NULL && text[0] != '\0')
+        (void)text_03f5(w, (const u8 *)text);
+}
+
+static int battle_hud_count_side(const BattleState *b, int lo, int hi)
+{
+    int i, n = 0;
+    for (i = lo; i <= hi && i < BATTLE_UNITS; i++) {
+        const BattleUnit *u = &b->units[i];
+        if (u->alive && u->x != 0xFFFF && u->y != 0xFFFF)
+            n++;
+    }
+    return n;
 }
 
 static void battle_view_panel(const BattleState *b, int message,
@@ -4596,40 +4662,107 @@ static void battle_view_panel(const BattleState *b, int message,
 {
     int unit = b->current_unit;
     const BattleUnit *u;
-    const BattleUnit *t = NULL;
-    int tslot;
-    char line[24];
+    TextWindowTable t;
+    TextWindow w;
+    TextMenuRecord rec;
+    char line[96];
+    u32 hud = 0x811C9DC5u;
+    int items, sel;
 
     if (unit < 0 || unit >= BATTLE_UNITS || !b->units[unit].alive)
         unit = (b->c620 < BATTLE_UNITS) ? (int)b->c620 : 0;
     u = &b->units[unit];
-    tslot = battle_view_target(b, unit);
-    if (tslot >= 0)
-        t = &b->units[tslot];
+    text_descriptors_defaults(&t);
+    battle_view_bar_values(u, &s_battle_view.panel_armor,
+                           &s_battle_view.panel_structure,
+                           &s_battle_view.panel_heat);
 
-    /* Presentation-only panel layout (exact combat panel geometry OPEN). */
-    world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, 0, 0, 102, 199, 1);
+    /* Surrounding panel: HARNESS fill only (original 1F3D:06C3 border art
+     * writer is OPEN in C). Windows are the exact descriptors above. */
+    world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, 0, 0, 103, 199, 0);
     world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, 103, 0, 103, 199, 0);
-    battle_view_text(0, 0, 0x0F, 0x01, "BATTLE");
-    snprintf(line, sizeof line, "U%02d %s", unit,
-             u->side == SIDE_PARTY ? "P" : "E");
-    battle_view_text(0, 1, 0x0F, 0x01, line);
-    battle_view_bars(u, 3, &s_battle_view.panel_armor,
-                     &s_battle_view.panel_structure, &s_battle_view.panel_heat);
-    if (t != NULL) {
-        snprintf(line, sizeof line, "TG%02d", tslot);
-        battle_view_text(0, 10, 0x0F, 0x01, line);
-        battle_view_bars(t, 11, NULL, NULL, NULL);
+
+    /* Window 4: attacking-force text at setup, else the unit display. */
+    line[0] = '\0';
+    if (message == LOOP_BATTLE_MSG_SETUP) {
+        int mechs = battle_hud_count_side(b, 12, 15);
+        int humans = battle_hud_count_side(b, 16, 23);
+        if (battle_setup_force_text(mechs, humans, line, sizeof line) < 0)
+            line[0] = '\0';
+    } else if (b->last_shot_msg != BATTLE_MSG_NONE) {
+        const char *m = battle_shot_text(b->last_shot_msg);
+        if (m != NULL)
+            snprintf(line, sizeof line, "%s", m);
+    } else if (message == LOOP_BATTLE_MSG_ELUDE) {
+        snprintf(line, sizeof line, "%s",
+                 battle_setup_text(BATTLE_TEXT_ELUDED));
+    } else {
+        /* 0DAB:18E8 party header: pilot + "'s\r" + mech name. The C unit
+         * record carries one staged name; use it for both fields (name
+         * source identity OPEN) but the exact layout. */
+        if (unit < 4) {
+            if (battle_hud_party_text(u->name, u->name, line,
+                                      sizeof line) < 0)
+                line[0] = '\0';
+        } else {
+            snprintf(line, sizeof line, "%s", u->name);
+        }
+        if (text != NULL && text[0] != '\0') {
+            size_t n = strlen(line);
+            snprintf(line + n, sizeof line - n, "\r%s", text);
+        }
     }
-    battle_view_text(0, 18, 0x0E, 0x01, battle_view_msg_name(message));
-    if (text != NULL)
-        battle_view_text(0, 19, 0x0F, 0x01, text);
-    {
-        const char *shot = battle_view_shot_text(b->last_shot_msg);
-        if (shot != NULL)
-            battle_view_text(0, 20, 0x0A, 0x01, shot);
+    hud = battle_hud_hash(hud, line);
+    /* 0x4586 crit notification word: 0FAE:11AB sets it when the critical
+     * text DS:0x315E is printed; 1AE8:0D09 clears it after the shot. Show
+     * the exact string while it is set. */
+    if (b->flag_4586 != 0) {
+        size_t n = strlen(line);
+        if (n < sizeof line)
+            snprintf(line + n, sizeof line - n, "%s",
+                     battle_critical_text());
+        hud = battle_hud_hash(hud, battle_critical_text());
     }
+    battle_hud_window(&t, &w, BATTLE_HUD_WIN_UNIT, line);
+    (void)text_frame_draw(&t, &w, BATTLE_HUD_FRAME_ID);
+
+    /* Window 3: engage prompt at setup, else the 183B:14C3 command menu. */
+    if (message == LOOP_BATTLE_MSG_SETUP) {
+        snprintf(line, sizeof line, "%s",
+                 battle_setup_text(BATTLE_TEXT_ENGAGE));
+        hud = battle_hud_hash(hud, line);
+        battle_hud_window(&t, &w, BATTLE_HUD_WIN_MENU, line);
+        (void)text_frame_draw(&t, &w, BATTLE_HUD_FRAME_ID);
+        items = 0;
+        sel = 0;
+    } else {
+        items = (unit < 4) ? 10 : 8;
+        sel = 0; /* HARDWARE default selection not decoded: HARNESS */
+        battle_hud_window(&t, &w, BATTLE_HUD_WIN_MENU,
+                          (unit < 4) ? s_battle_menu_mech
+                                     : s_battle_menu_other);
+        (void)text_menu_set_rows(&t, BATTLE_HUD_WIN_MENU, (u16)items);
+        (void)text_menu_set_selection(&t, BATTLE_HUD_WIN_MENU, (u16)sel);
+        if (text_menu_read(&t, BATTLE_HUD_WIN_MENU, &rec))
+            text_menu_draw_bar(&w, &rec, (u16)sel);
+        (void)text_frame_draw(&t, &w, BATTLE_HUD_FRAME_ID);
+        hud = battle_hud_hash(hud, (unit < 4) ? s_battle_menu_mech
+                                              : s_battle_menu_other);
+    }
+
     s_battle_view.panel_unit = unit;
+    s_battle_view.hud_fnv = hud;
+    s_battle_view.hud_windows = 2;
+    s_battle_view.hud_menu_items = items;
+    s_battle_view.hud_menu_sel = sel;
+    s_battle_view.win_unit_x = 8;
+    s_battle_view.win_unit_y = 8;
+    s_battle_view.win_unit_w = 88;
+    s_battle_view.win_unit_h = 88;
+    s_battle_view.win_menu_x = 8;
+    s_battle_view.win_menu_y = 104;
+    s_battle_view.win_menu_w = 88;
+    s_battle_view.win_menu_h = 88;
 }
 
 int loop_battle_view_draw(const BattleState *b, int message, const char *text)
@@ -4644,13 +4777,18 @@ int loop_battle_view_draw(const BattleState *b, int message, const char *text)
     battle_present_0e4b((BattleState *)b, b->cursor_x, b->cursor_y);
     ov.b = (BattleState *)b;
     ov.drawn = 0;
+    ov.fx_step = s_battle_fx_step;
+    ov.fx_sprite = -1;
     render_world_paint_overlay(g_fb, s_battle_seg, sizeof s_battle_seg,
                                s_world_a400, b->cursor_x, b->cursor_y,
                                battle_view_overlay_cb, &ov);
+    if (s_battle_fx_step < 3)
+        s_battle_fx_step++;
     battle_view_panel(b, message, text);
     s_battle_view.frames++;
     s_battle_view.units_drawn += (unsigned)ov.drawn;
     s_battle_view.last_message = message;
+    s_battle_view.fx_sprite = ov.fx_sprite;
     s_battle_view.last_fnv = battle_view_fnv(g_fb, SCREEN_N);
     s_battle_view.panel_fnv = battle_view_panel_fnv(g_fb);
     return 1;

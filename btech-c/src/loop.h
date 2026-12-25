@@ -1095,11 +1095,20 @@ typedef struct {
     unsigned units_drawn;
     u32 last_fnv;       /* whole 320x200 framebuffer */
     u32 panel_fnv;      /* left panel only (x < 104): data-independent pin */
+    u32 hud_fnv;        /* exact HUD text bytes emitted (data-independent) */
     int last_message;
     int panel_unit;
     u8 panel_armor;     /* 0..14 bar value */
     u8 panel_structure;
     u8 panel_heat;
+    /* Exact combat window geometry from the pinned 1E56 descriptor table
+     * (window id 4 = unit display, id 3 = menu/messages), in pixels. */
+    u16 win_unit_x, win_unit_y, win_unit_w, win_unit_h;
+    u16 win_menu_x, win_menu_y, win_menu_w, win_menu_h;
+    int hud_windows;    /* exact descriptors selected this frame */
+    int hud_menu_items; /* 10 for party mech slots 0..3, else 8 */
+    int hud_menu_sel;   /* highlighted row (HARNESS default) */
+    int fx_sprite;      /* fire-FX descriptor id for the last shot or -1 */
 } LoopBattleViewAudit;
 
 const LoopBattleViewAudit *loop_battle_view_audit(void);

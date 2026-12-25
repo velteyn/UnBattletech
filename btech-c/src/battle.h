@@ -1086,4 +1086,134 @@ int selftest_battle(void);
 typedef void (*BattleSoundCb)(void *ctx, int cue);
 void battle_set_sound_cb(BattleSoundCb cb, void *ctx);
 
+/* --- M3.3b combat presentation: HUD/effects (docs/combat-system.md §25.5,
+ * §28) -------------------------------------------------------------------
+ * Every constant here is decoded from the shipped EXE bytes or the Reko
+ * listing of the combat presentation code; the runtime art identities that
+ * remain unresolved are marked OPEN instead of guessed. */
+
+/* MECHSHAP.CMP combat art ids (§28.1 art table; these are ART ids in the
+ * sprite sheet, NOT runtime descriptor indices). */
+#define BATTLE_SPRITE_LOCUST_RIGHT0 0x78u /* Locust combat Right 01 */
+#define BATTLE_SPRITE_LOCUST_RIGHT1 0x79u /* Locust combat Right 02 */
+#define BATTLE_SPRITE_LOCUST_LEFT0  0x7Au /* Locust combat Left 01 */
+#define BATTLE_SPRITE_LOCUST_LEFT1  0x7Bu /* Locust combat Left 02 */
+#define BATTLE_SPRITE_FIRE_LARGE    0x7Cu
+#define BATTLE_SPRITE_FIRE_SMALL    0x7Du
+#define BATTLE_SPRITE_IMPACT_SMALL  0x7Eu
+#define BATTLE_SPRITE_IMPACT_LARGE  0x7Fu
+#define BATTLE_SPRITE_LOCUST_WRECK  0x80u
+#define BATTLE_SPRITE_COMMANDO_WRECK 0x81u
+#define BATTLE_SPRITE_COMMANDO_FWD  0xA2u
+#define BATTLE_SPRITE_COMMANDO_REAR 0xA3u
+#define BATTLE_SPRITE_COMMANDO_RIGHT 0xA4u
+#define BATTLE_SPRITE_COMMANDO_LEFT 0xA5u
+
+/* 1000:5E8F acting-unit blit base and 1000:601E target-unit blit base. */
+#define BATTLE_BLIT_BASE_ACTING 0x68u
+#define BATTLE_BLIT_BASE_TARGET 0xFAu
+
+/* Fire-FX stream DS:0x41D8 = 7C 7D 7C FF (file 0x3E388), re-armed into the
+ * 0x1F6 stream table for id 0x18 by 1000:5FBB and consumed by the
+ * target-unit blit loop. Returns the raw stream byte for step 0..2, or -1
+ * once past the 0xFF terminator. The blitted descriptor id is
+ * raw + BATTLE_BLIT_BASE_TARGET (1000:601E); its art identity is OPEN. */
+int battle_fire_stream(int step);
+
+/* 0800:2AF7/2B0C object-marker two-frame animation: for marker ids with
+ * (id & 0x7E) == 0x7C (only 0x7C and 0x7D match; 0x7E/0x7F do not) the
+ * stored id has bit0 XORed after every paint, so successive paints
+ * alternate 0x7C<->0x7D. Returns the id to paint for paint index `paint`. */
+u8 battle_marker_frame(u8 id, unsigned paint);
+
+/* 1000:5EBE walk-blit timing: TEST [bp-0x4],3 is only reached when
+ * w4FBA == 1 (Tandy). Returns 1 when the unit blit runs this pass:
+ * adapter 1 -> every 4th pass, any other adapter -> every pass. */
+int battle_walk_draw_pass(unsigned pass, int adapter);
+
+/* Unit blit descriptor id: 1732(0x18) stream value + base
+ * (1000:5E8F acting / 1000:601E target). Returns -1 for a negative value. */
+int battle_unit_blit_id(int stream_value, int target);
+
+/* 183B:1774 path glyph: DS:0x3B06[(dy+1)*4+(dx+1)] (file 0x3DCB6). Returns
+ * 0 when the index is out of the 16-byte table. */
+u8 battle_path_glyph(int dx, int dy);
+
+/* 183B:1774 path marker width: 3 for slots 0..3 and 12..15, else 1. */
+int battle_path_marker_width(int slot);
+
+/* 183B:1774 path replay over a 40B4 row: signed (dx,dy) pairs terminated by
+ * a 0x02 first byte. Accumulates the position and emits one DS:0x3B06 glyph
+ * per step into out (at most cap). Returns the number of glyphs written.
+ * The original reads 0x18 bytes with no bound; row_len is the C guard. */
+int battle_path_glyph_run(const u8 *path_row, int row_len, u8 *out, int cap);
+
+/* Exact 183B:000A force text printed into window 4 (DS:0x3402/3414/341B/
+ * 3421/0800:2A69/2A7E): "Attacking force:\r" always; when mechs > 0
+ * "<mechs> 'Mech" + ("s" when mechs > 1) + " and\r"; then "<humans> human" +
+ * ("s" when humans != 1) + ".". Quotes the original quirks (0 mechs skips
+ * the " and", exactly 1 human omits the "s"). Returns strlen or -1 on
+ * NULL/too-small buffer. */
+int battle_setup_force_text(int mechs, int humans, char *out, size_t cap);
+
+/* Static presentation strings of the 183B:000A setup/exit path (exact DS
+ * bytes, file offsets in battle.c). */
+typedef enum {
+    BATTLE_TEXT_ENGAGE = 0,   /* DS:0x3428 "Engage in combat?" */
+    BATTLE_TEXT_EVADE_FAIL,   /* DS:0x343A "You did not evade them!" */
+    BATTLE_TEXT_UNEASY,       /* DS:0x3452 "These 'Mechs are unlike ..." */
+    BATTLE_TEXT_PRESS_KEY,    /* DS:0x050D "\rPress a key." */
+    BATTLE_TEXT_ELUDED,       /* DS:0x3936 "You have eluded your enemies!" */
+    BATTLE_TEXT_NO_ESCAPE,    /* DS:0x3497 "You cannot escape these Jenners!" */
+    BATTLE_TEXT_ENGAGED,      /* DS:0x34B8 "You do not escape! ..." */
+    BATTLE_TEXT_COUNT
+} BattleSetupText;
+const char *battle_setup_text(int id);
+
+/* Exact 183B:048A..04BE engage/evade gate. engage_yes != 0 (Yes) -> fight
+ * with no RNG draw. engage_yes == 0 (No) -> exactly one raw 19FC:0BC0 draw:
+ * (draw & 3) != 0 -> evaded (leave the encounter), else fight after
+ * "You did not evade them!". uneasy != 0 ([55EE]:0x3772) adds the uneasy
+ * text. text/uneasy are static DS strings (NULL when not applicable). */
+typedef struct {
+    int fight;        /* 1 = run the battle */
+    int evaded;       /* 1 = leave without fighting */
+    int drew;         /* one raw draw consumed */
+    u8 draw;          /* raw draw value (valid iff drew) */
+    const char *text; /* did-not-evade text or NULL */
+    const char *uneasy; /* uneasy text or NULL */
+} BattleEngage;
+int battle_setup_engage(int engage_yes, int uneasy, u8 rng[3],
+                        BattleEngage *out);
+
+/* Exact combat message strings from the 1000:458C/1000:5847 path (DS far
+ * pointers, control bytes preserved: 0x0D newline, 0x06 fg operand):
+ * BATTLE_MSG_MISS -> "\rMissed!" (DS:0x3EDE), HIT -> "\r\x06\rHit "
+ * (DS:0x3EE7), KILL -> "\rKilled him!" (DS:0x41FC). NONE/unknown -> NULL. */
+const char *battle_shot_text(u8 msg);
+
+/* 0FAE:11AB critical-hit text DS:0x315E "\rCritical!" (sets 0x4586). */
+const char *battle_critical_text(void);
+
+/* Weapon name table DS:0x2ED8 stride 0x11, 33 entries (file 0x3D088).
+ * Returns NULL for an out-of-range index. */
+const char *battle_weapon_name(int idx);
+
+/* Armour display tables from 0DAB:18E8: max points per type DS:0x4DDB
+ * (8 bytes) and type names DS:0x4E8A far pointers ("None", "Flak Vest",
+ * "Flak Suit", "Lt Env Suit", "Hv Env Suit", "Ablative", ...). Out-of-range
+ * type -> NULL / 0. */
+const char *battle_armor_type_name(int type);
+int battle_armor_type_max(int type);
+
+/* 0DAB:18E8 armour display: type == 0 -> "None" (DS:0x46A2 via 4E8A[0]);
+ * cur == 0 -> "Ruined" (DS:0x1257); else the type name. Exact order:
+ * type check first, then current points. */
+const char *battle_hud_armor_text(int type, int cur);
+
+/* 0DAB:18E8 window-4 header for a party slot (<4): "<pilot>'s\r<mech>"
+ * (DS:0x121E "'s\r"). Returns strlen or -1 on NULL/too-small buffer. */
+int battle_hud_party_text(const char *pilot, const char *mech,
+                          char *out, size_t cap);
+
 #endif /* BTECH_BATTLE_H */
