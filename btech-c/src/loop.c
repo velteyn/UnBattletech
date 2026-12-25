@@ -46,6 +46,9 @@ static int loop_world_repeat_key(int dx, int dy);
 /* M2.3c per-spin animation (240B every spin, 24C2 every third); defined with
  * the world subsystems below. */
 static void loop_world_anim_step(void);
+/* M3.3a battle presentation hook (defined with the combat block below). */
+static void combat_present(const BattleState *b, int message,
+                           const char *text);
 static void world_facing_key(int dir);
 static int loop_mission_begin(void *ctx, BldState *st, int arg);
 /* Reset the lazily staged world render page (defined with the world
@@ -3531,7 +3534,21 @@ static LoopCombatSetupCb s_combat_setup_cb;
 static void *s_combat_setup_user;
 static BattleHealCb s_combat_heal_cb;
 static void *s_combat_heal_user;
+static BattleSalvageCb s_combat_salvage_cb;
+static void *s_combat_salvage_user;
+static BattleSwapCb s_combat_swap_cb;
+static void *s_combat_swap_user;
 static LoopCombatResult s_combat_result;
+static BattleSalvageResult s_combat_salvage;
+static BattleLootSwapResult s_combat_loot_swap;
+static int s_combat_salvage_ran;
+static int s_combat_loot_swap_ran;
+static int s_combat_death_pending;
+/* M3.3a battle presentation bridge (headless default). */
+static LoopBattlePresentFn s_battle_present_cb;
+static void *s_battle_present_user;
+static const char *s_battle_shot_path;
+static LoopBattleViewAudit s_battle_view;
 
 void loop_stage_combat_story(const u8 *story, size_t stride)
 {
@@ -3617,6 +3634,18 @@ void loop_stage_combat_heal_cb(BattleHealCb cb, void *user)
 {
     s_combat_heal_cb = cb;
     s_combat_heal_user = cb ? user : NULL;
+}
+
+void loop_stage_combat_salvage_cb(BattleSalvageCb cb, void *user)
+{
+    s_combat_salvage_cb = cb;
+    s_combat_salvage_user = cb ? user : NULL;
+}
+
+void loop_stage_combat_swap_cb(BattleSwapCb cb, void *user)
+{
+    s_combat_swap_cb = cb;
+    s_combat_swap_user = cb ? user : NULL;
 }
 
 void loop_set_combat_plan(LoopCombatPlan plan)
@@ -4073,12 +4102,16 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
     return 1;
 }
 
-/* 183B:000A round loop (0x458C shape) with the AI plan. */
+/* 183B:000A round loop (0x458C shape) with the AI plan. The presentation
+ * sink (M3.3a) is called at setup and after every round; NULL keeps the
+ * engine headless with no state or RNG effect. */
 static void combat_run_ai(BattleState *b, u8 rng[3], int *rounds_out,
                           int *shots_out)
 {
     int rounds = 0, shots = 0;
+    char line[24];
     battle_set_sound_cb(loop_battle_sound_cb, NULL);
+    combat_present(b, LOOP_BATTLE_MSG_SETUP, NULL);
     while (rounds < 64 && b->combat_active &&
            combat_side_up(b, SIDE_PARTY) > 0 &&
            combat_side_up(b, SIDE_ENEMY) > 0) {
@@ -4087,6 +4120,8 @@ static void combat_run_ai(BattleState *b, u8 rng[3], int *rounds_out,
         /* 183B:08A0 gate before the rout check; 0CA1 cleanup. */
         if (b->combat_active && b->d333 != 0 && b->w374a != 0)
             battle_traitor_cleanup(b);
+        snprintf(line, sizeof line, "ROUND %d", rounds);
+        combat_present(b, LOOP_BATTLE_MSG_ROUND, line);
         if (battle_post_round_rout(b, rng))
             break;
     }
@@ -4098,26 +4133,43 @@ static void combat_run_ai(BattleState *b, u8 rng[3], int *rounds_out,
 }
 
 /* 183B finish/outcome subset (see loop.h phase_combat): fled -> ELUDE;
- * [014A]==0 -> PARTY_WIPE; else VICTORY + 1251 tail. */
+ * [014A]==0 -> PARTY_WIPE; else the victory path in exact epilogue order:
+ * 117C..124C 04F9 salvage gate/body -> 1081 wrap-up -> 1251 tail
+ * (0DAB:094B cash -> 094B swap tail -> D335=0 at 125A -> 127B heal sum and
+ * 1431:000A(0) request at 12B4). */
 static void combat_apply_outcome(BattleState *b, u8 rng[3])
 {
+    s_combat_salvage_ran = 0;
+    s_combat_loot_swap_ran = 0;
+    memset(&s_combat_salvage, 0, sizeof s_combat_salvage);
+    memset(&s_combat_loot_swap, 0, sizeof s_combat_loot_swap);
     if (b->fled) {
         battle_wrap_up(b, OUTCOME_ELUDE, rng);
-    } else if (!b->combat_active) {
+        return;
+    }
+    if (!b->combat_active) {
         b->party_wipe = 1;
+        s_combat_death_pending = 1; /* 0800:0496 prompt is a main-loop block */
         battle_wrap_up(b, OUTCOME_PARTY_WIPE, rng); /* no-op */
-    } else {
-        battle_wrap_up(b, OUTCOME_VICTORY, rng);
-        /* 183B:1251 tail subset: 0DAB:094B pocket loot, D335=0 (125A),
-         * missing-HP sum + 1431:000A(0) request (127B..12B4). */
-        battle_pocket_loot(b, rng, &b->loot);
-        b->d335 = 0;
-        b->heal_sum = battle_heal_sum(b);
-        if (b->heal_sum != 0) {
-            b->heal_request = 1;
-            if (s_combat_heal_cb)
-                s_combat_heal_cb(0, s_combat_heal_user);
-        }
+        return;
+    }
+    /* 183B:117C..124C: four-condition gate, then 0DAB:04F9. The helper
+     * records the gate mask even when it is not all four bits. */
+    s_combat_salvage_ran = battle_salvage_wrecks(b, rng, s_combat_salvage_cb,
+                                                s_combat_salvage_user,
+                                                &s_combat_salvage);
+    battle_wrap_up(b, OUTCOME_VICTORY, rng);
+    /* 183B:1251 tail subset: 0DAB:094B pocket loot, its 094B swap tail,
+     * D335=0 (125A), missing-HP sum + 1431:000A(0) request (127B..12B4). */
+    battle_pocket_loot(b, rng, &b->loot);
+    s_combat_loot_swap_ran = battle_loot_apply_swaps(
+        b, &b->loot, s_combat_swap_cb, s_combat_swap_user, &s_combat_loot_swap);
+    b->d335 = 0;
+    b->heal_sum = battle_heal_sum(b);
+    if (b->heal_sum != 0) {
+        b->heal_request = 1;
+        if (s_combat_heal_cb)
+            s_combat_heal_cb(0, s_combat_heal_user);
     }
 }
 
@@ -4240,6 +4292,17 @@ static int combat_run_from_bld(BattleState *b, BldState *bs, int spawn,
     if (aud->engaged) {
         combat_run_ai(b, rng, &aud->rounds, &aud->shots);
         combat_apply_outcome(b, rng);
+        combat_present(b, b->fled ? LOOP_BATTLE_MSG_ELUDE
+                       : b->party_wipe ? LOOP_BATTLE_MSG_WIPE
+                       : LOOP_BATTLE_MSG_VICTORY, NULL);
+    }
+    if (b->party_wipe) {
+        /* 183B:0F41..0F4D finish on [014A]==0: the battle cleared the render
+         * gate when the party died (1631:1A9F/1AE8:1BD7/1CD3:139A are the
+         * live writers). The 0800:0496 death prompt runs in the main loop,
+         * so only latch it here (loop_combat_death_restart). */
+        g.w014A = 0;
+        bs->w014a = 0;
     }
     combat_bld_return(b, bs, snapshot);
     if (arg == 2)
@@ -4274,6 +4337,379 @@ static void combat_sync_shared(BattleState *b, BldState *bs, u8 d330_in)
         bs->state[0x24] = g.rng_mask;
         bs->state[0x29] = g.cooldown_a;
     }
+}
+
+/* --- M3.3a battle presentation bridge (see loop.h) -------------------
+ * Draws the battle the combat engine is running: the 1DE9 map region
+ * through the verified world composer (18EF/06C3) with MECHSHAP unit
+ * sprites at (rel & 0x7F) * 8 (the 051B/2A93 placement formula), and the
+ * left panel (unit/target armour/structure/heat bars + fixed 1000:458C
+ * messages). The exact original combat panel layout and the per-class
+ * sprite-id composition are presentation-only and stay OPEN; this bridge
+ * is deterministic and headless-safe (no RNG, no game-state writes beyond
+ * the documented 0E4B render caches). */
+static u8 s_battle_seg[MAP_WINDOW_SEG_BYTES];
+
+static u32 battle_view_fnv(const u8 *p, size_t n)
+{
+    u32 h = 0x811C9DC5u;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 0x01000193u;
+    }
+    return h;
+}
+
+/* Left-panel-only hash (x < panel width): independent of the map segment,
+ * A400 atlas and MECHSHAP data, so it pins across data/no-data runs. */
+static u32 battle_view_panel_fnv(const u8 *fb)
+{
+    u32 h = 0x811C9DC5u;
+    int y, x;
+    for (y = 0; y < SCREEN_H; y++) {
+        for (x = 0; x < 104; x++) {
+            h ^= fb[y * SCREEN_W + x];
+            h *= 0x01000193u;
+        }
+    }
+    return h;
+}
+
+void loop_battle_view_reset(void)
+{
+    memset(&s_battle_view, 0, sizeof s_battle_view);
+}
+
+const LoopBattleViewAudit *loop_battle_view_audit(void)
+{
+    return &s_battle_view;
+}
+
+void loop_set_battle_present_cb(LoopBattlePresentFn cb, void *user)
+{
+    s_battle_present_cb = cb;
+    s_battle_present_user = cb ? user : NULL;
+}
+
+void loop_set_battle_shot_path(const char *path)
+{
+    s_battle_shot_path = path;
+}
+
+static void combat_present(const BattleState *b, int message,
+                           const char *text)
+{
+    if (s_battle_present_cb)
+        s_battle_present_cb(b, message, text, s_battle_present_user);
+}
+
+/* 8x8 cell text into g_fb (1F3D:00D5 shape via font_draw_00d5). */
+static void battle_view_text(u16 col, u16 row, u8 fg, u8 bg, const char *s)
+{
+    if (s != NULL && s[0] != '\0')
+        (void)font_draw_00d5(col, row, fg, bg, (const u8 *)s, strlen(s));
+}
+
+/* The battle 1DE9 segment: b->map.raw (0x3000 bytes max) when staged,
+ * otherwise the live world render segment; the template/MTP tail beyond
+ * 0x3000 always comes from the world segment when it is staged (the battle
+ * map struct only models the first 0x3000 bytes). */
+static void battle_build_segment(const BattleState *b)
+{
+    int have_world = s_world_render_ok;
+    size_t n;
+    memset(s_battle_seg, 0, sizeof s_battle_seg);
+    if (b->map.raw_len > 0) {
+        n = b->map.raw_len;
+        if (n > BATTLE_MAP_RAW_MAX)
+            n = BATTLE_MAP_RAW_MAX;
+        memcpy(s_battle_seg, b->map.raw, n);
+        if (n < MAP_WINDOW_PROP_OFF + b->map.len) {
+            size_t k = b->map.len;
+            if (k > MAP_WINDOW_PROP_BYTES)
+                k = MAP_WINDOW_PROP_BYTES;
+            memcpy(s_battle_seg + MAP_WINDOW_PROP_OFF, b->map.props, k);
+        }
+        if (have_world)
+            memcpy(s_battle_seg + BATTLE_MAP_RAW_MAX,
+                   s_world_seg + BATTLE_MAP_RAW_MAX,
+                   MAP_WINDOW_SEG_BYTES - BATTLE_MAP_RAW_MAX);
+    } else if (have_world) {
+        memcpy(s_battle_seg, s_world_seg, sizeof s_battle_seg);
+    } else {
+        n = b->map.len;
+        if (n > MAP_WINDOW_PROP_BYTES)
+            n = MAP_WINDOW_PROP_BYTES;
+        memcpy(s_battle_seg + MAP_WINDOW_PROP_OFF, b->map.props, n);
+        memcpy(s_battle_seg + MAP_WINDOW_BASE_OFF, &b->map.base, 2);
+    }
+}
+
+typedef struct {
+    BattleState *b;
+    int drawn;
+} BattleViewOverlay;
+
+static int battle_view_sprite_id(const BattleState *b, int slot)
+{
+    const BattleUnit *u = &b->units[slot];
+    unsigned id = u->display_409a;
+    if (id != 0xFFu && mechshap_desc(id) != NULL)
+        return (int)id;
+    /* HARNESS fallback while no 1732 stream has run: verified Locust walk
+     * pair for mech slots, the first 8x8 id for infantry. The exact
+     * per-class composition (1000:5EDB base 0x68 acting / 6022 base 0xFA
+     * target) is OPEN (docs/combat-system.md 28.1). */
+    if (battle_is_mech_slot(slot))
+        return u->side == SIDE_PARTY ? 0x78 : 0x7B;
+    return 0x18;
+}
+
+static void battle_view_overlay_cb(u8 ac00[4][RENDER_PLANE_BYTES], void *user)
+{
+    BattleViewOverlay *o = (BattleViewOverlay *)user;
+    const BattleState *b;
+    int i;
+    if (o == NULL || o->b == NULL)
+        return;
+    b = o->b;
+    for (i = 0; i < BATTLE_UNITS; i++) {
+        const BattleUnit *u = &b->units[i];
+        u16 X = (u16)u->x;
+        u16 Y, rx, ry;
+        s16 relx, rely;
+        int id, trim;
+        const MechshapDesc *d;
+        if (X == 0xFFFFu || !b->visible[i])
+            continue;
+        Y = (u16)u->y;
+        if (Y == 0xFFFFu)
+            continue;
+        relx = (s16)(u16)(X - b->cursor_x + 0x1Au);
+        rely = (s16)(u16)(Y - b->cursor_y + 0x0Cu);
+        rx = (u16)relx & 0x7Fu;
+        ry = (u16)rely & 0x7Fu;
+        if (rx > 0x27u || ry > 0x1Au)
+            continue;
+        id = battle_view_sprite_id(b, i);
+        d = mechshap_desc((unsigned)id);
+        if (d == NULL)
+            continue;
+        /* 0800:2AF7/2B0C: the two-frame impact/marker animation toggles
+         * bit0 when (id & 0x7E) == 0x7C. */
+        trim = ((id & 0x7E) == 0x7C) ? (int)(s_battle_view.frames & 1u) : 0;
+        world_overlay_blit(ac00, d, (int)rx << 3, (int)ry << 3, trim);
+        o->drawn++;
+    }
+}
+
+static int battle_view_target(const BattleState *b, int unit)
+{
+    int st;
+    if (unit < 0 || unit >= BATTLE_UNITS)
+        return -1;
+    for (st = 0; st < BATTLE_TARGET_STAGES; st++) {
+        int t = (int)(b->target_table[unit][st] & 0x7Fu);
+        if (t < BATTLE_UNITS && b->units[t].alive && t != unit)
+            return t;
+    }
+    return -1;
+}
+
+static u8 battle_view_armor_bar(const BattleUnit *u)
+{
+    unsigned sum = 0, max = 0;
+    int i;
+    for (i = 0; i < BATTLE_LOCS; i++) {
+        sum += u->armor[i];
+        max += u->maxarmor[i];
+    }
+    if (max == 0)
+        max = BATTLE_LOCS * 0xFFu;
+    return (u8)((sum * 14u) / max);
+}
+
+static u8 battle_view_struct_bar(const BattleUnit *u)
+{
+    unsigned sum = 0, max = 0;
+    int i;
+    for (i = 0; i < BATTLE_STRUCT; i++) {
+        sum += u->structure[i];
+        max += u->max_structure[i];
+    }
+    if (max == 0)
+        max = BATTLE_STRUCT * BATTLE_DEFAULT_STRUCTURE;
+    return (u8)((sum * 14u) / max);
+}
+
+static u8 battle_view_heat_bar(const BattleUnit *u)
+{
+    unsigned h = u->heat > 0x1E ? 0x1Eu : u->heat;
+    return (u8)((h * 14u) / 0x1Eu);
+}
+
+static const char *battle_view_msg_name(int m)
+{
+    switch (m) {
+    case LOOP_BATTLE_MSG_SETUP:   return "SETUP";
+    case LOOP_BATTLE_MSG_ROUND:   return "ROUND";
+    case LOOP_BATTLE_MSG_HIT:     return "HIT";
+    case LOOP_BATTLE_MSG_MISS:    return "MISS";
+    case LOOP_BATTLE_MSG_KILL:    return "KILL";
+    case LOOP_BATTLE_MSG_VICTORY: return "VICTORY";
+    case LOOP_BATTLE_MSG_ELUDE:   return "ELUDED";
+    case LOOP_BATTLE_MSG_WIPE:    return "PARTY WIPED";
+    default:                     return "";
+    }
+}
+
+static const char *battle_view_shot_text(u8 msg)
+{
+    switch (msg) {
+    case BATTLE_MSG_MISS: return "Missed!";
+    case BATTLE_MSG_HIT:  return "Hit!";
+    case BATTLE_MSG_KILL: return "Killed him!";
+    default: return NULL;
+    }
+}
+
+static void battle_view_bars(const BattleUnit *u, int row,
+                             u8 *armor_out, u8 *struct_out, u8 *heat_out)
+{
+    u8 ar = battle_view_armor_bar(u);
+    u8 st = battle_view_struct_bar(u);
+    u8 ht = battle_view_heat_bar(u);
+    battle_view_text(0, (u16)row, 0x0F, 0x01, "AR");
+    world_panel_draw_bar(g_fb, SCREEN_W, SCREEN_H, ar, 3, row * 8, 2);
+    battle_view_text(0, (u16)(row + 2), 0x0F, 0x01, "ST");
+    world_panel_draw_bar(g_fb, SCREEN_W, SCREEN_H, st, 3, (row + 2) * 8, 2);
+    battle_view_text(0, (u16)(row + 4), 0x0F, 0x01, "HT");
+    world_panel_draw_bar(g_fb, SCREEN_W, SCREEN_H, ht, 3, (row + 4) * 8, 2);
+    if (armor_out) *armor_out = ar;
+    if (struct_out) *struct_out = st;
+    if (heat_out) *heat_out = ht;
+}
+
+static void battle_view_panel(const BattleState *b, int message,
+                              const char *text)
+{
+    int unit = b->current_unit;
+    const BattleUnit *u;
+    const BattleUnit *t = NULL;
+    int tslot;
+    char line[24];
+
+    if (unit < 0 || unit >= BATTLE_UNITS || !b->units[unit].alive)
+        unit = (b->c620 < BATTLE_UNITS) ? (int)b->c620 : 0;
+    u = &b->units[unit];
+    tslot = battle_view_target(b, unit);
+    if (tslot >= 0)
+        t = &b->units[tslot];
+
+    /* Presentation-only panel layout (exact combat panel geometry OPEN). */
+    world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, 0, 0, 102, 199, 1);
+    world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, 103, 0, 103, 199, 0);
+    battle_view_text(0, 0, 0x0F, 0x01, "BATTLE");
+    snprintf(line, sizeof line, "U%02d %s", unit,
+             u->side == SIDE_PARTY ? "P" : "E");
+    battle_view_text(0, 1, 0x0F, 0x01, line);
+    battle_view_bars(u, 3, &s_battle_view.panel_armor,
+                     &s_battle_view.panel_structure, &s_battle_view.panel_heat);
+    if (t != NULL) {
+        snprintf(line, sizeof line, "TG%02d", tslot);
+        battle_view_text(0, 10, 0x0F, 0x01, line);
+        battle_view_bars(t, 11, NULL, NULL, NULL);
+    }
+    battle_view_text(0, 18, 0x0E, 0x01, battle_view_msg_name(message));
+    if (text != NULL)
+        battle_view_text(0, 19, 0x0F, 0x01, text);
+    {
+        const char *shot = battle_view_shot_text(b->last_shot_msg);
+        if (shot != NULL)
+            battle_view_text(0, 20, 0x0A, 0x01, shot);
+    }
+    s_battle_view.panel_unit = unit;
+}
+
+int loop_battle_view_draw(const BattleState *b, int message, const char *text)
+{
+    BattleViewOverlay ov;
+    if (b == NULL)
+        return 0;
+    battle_build_segment(b);
+    /* Refresh the 42F6 visibility caches for this cursor (0800:0E4B cache
+     * part; no RNG, no game state). The cast is deliberate: the caches are
+     * presentation state on an otherwise read-only battle. */
+    battle_present_0e4b((BattleState *)b, b->cursor_x, b->cursor_y);
+    ov.b = (BattleState *)b;
+    ov.drawn = 0;
+    render_world_paint_overlay(g_fb, s_battle_seg, sizeof s_battle_seg,
+                               s_world_a400, b->cursor_x, b->cursor_y,
+                               battle_view_overlay_cb, &ov);
+    battle_view_panel(b, message, text);
+    s_battle_view.frames++;
+    s_battle_view.units_drawn += (unsigned)ov.drawn;
+    s_battle_view.last_message = message;
+    s_battle_view.last_fnv = battle_view_fnv(g_fb, SCREEN_N);
+    s_battle_view.panel_fnv = battle_view_panel_fnv(g_fb);
+    return 1;
+}
+
+/* --- M3.3a death prompt/restart latch (0800:0467..051B) --- */
+
+int loop_combat_death_pending(void)
+{
+    return s_combat_death_pending;
+}
+
+void loop_combat_aftermath_reset(void)
+{
+    s_combat_death_pending = 0;
+}
+
+/* 0800:4DC7 returns into the main loop with a new cursor; drop the lazily
+ * staged render window, prompt and unit session so the next paint rebuilds
+ * around it (207F:1314/1DF8 run again from phase_render). */
+static void loop_world_after_restart(BldState *bs)
+{
+    world_render_reset();
+    s_world_paint_w = -1;
+    s_world_prompt = 0;
+    s_world_prompt_slot = -1;
+    s_world_bld = 0;
+    s_world_deep_latch = 0;
+    s_world_message = NULL;
+    world_trigger_reset(&s_world_trig);
+    s_world_anim.spin_57fe = 0;
+    if (s_world_loaded)
+        world_follow_formation(bs);
+}
+
+LoopCombatDeathAudit loop_combat_death_restart(GameState *gs, BldState *bs,
+                                               LoopDeathPromptCb cb,
+                                               void *user)
+{
+    LoopCombatDeathAudit out;
+    LoopDeathPromptResult r;
+    memset(&out, 0, sizeof out);
+    if (gs == NULL || !s_combat_death_pending)
+        return out;
+    s_combat_death_pending = 0;
+    r = loop_death_prompt(gs, bs, cb, user);
+    out.prompted = (r != LOOP_DEATH_SKIP);
+    out.yes = (r == LOOP_DEATH_CONTINUE && gs->w014A != 0);
+    if (r == LOOP_DEATH_EXIT) {
+        out.exited = 1;
+    } else if (out.yes) {
+        out.restarted = 1;
+        loop_world_after_restart(bs);
+        out.world_reset = 1;
+    }
+    out.rng_end[0] = gs->rng_s0;
+    out.rng_end[1] = gs->rng_s1;
+    out.rng_end[2] = gs->rng_s2;
+    return out;
 }
 
 int loop_combat_arena(int arg, u8 rng[3])
@@ -4312,6 +4748,9 @@ void phase_combat(void)
     int i, rounds = 0, shots = 0;
     if (!g.encounter_pending)
         return;
+    /* The death-prompt latch reflects the battle that just ran; a new battle
+     * discards a stale one (the main loop consumes it after this phase). */
+    s_combat_death_pending = 0;
     rng[0] = g.rng_s0;
     rng[1] = g.rng_s1;
     rng[2] = g.rng_s2;
@@ -4345,6 +4784,11 @@ void phase_combat(void)
         s_combat_result.heal_sum = b.heal_sum;
         s_combat_result.heal_request = b.heal_request;
         s_combat_result.loot = b.loot;
+        s_combat_result.salvage_gate = (u8)s_combat_salvage.gate;
+        s_combat_result.salvage_ran = (u8)s_combat_salvage_ran;
+        s_combat_result.salvage = s_combat_salvage;
+        s_combat_result.loot_swap_ran = (u8)s_combat_loot_swap_ran;
+        s_combat_result.loot_swap = s_combat_loot_swap;
         g.encounter_pending = false;
         return;
     }
@@ -4446,7 +4890,79 @@ void phase_combat(void)
     s_combat_result.heal_sum = b.heal_sum;
     s_combat_result.heal_request = b.heal_request;
     s_combat_result.loot = b.loot;
+    s_combat_result.salvage_gate = (u8)s_combat_salvage.gate;
+    s_combat_result.salvage_ran = (u8)s_combat_salvage_ran;
+    s_combat_result.salvage = s_combat_salvage;
+    s_combat_result.loot_swap_ran = (u8)s_combat_loot_swap_ran;
+    s_combat_result.loot_swap = s_combat_loot_swap;
     g.encounter_pending = false;
+}
+
+/* --- Live death prompt UI (HARNESS text/key; loop_run only) ----------
+ * 0800:04E5 "Do you want to play again?" + 0800:1A13(1) Yes/No menu.
+ * Returns nonzero for Yes (default selection at entry). */
+static int loop_death_prompt_keys(int party_wipe, const char *name, void *user)
+{
+    int sel = 0; /* 0 = Yes (entry default), 1 = No */
+    char line[64];
+    (void)user;
+    for (;;) {
+        GameKey k;
+        render_clear(0);
+        if (party_wipe) {
+            snprintf(line, sizeof line, "%s has died.", name ? name : "Jason");
+            battle_view_text(2, 4, 0x0F, 0, line);
+            battle_view_text(2, 6, 0x0F, 0,
+                             "You cannot finish the game without him.");
+        }
+        battle_view_text(2, 9, 0x0F, 0, "Do you want to play again?");
+        battle_view_text(6, 12, sel == 0 ? 0x0F : 0x07,
+                         sel == 0 ? 0x01 : 0x00, "Yes");
+        battle_view_text(16, 12, sel == 1 ? 0x0F : 0x07,
+                         sel == 1 ? 0x01 : 0x00, "No");
+        plat_present(g_fb);
+        if (!plat_pump(&k))
+            return 0; /* window closed: treat as No */
+        if (k == KEY_NONE) {
+            plat_wait_retrace();
+            continue;
+        }
+        if (k == (GameKey)'y' || k == KEY_YES || k == (GameKey)'Y')
+            return 1;
+        if (k == (GameKey)'n' || k == KEY_NO || k == (GameKey)'N')
+            return 0;
+        if (k == KEY_UP || k == KEY_LEFT)
+            sel = 0;
+        else if (k == KEY_DOWN || k == KEY_RIGHT)
+            sel = 1;
+        else if (k == KEY_ENTER || k == KEY_SPACE)
+            return sel == 0;
+    }
+}
+
+/* Live battle presentation sink (M3.3a): draw the battle frame and show it
+ * while the synchronous combat runs, so a natural encounter is visible
+ * instead of silently running to completion. */
+static void loop_battle_present_live(const BattleState *b, int message,
+                                     const char *text, void *user)
+{
+    (void)user;
+    if (!loop_battle_view_draw(b, message, text))
+        return;
+    if (s_battle_shot_path != NULL)
+        (void)render_save_ppm(s_battle_shot_path);
+    plat_present(g_fb);
+    plat_wait_retrace();
+}
+
+/* HARNESS scripted death-prompt answer (NULL = live Yes/No key UI). */
+static LoopDeathPromptCb s_death_prompt_cb;
+static void *s_death_prompt_user;
+
+void loop_set_death_prompt_cb(LoopDeathPromptCb cb, void *user)
+{
+    s_death_prompt_cb = cb;
+    s_death_prompt_user = cb ? user : NULL;
 }
 
 /* The main loop proper: init state, run phases until w0152 or quit.
@@ -4456,6 +4972,7 @@ void loop_run(void)
 {
     loop_mission_set_enabled(1);   /* real play drives F5 01 missions */
     loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL); /* 183B:000A(0) */
+    loop_set_battle_present_cb(loop_battle_present_live, NULL);
     g.w014A = 1;    /* suspended-refresh off: render path active, as in-game */
     g.w4FBA = 2;    /* EGA/VGA adapter (constant; cf. state.h) */
     while (!g.quit && g.w0152 == 0) {
@@ -4469,6 +4986,19 @@ void loop_run(void)
         phase_render();
         quiz_tick();
         phase_bld();
+        /* 0800:0467..051B death prompt, after the synchronous BLD/combat
+         * call stack has returned. Yes -> 0800:4DC7 restart; No -> exit. */
+        if (loop_combat_death_pending() && !loop_bld_active()) {
+            BldState *bs = loop_new_game_active() ? loop_new_game_bld_mut()
+                                                 : NULL;
+            LoopCombatDeathAudit da =
+                loop_combat_death_restart(&g, bs,
+                    s_death_prompt_cb != NULL ? s_death_prompt_cb
+                                              : loop_death_prompt_keys,
+                    s_death_prompt_user);
+            if (da.exited)
+                break;
+        }
         plat_present(g_fb);
         g.frames++;
         if (g.max_frames && g.frames >= g.max_frames) break;

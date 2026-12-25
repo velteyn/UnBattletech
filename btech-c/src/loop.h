@@ -721,8 +721,9 @@ void loop_stage_combat_heal_cb(BattleHealCb cb, void *user);
  * Then the outcome:
  *   fled -> ELUDE (wrap-up no-op, no tail; live E4);
  *   combat_active == 0 -> PARTY_WIPE ([014A]==0 finish): no wrap-up, no
- *     victory tail, party_wipe latched (death prompt/restart subset is
- *     loop_death_prompt / loop_restart_new_game; not wired into loop_run);
+ *     victory tail, party_wipe latched; the natural/arena drivers clear
+ *     [014A] and loop_run runs the 0800:0496 death prompt/restart
+ *     (loop_combat_death_restart) after the synchronous call stack returns;
  *   else VICTORY -> battle_wrap_up (A7 pool/min-need repair + Tech
  *     salvage; live-verified), then the verified 183B:1251 tail subset:
  *     0DAB:094B pocket loot, D335=0, missing-HP sum and its 1431:000A(0)
@@ -756,7 +757,9 @@ int loop_combat_shots(void);
  * staged from g.rng_mask / the traitor staging (d330 is only written by the
  * traitor cleanup 0x7F; ordinary victory leaves it). w014a is the combat
  * [014A] guard mirror (= BattleState.combat_active; g.w014A, the world-render
- * gate, is NOT modified by combat). party_wipe latches the [014A]==0 finish;
+ * gate, is cleared only by the natural/arena drivers on a party wipe, as the
+ * original battle does when the party dies; the staged HARNESS path keeps it
+ * for the prior pins). party_wipe latches the [014A]==0 finish;
  * credits is the final D370 word; heal_sum/heal_request record the
  * 183B:127B sum and its 1431:000A(0) request; loot is the 0DAB:094B audit. */
 typedef struct {
@@ -772,6 +775,12 @@ typedef struct {
     s16 heal_sum;
     u8 heal_request;
     BattleLootResult loot;
+    /* M3.3a victory-tail ordering: 04F9 salvage before the 1251 tail. */
+    u8 salvage_gate;      /* 183B:117C 4-bit gate mask */
+    u8 salvage_ran;       /* gate passed, 04F9 body entered */
+    BattleSalvageResult salvage;
+    u8 loot_swap_ran;     /* 094B swap tail after the cash pass */
+    BattleLootSwapResult loot_swap;
 } LoopCombatResult;
 
 const LoopCombatResult *loop_combat_result(void);
@@ -1030,5 +1039,96 @@ u16 rng_draw(void);
  * touches the game state. */
 int loop_encounter_gate(const GameState *gs, u16 draw);
 int loop_encounter_roll(GameState *gs, u16 *draw_out);
+
+/* --- M3.3a combat aftermath wiring + battle presentation bridge ----
+ * The 183B finish epilogue order (docs/combat-system.md 20.3d/20.3f):
+ *   victory 1081 presentation -> 117C..124C 04F9 salvage gate/body ->
+ *   1251 tail (0DAB:094B pocket loot -> 094B swap tail -> D335=0 ->
+ *   127B heal sum -> 1431:000A(0) request) -> 12E2 -> 141A restore;
+ *   elude 12BF (no tail);
+ *   party wipe ([014A]==0) -> 12BF no print -> 12E2 -> 141A.
+ * phase_combat records the outcome and, on party wipe, latches the death
+ * prompt (the 0800:0496 inline block runs in the main loop, not inside
+ * 183B). loop_combat_death_restart below runs that block:
+ *   gate [014A]==0 || [01A8]!=0; death text only when [014A]==0;
+ *   Yes -> 0800:4DC7 restart; No -> [0152]=1 (loop exits).
+ * loop_run calls it once the BLD session (if any) has returned. */
+
+/* HARNESS staging for the 0DAB:04F9 Yes/No prompts and the 0FDC:15E6 swap
+ * menu. NULL = No / cancel (deterministic defaults). */
+void loop_stage_combat_salvage_cb(BattleSalvageCb cb, void *user);
+void loop_stage_combat_swap_cb(BattleSwapCb cb, void *user);
+
+typedef enum {
+    LOOP_BATTLE_MSG_NONE = 0,
+    LOOP_BATTLE_MSG_SETUP,
+    LOOP_BATTLE_MSG_ROUND,
+    LOOP_BATTLE_MSG_HIT,
+    LOOP_BATTLE_MSG_MISS,
+    LOOP_BATTLE_MSG_KILL,
+    LOOP_BATTLE_MSG_VICTORY,
+    LOOP_BATTLE_MSG_ELUDE,
+    LOOP_BATTLE_MSG_WIPE
+} LoopBattleMessage;
+
+/* Presentation sink (HARNESS/SDL): called at setup, once per round and on
+ * the outcome. NULL (default) keeps the battle engine headless with no
+ * rendering and no RNG/state effect. text is a static string or NULL. */
+typedef void (*LoopBattlePresentFn)(const BattleState *b, int message,
+                                    const char *text, void *user);
+void loop_set_battle_present_cb(LoopBattlePresentFn cb, void *user);
+
+/* HARNESS capture: when set, the live presentation sink writes the battle
+ * frame to this PPM path on every presented frame (last frame wins). NULL
+ * disables. Used by --battle-shot for real-play screenshots. */
+void loop_set_battle_shot_path(const char *path);
+
+/* Draw one battle frame into g_fb: map region from the battle 1DE9 segment
+ * (world segment tail + battle raw when available), unit sprites at
+ * (rel & 0x7F) * 8 from the staged 409A ids through the MECHSHAP 0377
+ * blitter, and the left panel (unit/target status bars + message text).
+ * Deterministic, no RNG. Returns 1 when drawn. */
+int loop_battle_view_draw(const BattleState *b, int message, const char *text);
+
+typedef struct {
+    unsigned frames;
+    unsigned units_drawn;
+    u32 last_fnv;       /* whole 320x200 framebuffer */
+    u32 panel_fnv;      /* left panel only (x < 104): data-independent pin */
+    int last_message;
+    int panel_unit;
+    u8 panel_armor;     /* 0..14 bar value */
+    u8 panel_structure;
+    u8 panel_heat;
+} LoopBattleViewAudit;
+
+const LoopBattleViewAudit *loop_battle_view_audit(void);
+void loop_battle_view_reset(void);
+
+typedef struct {
+    int prompted;      /* the 0800:0496 gate opened */
+    int yes;           /* player answer (default Yes) */
+    int restarted;     /* Yes -> 0800:4DC7 ran */
+    int exited;        /* No -> [0152]=1 */
+    int world_reset;   /* live world render/UI state re-derived */
+    u8 rng_end[3];
+} LoopCombatDeathAudit;
+
+/* 1 while the last phase_combat run ended in a party wipe and the death
+ * prompt has not run yet. */
+int loop_combat_death_pending(void);
+void loop_combat_aftermath_reset(void);
+
+/* Run the death prompt for a pending party wipe (no-op with prompted=0 when
+ * nothing is pending). cb is the HARNESS text/key UI (NULL = Yes). On Yes the
+ * 0800:4DC7 restart runs and the live world render state is invalidated so
+ * the next paint rebuilds around the new cursor; on No [0152] is set. */
+LoopCombatDeathAudit loop_combat_death_restart(GameState *gs, BldState *bs,
+                                               LoopDeathPromptCb cb,
+                                               void *user);
+
+/* HARNESS: scripted answer for the death prompt inside loop_run (real play
+ * uses the Yes/No key UI). NULL restores the key UI. */
+void loop_set_death_prompt_cb(LoopDeathPromptCb cb, void *user);
 
 #endif /* BTECH_LOOP_H */

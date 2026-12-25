@@ -40,6 +40,8 @@ static void usage(const char *argv0)
         "                                skipping the title/presentation)\n"
         "       %s --encounter MASK    (HARNESS: stage D310=1 and D330=MASK\n"
         "                                so world encounters can fire)\n"
+        "       %s --battle-shot PATH  (HARNESS: write each presented battle\n"
+        "                                frame to PATH; last frame wins)\n"
         "       %s --mute              (silence the rudimentary SDL audio)\n"
         "                              (no mode argument runs the original title:\n"
         "                               INFOCOM -> BTTITLE/music -> prompts ->\n"
@@ -69,7 +71,7 @@ static void usage(const char *argv0)
         "       %s --workdir DIR        (repo root holding original/ + docs/;\n"
         "                                default: current directory)\n",
         argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0,
-        argv0, argv0, argv0);
+        argv0, argv0, argv0, argv0);
 }
 
 /* Repo root override (--workdir DIR). Empty = use CWD / exe-dir probing. */
@@ -140,6 +142,7 @@ static int selftest_encounter_spawn(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_combat_integration(void); /* HARNESS: defined below selftest */
 static int selftest_combat_residual(void); /* HARNESS: defined below selftest */
+static int selftest_combat_presentation(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
@@ -431,6 +434,7 @@ static int selftest(void)
     printf("selftest: OK (phaseB: M4.3c cache/endgame HUT/FINDIT/FROB/ENTRANCE/INSTRUCT/VIEWDISK/ENDMECH/WINSCENE branches + carried flag chain + TRAINING raid green)\n");
     if (selftest_story_state() != 0) return 1;
     printf("selftest: OK (phaseB: M4.4a story-state 1631:11AB caps/latches + map-number/MAP11 latch + marker arrays + NPC schedule green)\n");
+    if (selftest_combat_presentation() != 0) return 1;
     if (selftest_combat_integration() != 0) return 1;
     printf("selftest: OK (ring5: M3.2a combat integration live-world staging/arena args/24-slot arrays green)\n");
     if (selftest_combat_residual() != 0) return 1;
@@ -15512,6 +15516,28 @@ static void audio_attach_game_cues(void)
  * This is debug staging for real-play acceptance, not a game behavior. */
 static int s_cli_encounter_mask = -1;
 
+/* HARNESS --battle-shot PATH: the live battle presentation sink writes each
+ * presented battle frame to PATH (last frame wins). */
+static const char *s_cli_battle_shot;
+
+/* HARNESS --death-answer yes|no: scripted answer to the party-wipe death
+ * prompt (without it the live Yes/No key UI blocks). */
+static int s_cli_death_answer = -1;
+
+static int s_cli_death_cb(int party_wipe, const char *name, void *user)
+{
+    (void)party_wipe;
+    (void)name;
+    (void)user;
+    return s_cli_death_answer > 0;
+}
+
+static void install_death_answer_cli(void)
+{
+    if (s_cli_death_answer >= 0)
+        loop_set_death_prompt_cb(s_cli_death_cb, NULL);
+}
+
 static void stage_encounter_cli(void)
 {
     BldState *bs;
@@ -15580,6 +15606,8 @@ static int run_startup_driver(u32 frames, const char *dump, int mute)
         if (!frames || presented < frames) {
             g.max_frames = frames ? frames - presented : 0;
             stage_encounter_cli();
+            loop_set_battle_shot_path(s_cli_battle_shot);
+            install_death_answer_cli();
             loop_run();
         }
     }
@@ -15630,6 +15658,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mute")) mute = 1;
         else if (!strcmp(argv[i], "--encounter") && i + 1 < argc)
             s_cli_encounter_mask = (int)strtol(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--battle-shot") && i + 1 < argc)
+            s_cli_battle_shot = argv[++i];
+        else if (!strcmp(argv[i], "--death-answer") && i + 1 < argc) {
+            const char *v = argv[++i];
+            s_cli_death_answer = (!strcmp(v, "yes") || !strcmp(v, "1")) ? 1 : 0;
+        }
         else if (!strcmp(argv[i], "--quiz-cracked")) loop_set_quiz_cracked(1);
         else if (!strcmp(argv[i], "--enter") && i + 1 < argc) {
             enter_slot = atoi(argv[++i]);
@@ -15723,6 +15757,8 @@ int main(int argc, char **argv)
     g.max_frames = frames;
     audio_attach_game_cues();
     stage_encounter_cli();
+    loop_set_battle_shot_path(s_cli_battle_shot);
+    install_death_answer_cli();
     loop_run();
 
     int rc = 0;
@@ -26123,5 +26159,600 @@ static int selftest_story_state(void)
             if (check(ok, "story: MAP1 vs MAP11 fields")) return 1;
         }
     }
+    return 0;
+}
+
+/* --- M3.3a combat loop wiring + battle presentation bridge (group 62) ---
+ * In-code: battle view drawing (map/units/panel/messages), presentation sink
+ * ordering and no-side-effect twin, party-wipe death prompt/restart wiring,
+ * and the victory epilogue order (04F9 salvage -> wrap-up/scrap -> pocket
+ * loot -> swap -> D335=0 -> heal). Data-backed: the real MAP1 battle frame
+ * (loud skip when original/ is absent). */
+
+typedef struct {
+    int count;
+    int msgs[80];
+    char texts[80][24];
+} S62Present;
+
+static S62Present s62_present;
+
+static void s62_present_cb(const BattleState *b, int message,
+                           const char *text, void *user)
+{
+    S62Present *p = (S62Present *)user;
+    int i;
+    (void)b;
+    if (p == NULL || p->count >= (int)(sizeof p->msgs / sizeof p->msgs[0]))
+        return;
+    i = p->count++;
+    p->msgs[i] = message;
+    p->texts[i][0] = '\0';
+    if (text != NULL)
+        snprintf(p->texts[i], sizeof p->texts[i], "%s", text);
+}
+
+/* Presentation sink variant that draws the battle frame (no RNG, no game
+ * state writes beyond the documented 0E4B render caches). */
+static void s62_present_view_cb(const BattleState *b, int message,
+                                const char *text, void *user)
+{
+    (void)user;
+    (void)loop_battle_view_draw(b, message, text);
+}
+
+/* Death-prompt callback recorder. */
+static int s62_death_answer;
+static int s62_death_calls;
+static int s62_death_wipe;
+static const char *s62_death_name;
+
+static int s62_death_cb(int party_wipe, const char *name, void *user)
+{
+    (void)user;
+    s62_death_calls++;
+    s62_death_wipe = party_wipe;
+    s62_death_name = name;
+    return s62_death_answer;
+}
+
+/* Salvage Yes/No recorder. */
+static int s62_salvage_answer;
+static int s62_salvage_calls;
+
+static int s62_salvage_cb(void *user, int record, int actor, int attempt)
+{
+    (void)user;
+    (void)actor;
+    (void)attempt;
+    s62_salvage_calls++;
+    (void)record;
+    return s62_salvage_answer;
+}
+
+/* BattleState patch for the victory epilogue: one party-marker wreck, one
+ * 3954 pocket-loot marker, a qualified soldier record, a free story slot
+ * and a nonzero C6EB byte for slot 4 (weapons-confiscated flag). */
+static void s62_post_setup_cb(BattleState *b, void *user)
+{
+    (void)user;
+    b->units[12].marker_393c = 1;    /* 393C[12] = 3954[0] */
+    b->units[16].marker_393c = 1;    /* 3954[4]: pocket-loot marker */
+    b->infantry_records[1][8] = 1;
+    b->infantry_records[1][0x0C] = 8;
+    b->story[1][0] = 0xFF;           /* free destination story slot */
+    b->story[0][0x0B] = 1;           /* C6EB + 0x44 -> weapons flag */
+}
+
+/* Party-wipe staging (the group 35 (G) vector): party pilot record 0 dies to
+ * enemy slot 16's pistol; combat_active clears. */
+static void s62_wipe_cb(BattleState *b, void *user)
+{
+    static const u8 arm20[BATTLE_LOCS] = {
+        20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20
+    };
+    (void)user;
+    battle_add_unit(b, 4, SIDE_PARTY, KIND_HUMAN, "P4", arm20, arm20,
+                    0x0215, 0xC035);
+    battle_add_unit(b, 16, SIDE_ENEMY, KIND_HUMAN, "H16", arm20, arm20,
+                    0x0219, 0xC035);
+    b->infantry_records[0][0] = 0;    /* record 0 occupied */
+    b->infantry_records[0][0x0E] = 0; /* no armour */
+    b->infantry_records[0][0x0F] = 1; /* one HP -> first pass kills */
+}
+
+static void s62_stage_wipe(void)
+{
+    static u8 story[8 * BATTLE_STORY_STRIDE];
+    BattleOrder orders[BATTLE_UNITS];
+    int i;
+    memset(story, 0, sizeof story);
+    story[0] = 'W';
+    memset(story + 0x11, 200, BATTLE_LOCS);
+    memset(story + 0x56, 200, BATTLE_LOCS);
+    memset(story + 0x1C, 100, BATTLE_STRUCT);
+    memset(story + 0x61, 100, BATTLE_STRUCT);
+    story[0x10] = 20;
+    story[0x31] = 4;
+    story[0x24] = 0x07; story[0x25] = 0x07;
+    story[0x26] = 0x07; story[0x27] = 0x07;
+    loop_stage_combat_story(story, BATTLE_STORY_STRIDE);
+    loop_stage_combat_records(NULL);
+    loop_stage_combat_positions(NULL, NULL);
+    loop_stage_combat_setup_cb(s62_wipe_cb, NULL);
+    memset(orders, 0, sizeof orders);
+    for (i = 0; i < BATTLE_UNITS; i++)
+        orders[i].kind = ORDER_HOLD;
+    orders[16].kind = ORDER_FIRE;
+    orders[16].target = 4;
+    orders[16].weapon_stats_idx = 7; /* Pistol: personal (0x81) */
+    orders[16].range = 0xFF;
+    loop_stage_combat_orders(orders);
+    loop_set_combat_plan(LOOP_COMBAT_PLAN_SCRIPTED);
+    loop_set_combat_source(LOOP_COMBAT_SOURCE_STAGED);
+}
+
+/* One natural encounter run (staged persistent BldState + synthetic map).
+ * mode 0 = no presentation sink, 1 = recording sink, 2 = drawing sink. */
+static void s62_natural_run(int mode, u8 rng_end[3], u32 *credits,
+                            int *rounds, int *shots, int *wipe)
+{
+    static BldState bs;
+    LoopCombatMap m;
+    es_begin(&bs, &m, 4);
+    loop_battle_view_reset();
+    memset(&s62_present, 0, sizeof s62_present);
+    if (mode == 1)
+        loop_set_battle_present_cb(s62_present_cb, &s62_present);
+    else if (mode == 2)
+        loop_set_battle_present_cb(s62_present_view_cb, NULL);
+    else
+        loop_set_battle_present_cb(NULL, NULL);
+    phase_combat();
+    loop_set_battle_present_cb(NULL, NULL);
+    rng_end[0] = g.rng_s0;
+    rng_end[1] = g.rng_s1;
+    rng_end[2] = g.rng_s2;
+    *credits = g.credits;
+    *rounds = loop_natural_result()->rounds;
+    *shots = loop_natural_result()->shots;
+    *wipe = loop_natural_result()->party_wipe;
+}
+
+/* Synthetic MECHSHAP sheet + font table so the no-data view is deterministic
+ * regardless of which groups ran before. */
+static void s62_install_synthetic_assets(void)
+{
+    static u8 sheet[MECHSHAP_SHEET_BYTES];
+    static u8 ftab[FONT_TABLE_SIZE];
+    int i;
+    for (i = 0; i < (int)sizeof sheet; i++)
+        sheet[i] = (u8)(((unsigned)i * 7u + ((unsigned)i >> 5)) & 0xFFu);
+    mechshap_reset();
+    (void)mechshap_load_sheet(sheet, sizeof sheet);
+    for (i = 0; i < (int)sizeof ftab; i++)
+        ftab[i] = (u8)(((unsigned)i * 37u + 11u) & 0x7Fu);
+    font_table_set(ftab);
+}
+
+static void s62_make_battle(BattleState *b)
+{
+    static const u8 arm_full[BATTLE_LOCS] = {
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+    };
+    static const u8 arm_half[BATTLE_LOCS] = {
+        127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127
+    };
+    memset(b, 0, sizeof *b);
+    battle_init(b);
+    b->cursor_x = 0x0215;
+    b->cursor_y = 0xC035;
+    (void)battle_add_unit(b, 0, SIDE_PARTY, KIND_MECH, "W0", arm_half,
+                          arm_full, 0x0215, 0xC035);
+    (void)battle_add_unit(b, 4, SIDE_PARTY, KIND_HUMAN, "P4", arm_full,
+                          arm_full, 0x0219, 0xC035);
+    (void)battle_add_unit(b, 12, SIDE_ENEMY, KIND_MECH, "L12", arm_full,
+                          arm_full, 0x0217, 0xC03B);
+    b->c620 = 0;
+    b->current_unit = 0;
+    b->last_shot_msg = BATTLE_MSG_NONE;
+}
+
+/* Panel pin: the same panel inputs in every run (message SETUP, text TEST,
+ * unit 0 with half armour, zero heat, no shot message); captured from the
+ * deterministic panel renderer. Data-independent by construction. */
+#define S62_PANEL_FNV 0x1200A640u
+/* Captured full-frame pin for the real-MAP1 battle view (data run only). */
+#define S62_REAL_FNV 0x04B9A7F9u
+
+static int s62_view(void)
+{
+    BattleState b;
+    const LoopBattleViewAudit *a;
+    u32 fnv;
+
+    s62_install_synthetic_assets();
+    s62_make_battle(&b);
+    loop_battle_view_reset();
+    if (check(loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, "TEST") == 1,
+              "v62 A view draws")) return 1;
+    a = loop_battle_view_audit();
+    if (check(a->frames == 1 && a->last_message == LOOP_BATTLE_MSG_SETUP,
+              "v62 A frame/message audit")) return 1;
+    if (check(a->units_drawn >= 3, "v62 A units drawn")) return 1;
+    if (check(a->panel_unit == 0, "v62 A panel unit")) return 1;
+    if (check(a->panel_armor == 6, "v62 A armor bar half")) return 1;
+    if (check(a->panel_heat == 0, "v62 A heat bar zero")) return 1;
+    if (check(a->panel_fnv == S62_PANEL_FNV, "v62 A panel pin")) return 1;
+    fnv = a->last_fnv;
+    if (check(loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, "TEST") == 1 &&
+              a->frames == 2 && a->last_fnv == fnv,
+              "v62 A twin deterministic")) return 1;
+    b.units[0].x++;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, "TEST");
+    if (check(a->last_fnv != fnv, "v62 A position changes frame")) return 1;
+    fnv = a->last_fnv;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, "ROUND 3");
+    if (check(a->last_fnv != fnv, "v62 A message changes frame")) return 1;
+    {
+        unsigned f = a->frames;
+        if (check(loop_battle_view_draw(NULL, LOOP_BATTLE_MSG_SETUP, NULL) == 0 &&
+                  a->frames == f, "v62 A NULL rejected")) return 1;
+    }
+    /* Bars: full armor 14, heat 0x1E 14, heat 0x0F 7, empty structure 0. */
+    b.units[0].heat = 0x1E;
+    {
+        int i;
+        for (i = 0; i < BATTLE_LOCS; i++)
+            b.units[0].armor[i] = b.units[0].maxarmor[i];
+    }
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+    if (check(a->panel_armor == 14 && a->panel_heat == 14,
+              "v62 A full bars")) return 1;
+    b.units[0].heat = 0x0F;
+    memset(b.units[0].structure, 0, BATTLE_STRUCT);
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+    if (check(a->panel_heat == 7 && a->panel_structure == 0,
+              "v62 A half heat / empty structure")) return 1;
+    /* current unit invalid -> C620 (clamped) picks the panel unit. */
+    b.current_unit = 99;
+    b.c620 = 4;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_ROUND, NULL);
+    if (check(a->panel_unit == 4, "v62 A panel fallback C620")) return 1;
+    /* The fixed 1000:458C message record follows the resolved shot. */
+    {
+        BattleState sb;
+        BattleShot sh;
+        u8 rng[3] = { 8, 198, 28 };
+        s62_make_battle(&sb);
+        sh = battle_fire_shot_exec(&sb, 0, 12, 0x10, rng, combat_weapons,
+                                   0, 0);
+        if (check(sb.last_shot_msg ==
+                  (sh.exited ? BATTLE_MSG_NONE
+                             : !sh.hit ? BATTLE_MSG_MISS
+                             : sh.killed ? BATTLE_MSG_KILL : BATTLE_MSG_HIT),
+                  "v62 A shot message record")) return 1;
+    }
+    return 0;
+}
+
+static int s62_natural(void)
+{
+    u8 rng_none[3], rng_rec[3], rng_view[3];
+    u32 cr_none, cr_rec, cr_view;
+    int r_none, r_rec, r_view, sh_none, sh_rec, sh_view;
+    int w_none, w_rec, w_view, i;
+
+    s62_natural_run(0, rng_none, &cr_none, &r_none, &sh_none, &w_none);
+    s62_natural_run(1, rng_rec, &cr_rec, &r_rec, &sh_rec, &w_rec);
+    if (check(r_none > 0 && sh_none > 0, "v62 B natural battle ran"))
+        return 1;
+    if (check(memcmp(rng_none, rng_rec, 3) == 0 && cr_none == cr_rec &&
+              r_none == r_rec && sh_none == sh_rec && w_none == w_rec,
+              "v62 B recording sink no side effects")) return 1;
+    /* Sink order: SETUP, one ROUND per round, outcome last. */
+    if (check(s62_present.count == r_rec + 2 &&
+              s62_present.msgs[0] == LOOP_BATTLE_MSG_SETUP,
+              "v62 B sink setup first")) return 1;
+    for (i = 1; i <= r_rec; i++) {
+        char want[24];
+        snprintf(want, sizeof want, "ROUND %d", i);
+        if (check(s62_present.msgs[i] == LOOP_BATTLE_MSG_ROUND &&
+                  strcmp(s62_present.texts[i], want) == 0,
+                  "v62 B sink round order")) return 1;
+    }
+    if (check(s62_present.msgs[s62_present.count - 1] ==
+              (w_rec ? LOOP_BATTLE_MSG_WIPE
+                     : LOOP_BATTLE_MSG_VICTORY) ||
+              s62_present.msgs[s62_present.count - 1] == LOOP_BATTLE_MSG_ELUDE,
+              "v62 B sink outcome last")) return 1;
+    s62_natural_run(2, rng_view, &cr_view, &r_view, &sh_view, &w_view);
+    if (check(memcmp(rng_none, rng_view, 3) == 0 && cr_none == cr_view &&
+              r_none == r_view && sh_none == sh_view && w_none == w_view,
+              "v62 B drawing sink no side effects")) return 1;
+    if (check(loop_battle_view_audit()->frames == (unsigned)(r_view + 2),
+              "v62 B one drawn frame per sink call")) return 1;
+    loop_combat_aftermath_reset();
+    return 0;
+}
+
+static int s62_death(void)
+{
+    static BldState bs;
+    LoopCombatDeathAudit da;
+    int i;
+
+    /* (1) Party wipe -> pending latch; staged path keeps g.w014A (old pin),
+     * the original [014A]==0 finish is applied explicitly here. */
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    memset(&bs, 0, sizeof bs);
+    for (i = 0; i < 8; i++)
+        bs.units[(size_t)i * BLD_UNIT_STRIDE] = 0xFF; /* C614[0]=FF -> Jason */
+    loop_combat_aftermath_reset();
+    s62_stage_wipe();
+    g.encounter_pending = true;
+    phase_combat();
+    if (check(loop_combat_death_pending() == 1, "v62 C wipe latches prompt"))
+        return 1;
+    g.w014A = 0; /* 0800:0496 [014A]==0 */
+    s62_death_answer = 1;
+    s62_death_calls = 0;
+    da = loop_combat_death_restart(&g, &bs, s62_death_cb, NULL);
+    if (check(da.prompted && da.yes && da.restarted && !da.exited,
+              "v62 C Yes restarts")) return 1;
+    if (check(s62_death_calls == 1 && s62_death_wipe == 1 &&
+              s62_death_name != NULL && strcmp(s62_death_name, "Jason") == 0,
+              "v62 C Jason name")) return 1;
+    if (check(g.w014A == 1 && bs.w014a == 1 && g.w0152 == 0,
+              "v62 C restart restores [014A]")) return 1;
+    if (check(g.credits == 0x14 && g.cursor_x == 0xC45 &&
+              g.cursor_y == 0xC019, "v62 C restart vector")) return 1;
+    if (check(da.rng_end[0] == g.rng_s0 && da.rng_end[1] == g.rng_s1 &&
+              da.rng_end[2] == g.rng_s2, "v62 C restart rng audit")) return 1;
+    if (check(!loop_combat_death_pending(), "v62 C pending consumed"))
+        return 1;
+    da = loop_combat_death_restart(&g, &bs, s62_death_cb, NULL);
+    if (check(!da.prompted, "v62 C no pending no prompt")) return 1;
+
+    /* (2) No answer: [0152]=1, no restart. */
+    memset(&g, 0, sizeof g);
+    g.w014A = 1; g.w4FBA = 2; g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    memset(&bs, 0, sizeof bs);
+    loop_combat_aftermath_reset();
+    s62_stage_wipe();
+    g.encounter_pending = true;
+    phase_combat();
+    g.w014A = 0;
+    s62_death_answer = 0;
+    s62_death_calls = 0;
+    da = loop_combat_death_restart(&g, &bs, s62_death_cb, NULL);
+    if (check(da.prompted && !da.yes && !da.restarted && da.exited,
+              "v62 C No exits")) return 1;
+    if (check(g.w0152 == 1 && g.credits == 500, "v62 C No keeps state"))
+        return 1;
+
+    /* (3) [01A8]!=0 gate opens without a wipe: no death text (name NULL,
+     * party_wipe 0), Yes still runs 4DC7. */
+    memset(&g, 0, sizeof g);
+    g.w014A = 1; g.w4FBA = 2;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    memset(&bs, 0, sizeof bs);
+    bs.menu_sel[BLD_MENU_SEL_01A8] = 1;
+    loop_combat_aftermath_reset();
+    s62_stage_wipe();
+    g.encounter_pending = true;
+    phase_combat();
+    s62_death_answer = 1;
+    s62_death_calls = 0;
+    da = loop_combat_death_restart(&g, &bs, s62_death_cb, NULL);
+    if (check(da.prompted && da.restarted, "v62 C menu gate restarts"))
+        return 1;
+    if (check(s62_death_wipe == 0 && s62_death_name == NULL,
+              "v62 C menu gate no death text")) return 1;
+
+    /* (4) Gate closed: pending but [014A]!=0 and [01A8]==0 -> skip. */
+    memset(&g, 0, sizeof g);
+    g.w014A = 1; g.w4FBA = 2;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    memset(&bs, 0, sizeof bs);
+    loop_combat_aftermath_reset();
+    s62_stage_wipe();
+    g.encounter_pending = true;
+    phase_combat();
+    da = loop_combat_death_restart(&g, &bs, s62_death_cb, NULL);
+    if (check(!da.prompted && !da.restarted, "v62 C closed gate skips"))
+        return 1;
+    /* NULL callback = entry default Yes. */
+    loop_combat_aftermath_reset();
+    s62_stage_wipe();
+    g.w014A = 0;
+    g.encounter_pending = true;
+    phase_combat();
+    da = loop_combat_death_restart(&g, &bs, NULL, NULL);
+    if (check(da.prompted && da.restarted, "v62 C NULL cb default Yes"))
+        return 1;
+    loop_combat_aftermath_reset();
+    loop_stage_combat_setup_cb(NULL, NULL);
+    return 0;
+}
+
+static int s62_salvage_order(void)
+{
+    static u8 story[8 * BATTLE_STORY_STRIDE];
+    static u8 records[BATTLE_INFANTRY_RECORDS][BATTLE_INFANTRY_STRIDE];
+    static BattleDrawLedger ledger;
+    LoopCombatPos party[4], enemy[4];
+    const LoopCombatResult *res;
+    int i, si = -1, wi = -1, li = -1;
+
+    post_stage_lai1(story, records, party, enemy);
+    loop_stage_combat_setup_cb(s62_post_setup_cb, NULL);
+    loop_stage_combat_salvage_cb(s62_salvage_cb, NULL);
+    s62_salvage_answer = 1;
+    s62_salvage_calls = 0;
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.rng_mask = 0xFB;
+    g.encounter_pending = true;
+    battle_draw_ledger_set(&ledger);
+    battle_draw_ledger_reset();
+    phase_combat();
+    battle_draw_ledger_set(NULL);
+    res = loop_combat_result();
+    if (check(res->salvage_gate == (u8)BATTLE_SALVAGE_GATE_ALL &&
+              res->salvage_ran == 1, "v62 D salvage gate/body")) return 1;
+    if (check(s62_salvage_calls == 1 && res->salvage.yes_count == 1 &&
+              res->salvage.attempts == 1 && res->salvage.draws == 2 &&
+              res->salvage.marker_cleared == 1 && res->salvage.grants == 1,
+              "v62 D salvage Yes grant")) return 1;
+    if (check(ledger.site_draws[BATTLE_DRAW_SALVAGE] == 2,
+              "v62 D salvage ledger 2 draws")) return 1;
+    {
+        u32 tail = 0;
+        for (i = 0; i < (int)ledger.event_count; i++) {
+            if (si < 0 && ledger.events[i].site == BATTLE_DRAW_SALVAGE)
+                si = i;
+            if (wi < 0 && ledger.events[i].site == BATTLE_DRAW_WRAP_SCRAP)
+                wi = i;
+            if (li < 0 && ledger.events[i].site == BATTLE_DRAW_POCKET_LOOT)
+                li = i;
+            /* 0DAB:042A scrap and 0DAB:09EE cash values. */
+            if (ledger.events[i].site == BATTLE_DRAW_WRAP_SCRAP)
+                tail += (u32)((ledger.events[i].value & 0x7Fu) + 0x5A);
+            else if (ledger.events[i].site == BATTLE_DRAW_POCKET_LOOT)
+                tail += (u32)((ledger.events[i].value & 0x0Fu) + 3u);
+        }
+        if (check(si >= 0 && li > si,
+                  "v62 D order salvage before loot")) return 1;
+        /* The granted marker is consumed, so the wrap-up has no wreck left
+         * to scrap; that is the original ordering effect. */
+        if (check(wi < 0, "v62 D salvage consumes the wreck")) return 1;
+        if (check(g.credits == 500 + tail,
+                  "v62 D credits = base + scrap + loot")) return 1;
+    }
+    if (check(res->loot_swap_ran == 1 && res->loot_swap.calls_15e6 == 1,
+              "v62 D swap tail after loot")) return 1;
+
+    /* No answer (NULL cb = No): gate still recorded, no attempts/draws, no
+     * grant; the cash and swap tails still run. */
+    post_stage_lai1(story, records, party, enemy);
+    loop_stage_combat_setup_cb(s62_post_setup_cb, NULL);
+    loop_stage_combat_salvage_cb(NULL, NULL);
+    g.credits = 500;
+    g.rng_s0 = 8; g.rng_s1 = 198; g.rng_s2 = 28;
+    g.cooldown_a = 0x3F;
+    g.rng_mask = 0xFB;
+    g.encounter_pending = true;
+    battle_draw_ledger_set(&ledger);
+    battle_draw_ledger_reset();
+    phase_combat();
+    battle_draw_ledger_set(NULL);
+    res = loop_combat_result();
+    if (check(res->salvage_gate == (u8)BATTLE_SALVAGE_GATE_ALL &&
+              res->salvage_ran == 1 && res->salvage.yes_count == 0 &&
+              res->salvage.attempts == 0 && res->salvage.draws == 0 &&
+              res->salvage.grants == 0,
+              "v62 D salvage No no draws")) return 1;
+    if (check(ledger.site_draws[BATTLE_DRAW_SALVAGE] == 0 &&
+              ledger.site_draws[BATTLE_DRAW_POCKET_LOOT] == 1,
+              "v62 D No still loots")) return 1;
+    si = wi = li = -1;
+    for (i = 0; i < (int)ledger.event_count; i++) {
+        if (wi < 0 && ledger.events[i].site == BATTLE_DRAW_WRAP_SCRAP)
+            wi = i;
+        if (li < 0 && ledger.events[i].site == BATTLE_DRAW_POCKET_LOOT)
+            li = i;
+    }
+    if (check(wi >= 0 && li > wi, "v62 D order scrap before loot"))
+        return 1;
+    loop_stage_combat_setup_cb(NULL, NULL);
+    return 0;
+}
+
+static int s62_view_data(void)
+{
+    BattleState b;
+    const LoopBattleViewAudit *a;
+    u32 fnv, panel;
+    u8 seen[16];
+    int x, y, lit = 0, colors = 0;
+
+    memset(&g, 0, sizeof g);
+    g.w4FBA = 2;
+    g.w014A = 1;
+    if (!loop_world_load("MAP1")) {
+        selftest_skip("M3.3a battle view real map", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    g.cursor_x = 0xC45;
+    g.cursor_y = 0xC019;
+    if (!loop_world_render_init()) {
+        selftest_skip("M3.3a battle view real map", "original/icn/BTTLTECH.ICN");
+        return 0;
+    }
+    s62_make_battle(&b);
+    b.cursor_x = g.cursor_x;
+    b.cursor_y = g.cursor_y;
+    /* The synthetic group places units around 0x0215/0xC035; re-center
+     * them on the MAP1 start cursor so 0E4B accepts all three. */
+    b.units[0].x = (int)g.cursor_x;
+    b.units[0].y = (int)g.cursor_y;
+    b.units[4].x = (int)g.cursor_x + 2;
+    b.units[4].y = (int)g.cursor_y;
+    b.units[12].x = (int)g.cursor_x;
+    b.units[12].y = (int)g.cursor_y + 8;
+    loop_battle_view_reset();
+    if (check(loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, "TEST") == 1,
+              "v62 E real frame draws")) return 1;
+    a = loop_battle_view_audit();
+    memset(seen, 0, sizeof seen);
+    for (y = 0; y < SCREEN_H; y++) {
+        for (x = 104; x < SCREEN_W; x++) {
+            u8 c = g_fb[y * SCREEN_W + x];
+            if (c != 0)
+                lit++;
+            seen[c & 15] = 1;
+        }
+    }
+    for (x = 0; x < 16; x++)
+        colors += seen[x];
+    if (check(lit > 5000 && colors >= 3, "v62 E real map painted"))
+        return 1;
+    if (check(a->units_drawn >= 3, "v62 E real unit sprites")) return 1;
+    fnv = a->last_fnv;
+    panel = a->panel_fnv;
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, "TEST");
+    if (check(a->last_fnv == fnv && a->panel_fnv == panel,
+              "v62 E real twin deterministic")) return 1;
+    /* Captured pin of the deterministic real-MAP1 battle frame (map segment
+     * from 1DE9, A400 from BTTLTECH.ICN, real MECHSHAP, three units). */
+    if (check(a->last_fnv == S62_REAL_FNV, "v62 E real frame pin")) return 1;
+    if (check(panel == S62_PANEL_FNV, "v62 E panel pin same as no-data"))
+        return 1;
+    b.cursor_x = (u16)(b.cursor_x + 2);
+    (void)loop_battle_view_draw(&b, LOOP_BATTLE_MSG_SETUP, "TEST");
+    if (check(a->last_fnv != fnv, "v62 E real cursor changes frame"))
+        return 1;
+    loop_world_unload();
+    return 0;
+}
+
+static int selftest_combat_presentation(void)
+{
+    if (s62_view() != 0) return 1;
+    if (s62_natural() != 0) return 1;
+    if (s62_death() != 0) return 1;
+    if (s62_salvage_order() != 0) return 1;
+    if (s62_view_data() != 0) return 1;
+    printf("selftest: OK (ring5: M3.3a battle view map/units/panel/messages + "
+           "death/restart wiring + salvage/loot/swap order green)\n");
     return 0;
 }

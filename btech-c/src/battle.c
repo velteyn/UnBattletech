@@ -2972,14 +2972,24 @@ BattleShot battle_fire_shot_exec(BattleState *b, int attacker, int target,
                                  u8 range_band, u8 target_move_steps)
 {
     BattleUnit *a;
-    if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons)
-        return battle_fire_shot_core(b, attacker, target, widx, rng,
-                                     weapons, range_band, 0, 0,
-                                     target_move_steps, 1, -1);
-    a = &b->units[attacker];
-    return battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
-                                 range_band, a->actuators[0],
-                                 a->actuators[1], target_move_steps, 1, -1);
+    BattleShot s;
+    if (!b || attacker < 0 || attacker >= BATTLE_UNITS || !weapons) {
+        s = battle_fire_shot_core(b, attacker, target, widx, rng,
+                                  weapons, range_band, 0, 0,
+                                  target_move_steps, 1, -1);
+    } else {
+        a = &b->units[attacker];
+        s = battle_fire_shot_core(b, attacker, target, widx, rng, weapons,
+                                  range_band, a->actuators[0],
+                                  a->actuators[1], target_move_steps, 1, -1);
+    }
+    if (b) {
+        /* 1000:4FCF/50A3/4E95 message record (presentation only). */
+        b->last_shot_msg = s.exited ? BATTLE_MSG_NONE
+                          : !s.hit ? BATTLE_MSG_MISS
+                          : s.killed ? BATTLE_MSG_KILL : BATTLE_MSG_HIT;
+    }
+    return s;
 }
 
 BattleShot battle_fire_shot_replay(BattleState *b, int attacker, int target,

@@ -42,6 +42,14 @@
 #define BATTLE_ORDER_BYTES 48       /* 0x32C6 order-queue row: 12 x4-byte entries */
 #define BATTLE_OWNED_UNITS 8        /* aC614 owned-unit records (0..7) */
 
+/* Fixed combat messages printed by 1000:458C (docs/combat-system.md 25.5a:
+ * miss DS:0x3EDE, hit DS:0x3EE7, kill DS:0x41FC). Recorded in
+ * BattleState.last_shot_msg for the presentation bridge. */
+#define BATTLE_MSG_NONE 0
+#define BATTLE_MSG_MISS 1
+#define BATTLE_MSG_HIT  2
+#define BATTLE_MSG_KILL 3
+
 /* Mirrors CombatPhase (Godot CombatTypes.cs): Init/UnitLoop/Movement /
  * Targeting/ToHit/Fire/PostFire/HeatDissipation/Complete. */
 typedef enum {
@@ -80,7 +88,7 @@ typedef enum {
                             * and the 1251 victory tail; 183B:12E2 goes
                             * straight to the 141A position restore. The
                             * 0800:0496 death prompt / 0800:4DC7 restart is
-                            * NOT modeled (OPEN). */
+                            * wired by loop.c (loop_combat_death_restart). */
 } BattleOutcome;
 
 /* Plan source tag (harness/ownership tag; executor core does not branch on
@@ -599,6 +607,10 @@ typedef struct {
     /* [3858:2E3A] combat graphics/presentation gate (live GAME5 1; 0 skips
      * the 1AE8 movement/post-shot presentation 0E4B chains). */
     u8 combat_graphics;
+    /* 1000:458C fixed combat messages (presentation-only record, no RNG):
+     * BATTLE_MSG_* set by battle_fire_shot_exec after a resolved shot. The
+     * silent flag-0x80 exit (s.exited) records none. */
+    u8 last_shot_msg;
     /* 3092:4314 staging buffer used by 207F:1ECE around 1314/1F09:
      * 1ECE(0) saves the 0x240-byte 07AD tile-property window after 1314,
      * 1ECE(1) restores it before 1F09's 17BB/240B/18EF/0E4B chain. */
