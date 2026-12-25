@@ -379,8 +379,22 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `selftest_action_settings_heal` -> **66 OK groups**; 65 prior/26 BLD/fresh/HUD pins
       unchanged; real SDL temp workdir verified all settings submenus/values/dynamic sound/quit
       Yes, heal fresh/GAME5 Nobody is wounded, wounded temp GAME5 Russ Hospital Surgery/Field
-      Surgery Kit/Jason healing/Press a key; remaining Allocate/Inspect/Overhead stubs +
+      Surgery Kit/Jason healing/Press a key; Allocate/Inspect/Overhead remained stubs (Allocate/Inspect closed M5.3c below) +
       combat-speed delays/outtake presentation/heal timing HARNESS OPEN.
+      **M5.3c Allocate + Inspect Character (`4a01e8d`):** `0800:4D57` 9-byte
+      `1DE9:[0x7A4..0x7AC]&0x80` gate (live GAME5 values 9d 9e 9f 3e 3c 26 3f 39 27 refusal),
+      pass `1467:0002(0)`→4CAC(1)→0388, fail window7+DS:0ACE+delay+keywait; `0800:378D`
+      window6 prompt/character screen (armor 4DDB−C622, traitor D333&&D331==slot DS:7FF sets
+      374A, MedKit/Mapper/Field Surgery Kit flags, mech roster) + `0DAB:1AFE` detail
+      (header/name/tons/pilot/rider, skill/armament/armor bars, armament rows/actuators, heat
+      clamp, pre-detail heat zero) with BTSTATS.CMP load-once background; new
+      `bld_assign_1467_0002`, `bld_party_menu_candidates`, `BldState.heat[8]`,
+      `loop_world_block_codes[_set]`, inspect menu kinds/accessors; group 67
+      `selftest_action_allocate_inspect` -> **67 OK groups**; 66 prior/26 BLD/fresh/HUD pins
+      & BLD case0x18/M5.3a/b checks green; real SDL temp workdir fresh Inspect char screen,
+      GAME5 party/roster/detail with BTSTATS, Allocate pass/refusal staged gdb; remaining
+      Overhead 3D40 stub + 1467:0002 interactive loop/1AFE palette cycling/heat blink/0x7A4
+      load-refresh HARNESS OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

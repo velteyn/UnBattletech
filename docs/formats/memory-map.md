@@ -1620,8 +1620,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   `phase_render` from overwriting; close repaints world+panel or clears when no map. New loop
   APIs: `loop_menu_reset/active/kind/audit/window/state/open_action`, `LoopMenuKind`,
   `LoopMenuMessage`, `LoopMenuAudit`. Non-Load/Save action rows are close-clean stubs flagged
-  `action_unsupported` (`4D57` allocate, `378D` inspect, `3D40` overhead; `3BD0` settings and
-  `1431:000A(0)` heal landed M5.3b `a8111a3`).
+  `action_unsupported` (`4D57` allocate, `378D` inspect, `3D40` overhead; `3BD0`/heal landed
+  M5.3b `a8111a3`; `4D57`/`378D` landed M5.3c `4a01e8d`, only `3D40` remains).
 - **`0800:32B3` Load menu:** window 3 `(1,13,11×11)` at pixel `(8,104)` 88×88, **no frame**,
   `DS:05C7`, menu `0x28` file `0x2BCC0` (`yoff=1,width=11,rows=7,colour=0x0E`), cursor
   `(6,7)`, highlight bar x8..95 y=`(13+1+sel)*8`, Cancel row 6; slot rows set `DS:0158='1'..'6'`
@@ -1683,5 +1683,36 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   but actual `0xC*[015E]` delays not wired; outtake mask/helper exposed but full EA/48B7
   presentation not wired; heal 50-retrace counted/keywait any-key, D335/4CAC(0) before dismiss
   (original keywait precedes; final state exact, timing collapsed); 4CAC window select-back not
-  reflected in menu accessor for heal; Allocate `4D57`/Inspect `378D`/Overhead `3D40` remain
-  `action_unsupported` stubs.
+  reflected in menu accessor for heal; Allocate `4D57`/Inspect `378D` landed M5.3c `4a01e8d`;
+  Overhead `3D40` remains `action_unsupported` stub.
+
+### M5.3c — Allocate `0800:4D57` + Inspect Character `0800:378D`/`0DAB:1AFE` (2026-12-25, `4a01e8d`, 67 OK)
+
+- **Allocate `4D57` gate:** 9 bytes `ES:[0x7A4..0x7AC] & 0x80` with `ES=[53C8]` = 1DE9 render
+  segment (live GAME5 map table at `live-capture4/ev028_03AB_map.bin+0x7A4` =
+  `9d 9e 9f 3e 3c 26 3f 39 27` → refusal). Pass: `1467:0002(0)` → `4CAC(1)` → `0388`. Fail:
+  `1CD3:17C6` window7 + `DS:0xACE` (`It would be dangerous to dismount so close to a populated
+  area.`) + `086A` delay + `0259` key wait. Added `loop_world_block_codes[_set]`,
+  `bld_assign_1467_0002`, `bld_party_menu_candidates`, `BldState.heat[8]` (runtime-only
+  `[5458]:slot+0x6E`, not saved).
+- **Inspect `378D`:** window6 (14,1,25×23) clear/frame0; prompt `DS:0x6FF` rows1–3 Yes/No row4;
+  labels `DS:0x772/0x7A3` green 0A; pilot/health line row4 overrides `Health:`; armor paragraph
+  row8 `4DDB[type]−C622`; traitor tell `D333 && D331==slot` `DS:0x7FF` row8 fg0E sets
+  `[53EC]:374A=1` and skips armor; MedKit/Mapper/Field Surgery Kit toggles `D450`/`D33D`/
+  `D451`; mech roster `1CD3:0D` rows `D31A+1`. Added detail menu kinds/accessors
+  (`LOOP_MENU_INSPECT_PROMPT/MECH/CHAR/CHAR_DETAIL/MECH_DETAIL`, `loop_menu_inspect_detail/
+  character`, `LOOP_MENU_MSG_ALLOCATE_DANGER`).
+- **Detail `0DAB:1AFE`:** header `DS:0x127E`, name/tons 0E, pilot 02, rider 03/Unknown/None,
+  skill bars, armament bar `C74A+count(==0x22)`, armament rows weapon index v−1 + loc bands +
+  bit7 dim 08, actuators low legs/high arms vs +0x69/+0x6A, 11 armor/aux bars DS:131C/1332/1306,
+  heat clamp 0..30; pre-detail heat zeroing for selected story slot; `BTSTATS.CMP` load-once
+  background via `render_icn_load` + `scene_unpack`.
+- **Tests/real play:** group 67 `selftest_action_allocate_inspect`, 67 OK data/no-data; all 66
+  prior/26 BLD/fresh/HUD pins/BLD case0x18/M5.3a/b checks green. Real SDL temp workdir: fresh
+  Inspect Character window6/character screen (Jason/Weapon Cudgel/Armor None/health/skills/
+  flags), startup GAME5 party prompt/roster/detail with BTSTATS background, Allocate with
+  live gate pass/refusal staged via gdb (refusal text rows 10–12), tracked saves untouched.
+  **HARNESS/OPEN:** `1467:0002` interactive assignment loop remains delegated
+  `BLD_UI_1467_0002`; `1AFE` multi-pass palette cycling/heat-bar blink timing OPEN; delays
+  counted; out-of-range indices/`arg>=12` guarded; C real-play load does not refresh 1DE9
+  `0x7A4` table before SPACE (gate staging via setter/gdb; selftest exact gate).

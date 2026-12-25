@@ -1721,6 +1721,10 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   Default title → MAP1 same prompt. One Right moved 22,359 map px, left panel 0 px identical,
   idle 0 px. Deep water not reachable on fresh MAP1 (no `0x0F` block code anywhere on MAP1;
   only GAME5-era coastal grids have it).
+- **M5.3c landed (`4a01e8d`):** Inspect Character `0800:378D` and detail `0DAB:1AFE` renderer
+  implemented (BTSTATS load-once background, fields/bars/armament/actuators, single-pass
+  steady colours; palette cycling/heat blink timing OPEN); Allocate `0800:4D57` wired;
+  Show Overhead Map `3D40`/`3FAE` remains `action_unsupported` stub (M5.3d).
 - **HARNESS/OPEN:** `2DA8/1DA8` queue drain body (`[53D0]+0x30` ramp start) not ported (bytes
   queued only; `18EF/06C3` commit stays on existing paint path); direction-label print not
   wired; `2C50` action menu later wired M5.3a `b467e49` (Save/Load menus; other rows stub);

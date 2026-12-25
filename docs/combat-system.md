@@ -4591,7 +4591,7 @@ wrap-up** (flags unconsumed). Arm path: `fn0DAB_18E8` sets `0x374A=1` when
 `D333≠0 && D331==wArg04-4 && wArg06≠0` after printing `DS:0x1222` (*looks very
 suspicious*); clear at load `017D:354D`; file writers `C7 06 4A 37` at
 `0x6DF6/0xA884/0x1029D` (1/1/1, plus clear at `0x694E`). `Allocate` gate is
-`fn0800_4D57`: 9 bytes `ES:0x7A4` `0x80`-test
+`fn0800_4D57`: 9 bytes `ES:[0x7A4..0x7AC]` `0x80`-test (ES=[53C8]=1DE9 render segment; wired M5.3c `4a01e8d`; live GAME5 values 9d 9e 9f 3e 3c 26 3f 39 27 refusal)
 (live `9d 9e 9f 3e 3c 26 3f 39 27` — pause + clear to `0x80`-free to open).
 Cursor scale: 1 raw (`ES:0xA44B/D`, seg `[0x53C8]=0x1DE9`) = 1 tile.
 Reload verified via `0x42` canary (GAME5 `md5 471b7840` unchanged, RAM-only).

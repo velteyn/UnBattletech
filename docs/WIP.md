@@ -1094,6 +1094,46 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M5.3c Allocate + Inspect Character action rows landed (`4a01e8d`, 2026-12-25, group 67):**
+  `loop.h/.c` wires Allocate row (`4D57`) and Inspect Character (`378D`); Show Overhead Map
+  (`3D40`) remains `action_unsupported`. New menu kinds `LOOP_MENU_INSPECT_PROMPT/MECH/CHAR/
+  CHAR_DETAIL/MECH_DETAIL`, `LoopMenuMessage::LOOP_MENU_MSG_ALLOCATE_DANGER`, audit fields/
+  counters, accessors `loop_menu_inspect_detail/character`, `loop_world_block_codes[_set]`.
+  `bld.h/.c` adds `BldState.heat[8]` runtime-only ([5458]:slot+0x6E, not save body), public
+  `bld_assign_1467_0002(BldState*,u16)` and `bld_party_menu_candidates()`. **4D57:** gate
+  exactly 9 bytes `ES:[0x7A4..0x7AC]&0x80` with `ES=[53C8]`=1DE9 render segment (Reko ~0x079A
+  is display of cmp 9h, no 0x79A range; live GAME5 table at `live-capture4/ev028_03AB_map.bin`
+  offset 0x7A4 = `9d 9e 9f 3e 3c 26 3f 39 27` bit7 set => refusal). Pass tail `1467:0002(0)` ->
+  `4CAC(1)` -> `0388` clear window4. Fail `1CD3:17C6` window7 clear/frame0 + DS:0ACE
+  `It would be dangerous to dismount so close to a populated area.` + 086A delay + 0259 key
+  wait. **378D:** window6 (14,1,25×23) clear/frame0, prompt DS:06FF rows1–3 Yes/No row4;
+  character labels DS:0772/07A3 green 0A (CGA1), 2867 fields 0F; pilot/health line (0,4)
+  overwrites Health: label to `<pilot><health phrase>`; armor paragraph row8 `4DDB[type]-C622`;
+  traitor tell `D333 && D331==slot` DS:07FF at (0,8) 0E sets `[53EC]:374A=1` and skips armor;
+  toggles MedKit (8,21)=D450, Mapper (20,21)=D33D(state[0x31]), Field Surgery Kit (19,22)=D451;
+  mech roster 1CD3:0D rows D31A+1, extra row reads list[sel] initialized zero -> slot0.
+  **0DAB:1AFE detail:** header DS:127E, name/tons 0E, pilot 02, rider 03/Unknown/None, 3 skill
+  bars, armament bar C74A+count(==0x22), armament rows weapon name index v-1 + loc bands LA..H
+  + dim08 bit7, actuators low nibble legs/high arms vs +0x69/+0x6A, 11 armor/aux bars via
+  DS:131C/1332/1306, heat bar clamp0..30; 378D zeroes selected story slot heat before detail;
+  BTSTATS.CMP load-once background via render_icn_load+scene_unpack; world_render_reset zeros
+  block codes; panel/world repaint preserved. Group 67 `selftest_action_allocate_inspect` 67 OK
+  data/no-data: accessors/guards, Allocate live-table/single-byte fail/pass mapping/4CAC/0388/
+  refusal window7/keywait/state-RNG untouched; Inspect fresh char screen, armor uninjured/lost/
+  partial, traitor tell+374A=1, flags, roster No/extra row/slot selection, party Yes path, mech
+  roster, 1AFE detail fields/armament/actuators/armor/heat, no-bg font render, twins, invalid
+  guard, GAME5 data block codes/CHAMELEON/Jason/Russ slot2; 66 prior/26 BLD/fresh/HUD pins &
+  BLD case0x18/M5.3a/b checks green. Gates green: make/CMake 0 warnings, ASan/UBSan/LSan,
+  combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4, live_shots 141/141,
+  fixture/BLD tools, diff-check. Real SDL temp workdir: fresh SPACE Inspect Character window6/
+  character screen (Jason/Weapon Cudgel/Armor None/health/Skills/MedKit No Mapper No/Field
+  Surgery Kit No); startup GAME5 party prompt/roster/detail with BTSTATS background (Jason/
+  Inferno/Flak Suit, CHAMELEON/COMMANDO detail, actuators OK); Allocate live pass and refusal
+  message staged via gdb (C load does not refresh 1DE9 0x7A4 table yet); tracked saves
+  untouched. HARNESS/OPEN: 1467:0002 interactive assignment loop remains delegated
+  `BLD_UI_1467_0002`; 1AFE 16-pass palette cycling/1F3D:0525/134C/1360 + heat-bar blink
+  timer OPEN; 086A delays counted; out-of-range signed story/unit/roster indices and arg>=12
+  detail fields guarded; real-play load needs 1DE9 0x7A4 refresh before SPACE (OPEN).
 - **M5.3b settings menu + Heal Characters wiring landed (`a8111a3`, 2026-12-25, group 66):**
   `loop.h/.c` adds `LOOP_MENU_SETTINGS`, `LOOP_MENU_SETTINGS_MOVE`, `LOOP_MENU_SETTINGS_SPEED`,
   `LOOP_MENU_SETTINGS_OUTTAKE`, `LOOP_MENU_QUIT`, `LOOP_MENU_HEAL`; `LoopSettingsKind`,
@@ -1130,8 +1170,9 @@ FIXTURE OK).
   delays not wired into combat presentation; outtake mask/helper exposed but EA/48B7 full
   presentation path not newly wired; heal 50-retrace counted/keywait any-key, D335/4CAC(0)
   before dismiss (original keywait precedes; final state exact, timing collapsed); 4CAC
-  window select-back not reflected in menu accessor for heal (panel pixels drawn); Allocate
-  4D57/Inspect 378D/Overhead 3D40 remain unsupported stubs.
+  window select-back not reflected in menu accessor for heal (panel pixels drawn); at M5.3b
+  Allocate 4D57/Inspect 378D/Overhead 3D40 remained unsupported stubs (Allocate/Inspect landed
+  M5.3c `4a01e8d`; only Overhead 3D40 remains).
 - **M5.3a SPACE action menu + Save/Load menus landed (`b467e49`, 2026-12-25, group 65):**
   `loop.h/.c` exact incremental `0800:2C50` action menu + `0800:32B3` Load menu + `0800:35D3`
   Save menu/messages in `loop_dispatch_key`/live loop; new public `loop_menu_reset`,
@@ -1172,7 +1213,8 @@ FIXTURE OK).
   Jason/Rex/Russ cursor; Save temp GAME3 3913 B differs GAME5 by one byte (offset 3344 D323
   0x58→0x44 live tick) proving unknown-byte preservation; tracked saves untouched.
   HARNESS/OPEN at M5.3a: non-Load/Save action rows close-clean stubs `action_unsupported`
-  (3BD0/4D57/378D/1431:000A(0)/3D40; 3BD0 and 1431:000A(0) landed M5.3b `a8111a3`);
+  (3BD0/4D57/378D/1431:000A(0)/3D40; 3BD0/1431:000A(0) landed M5.3b `a8111a3`; 4D57/378D
+  landed M5.3c `4a01e8d`; 3D40 remains);
   refusal delay/key drain collapsed; invalid save leaves pre-load state
   unchanged (U-SAVE-4); 1631:032F(0)/28CC(1) tail disk/flush side-effects HARNESS; existing-file
   truncation differs on longer files (`fopen wb` vs write-only no truncation); no overwrite
@@ -2603,6 +2645,16 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M5.3c Allocate/Inspect: `4D57` 9-byte ES:1DE9:[0x7A4..0x7AC]&0x80 gate (GAME5 live bytes
+  9d 9e 9f 3e 3c 26 3f 39 27 refusal); pass `1467:0002(0)`+4CAC(1)+0388; fail window7+DS:ACE
+  +086A+0259. `378D` window6 prompt DS:6FF + char screen (armor 4DDB-C622, traitor DS:7FF
+  D333&&D331==slot sets 374A=1, MedKit/Mapper/Field Surgery Kit flags, mech roster) +
+  0DAB:1AFE detail (header DS:127E, name/tons/pilot/rider, bars, armament/actuators, 11 armor
+  bars, heat clamp) with BTSTATS.CMP background/load-once and pre-detail heat zero; new
+  `bld_assign_1467_0002`, `bld_party_menu_candidates`, `BldState.heat[8]`, `loop_world_block_
+  codes[_set]`, inspect menu kinds/accessors; group 67 67 OK; remaining 1467:0002 interactive
+  loop/1AFE palette cycling/heat blink/0x7A4 load refresh OPEN —
+  [`formats/memory-map.md`](formats/memory-map.md) M5.3c.
 - M5.3b settings/heal: `0800:3BD0` uses window1; main DS:896/menu0x21 yoff0 w25 r6 col0E
   cursor(6,5); movement DS:8F9/menu0x27 yoff1 r3 sel [015A]-1 -> [015A]1/2/4, D34E forces1;
   speed DS:92F/menu0x22 -> [015E]0..5 default2 +4CAC(1); outtake DS:95D/menu0x26 -> D35B=
@@ -2618,8 +2670,9 @@ FIXTURE OK).
   confirm; success silent, fail DS:6AD fg4) wired in loop.c/.h; new loop_menu_* APIs,
   saveload_load_slot_status/saveload_save_slot(_path)/overrides, world_write_file; shared menu
   selection persists across reopen; group 65 65 OK; tracked saves untouched; remaining
-  non-Load/Save stubs (3BD0/heal landed M5.3b `a8111a3`)/refusal delay/U-SAVE-4/truncation/
-  other-map OPEN — [`formats/memory-map.md`](formats/memory-map.md) M5.3a/M5.3b.
+  non-Load/Save stubs (3BD0/heal landed M5.3b `a8111a3`; 4D57/378D landed M5.3c `4a01e8d`;
+  3D40 remains)/refusal delay/U-SAVE-4/truncation/other-map OPEN —
+  [`formats/memory-map.md`](formats/memory-map.md) M5.3a/M5.3b/M5.3c.
 - M3.3c restart correction: `0800:4DC7` (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8`
   and `051B` at `0800:5094`; full restart = pre-vector + 8 inline draws + 2DA8 8 draws/map
   staging + 051B projection; `loop_restart_new_game_full`/`loop_death_prompt` Yes wired;

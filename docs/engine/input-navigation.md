@@ -188,5 +188,42 @@ then menu `0x21`:
   `loop_world_panel_draw(...,1)`, `4CAC(0)` via heal event sink. HARNESS: 50-retrace delay
   counted, key wait any-key dismiss; D335/4CAC(0) execute before UI dismiss (original keywait
   precedes them; final state same, timing collapsed).
-- Remaining action rows Allocate `4D57`, Inspect `378D`, Show Overhead Map `3D40` remain
-  close-clean `action_unsupported`.
+- At M5.3b Allocate `4D57`, Inspect `378D`, Show Overhead Map `3D40` remained
+  close-clean `action_unsupported`; Allocate/Inspect landed M5.3c `4a01e8d`, only Show
+  Overhead Map `3D40` remains unsupported (M5.3d).
+
+### M5.3c Allocate + Inspect Character implementation (2026-12-25, `4a01e8d`, 67 OK)
+
+- **Allocate `0800:4D57`:** exact 9-byte gate `ES:[0x7A4 + 0..8] & 0x80` with `ES=[53C8]` =
+  1DE9 render segment (Reko `~0x079A` is display of `cmp ...,9h`, no 0x79A range). Live GAME5
+  table at `/mnt/data/opencode/live-capture4/ev028_03AB_map.bin` offset `0x7A4`:
+  `9d 9e 9f 3e 3c 26 3f 39 27` (bit7 set → refusal). Pass tail: `1467:0002(0)` → `4CAC(1)` →
+  `0388` clear window4. Fail: `1CD3:17C6` window7 clear/frame0 + `DS:0xACE`
+  `"It would be dangerous to dismount so close to a populated area."` + `1F3D:086A` delay +
+  `1F3D:0259` key wait. New `loop_world_block_codes[_set]` accessors; `BldState.heat[8]`
+  runtime mirror of `[5458]:slot+0x6E` (not in save body); public
+  `bld_assign_1467_0002(BldState*,u16)` and `bld_party_menu_candidates()`.
+- **Inspect Character `0800:378D`:** window6 (14,1,25×23) clear/frame0; prompt `DS:0x6FF`
+  wrapped rows 1–3, `Yes No` row 4; character labels `DS:0x772/0x7A3` green `0x0A` (CGA 1),
+  `2867` fields fg `0x0F`; pilot/health line at (0,4) overwrites `Health:` label with
+  `<pilot><health phrase>` as designed. Armor paragraph row 8 uses `4DDB[type]−C622`;
+  traitor tell `D333 && D331==slot` uses `DS:0x7FF` at (0,8) fg 0x0E, sets `[53EC]:374A=1`,
+  and skips armor paragraph. Toggle rows: MedKit `(8,21)=D450`, Mapper
+  `(20,21)=D33D(state[0x31])`, Field Surgery Kit `(19,22)=D451`. Mech roster uses
+  `1CD3:0D` rows `D31A+1`; extra row reads `list[sel]` initialized zero → slot 0.
+- **Detail `0DAB:1AFE`:** header `DS:0x127E`, name/tons fg 0x0E, pilot fg 0x02, rider fg 0x03
+  / `Unknown` / `None`, 3 skill bars, armament bar `C74A + count(==0x22)`, armament rows
+  (weapon name index `v-1`, loc bands LA..H, dim `0x08` for bit7), actuators (low nibble legs,
+  high nibble arms vs `+0x69/+0x6A`), 11 armor/aux bars via `DS:131C/1332/1306`, heat bar clamp
+  0..30. `378D` zeroes selected story slot heat before detail (so real Inspect detail enters
+  heat 0). `BTSTATS.CMP` load-once background via `render_icn_load` + `scene_unpack`. Menu
+  kinds `LOOP_MENU_INSPECT_PROMPT/MECH/CHAR/CHAR_DETAIL/MECH_DETAIL`,
+  `LOOP_MENU_MSG_ALLOCATE_DANGER`, accessors `loop_menu_inspect_detail/character`.
+- **Tests:** group 67 `selftest_action_allocate_inspect`, 67 OK data/no-data; all 66 prior
+  groups/26 BLD/fresh/HUD pins/BLD case 0x18/M5.3a/b checks green. **HARNESS/OPEN:**
+  `1467:0002` interactive assignment loop remains delegated `BLD_UI_1467_0002` (only verified
+  state/UI-request part runs); `0DAB:1AFE` multi-pass palette cycling (16-pass
+  `1F3D:0525`/`134C`/`1360`) and heat-bar blink timer OPEN; delays counted not timed; out-of-range
+  signed story/unit/roster indices and `arg>=12` detail fields guarded; real-play load does not
+  yet refresh 1DE9 `0x7A4` block table before SPACE (gate staging via setter/gdb; selftest
+  checks exact gate).
