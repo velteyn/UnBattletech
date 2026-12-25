@@ -5510,9 +5510,10 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   and latch the `0800:0496` prompt; staged HARNESS path keeps the old gate to preserve pins.
   `loop_run` runs the prompt after the synchronous BLD/combat stack returns, with live Yes/No
   key UI (default Yes): Yes → `0800:4DC7` + world render-state invalidation; No → `[0152]=1`.
-  **`0800:4DC7` does not call `2DA8(4,1)`** — callers are `0800:0501` death-Yes and `0800:50C8`
-  boot; restart = exact state vector + exactly 8 raw draws + `051B`, no map re-stage; map
-  segment after restart left as-is (identity OPEN).
+  **M3.3a correction (M3.3c `23dd7e4`):** `0800:4DC7` DOES call `2DA8(4,1)` at `0800:4FF8`
+  and `051B` at `0800:5094` (fn spans `0800:4DC7..5135`); restart = pre-2DA8 vector + 8 inline
+  draws, then 2DA8's 8 draws + map staging, then 051B unit projection. M3.3a's "does not call
+  2DA8(4,1) / no map re-stage" claim was wrong; see M3.3c below.
 - **Presentation bridge (M3.3a HARNESS panel; corrected in M3.3b):** battle map/terrain + unit
   sprites at `(rel & 0x7F) << 3` (the `051B`/`2A93` formula) with `0E4B` windows (mech relX
   `0x0B..0x27`, infantry `0x0D..0x27`, relY `0..0x1A`/`0x18`), C620 fallback, messages/shot
@@ -5612,3 +5613,35 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   M3.3a screenshot label was HARNESS. 0x7C/0x7D toggle only (`(id&0x7E)==0x7C` does not match
   0x7E/0x7F). Walk 4th-pass gate is Tandy (`w4FBA==1`) only; EGA draws every pass. M3.3a panel
   bars were audit-only HARNESS.
+
+### M3.3c full 0800:4DC7 restart correction — landed 2026-12-25 (`23dd7e4`, 64 OK)
+
+- **Verified ASM/Reko (`reko/segments/UNBTECH_0800.asm`/`.c`):** `fn0800_4DC7` spans
+  `0800:4DC7..5135`; after the pre-2DA8 state vector + 8 inline draws + UI/cursor staging it
+  calls **`2DA8(4,1)` at `0800:4FF8`** (pushes 1 then 4) which consumes **8 raw draws** (NPC
+  stock rows) and stages map state (`[0150]=0x55`, `D346=0`, block-grid ramp, map names/tables),
+  then `207F:1DA8`/`1314`/`18EF`, slot zeroing (`40A6`/`409A` 0/0x10, `3978`/`396C` FF), then
+  **`051B` at `0800:5094`** unit projection, then `[53D0]:0x64=0`, `[01A8]=0`, `[53B0]:398E=0`,
+  `[53EC]:374A=0`, `[53D0]:0xFC=1`, `[014A]=1`. M3.3a's claim that `4DC7` does not call
+  `2DA8(4,1)`/no map re-stage was false; the error was caught by the free bulk-evidence A/B
+  test (Muse Ember flagged the doc-vs-Reko contradiction).
+- **APIs (`loop.h/.c`):** `loop_restart_new_game` is now documented/kept as the **pre-2DA8**
+  part (vector + 8 inline draws + slots/5094 writes; presentation UI skipped). New
+  `int loop_restart_new_game_full(GameState *gs, BldState *bs)` runs the pre-2DA8 part then
+  the `2DA8(4,1)` tail + `051B` projection via `loop_new_game_map` against the loaded world
+  map/runtime (`loop_world_runtime()` now returns mutable `LoopWorldRuntime *`); missing
+  map/runtime or NULL `bs` skips the tail/projection (guard) while the pre-vector always runs.
+  `loop_death_prompt` Yes now calls `loop_restart_new_game_full`. Startup
+  `loop_new_game_state` keeps its exact 273-draw pin (pre-vector 8 + 2DA8 8 + 48B7 1 after
+  seed/dither; no double 2DA8).
+- **Tests:** new group 64 `selftest_restart_4dc7` — NULL guard; missing-map pre-only + twin;
+  MAP1 full restart with exactly 16 restart draws (`rng_after_restart 2A D1 C0`, after 2DA8
+  `54 C0 A8`), `w0150=0x55`/`D346=0`, block-grid ramp/base/len 64, `pos_rec`/`pos_save`/
+  `pos_397c=FF`/`pos_40aa=0x10` from independent draw/tail reference, 051B unit0 at
+  `4004/4036/406A`, twins, startup 273-draw/state pins, death prompt Yes staged 2DA8 rows and
+  block grid, real MAP1 data pin (loud skip without data); **64 OK** data/no-data; 63 prior
+  groups/26 BLD pins/fresh pins `85A1485E/6508C370/2D44F422/7DF2D70B` and HUD pins
+  `0x19FE7E9E`/`0x55A6723B` unchanged. Gates green: make/CMake 0 warnings, ASan/UBSan/LSan,
+  combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4, live_shots 141/141,
+  fixture/BLD tools, diff-check. Real SDL (Xvfb): `--new-game --encounter 0x1F --death-answer
+  yes --frames 200` returns to MAP1 world at `C45/C019`; `--death-answer no` exits (frame 37).

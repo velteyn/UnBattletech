@@ -1094,6 +1094,24 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M3.3c full 4DC7 restart correction landed (`23dd7e4`, 2026-12-25, group 64):** pipeline
+  A/B test caught the stale M3.3a claim "`0800:4DC7` does not call `2DA8(4,1)`"; actual
+  `reko/segments/UNBTECH_0800.asm` `fn0800_4DC7` spans `0800:4DC7..5135`, calls `2DA8(4,1)` at
+  `0800:4FF8` (8 NPC stock draws + map staging) and `051B` at `0800:5094` (unit projection),
+  then flags 5094. `loop_restart_new_game` kept as pre-2DA8 helper; new
+  `loop_restart_new_game_full(gs,bs)` runs pre-vector + 2DA8 tail + 051B via `loop_new_game_map`
+  against loaded map/runtime (missing map/NULL bs guard); `loop_death_prompt` Yes calls full;
+  `loop_world_runtime()` returns mutable pointer. Startup `loop_new_game_state` exact 273-draw
+  pin preserved. New group 64 `selftest_restart_4dc7`: NULL/missing-map, MAP1 16 restart draws
+  (state after pre `2A D1 C0`, after 2DA8 `54 C0 A8`), `w0150=0x55`/`D346=0`, block-grid ramp
+  base 0x664 len64, pos_rec/pos_save/pos_397c/pos_40aa from independent draws/tail, 051B unit0
+  4004/4036/406A, twins, startup 273 pins, death-Yes staged 2DA8/block grid; 64 OK data/no-data;
+  63 prior/26 BLD/fresh pins & HUD pins unchanged. Gates: make/CMake 0 warnings, ASan/UBSan/LSan,
+  combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4, live_shots 141/141,
+  fixture/BLD tools, diff-check. Real SDL `--new-game --encounter 0x1F --death-answer yes
+  --frames 200` returns MAP1 world `C45/C019`; `--death-answer no` exits frame37. Pipeline note:
+  `flint-v1.1-free` built/committed the fix (64 OK) then hit free usage limit; `general` default
+  moved to `opencode/deepseek-v4.1-flash-free`; Muse Ember free remains `bulk-evidence` default.
 - **M3.3b combat presentation HUD/effects landed (`771aa10`, 2026-12-25, group 63):** exact
   combat HUD windows from pinned descriptor table (EXE 0x2B9B0): window 4 char (1,1) 11×11 =
   88×88 at (8,8)..(95,95), window 3 char (1,13) 11×11 at (8,104)..(95,191), confirmed vs real
@@ -1134,9 +1152,10 @@ FIXTURE OK).
   restart:** [014A] party-wipe finish; battle clears on party death (1631:1A9F/1AE8:1BD7/
   1CD3:139A); natural/arena drivers clear g.w014A/bs.w014a and latch 0800:0496 prompt; staged
   HARNESS keeps old gate; loop_run runs prompt after synchronous BLD/combat stack, live Yes/No
-  (default Yes), Yes→0800:4DC7 + world render invalidation, No→[0152]=1. **0800:4DC7 does not
-  call 2DA8(4,1)** (callers 0800:0501 death-Yes/0800:50C8 boot); restart exact vector + exactly
-  8 raw draws + 051B, no map re-stage; map segment after restart left as-is (identity OPEN).
+  (default Yes), Yes→0800:4DC7 + world render invalidation, No→[0152]=1. **M3.3a correction
+  (M3.3c `23dd7e4`):** `0800:4DC7` DOES call `2DA8(4,1)` at `0800:4FF8` and `051B` at
+  `0800:5094`; pre-vector 8 inline draws + 2DA8 8 draws, then map staging + 051B projection.
+  The M3.3a "does not call 2DA8 / no map re-stage" claim was wrong; M3.3c fixed it.
   **Presentation (M3.3a HARNESS panel; corrected M3.3b `771aa10`):** battle map/units
   `(rel&0x7F)<<3` (051B/2A93 formula) + 0E4B windows (mech relX 0x0B..0x27/infantry
   0x0D..0x27/relY 0..0x1A|0x18); C620 fallback, messages/shot message record. M3.3a panel bars
@@ -2501,6 +2520,11 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M3.3c restart correction: `0800:4DC7` (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8`
+  and `051B` at `0800:5094`; full restart = pre-vector + 8 inline draws + 2DA8 8 draws/map
+  staging + 051B projection; `loop_restart_new_game_full`/`loop_death_prompt` Yes wired;
+  startup 273-draw pin unchanged; 64 OK; earlier "does not call 2DA8" claim corrected —
+  [`combat-system.md`](combat-system.md) M3.3c.
 - M3.3b combat HUD/effects: exact HUD windows 4/3 88×88 at (8,8)/(8,104) from descriptor table
   0x2B9B0; exact force/engage/shot/crit/weapon/armor/party text APIs; engage Yes 0 draws/No 1 raw
   draw `(draw&3)!=0` evaded; fire stream DS:0x41D8 `7C 7D 7C FF`; blit base 0x68 acting/0xFA
@@ -2511,7 +2535,8 @@ FIXTURE OK).
   [`combat-system.md`](combat-system.md) M3.3b.
 - M3.3a combat presentation: victory order 04F9 salvage before wrap-up/scrap/1251 tail (grant
   consumes wreck → no scrap); party-wipe [014A] cleared by battle, latch 0800:0496, loop_run
-  prompt default Yes→4DC7 exact vector+8 draws+051B (no 2DA8; callers 0501/50C8), No→[0152]=1;
+  prompt default Yes→4DC7 full sequence pre-2DA8 vector+8 draws+2DA8(4,1) 8 draws/map stage+051B
+  projection (M3.3c `23dd7e4`; earlier "no 2DA8" claim corrected), No→[0152]=1;
   battle view map+units `(rel&0x7F)<<3` + messages (M3.3a HARNESS panel bars audit-only; pins
   `0x1200A640`/`0x04B9A7F9` superseded by M3.3b `0x19FE7E9E`/`0x55A6723B`); [569A]:0x65B noted
   elsewhere — [`combat-system.md`](combat-system.md) M3.3a/M3.3b.

@@ -324,12 +324,12 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       + `LoopBattlePresentFn`/callback, `loop_battle_view_draw`/`LoopBattleViewAudit` (map/units
       `(rel&0x7F)<<3`/panel armor-structure-heat bars/messages), `loop_combat_death_pending`/
       `loop_combat_aftermath_reset`/`loop_combat_death_restart`, salvage/swap callbacks; natural/
-      arena drivers clear `[014A]`/latch 0800:0496, `loop_run` live death prompt Yes→exact 4DC7
-      vector+8 draws+051B (no 2DA8; callers 0501/50C8)/No→[0152]=1; 04F9 salvage before wrap-up/
+      arena drivers clear `[014A]`/latch 0800:0496, `loop_run` live death prompt Yes→full 4DC7
+      (M3.3c `23dd7e4`: pre-vector+8 draws+2DA8(4,1) 8 draws/map stage+051B)/No→[0152]=1; 04F9 salvage before wrap-up/
       scrap/1251 tail (grant consumes wreck→no scrap); M3.3a panel/bars were HARNESS
       (`PARTY WIPED` absent from UNBTECH.exe); group 62 `selftest_combat_presentation`;
       real SDL natural encounter battle+wipe frame37, `--death-answer no` exits/yes restarts
-      200 frames MAP1 4DC7 cursor.
+      200 frames MAP1 4DC7 full-restart cursor (M3.3c `23dd7e4`).
       **M3.3b combat presentation HUD/effects (`771aa10`):** exact HUD windows 4/3 88×88 at
       (8,8)/(8,104) from descriptor table 0x2B9B0, rendered via text-window engine with exact
       force/engage strings, 10/8-item menu (0B5E XOR bar record 3 colour 0x0E), shot/crit
@@ -341,6 +341,17 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       62 prior/26 BLD/fresh pins unchanged; real SDL exact windows + command menu + Killed him!,
       party wipe frame37, death-answer no/yes restart, reruns byte-identical; remaining OPEN
       interactive turns/beams/ANM/ammo/heat/LoS/swap menu/C6EB/183B:0660.
+      **M3.3c full 4DC7 restart correction (`23dd7e4`):** verified `fn0800_4DC7`
+      (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8` (8 stock draws + map staging) and
+      `051B` at `0800:5094` (unit projection); M3.3a "does not call 2DA8/no map re-stage" was
+      wrong (caught by free bulk-evidence A/B). `loop_restart_new_game` kept as pre-2DA8 helper;
+      new `loop_restart_new_game_full(gs,bs)` runs pre-vector+2DA8 tail+051B via
+      `loop_new_game_map` against loaded map/runtime (missing map/NULL bs guard);
+      `loop_death_prompt` Yes calls full; `loop_world_runtime()` mutable; startup
+      `loop_new_game_state` 273-draw pin preserved. Group 64 `selftest_restart_4dc7` -> **64 OK
+      groups**; 63 prior/26 BLD/fresh pins & HUD pins unchanged; real SDL
+      `--new-game --encounter 0x1F --death-answer yes --frames 200` returns MAP1 world
+      C45/C019, `--death-answer no` exits frame37.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

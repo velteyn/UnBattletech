@@ -173,12 +173,14 @@ image default `04 03 02` (attract demo reseeds `25 13 90`).
 
 **Death prompt/restart C subset (L-AI-3b1 `41e85fc`):** `loop_death_prompt` (gate
 `w014A==0 || menu_sel[0x11]!=0`, callback HARNESS UI, Yes->restart, No->w0152=1) and
-`loop_restart_new_game` (`0800:4DC7` vector + 8 raw RNG draws) in loop.c/.h; **wired M3.3a
-`4964d7b`**: natural/arena party wipe clears w014A/latches 0800:0496, `loop_run` runs prompt
-(live Yes/No, default Yes; Yes→4DC7 restart+render invalidation, No→[0152]=1); `0800:4DC7`
-does not call `2DA8(4,1)` (callers 0501 death-Yes/50C8 boot). Slice-1A `loop_new_game()` startup
-path calls it (with 50C8 dither,
-`2DA8(4,1)` MAP1 runtime and `48B7(0x0F)`, 273 draws total; see combat-system.md §20.3f).
+`loop_restart_new_game` (`0800:4DC7` pre-2DA8 vector + 8 raw RNG draws) in loop.c/.h;
+**wired M3.3a `4964d7b`**: natural/arena party wipe clears w014A/latches 0800:0496, `loop_run`
+runs prompt (live Yes/No, default Yes; Yes→4DC7 restart+render invalidation, No→[0152]=1).
+**M3.3c `23dd7e4` correction:** `0800:4DC7` DOES call `2DA8(4,1)` at `0800:4FF8` and `051B` at
+`0800:5094`; new `loop_restart_new_game_full` runs pre-vector + 2DA8 tail (8 draws/map stage) +
+051B projection and `loop_death_prompt` Yes uses it; missing map/runtime guard keeps pre-only.
+Slice-1A `loop_new_game()` startup path composes it with 50C8 dither, `2DA8(4,1)` MAP1 runtime
+and `48B7(0x0F)`, 273 draws total (see combat-system.md §20.3f/M3.3c).
 Default no-arg SDL startup starts this new game; `phase_render` remains heartbeat (map not
 yet drawn; suppressed while a world prompt/quiz/BLD owns `g_fb` so it cannot corrupt UI).
 **Slice 1B (`737b084`)** adds the Training written quiz (`1467:08A8`) + TRAINING.BLD

@@ -828,10 +828,11 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 
 - `loop_battle_view_draw` renders battle map + units `(rel&0x7F)<<3` + messages; natural
   encounter presents live battle, party wipe prompts death (`--death-answer no` exits / `yes`
-  restarts 4DC7 state+8 draws+051B back at MAP1 cursor); `0800:4DC7` does not call `2DA8(4,1)`.
-  M3.3a panel/bars were HARNESS (bars audit-only; `PARTY WIPED` was a HARNESS string absent from
-  `UNBTECH.exe`); M3.3a pins `0x1200A640`/`0x04B9A7F9` refreshed in M3.3b. Full details in
-  `combat-system.md` M3.3a/M3.3b.
+  restarts full 4DC7 state+8 inline draws+2DA8(4,1) 8 draws/map stage+051B back at MAP1 cursor
+  (M3.3c `23dd7e4` correction: `4DC7` DOES call `2DA8(4,1)` at `0800:4FF8` and `051B` at
+  `0800:5094`; earlier "no 2DA8" claim wrong). M3.3a panel/bars were HARNESS (bars audit-only;
+  `PARTY WIPED` was a HARNESS string absent from `UNBTECH.exe`); M3.3a pins `0x1200A640`/
+  `0x04B9A7F9` refreshed in M3.3b. Full details in `combat-system.md` M3.3a/M3.3b/M3.3c.
 
 ### M3.3b combat HUD/effects — landed 2026-12-25 (`771aa10`, 63 OK)
 
@@ -845,3 +846,13 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
   `S62/S63_REAL_FNV 0x55A6723B`; fresh pins/prior groups unchanged; real SDL exact windows +
   command menu + `Killed him!`, party wipe frame 37, death-answer no/yes restart; reruns
   byte-identical. Remaining HARNESS/OPEN in `combat-system.md` M3.3b.
+
+### M3.3c full 4DC7 restart correction — landed 2026-12-25 (`23dd7e4`, 64 OK)
+
+- `0800:4DC7` (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8` (8 raw stock draws + map
+  staging) and `051B` at `0800:5094` (unit projection); `loop_restart_new_game_full` +
+  `loop_death_prompt` Yes now run the full sequence; `loop_restart_new_game` is the pre-2DA8
+  helper; startup 273-draw pin unchanged. New group 64 `selftest_restart_4dc7` -> 64 OK
+  data/no-data; 63 prior/26 BLD/fresh pins & HUD pins unchanged. Real SDL death-Yes returns
+  MAP1 world at `C45/C019` after 200 frames; death-No exits frame 37. Details/Open in
+  `combat-system.md` M3.3c.

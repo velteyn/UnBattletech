@@ -202,8 +202,9 @@ on OpenCode Go):**
   warns if a single oversized file exceeds the cap. For true 4M single-request
   work, override the same agent to paid `opencode-go/subq-savant-1.5`
   ($0.10/M in, $0.50/M out, $30 monthly usage on Go) or use it as escalation.
-- `general` default `opencode/flint-v1.1-free`; `explore`/`helper-local`
-  default `opencode/deepseek-v4.1-flash-free`. Free promos rotate; check
+- `general`/`explore`/`helper-local` default `opencode/deepseek-v4.1-flash-free`
+  (flint-v1.1-free built M3.3c then hit its free usage limit, so it is not the
+  general default). Free promos rotate; check
   `opencode models` if a model stops resolving. Avoid contributor/training
   Go free models (`beam-contributor`, `iceman-contributor-free`) for
   sensitive notes.
@@ -211,4 +212,7 @@ on OpenCode Go):**
   source because the corpus can itself contain contradictory old claims
   (a 2026-12-25 A/B on a 1.9 MB pack: Muse Ember returned all graded facts
   and flagged the `4DC7`/`2DA8` doc-vs-Reko contradiction; Nemotron missed
-  that contradiction and repeated the stale doc claim).
+  that contradiction and repeated the stale doc claim). Free builder
+  `flint-v1.1-free` then implemented the M3.3c fix/commit (`23dd7e4`, 64 OK)
+  before hitting its free usage limit; primary verification caught/validated all
+  gates and switched the general default to `deepseek-v4.1-flash-free`.
