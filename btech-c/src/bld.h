@@ -67,6 +67,7 @@
 
 /* D30C state block (the opcode-indexed game-state array). */
 #define BLD_STATE_N 256u
+#define BLD_VISIBILITY_BYTES 2048u
 
 /* Roster STORAGE capacities vs ACTIVE BLD bounds (11B8:104E roster audit,
  * 2026-12-19). The physical game arrays are larger than the leading part
@@ -853,6 +854,12 @@ typedef void (*BldEventSink)(void *ctx, const BldEvent *event);
  * non-callback fields may be pre-staged (credits, state bytes, flags). */
 struct BldState {
     u8 state[BLD_STATE_N];  /* D30C block (F1/F4/F7/F3 index here) */
+    /* [538A]:0xCB0C 2048-byte world-map visibility bitmask (128x128 bits,
+     * 16 bytes/row). Shared save-body block C614..D557; mapped so overhead
+     * map 0800:3FAE fog gating (mask 0x80 sar, +0x0B row) and save round-trip
+     * have the live bytes. Fresh new game: 0800:0000 reveal writes bits
+     * around the cursor (loop_visibility_reveal); load copies raw bytes. */
+    u8 visibility[BLD_VISIBILITY_BYTES];
     u8 units[BLD_UNIT_CAP * BLD_UNIT_STRIDE]; /* aC614 STORAGE 16 x 0x11
                              * unit records (byte 0 = type, 0xFF = empty);
                              * ED and the BLD cases walk 8 (active) */
@@ -1268,6 +1275,10 @@ int bld_decode_char(u8 b, char *out);
  * 0xFF, all 8 story slots empty, 24 D55E bytes zero). */
 void bld_state_reset(BldState *st);
 
+/* 0800:2DA8 verified state subset (also used by 0800:3D40 exit 3x3 refresh).
+ * State writes w0150/state[0x3A] always; the [014C]==0 8-draw position loop
+ * only when w014c is 0 (during 3D40 exit w014c==1, so no RNG/positions). */
+void bld_invoke_0800_2da8(BldState *st, u8 v, u8 cell);
 /* New-game seed for the shared 207F:0BC0 RNG state (the 3 bytes at runtime
  * DS 0x3858:0x4FC0 used with a BldLink.rng_next, or any other shared
  * roller). Verified 0800:522C..5238 title path: mov [0x4FC0],0x1325 and

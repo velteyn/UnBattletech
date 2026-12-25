@@ -2478,6 +2478,13 @@ static void bld_disp_0800_2da8(BldState *st, u8 v, u8 cell)
     bld_disp_ui2(st, BLD_UI_0800_2DA8, (u16)sv, cell);
 }
 
+void bld_invoke_0800_2da8(BldState *st, u8 v, u8 cell)
+{
+    if (!st)
+        return;
+    bld_disp_0800_2da8(st, v, cell);
+}
+
 /* 1CD3:1062 (file 0x19192): case 0x23 arena/room combat setup. The P1
  * prefix (1CD3:1062..1120) always runs, then the D32F normal/escape split
  * (1CD3:1129..138C). Only verified state writes are ported; called routine

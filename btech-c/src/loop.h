@@ -1213,7 +1213,9 @@ typedef enum {
     LOOP_MENU_INSPECT_MECH,       /* 1467:0B98 menu 0x17 'Mech picker */
     LOOP_MENU_INSPECT_CHAR,       /* 1CD3:0D unit picker menu 0x17 */
     LOOP_MENU_INSPECT_CHAR_DETAIL,/* 378D character status screen, any key */
-    LOOP_MENU_INSPECT_MECH_DETAIL /* 0DAB:1AFE detail screen, any key */
+    LOOP_MENU_INSPECT_MECH_DETAIL,/* 0DAB:1AFE detail screen, any key */
+    /* M5.3d (append-only): 0800:3D40 -> 0800:3FAE Show Overhead Map. */
+    LOOP_MENU_OVERHEAD
 } LoopMenuKind;
 
 typedef enum {
@@ -1449,6 +1451,98 @@ typedef struct {
     int inspect_clear_calls;      /* 1E56:0388 calls inside 378D */
     int inspect_traitor_tells;    /* DS:0x7FF unease line printed */
     int inspect_heat_zeroed;      /* nonzero heat cleared before detail */
+    /* --- M5.3d Show Overhead Map (0800:3D40 -> 0800:3FAE) ---------------
+     * HARNESS: timed blink redraws (1F3D:002F/0006/3938) collapse to one
+     * 3FAE render per open/key; each render performs exactly one raw
+     * 207F:0BC0 draw iff the 2x2 blink cursor is on-screen, colour = raw &
+     * 0x0F (3FAE:4553). A non-SPACE key leaves 3FAE only when bp-8 != 0,
+     * i.e. D346!=0 || D310==0 (3D40:3D98/3E8F); D310==0 fresh therefore
+     * applies the arrow delta then immediately exits. D178 &= 0x7F target,
+     * 135D:0327 table swap and DOS drive-select 28CC/207F:014C are counted
+     * no-ops (OPEN). Missing MAPn.MTP breaks the original 2913 retry loop.
+     * --- */
+    int overhead_opens;           /* 3D40 entries (row confirmed) */
+    int overhead_draws;           /* 3FAE render invocations */
+    int overhead_keys;            /* keys consumed by 3D40 */
+    int overhead_last_key;        /* normalized 16-bit key from 1E56:0D1D */
+    int overhead_orig_key;        /* raw key before normalize */
+    int overhead_ignored_keys;    /* non-arrow / non-space keys */
+    int overhead_space_exits;     /* SPACE 0x20 exit path */
+    int overhead_force_mode;      /* bp-8 flag: D346!=0 || D310==0 */
+    int overhead_force_exits;     /* any-key forced exits taken */
+    int overhead_arrow_moves;     /* accepted arrow deltas (per condition) */
+    int overhead_arrow_skips;     /* clamped arrow conditions skipped */
+    u16 overhead_work_x;          /* working cursor bp-4 (last) */
+    u16 overhead_work_y;          /* working cursor bp-6 (last) */
+    u16 overhead_orig_x;          /* restored/original cursor bp-A */
+    u16 overhead_orig_y;          /* restored/original cursor bp-E */
+    u16 overhead_col_base;        /* 3FAE clamped colBase 0..0xB */
+    u16 overhead_row_base;        /* 3FAE clamped rowBase 0..0xD0 */
+    u16 overhead_fog_base;        /* rowBase*8+colBase */
+    int overhead_d346;            /* [D346] seen */
+    int overhead_d310;            /* [D310] seen */
+    int overhead_d33b;            /* [D33B] seen */
+    int overhead_d34e;            /* [D34E] seen */
+    int overhead_w014c_before;    /* [014C] before entry */
+    int overhead_w014c_after;     /* [014C] after exit */
+    int overhead_w014c_during_2da8; /* [014C] while 2DA8 calls ran */
+    int overhead_hint_id;         /* 0 = DS:09F7, 1 = DS:0A16 */
+    int overhead_hint_col;        /* 0 */
+    int overhead_hint_row;        /* 0x18 */
+    int overhead_hint_fg;         /* 0x0F */
+    int overhead_hint_bg;         /* 0 */
+    char overhead_hint[40];       /* printed hint text */
+    int overhead_dir_valid;       /* 0971 direction glyph printed */
+    int overhead_dir_index;       /* 0..7 or -1 none */
+    int overhead_dir_char;        /* glyph id r+1 */
+    int overhead_dir_x, overhead_dir_y; /* DS:0A8A/0A92 cell col/row */
+    int overhead_center_cells;    /* nonzero 3x3 cell entries processed */
+    int overhead_center_map_loads;/* MAPn.MTP tile data reads */
+    int overhead_center_map_attempts;
+    int overhead_map_read_failures;
+    long overhead_map_bytes_loaded;
+    char overhead_last_map_file[32]; /* last built MAPn.MTP name */
+    int overhead_1f04_calls;      /* 207F:1F04 cell -> 244B calls */
+    int overhead_1f51_calls;      /* 207F:1F51 MAP tile expand calls */
+    int overhead_0572_calls;      /* 207F:0572 nibble->plane calls */
+    int overhead_275c_calls;      /* 207F:275C tile stamp calls */
+    int overhead_tile_lt90;       /* TINYLAND cell branch (<0x90) */
+    int overhead_tile_ge90;       /* MAP tile chunk branch (>=0x90) */
+    int overhead_tile_oob;        /* out-of-range TINYLAND cell (OPEN) */
+    int overhead_fog_bits_tested; /* 24x40 mask tests */
+    int overhead_fog_bits_blocked;/* tested but visibility bit clear */
+    int overhead_tiles_drawn;     /* 275C calls actually issued */
+    int overhead_104e_calls;      /* 207F:104E calls (3FAE + exit) */
+    int overhead_1da8_calls;      /* 207F:1DA8 calls in 3FAE */
+    int overhead_17c5_calls;      /* 207F:17C5 strip advance calls */
+    int overhead_28cc_1_calls;    /* 0800:28CC(1) center cell calls */
+    int overhead_28cc_2_calls;    /* 0800:28CC(2) center cell calls */
+    int overhead_135d_0327_calls; /* entry 135D:0327 calls */
+    int overhead_135d_0327_exit_calls;
+    int overhead_d178_clears;     /* D346!=0 D178 &=7F (state not stored) */
+    int overhead_rng_draws;       /* raw 207F:0BC0 draws by 3FAE */
+    int overhead_cursor_visible;  /* blink cursor in range */
+    int overhead_cursor_color;    /* RNG&0x0F */
+    int overhead_cursor_x, overhead_cursor_y;
+    int overhead_cursor_w, overhead_cursor_h;
+    int overhead_cursor_seed;     /* RNG state byte0 before draw */
+    int overhead_cursor_raw;      /* raw draw value */
+    u32 overhead_fnv;             /* FNV-1a of final g_fb */
+    int overhead_exit_keys;       /* last exit kind: 1 space, 2 force */
+    int overhead_2da8_calls;      /* exit 3x3 2DA8 calls */
+    u8  overhead_2da8_values[9];  /* cell bytes passed */
+    u8  overhead_2da8_cells[9];   /* cell indices 3*row+col */
+    int overhead_1da8_exit_calls; /* 207F:1DA8 at exit */
+    int overhead_queue_clears;    /* [53CE]+9F3 x3 FF writes (sets) */
+    int overhead_1314_calls;      /* exit 207F:1314 */
+    int overhead_18ef_calls;      /* exit 207F:18EF */
+    int overhead_051b_calls;      /* exit 0800:051B */
+    int overhead_06c3_calls;      /* exit 1F3D:06C3 */
+    int overhead_4cac_calls;      /* exit 0800:4CAC(1) */
+    int overhead_4cac_arg;
+    int overhead_0388_calls;      /* exit 1E56:0388 */
+    u8  overhead_exit_cells[9];   /* cell table bytes at exit 3x3 */
+    u8  overhead_block_codes[9];  /* render seg 7A4..7AC after exit 1314 */
 } LoopMenuAudit;
 
 /* Reset all menu state/audit and the loop-owned TextWindowTable to the
@@ -1531,5 +1625,11 @@ const LoopInspectCharacter *loop_menu_inspect_character(void);
  * NULL). Test/staging helper; also the real 1DE9 segment used by the game. */
 const u8 *loop_world_block_codes(void);
 int loop_world_block_codes_set(const u8 codes[9]);
+
+
+/* 0800:0000 reveal block (0117..020A): global-state visibility updates
+ * (D33D mapper full-sweep or 1-3 bit OR around cursor; D346 guard). Call
+ * outside menus/BLD per main-loop iteration. */
+void loop_visibility_reveal(void);
 
 #endif /* BTECH_LOOP_H */

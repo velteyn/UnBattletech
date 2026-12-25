@@ -139,6 +139,7 @@ static int selftest_restart_4dc7(void); /* HARNESS: defined below selftest */
 static int selftest_save_load_menus(void); /* HARNESS: defined below selftest */
 static int selftest_action_settings_heal(void); /* HARNESS: defined below selftest */
 static int selftest_action_allocate_inspect(void); /* HARNESS: defined below selftest */
+static int selftest_action_overhead_map(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -453,6 +454,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M5.3b SPACE settings 3BD0/submenus/quit + Heal Characters 2D72/1431:000A(0) green)\n");
     if (selftest_action_allocate_inspect() != 0) return 1;
     printf("selftest: OK (phaseC: M5.3c Allocate 4D57 + Inspect Character 378D/0DAB:1AFE green)\n");
+    if (selftest_action_overhead_map() != 0) return 1;
+    printf("selftest: OK (phaseC: M5.3d Show Overhead Map 3D40/3FAE render + 3x3 2DA8/1DA8 exit green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -27525,6 +27528,18 @@ static int selftest_save_load_menus(void)
                          a->action_unsupported == 0 &&
                          a->inspect_calls == 1,
                          "menu: fresh Inspect opens 378D (M5.3c)");
+        } else if (i == 6) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                         a->action_unsupported == 0 &&
+                         a->overhead_opens == 1 &&
+                         a->overhead_w014c_after == 1,
+                         "menu: fresh Show opens overhead 3D40 (M5.3d)");
+            loop_dispatch_key(KEY_SPACE);
+            bad |= check(!loop_menu_active() &&
+                         a->overhead_space_exits == 1 &&
+                         a->action_unsupported == 0,
+                         "menu: fresh Show SPACE exits");
         } else {
             bad |= check(!loop_menu_active() &&
                          a->kind == LOOP_MENU_NONE &&
@@ -27627,6 +27642,17 @@ static int selftest_save_load_menus(void)
                          a->action_unsupported == 0 &&
                          a->inspect_calls == 1,
                          "menu: party Inspect opens 378D prompt (M5.3c)");
+        } else if (i == 7) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                         a->action_unsupported == 0 &&
+                         a->overhead_opens == 1,
+                         "menu: party Show opens overhead 3D40 (M5.3d)");
+            loop_dispatch_key(KEY_SPACE);
+            bad |= check(!loop_menu_active() &&
+                         a->overhead_space_exits == 1 &&
+                         a->action_unsupported == 0,
+                         "menu: party Show SPACE exits");
         } else {
             bad |= check(!loop_menu_active() &&
                          a->action_unsupported == (i == 0 ? 0 : 1),
@@ -30052,4 +30078,712 @@ static int t67_text_eq(int x0, int x1, int row, const char *want)
         n--;
     got[n] = '\0';
     return strcmp(got, want) == 0;
+}
+
+/* --- M5.3d Show Overhead Map action row (group 68) ------------------------
+ * 0800:3D40 -> 0800:3FAE: row mapping open/close, [014C] gate, cursor
+ * save/working/original and arrow clamps, SPACE/forced exits, 3x3 exit
+ * 2DA8/1DA8 refresh, D346 branch, hint strings, direction glyph 0971,
+ * cursor blink RNG, visibility fog gating, tile/cell render path and GAME5
+ * data. In-code vectors run without game data; data pins skip loudly. */
+static int selftest_action_overhead_map(void)
+{
+    static BldState mb;
+    static LoopMenuAudit a1, a2;
+    static u8 snapfb[SCREEN_N];
+    const LoopMenuAudit *a;
+    GameState rgs;
+    u8 pre_c620, pre_d55e0, pre_d55e4, pre_d55e5;
+    int i, bad = 0;
+
+    /* --- 0. Fresh row 6 opens 3D40/3FAE; [014C]=1; geometry; hint;
+     * blink cursor RNG exact (one raw draw, colour = raw & 0x0F). --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 0u;   /* D310=0 fresh -> bp-8 flag =1 (any key exits) */
+    (void)loop_stage_natural_bld(&mb);
+    pre_c620 = loop_new_game_bld()->units[0x0C];
+    pre_d55e0 = loop_new_game_bld()->d55e[0];
+    pre_d55e4 = loop_new_game_bld()->d55e[4];
+    pre_d55e5 = loop_new_game_bld()->d55e[5];
+    t44_font();
+    render_clear(0);
+    g.rng_s0 = 0x11; g.rng_s1 = 0x22; g.rng_s2 = 0x33;
+    rgs = g;
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                 a->action_result == 6 &&
+                 a->action_name != NULL &&
+                 strcmp(a->action_name, "Show Overhead Map") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->overhead_opens == 1 && a->overhead_draws == 1 &&
+                 a->overhead_keys == 0 &&
+                 a->overhead_w014c_before == 0 &&
+                 a->overhead_w014c_after == 1 &&
+                 loop_new_game_bld()->w014c == 1u &&
+                 a->overhead_orig_x == 0x0C45u &&
+                 a->overhead_orig_y == 0xC019u &&
+                 a->overhead_work_x == 0x0C45u &&
+                 a->overhead_work_y == 0xC019u &&
+                 a->overhead_col_base == 0x0Au &&
+                 a->overhead_row_base == 0xB0u &&
+                 a->overhead_fog_base == 0x58Au &&
+                 a->overhead_d346 == 0 && a->overhead_d310 == 0 &&
+                 a->overhead_hint_id == 1 &&
+                 strcmp(a->overhead_hint,
+                        "Press any key to return to game.") == 0 &&
+                 a->overhead_hint_col == 0 && a->overhead_hint_row == 0x18 &&
+                 a->overhead_hint_fg == 0x0F && a->overhead_hint_bg == 0 &&
+                 t44_text_eq(0, 40, 24,
+                             "Press any key to return to game."),
+                 "overhead: fresh row6 opens 3D40 hint1 geometry");
+    bad |= check(t44_count_color(0, 192, 320, 200, 0) > 0 &&
+                 t44_text_eq(0, 40, 0, "") == 1,
+                 "overhead: black bottom row band drawn");
+    {
+        u16 raw = rng_draw_from(&rgs);
+        u8 color = (u8)(raw & 0x000Fu);
+        bad |= check(a->overhead_rng_draws == 1 &&
+                     a->overhead_cursor_raw == (int)raw &&
+                     a->overhead_cursor_color == (int)color &&
+                     a->overhead_cursor_visible == 1 &&
+                     a->overhead_cursor_x == 162 &&
+                     a->overhead_cursor_y == 76 &&
+                     a->overhead_cursor_w == 2 && a->overhead_cursor_h == 2 &&
+                     g_fb[76 * 320 + 162] == color &&
+                     g_fb[76 * 320 + 163] == color &&
+                     g_fb[77 * 320 + 162] == color &&
+                     g_fb[77 * 320 + 163] == color &&
+                     g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                     g.rng_s2 == rgs.rng_s2,
+                     "overhead: blink cursor (162,76) 2x2 RNG&0F exact");
+    }
+    bad |= check(a->overhead_fog_bits_tested == 960 &&
+                 a->overhead_fog_bits_blocked == 960 &&
+                 a->overhead_tiles_drawn == 0 &&
+                 a->overhead_275c_calls == 0 &&
+                 a->overhead_104e_calls == 3 &&
+                 a->overhead_17c5_calls == 15 &&
+                 a->overhead_dir_index == -1 &&
+                 a->overhead_dir_valid == 0 &&
+                 a->overhead_d178_clears == 0 &&
+                 a->overhead_135d_0327_calls == 0,
+                 "overhead: no visibility -> 24x40 pass all blocked");
+    bad |= check(a->overhead_hint_id == 1 &&
+                 a->overhead_fnv == 0x41E62D4Bu,
+                 "overhead: nodata screen FNV pin 41E62D4B");
+
+    /* --- 1. Forced exit on any key when D310==0 (bp-8 flag =1): Down
+     * applies delta to working then exits restoring originals. --- */
+    {
+        u16 before = a->overhead_fnv;
+        u8 r0 = g.rng_s0, r1 = g.rng_s1, r2 = g.rng_s2;
+        loop_dispatch_key(KEY_DOWN);
+        a = loop_menu_audit();
+        bad |= check(!loop_menu_active() && loop_menu_kind() == LOOP_MENU_NONE &&
+                     a->overhead_keys == 1 &&
+                     a->overhead_orig_key == KEY_DOWN &&
+                     a->overhead_last_key == 0xFFB0 &&
+                     a->overhead_force_exits == 1 &&
+                     a->overhead_exit_keys == 2 &&
+                     a->overhead_work_y == 0xE019u &&
+                     a->overhead_work_x == 0x0C45u &&
+                     a->overhead_orig_y == 0xC019u &&
+                     a->overhead_orig_x == 0x0C45u &&
+                     g.cursor_x == 0x0C45u && g.cursor_y == 0xC019u &&
+                     a->overhead_arrow_moves == 1 &&
+                     loop_new_game_bld()->w014c == 0u &&
+                     a->overhead_w014c_after == 0 &&
+                     a->overhead_2da8_calls == 1 &&
+                     a->overhead_2da8_cells[0] == 4u &&
+                     a->overhead_2da8_values[0] == 1u &&
+                     a->overhead_exit_cells[4] == 1u &&
+                     a->overhead_w014c_during_2da8 == 1 &&
+                     a->overhead_queue_clears == 3 &&
+                     a->overhead_1da8_exit_calls == 1 &&
+                     a->overhead_104e_calls == 4 &&
+                     a->overhead_1314_calls == 1 &&
+                     a->overhead_18ef_calls == 1 &&
+                     a->overhead_051b_calls == 1 &&
+                     a->overhead_06c3_calls == 1 &&
+                     a->overhead_4cac_calls == 1 &&
+                     a->overhead_4cac_arg == 1 &&
+                     a->overhead_0388_calls == 1 &&
+                     loop_new_game_bld()->w0150 == 0x55u &&
+                     loop_new_game_bld()->state[0x3A] == 0u &&
+                     loop_new_game_bld()->units[0x0C] == pre_c620 &&
+                     loop_new_game_bld()->d55e[0] == pre_d55e0 &&
+                     loop_new_game_bld()->d55e[4] == pre_d55e4 &&
+                     loop_new_game_bld()->d55e[5] == pre_d55e5 &&
+                     memcmp(a->overhead_block_codes,
+                            loop_world_block_codes(), 9) == 0 &&
+                     g.rng_s0 == r0 && g.rng_s1 == r1 && g.rng_s2 == r2 &&
+                     before != 0u,
+                     "overhead: D310=0 Down exits, cursor restored, 3x3 2DA8");
+    }
+    bad |= check(loop_menu_state() == NULL && loop_menu_window() == NULL &&
+                 loop_menu_yesno_state() == NULL &&
+                 loop_menu_inspect_detail() == NULL,
+                 "overhead: accessors NULL after close");
+
+    /* --- 2. Party row 7 + persistent mode (D310=1, D346=0): hint 0,
+     * D33B direction glyph, arrows/clamps/ignored keys/SPACE exit. --- */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[0][0] = 0x00u;
+    mb.state[0x04] = 1u;       /* D310=1 -> arrows stay in 3FAE loop */
+    mb.state[0x2F] = 1u;       /* D33B=1 -> direction glyph branch */
+    mb.visibility[0] = 0xFFu;
+    (void)loop_stage_natural_bld(&mb);
+    for (i = 0; i < 2048; i++)
+        loop_new_game_bld_mut()->visibility[i] = 0xFFu;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(7);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                 a->action_result == 7 &&
+                 a->action_party == 1 && a->action_rows == 8 &&
+                 strcmp(a->action_name, "Show Overhead Map") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->overhead_hint_id == 0 &&
+                 strcmp(a->overhead_hint,
+                        "Arrows to move, space to exit.") == 0 &&
+                 t44_text_eq(0, 40, 24, "Arrows to move, space to exit."),
+                 "overhead: party row7 + hint0 (D310=1 D346=0)");
+    bad |= check(a->overhead_dir_index == -1 &&
+                 a->overhead_dir_valid == 0,
+                 "overhead: fresh cursor 0971 dir index -1 (table FF)");
+    if (t44_have("original/cmp/TINYLAND.CMP"))
+        bad |= check(a->overhead_fnv == 0x488D7DEAu &&
+                     a->overhead_tiles_drawn == 960 &&
+                     a->overhead_tile_lt90 == 896 &&
+                     a->overhead_tile_ge90 == 64 &&
+                     a->overhead_tile_oob == 0 &&
+                     a->overhead_275c_calls == 960 &&
+                     a->overhead_1f51_calls == 64 &&
+                     a->overhead_0572_calls == 64,
+                     "overhead: party visibility-FF FNV 488D7DEA tile split");
+
+    /* Ignored key (Enter) stays active and redraws (uses RNG blink). */
+    {
+        int draws = a->overhead_draws;
+        int rngd = a->overhead_rng_draws;
+        u8 r0 = g.rng_s0, r1 = g.rng_s1, r2 = g.rng_s2;
+        rgs = g;
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        { GameState exp_r = rgs; u16 exp_raw = rng_draw_from(&exp_r);
+        bad |= check(loop_menu_active() &&
+                     loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                     a->overhead_ignored_keys == 1 &&
+                     a->overhead_draws == draws + 1 &&
+                     a->overhead_rng_draws == rngd + 1 &&
+                     exp_raw == (u16)a->overhead_cursor_raw &&
+                     g.rng_s0 == exp_r.rng_s0 && g.rng_s1 == exp_r.rng_s1 &&
+                     g.rng_s2 == exp_r.rng_s2 &&
+                     !(g.rng_s0 == r0 && g.rng_s1 == r1 && g.rng_s2 == r2),
+                     "overhead: ignored key redraws + one blink draw"); }
+
+    }
+    /* Right arrow: working x+0x200; next colBase clamps to 0xB; blink uses
+     * original cursor so the rect sits at x=98,y=76 relative to the view. */
+    loop_dispatch_key(KEY_RIGHT);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_work_x == 0x0E45u &&
+                 a->overhead_work_y == 0xC019u &&
+                 g.cursor_x == 0x0C45u && g.cursor_y == 0xC019u &&
+                 a->overhead_col_base == 0x0Bu &&
+                 a->overhead_row_base == 0xB0u &&
+                 a->overhead_cursor_visible == 1 &&
+                 a->overhead_cursor_x == 98 &&
+                 a->overhead_cursor_y == 76,
+                 "overhead: Right moves work X +200 -> colBase clamped B");
+    /* Down arrow twice to rowBase clamp 0xD0; cursor blink offscreen. */
+    {
+        int rngd = a->overhead_rng_draws;
+        loop_dispatch_key(KEY_DOWN);
+        loop_dispatch_key(KEY_DOWN);
+        a = loop_menu_audit();
+        bad |= check(loop_menu_active() &&
+                     a->overhead_work_y == 0xE019u &&
+                     a->overhead_row_base == 0xD0u &&
+                     a->overhead_cursor_visible == 0 &&
+                     a->overhead_rng_draws == rngd,
+                     "overhead: Down +2000 then clamp at rowBase D0 (blink off)");
+    }
+    /* Combined PgUp (0xFFB7): Up + Right; Home (0xFFB9): Up + Left. */
+    loop_dispatch_key(0xFFB7);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_work_x == 0x0E45u &&
+                 a->overhead_work_y == 0xC019u &&
+                 a->overhead_arrow_moves == 3 &&
+                 a->overhead_arrow_skips == 2,
+                 "overhead: PgUp Up applied, Right skipped at clamp");
+
+    /* --- 2b. Valid 0971 direction glyph (vector 0B38/7F38 -> r=3). --- */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[0][0] = 0x00u;
+    mb.state[0x04] = 1u;
+    mb.state[0x2F] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    g.cursor_x = 0x0B38u; g.cursor_y = 0x7F38u;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(7);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_col_base == 0x09u &&
+                 a->overhead_row_base == 0x60u &&
+                 a->overhead_fog_base == 0x309u &&
+                 a->overhead_fnv == 0x48BAE0EFu &&
+                 a->overhead_dir_valid == 1 &&
+                 a->overhead_dir_index == 3 &&
+                 a->overhead_dir_char == 4 &&
+                 a->overhead_dir_x == 0x17 &&
+                 a->overhead_dir_y == 0x0F &&
+                 a->overhead_cursor_visible == 1 &&
+                 a->overhead_cursor_x == 156 &&
+                 a->overhead_cursor_y == 92,
+                 "overhead: 0971 valid dir r3 char4 at (17,0F) + geometry");
+    {
+        u8 ch = 0;
+        t44_cell(0x17, 0x0F, &ch);
+        bad |= check(ch == 4u,
+                     "overhead: direction glyph char4 rendered at 17,0F");
+    }
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(!loop_menu_active(), "overhead: dir scenario SPACE exit");
+
+    /* --- 3. Clamp edge states + twin/ignored sequence. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    g.cursor_x = 0x0210u; g.cursor_y = 0x0010u;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_col_base == 0u &&
+                 a->overhead_row_base == 0u &&
+                 a->overhead_cursor_visible == 1 &&
+                 a->overhead_cursor_x == 136 &&
+                 a->overhead_cursor_y == 8,
+                 "overhead: colBase/rowBase clamp low 0");
+    loop_dispatch_key(KEY_LEFT);          /* x<0x300 -> skip */
+    loop_dispatch_key(KEY_UP);            /* y<0x2000 -> skip */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_work_x == 0x0210u &&
+                 a->overhead_work_y == 0x0010u &&
+                 a->overhead_arrow_skips >= 2 &&
+                 a->overhead_arrow_moves == 0,
+                 "overhead: low clamp arrow skips");
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->overhead_space_exits == 1 &&
+                 loop_menu_audit()->overhead_exit_keys == 1 &&
+                 loop_menu_audit()->overhead_force_exits == 0 &&
+                 g.cursor_x == 0x0210u && g.cursor_y == 0x0010u,
+                 "overhead: SPACE exits persistent loop");
+
+    /* --- 3b. Combined Home/End/PgDn deltas + high geometry clamp. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    g.cursor_x = 0x0C45u; g.cursor_y = 0xC019u;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(0xFFB9);      /* Home: Up + Left */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_work_x == 0x0A45u &&
+                 a->overhead_work_y == 0xA019u &&
+                 a->overhead_arrow_moves == 2,
+                 "overhead: Home applies Up+Left (0A45,A019)");
+    loop_dispatch_key(0xFFB1);      /* End: Down + Left */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_work_x == 0x0845u &&
+                 a->overhead_work_y == 0xC019u &&
+                 a->overhead_arrow_moves == 4,
+                 "overhead: End applies Down+Left (0845,C019)");
+    loop_dispatch_key(0xFFAF);      /* PgDn: Down + Right */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_work_x == 0x0A45u &&
+                 a->overhead_work_y == 0xE019u &&
+                 a->overhead_arrow_moves == 6,
+                 "overhead: PgDn applies Down+Right (0A45,E019)");
+    loop_dispatch_key(KEY_SPACE);
+
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    g.cursor_x = 0x0F45u; g.cursor_y = 0xF019u;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_col_base == 0x0Bu &&
+                 a->overhead_row_base == 0xD0u &&
+                 a->overhead_fog_base == 0x68Bu,
+                 "overhead: colBase/rowBase clamp high B/D0 fog 68B");
+    loop_dispatch_key(KEY_SPACE);
+
+    /* --- 4. D346!=0 star-map branch: forced exit any key, hint1, 135D. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 1u;
+    mb.state[0x3A] = 1u;     /* D346=1 */
+    mb.state[0x2F] = 1u;     /* D33B */
+    mb.state[0x42] = 0u;     /* D34E */
+    (void)loop_stage_natural_bld(&mb);
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_d346 == 1 && a->overhead_d310 == 1 &&
+                 a->overhead_d34e == 0 &&
+                 a->overhead_hint_id == 1 &&
+                 strcmp(a->overhead_hint,
+                        "Press any key to return to game.") == 0 &&
+                 a->overhead_d178_clears == 1 &&
+                 a->overhead_135d_0327_calls == 1 &&
+                 a->overhead_104e_calls == 0 &&
+                 a->overhead_1f04_calls == 1 &&
+                 a->overhead_center_cells == 0 &&
+                 a->overhead_tiles_drawn == 0 &&
+                 a->overhead_force_mode == 1 &&
+                 a->overhead_force_exits == 0 &&
+                 a->overhead_fnv == 0xAF661D4Bu,
+                 "overhead: D346!=0 branch FNV AF661D4B hint1");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 a->overhead_exit_keys == 2 &&
+                 a->overhead_force_exits == 1 &&
+                 a->overhead_135d_0327_exit_calls == 1 &&
+                 a->overhead_104e_calls == 0 &&
+                 a->overhead_2da8_calls == 0 &&
+                 a->overhead_1da8_exit_calls == 0 &&
+                 a->overhead_queue_clears == 0 &&
+                 a->overhead_1314_calls == 1 && a->overhead_0388_calls == 1 &&
+                 loop_new_game_bld()->w014c == 0u,
+                 "overhead: D346!=0 exit skips 3x3 2DA8/1DA8, 135D exit");
+
+    /* --- 5. D33B=0 or high-page 0x8A skips direction glyph. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 1u;
+    mb.state[0x3A] = 0u;
+    mb.state[0x2F] = 0u;     /* D33B=0 */
+    (void)loop_stage_natural_bld(&mb);
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_dir_index == -1 && a->overhead_dir_valid == 0,
+                 "overhead: D33B=0 no direction glyph");
+    loop_dispatch_key(KEY_SPACE);
+
+    mn_reset();
+    mn_stage_fresh(&mb);
+    mb.state[0x04] = 1u;
+    mb.state[0x2F] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    g.cursor_x = 0x0A45u; g.cursor_y = 0x8019u;   /* high bytes 0A,80 = 8A */
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->overhead_dir_index == -1 && a->overhead_dir_valid == 0,
+                 "overhead: cursor high pages 8A skip direction glyph");
+    loop_dispatch_key(KEY_SPACE);
+
+    /* --- 6. Invalid BldState / guard: open with no staged game then SPACE
+     * closes; open-action fails while another menu active. --- */
+    mn_reset();
+    t44_font();
+    render_clear(0);
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    bad |= check(loop_menu_open_action() == 1, "overhead: direct action open");
+    mn_action_select(6);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                 loop_menu_open_action() == 0,
+                 "overhead: open while active rejected");
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->overhead_space_exits == 1 &&
+                 loop_menu_audit()->overhead_orig_x == 0x0C45u,
+                 "overhead: unloaded-state guard closes cleanly");
+
+    /* --- 7. Twin determinism (same sequence -> identical audit/fb/RNG). --- */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[0][0] = 0x00u;
+    mb.state[0x04] = 1u;
+    mb.state[0x2F] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    for (i = 0; i < 2048; i++)
+        loop_new_game_bld_mut()->visibility[i] = 0xFFu;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(7);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_RIGHT);
+    loop_dispatch_key(KEY_ENTER);
+    a1 = *loop_menu_audit();
+    memcpy(snapfb, g_fb, sizeof snapfb);
+    rgs = g;
+    loop_dispatch_key(KEY_SPACE);
+    a2 = *loop_menu_audit();
+
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[0][0] = 0x00u;
+    mb.state[0x04] = 1u;
+    mb.state[0x2F] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    for (i = 0; i < 2048; i++)
+        loop_new_game_bld_mut()->visibility[i] = 0xFFu;
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(7);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_RIGHT);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(memcmp(&a1, a, sizeof a1) == 0 &&
+                 memcmp(snapfb, g_fb, sizeof snapfb) == 0 &&
+                 g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                 g.rng_s2 == rgs.rng_s2,
+                 "overhead: twin deterministic audit/fb/RNG");
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(a2.overhead_space_exits == 1 &&
+                 a->overhead_space_exits == 1,
+                 "overhead: twin SPACE exit");
+
+    /* --- 8. Data: fresh MAP1 world overhead render + pins + exit restore. --- */
+    {
+        static u8 exe_probe[0x50000];
+        size_t exe_len = 0;
+        int have_exe = world_read_file("original/exe/UNBTECH.exe",
+                                       exe_probe, sizeof exe_probe, &exe_len);
+        if (!have_exe || !t44_have("original/mtp/MAP1.MTP") ||
+            !t44_have("original/icn/BTTLTECH.ICN") ||
+            !t44_have("original/cmp/TINYLAND.CMP")) {
+        selftest_skip("M5.3d MAP1 overhead render",
+                      "original/exe+mtp+icn+cmp");
+    } else {
+        u32 pre_fnv;
+        mn_reset();
+        if (!loop_world_load("MAP1")) {
+            selftest_skip("M5.3d MAP1 load", "original/mtp/MAP1.MTP");
+        } else if (!loop_world_render_init()) {
+            selftest_skip("M5.3d MAP1 render", "original/icn/BTTLTECH.ICN");
+        } else {
+            bld_state_reset(&mb);
+            g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+            g.cursor_x = 0x0C45u; g.cursor_y = 0xC019u;
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+            mb.state[0x04] = 1u;
+            mb.state[0x2F] = 1u;
+            memset(mb.visibility, 0xFF, sizeof mb.visibility);
+            (void)loop_stage_natural_bld(&mb);
+            loop_menu_reset();
+            t44_font();
+            render_clear(0);
+            (void)loop_world_paint_full();
+            pre_fnv = (u32)0;
+            {
+                u32 h = 2166136261u;
+                size_t k;
+                for (k = 0; k < SCREEN_N; k++) { h ^= g_fb[k]; h *= 16777619u; }
+                pre_fnv = h;
+            }
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(6);
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(loop_menu_active() &&
+                         a->overhead_center_map_loads == 1 &&
+                         strcmp(a->overhead_last_map_file,
+                                "MAP1.MTP") == 0 &&
+                         a->overhead_map_bytes_loaded == 4637 &&
+                         a->overhead_center_map_attempts == 1 &&
+                         a->overhead_28cc_1_calls == 1 &&
+                         a->overhead_28cc_2_calls == 1 &&
+                         a->overhead_center_cells == 11 &&
+                         a->overhead_104e_calls == 3 &&
+                         a->overhead_17c5_calls == 15,
+                         "overhead: MAP1 center cell loads MAP1.MTP 4637B");
+            bad |= check(a->overhead_tiles_drawn == 960 &&
+                         a->overhead_fog_bits_tested == 960 &&
+                         a->overhead_fog_bits_blocked == 0 &&
+                         a->overhead_275c_calls == 960 &&
+                         a->overhead_tile_lt90 + a->overhead_tile_ge90 == 960 &&
+                         a->overhead_tile_lt90 == 896 &&
+                         a->overhead_tile_ge90 == 64 &&
+                         a->overhead_1f51_calls == 64 &&
+                         a->overhead_0572_calls == 64 &&
+                         a->overhead_fnv == 0x976831ECu,
+                         "overhead: MAP1 960 stamps FNV pin 976831EC");
+            loop_dispatch_key(KEY_SPACE);
+            a = loop_menu_audit();
+            {
+                u32 h = 2166136261u;
+                size_t k;
+                for (k = 0; k < SCREEN_N; k++) { h ^= g_fb[k]; h *= 16777619u; }
+                bad |= check(!loop_menu_active() &&
+                             a->overhead_space_exits == 1 &&
+                             loop_new_game_bld()->w014c == 0u &&
+                             a->overhead_2da8_calls == 1 &&
+                             a->overhead_2da8_cells[0] == 4u &&
+                             a->overhead_2da8_values[0] == 1u &&
+                             a->overhead_queue_clears == 3 &&
+                             a->overhead_1da8_exit_calls == 1 &&
+                             memcmp(a->overhead_block_codes,
+                                    loop_world_block_codes(), 9) == 0 &&
+                             g.cursor_x == 0x0C45u && g.cursor_y == 0xC019u &&
+                             h == pre_fnv,
+                             "overhead: MAP1 SPACE exit restores world screen");
+            }
+            loop_world_unload();
+        }
+        }
+    }
+
+    /* --- 9. Data: GAME5 party menu overhead (D310=1, visibility saved). --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/mtp/MAP1.MTP")) {
+        selftest_skip("M5.3d GAME5 overhead", "original/saves/GAME5");
+    } else if (loop_world_load("MAP1") && loop_world_render_init()) {
+        bld_state_reset(&mb);
+        mn_reset();
+        g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        saveload_session_reset();
+        if (saveload_load_path("original/saves/GAME5", &g, &mb)) {
+            (void)loop_stage_natural_bld(&mb);
+            loop_menu_reset();
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            bad |= check(loop_menu_audit()->action_party == 1 &&
+                         loop_menu_audit()->action_rows == 8,
+                         "overhead: GAME5 party 8-row SPACE menu");
+            mn_action_select(7);
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_OVERHEAD &&
+                         a->overhead_orig_x == 0x0215u &&
+                         a->overhead_orig_y == 0xC035u &&
+                         a->overhead_col_base == 0u &&
+                         a->overhead_row_base == 0xB0u &&
+                         a->overhead_fog_base == 0x580u &&
+                         a->overhead_d310 == 1 && a->overhead_d346 == 0 &&
+                         a->overhead_hint_id == 0 &&
+                         a->overhead_cursor_visible == 1 &&
+                         a->overhead_fnv == 0x3D57E640u &&
+                         a->overhead_tiles_drawn == 208 &&
+                         a->overhead_fog_bits_blocked == 752,
+                         "overhead: GAME5 FNV 3D57E640 geometry/hint0 vis");
+            loop_dispatch_key(KEY_RIGHT);
+            a = loop_menu_audit();
+            bad |= check(loop_menu_active() &&
+                         a->overhead_work_x == 0x0415u &&
+                         a->overhead_arrow_moves == 1 &&
+                         !(loop_menu_audit()->overhead_force_exits),
+                         "overhead: GAME5 Right arrow persists");
+            loop_dispatch_key(KEY_SPACE);
+            a = loop_menu_audit();
+            bad |= check(!loop_menu_active() &&
+                         a->overhead_space_exits == 1 &&
+                         a->overhead_2da8_calls == 1 &&
+                         a->overhead_2da8_cells[0] == 4u &&
+                         a->overhead_2da8_values[0] == 5u &&
+                         a->overhead_exit_cells[4] == 5u &&
+                         g.cursor_x == 0x0215u && g.cursor_y == 0xC035u,
+                         "overhead: GAME5 SPACE exit 3x3 cell C2 value5");
+            {
+                SaveGame sg;
+                GameState g2;
+                BldState b2;
+                int nz = 0;
+                for (i = 0; i < 2048; i++)
+                    if (loop_new_game_bld()->visibility[i] != 0u) nz++;
+                bad |= check(nz > 0, "overhead: GAME5 visibility nonzero");
+                bad |= check(saveload_capture_base(&sg, NULL, &g,
+                                                   loop_new_game_bld()),
+                             "overhead: GAME5 visibility capture");
+                memset(&g2, 0, sizeof g2);
+                bld_state_reset(&b2);
+                bad |= check(saveload_apply(&sg, &g2, &b2) &&
+                             memcmp(b2.visibility,
+                                    loop_new_game_bld()->visibility,
+                                    2048) == 0,
+                             "overhead: visibility save body round-trip");
+            }
+        } else {
+            selftest_skip("M5.3d GAME5 load", "original/saves/GAME5");
+        }
+        loop_world_unload();
+    } else {
+        selftest_skip("M5.3d GAME5 MAP1 render", "original/icn/BTTLTECH.ICN");
+    }
+
+    loop_world_unload();
+    saveload_session_reset();
+    loop_menu_reset();
+    g.w0152 = 0;
+    return bad;
 }

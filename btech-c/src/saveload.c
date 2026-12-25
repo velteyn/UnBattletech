@@ -163,7 +163,8 @@ int saveload_apply(const SaveGame *sg, GameState *gs, BldState *bs)
         p = savegame_story_slot(sg, i);
         memcpy(bs->room.story[i], p, BLD_STORY_STRIDE);
     }
-    /* CB0C..D30B (2048 B visibility) is OPAQUE: no C field, raw kept. */
+    /* CB0C..D30B (2048 B visibility) -> BldState.visibility (overhead fog). */
+    memcpy(bs->visibility, savegame_visibility(sg), BLD_VISIBILITY_BYTES);
     /* D30C..D40B: the 256-byte state block. */
     p = savegame_state_block(sg);
     memcpy(bs->state, p, BLD_STATE_N);
@@ -281,6 +282,8 @@ int saveload_capture_base(SaveGame *out, const SaveGame *base,
         memcpy(sg.body + sl_off((u16)(SAVEGAME_DS_STORY +
                                       (unsigned)i * SAVEGAME_STORY_STRIDE)),
                bs->room.story[i], BLD_STORY_STRIDE);
+    memcpy(sg.body + sl_off(SAVEGAME_DS_VISIBILITY), bs->visibility,
+           BLD_VISIBILITY_BYTES);
     memcpy(sg.body + sl_off(SAVEGAME_DS_STATE), bs->state, BLD_STATE_N);
     for (i = 0; i < (int)BLD_POS_RECS; i++) {
         u16 base = (u16)(SL_D390 + (unsigned)i * SAVEGAME_SHARED_STRIDE);

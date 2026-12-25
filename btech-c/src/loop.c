@@ -724,6 +724,7 @@ void phase_economy(void)
  * 0x19263, adapter dispatch]. Ring 0: heartbeat pixel proves the phase runs. */
 void phase_render(void)
 {
+    loop_visibility_reveal();
     if (g.w014A != 0) {
         /* Paint the world map when a world session is live and no text/UI
          * screen owns g_fb (world prompt, Training quiz, staged BLD).
@@ -1339,7 +1340,7 @@ static void new_game_carry_fields(BldState *d, const BldState *s)
 {
 #define CP(f)  (d->f = s->f)
 #define CPM(f) (memcpy(&d->f, &s->f, sizeof d->f))
-    CPM(state); CPM(units); CP(credits); CP(cursor_x); CP(cursor_y);
+    CPM(state); CPM(visibility); CPM(units); CP(credits); CP(cursor_x); CP(cursor_y);
     CP(stream_01f6); CP(stream_01f8); CP(render_3ff4);
     CP(margin_l); CP(margin_r); CP(training_complete); CP(milestone);
     CPM(heat); CPM(room); CP(w014c); CP(w0150); CP(arena_render_10);
@@ -1477,6 +1478,41 @@ void loop_world_unload(void)
     /* A new world session starts with a fresh window-4 interior (the panel
      * state is repainted by 0800:4CAC and cleared by 0800:4DC7). */
     loop_world_panel_reset();
+}
+
+void loop_visibility_reveal(void)
+{
+    BldState *bs;
+    if (!s_world_loaded || !s_game_bld_valid)
+        return;
+    if (loop_menu_active() || loop_bld_active() || loop_mission_active() ||
+        s_world_prompt || s_quiz_active)
+        return;
+    bs = &s_game_bld;
+    if (bs->state[0x31] != 0u && bs->state[0x3A] == 0u) {
+        u32 base = (u32)(((g.cursor_y & 0xF000u) >> 5)) +
+                   (u32)(g.cursor_x >> 8);
+        int i;
+        for (i = 0; i < 0x80; i += 0x10) {
+            u32 k = base + (u32)i;
+            if (k < BLD_VISIBILITY_BYTES)
+                bs->visibility[k] = 0xFFu;
+        }
+    } else {
+        static const u8 reveal_mask[8] = {
+            0xE0u,0xE0u,0x70u,0x38u,0x1Cu,0x0Eu,0x07u,0x07u
+        };
+        u8 mask = reveal_mask[(g.cursor_x & 0x70u) >> 4];
+        u32 base = (u32)(((g.cursor_y & 0xF000u) >> 5)) +
+                   (u32)(g.cursor_y & 0x70u) + (u32)(g.cursor_x >> 8);
+        if (base < BLD_VISIBILITY_BYTES)
+            bs->visibility[base] |= mask;
+        if (g.cursor_y != 0u && base >= 0x10u &&
+            base - 0x10u < BLD_VISIBILITY_BYTES)
+            bs->visibility[base - 0x10u] |= mask;
+        if (g.cursor_y < 0xF07Fu && base + 0x10u < BLD_VISIBILITY_BYTES)
+            bs->visibility[base + 0x10u] |= mask;
+    }
 }
 
 int loop_world_load(const char *name_or_path)
@@ -2935,6 +2971,7 @@ static int menu_action_id(int party, int row)
 }
 
 static void menu_open_load(void);
+static void menu_overhead_key(int key);
 
 static void menu_open_message(LoopMenuMessage msg, const char *plain)
 {
@@ -4337,6 +4374,894 @@ static void menu_open_allocate(void)
     menu_sync_audit();
 }
 
+/* --- M5.3d Show Overhead Map (0800:3D40 -> 0800:3FAE) -------------------
+ * Exact control flow and decoded render subset:
+ *   0800:3D40 (file 0x7140): [014C]=1; save cursor twice (working bp-4/6,
+ *     originals bp-A/E); optional 135D:0327 when D346!=0; loop
+ *     0800:3FAE(args original X/Y) -> 1E56:0D1D normalize key.
+ *     SPACE(0x20) exits. Non-SPACE restores working cursor, applies arrow
+ *     deltas (Up/PgUp/Home Y-0x2000 if Y>=0x2000; Down/PgDn/End Y+0x2000
+ *     if Y<0xE000; Left/Home/End X-0x200 if X>=0x300; Right/PgUp/PgDn
+ *     X+0x200 if X<0xD00) and stores working bp-4/6. Loop repeats only when
+ *     bp-8==0, i.e. D346==0 && D310!=0; otherwise any key takes the exit
+ *     path after applying the delta. Exit restores originals; if D346==0
+ *     refreshes 3x3: 104E((X|Y)>>8 &0xFF), base-=0x11, for row/col 0..2
+ *     if static cell table nonzero call 2DA8(cellByte,3*row+col); clear
+ *     render-seg 9F3..9F5 to FF, 1DA8(1886); then 1314/18EF/051B/06C3/
+ *     4CAC(1)/0388; [014C]=0; optional 135D:0327 if D346!=0.
+ *   0800:3FAE (file 0x73AE): 1FBE clear; colBase = clamp(((A44B&0F00)>>8)-2,
+ *     0,0xB); rowBase = clamp(((A44D&F000)>>8)-0x10,0,0xD0); fogBase =
+ *     rowBase*8+colBase. D346!=0: copy 0x1080 from render seg 0x101D to
+ *     0x644B, fill 0x3C0 at 0x244B with (D34E-0x30), 1F04(0x150).
+ *     Else 3 bands (0,0x10,0x20) x 5 strips: 104E(colBase|(rowBase+band)),
+ *     3x3 cell blocks (static cell table 2965:30; descriptor grids
+ *     0x564..0x763 at DS:0x170; width/height tables; center cell writes
+ *     sequential 0x90 fill bytes, others only bytes <0x90), 1DA8 if any
+ *     cell in block, 1F04(0x14*band+8*strip), 17C5 strip advance (A44B
+ *     |=0x7F -> page-change scroll/rebuild). Center cell (row=1,col=1):
+ *     builds "MAP<cellByte>.MTP" via 3B68/3BB6/3B22, 28CC(1), extra
+ *     28CC(2) for v==0/10/>=13, opens/reads header 0x21D then 0A70[v]
+ *     tile bytes at render seg 0x644B + bp-1E (bp-1E starts 0x4000, adds
+ *     0A70[v]). Then 24x40 fog-gated tile pass: tile=seg[244B+row*0x28+col],
+ *     mask 0x80 sar/reload+inc fog index each 8 cols, row +=0x0B
+ *     (5 consumed + 11 = 16-byte/128-bit visibility row); tile<0x90 ->
+ *     TINYLAND cell [state:4588]+tile*0x20 via 275C; tile>=0x90 ->
+ *     1F51(64-byte chunk at 644B+(tile-0x90)*0x40 -> nibble bytes via
+ *     xlat table 215D -> 642B) + 0572(0x10 words nibble->4-plane in place)
+ *     + 275C(246C:642B). Then direction glyph via 0971(start cursor,
+ *     0x0A38,0x8038) when D346==0 && D33B!=0 && high-page !=0x8A:
+ *     glyph r+1 at DS:0A8A/0A92[r], r=-1 empty. Black rect 01FB(0,0xC0,
+ *     0x13F,0xC7,0); hint 00D5(x=0,y=0x18,fg0F,bg0): DS:09F7 if D346==0
+ *     && D310!=0 else DS:0A16. Restore globals A44B/A44D = args; blink
+ *     2x2 rect at ((A44B&0F00)>>8-colBase)*64+((A44B&0x7F)>>1),
+ *     ((A44D&F000)>>8-rowBase)*4+((A44D&0x7F)>>1), guarded 0<=x<0x140,
+ *     0<=y<0xC0, clamped x<=0x13E/y<=0xBF, colour 207F:0BC0()&0x0F.
+ * HARNESS/OPEN: one 3FAE render per open/key (timed blink redraws and
+ * 1F3D:002F/0006/3938 pacing collapsed); 135D:0327 table swap and D178&=
+ * 0x7F target byte not stored (counted); DOS drive-select 207F:014C no-op;
+ * missing MAPn.MTP error retry 2913 breaks instead of looping; TINYLAND
+ * cells past 0x42 are HARNESS/OPEN (original heap overread); palette/animation
+ * timing and exact capture-frame W3 remain OPEN. */
+
+static const u8 OV_CELL_TABLE[256] = {
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x09u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x08u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x0Au, 0x00u, 0x00u, 0x00u, 0x0Du, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x03u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x07u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
+};
+static const u8 OV_XOFF[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+static const u8 OV_YOFF[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+static const u8 OV_WIDTH[14] = {
+    0x08u,0x08u,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u,
+    0x08u,0x01u,0x01u,0x00u
+};
+static const u8 OV_HEIGHT[14] = {
+    0x08u,0x08u,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u,
+    0x08u,0x01u,0x01u,0x00u
+};
+static const u16 OV_DESC_OFF[9] = {
+    0x0564u,0x05A4u,0x05E4u,0x0624u,0x0664u,0x06A4u,0x06E4u,0x0724u,
+    0x0764u
+};
+static const u16 OV_LEN[13] = {
+    0x1000u,0x1000u,0x0400u,0x0400u,0x0400u,0x0400u,0x0400u,
+    0x0400u,0x0400u,0x0400u,0x1000u,0x0200u,0x0200u
+};
+static const u8 OV_LABEL_X[8] = { 0x14u,0x17u,0x17u,0x17u,0x14u,0x10u,0x10u,0x10u };
+static const u8 OV_LABEL_Y[8] = { 0x08u,0x08u,0x0Cu,0x0Fu,0x0Fu,0x0Fu,0x0Cu,0x08u };
+static const u8 OV_DIR16[16] = {
+    0xFFu,0x06u,0x02u,0xFFu,0x04u,0x05u,0x03u,0xFFu,
+    0x00u,0x07u,0x01u,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu
+};
+static const u8 OV_HINT_LT[] = "Arrows to move, space to exit.";
+static const u8 OV_HINT_GE[] = "Press any key to return to game.";
+
+static u8 s_ov_tinyland[0x42u * 32u];
+static int s_ov_tinyland_loaded;
+static struct {
+    int active;
+    u16 work_x, work_y;
+    u16 orig_x, orig_y;
+    u16 temp_x, temp_y;
+} s_overhead;
+
+static u32 ov_fnv1a(const u8 *p, size_t n)
+{
+    u32 h = 2166136261u;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void ov_extract_tinyland(const u8 *decoded, int count, u8 *cells)
+{
+    int cell, row, bit, plane;
+    for (cell = 0; cell < count; cell++) {
+        unsigned cx = (unsigned)cell % 40u;
+        unsigned cy = (unsigned)cell / 40u;
+        for (row = 0; row < 8; row++) {
+            u8 row_bytes[4] = { 0, 0, 0, 0 };
+            for (bit = 0; bit < 8; bit++) {
+                unsigned x = cx * 8u + (unsigned)bit;
+                unsigned y = cy * 8u + (unsigned)row;
+                u8 packed = decoded[y * 160u + (x / 2u)];
+                u8 color = (u8)((x & 1u) ? (packed & 0x0Fu) : (packed >> 4));
+                for (plane = 0; plane < 4; plane++)
+                    if (color & (u8)(1u << plane))
+                        row_bytes[plane] |= (u8)(0x80u >> bit);
+            }
+            memcpy(cells + (size_t)cell * 32u + (size_t)row * 4u,
+                   row_bytes, 4u);
+        }
+    }
+}
+
+static void ov_load_tinyland(void)
+{
+    static u8 raw[0x8000];
+    static u8 nib[ASSET_FULL];
+    size_t len = 0;
+    if (s_ov_tinyland_loaded)
+        return;
+    s_ov_tinyland_loaded = 1;
+    memset(s_ov_tinyland, 0, sizeof s_ov_tinyland);
+    if (world_read_file("original/cmp/TINYLAND.CMP", raw, sizeof raw, &len) &&
+        render_icn_load(raw, len, nib))
+        ov_extract_tinyland(nib, 0x42, s_ov_tinyland);
+}
+
+static void ov_prepare_seg(void)
+{
+    if (s_world_loaded) {
+        if (!s_world_render_inited)
+            (void)loop_world_render_init();
+    } else {
+        memset(s_world_seg, 0, sizeof s_world_seg);
+    }
+}
+
+static void ov_1f04(u8 *seg, u16 arg)
+{
+    u16 di = (u16)(0x244Bu + arg);
+    u16 si = 0x0664u;
+    u16 bx = 0x0424u;
+    int r, c;
+    s_menu_audit.overhead_1f04_calls++;
+    for (r = 0; r < 8; r++) {
+        for (c = 0; c < 8; c++) {
+            u8 al = seg[si++];
+            u8 mask = seg[bx++];
+            if (al >= 0x90u) {
+                /* copy unchanged */
+            } else if (al == 0x10u) {
+                al = 0x40u;
+            } else {
+                if (al >= 0x20u)
+                    al = (u8)(al - 0x10u);
+                al = (u8)(al | mask);
+            }
+            seg[di++] = al;
+        }
+        di = (u16)(di + 0x20u);   /* 8 stored + 0x20 skip = 0x28 row stride */
+    }
+}
+
+static void ov_1f51(u8 *seg, u16 tile)
+{
+    u16 v, ax, si, di, i;
+    s_menu_audit.overhead_1f51_calls++;
+    v = (u16)(tile - 0x0090u);
+    ax = (u16)((v >> 8) | ((v & 0x00FFu) << 8));   /* xchg al,ah */
+    ax = (u16)(ax >> 1);
+    ax = (u16)(ax >> 1);
+    ax = (u16)((ax & 0x00FFu) | (((u16)((ax >> 8) + 0x40u) & 0x00FFu) << 8));
+    si = (u16)(0x244Bu + ax);
+    di = 0x642Bu;
+    for (i = 0; i < 0x20u; i++) {
+        u8 al = seg[si++];
+        u8 ah;
+        al = seg[(u16)(0x215Du + al)];
+        ah = (u8)(al << 4);
+        al = seg[si++];
+        al = seg[(u16)(0x215Du + al)];
+        seg[di++] = (u8)(ah | al);
+    }
+}
+
+static void ov_05bf(u8 *al, u8 *dh, u8 *dl, u8 *bh, u8 *bl)
+{
+    int k;
+    for (k = 0; k < 4; k++) {
+        u8 bit = (u8)((*al >> 7) & 1u);
+        *al = (u8)(*al << 1);
+        if (k == 0)
+            *dh = (u8)((*dh << 1) | bit);
+        else if (k == 1)
+            *dl = (u8)((*dl << 1) | bit);
+        else if (k == 2)
+            *bh = (u8)((*bh << 1) | bit);
+        else
+            *bl = (u8)((*bl << 1) | bit);
+    }
+}
+
+static void ov_0572(u8 *seg, u16 off, u16 len)
+{
+    u16 si = off, di = off;
+    u16 cx = (u16)(len >> 1);
+    s_menu_audit.overhead_0572_calls++;
+    while (cx != 0u) {
+        u8 al, dh = 0, dl = 0, bh = 0, bl = 0;
+        int k;
+        for (k = 0; k < 4; k++) {
+            al = seg[si++];
+            ov_05bf(&al, &dh, &dl, &bh, &bl);
+            ov_05bf(&al, &dh, &dl, &bh, &bl);
+        }
+        /* mov ax,bx; stosw (BL then BH), mov ax,dx; stosw (DL then DH) */
+        seg[di++] = bl;
+        seg[di++] = bh;
+        seg[di++] = dl;
+        seg[di++] = dh;
+        cx--;
+    }
+}
+
+/* 207F:0971 exact direction code from (x,y) to (tx,ty). Returns -1..7. */
+static int ov_0971(u16 x, u16 y, u16 tx, u16 ty)
+{
+    u16 dx;
+    u16 di;
+    u16 cx;
+    int bx;
+    u8 al = (u8)((u8)y - (u8)ty);
+    dx = (u16)(s16)(s8)al;           /* xor dx,dx; mov dl,al; jns; dec dh */
+    {
+        u8 ah = (u8)((u8)(y >> 8) & 0xF0u);
+        u8 bh = (u8)((u8)(ty >> 8) & 0xF0u);
+        if (bh != ah) {
+            if (bh < ah)
+                dx = (u16)(dx & 0x007Fu);
+            else
+                dx = (u16)(dx | 0x0080u);
+        }
+    }
+    di = dx;
+    dx = 0;                     /* xor dx,dx before direction bit build */
+    {
+        u16 ax = x, bxw = tx;
+        u8 ah = (u8)(ax >> 8);
+        u8 bh = (u8)(bxw >> 8);
+        cx = (u16)(bxw - ax);
+        if (bh != ah) {
+            if (bh < ah)
+                cx = (u16)(cx | 0x0080u);
+            else
+                cx = (u16)(cx & 0x007Fu);
+        }
+    }
+    bx = (int)(s16)cx;
+    if (bx < 0)
+        bx = -bx;
+    {
+        s16 d2 = (s16)(di << 1);
+        if (d2 < (s16)bx)
+            dx = (u16)(dx | 0x0008u);
+        if ((s16)(-d2) < (s16)bx)
+            dx = (u16)(dx | 0x0004u);
+    }
+    {
+        int ab = (int)(s16)di;
+        if (ab < 0)
+            ab = -ab;
+        if ((s16)(cx << 1) < (s16)ab)
+            dx = (u16)(dx | 0x0002u);
+        if ((s16)(-(cx << 1)) < (s16)ab)
+            dx = (u16)(dx | 0x0001u);
+    }
+    if (dx >= 16u)
+        return -1;
+    return (int)(s8)OV_DIR16[dx & 0x0Fu];
+}
+
+static void ov_stamp_cell_planar(const u8 cell[32], int tile_col, int tile_row)
+{
+    int y, x, p;
+    for (y = 0; y < 8; y++) {
+        int py = tile_row * 8 + y;
+        const u8 *row = cell + y * 4;
+        if (py < 0 || py >= SCREEN_H)
+            continue;
+        for (x = 0; x < 8; x++) {
+            int px = tile_col * 8 + x;
+            u8 color = 0;
+            if (px < 0 || px >= SCREEN_W)
+                continue;
+            for (p = 0; p < 4; p++)
+                if (row[p] & (u8)(0x80u >> x))
+                    color |= (u8)(1u << p);
+            g_fb[(size_t)py * SCREEN_W + (size_t)px] = color;
+        }
+    }
+}
+
+static void ov_build_map_name(int cell_value, char *out, size_t cap)
+{
+    snprintf(out, cap, "MAP%d.MTP", cell_value);
+}
+
+/* Center-cell MAP<cellValue>.MTP loader (3B68/3BB6/3B22 + 28CC/33D0/3580/
+ * 3336). Missing file: 2913 retry loop represented by a counted failure. */
+static void ov_load_center_map(const BldState *bs, int v, int cell_value,
+                               u16 *bp1e, int *loaded)
+{
+    char name[24];
+    char rel[64];
+    static u8 raw[0x9000];
+    size_t len = 0;
+    u16 dest = (u16)(0x244Bu + *bp1e);
+    u32 n1, n2;
+
+    s_menu_audit.overhead_center_map_attempts++;
+    ov_build_map_name(cell_value, name, sizeof name);
+    snprintf(s_menu_audit.overhead_last_map_file,
+             sizeof s_menu_audit.overhead_last_map_file, "%s", name);
+    s_menu_audit.overhead_28cc_1_calls++;
+    if (v == 0 || v == 0x0A || v >= 0x0D)
+        s_menu_audit.overhead_28cc_2_calls++;
+    (void)bs;
+    snprintf(rel, sizeof rel, "original/mtp/%s", name);
+    if (!world_read_file(rel, raw, sizeof raw, &len)) {
+        s_menu_audit.overhead_map_read_failures++;
+        return;
+    }
+    n1 = (len < 0x21Du) ? (u32)len : 0x21Du;
+    {
+        u32 i;
+        for (i = 0; i < n1; i++)
+            s_world_seg[(u16)(dest + i)] = raw[i];
+    }
+    n2 = (len > n1) ? (u32)(len - n1) : 0u;
+    {
+        u32 lim = (v >= 0 && v < 13) ? (u32)OV_LEN[v] : 0u;
+        u32 i;
+        if (n2 > lim)
+            n2 = lim;
+        for (i = 0; i < n2; i++)
+            s_world_seg[(u16)(dest + i)] = raw[n1 + i];
+    }
+    s_menu_audit.overhead_center_map_loads++;
+    s_menu_audit.overhead_map_bytes_loaded += (long)(n1 + n2);
+    if (v >= 0 && v < 13 && !*loaded)
+        *loaded = 1;
+    *bp1e = (u16)(*bp1e + ((v >= 0 && v < 13) ? OV_LEN[v] : 0u));
+}
+
+/* One 3x3 map-cell block for strip/band base index (bp-0A). Returns 1 if
+ * any cell in the block was nonzero (the 1DA8 condition). */
+static int ov_block_3x3(u8 *seg, u16 base_si, int band_val, int strip_val,
+                        u8 *fill, u16 *bp1e)
+{
+    int row, col, resp = 0;
+    for (row = 0; row < 3; row++) {
+        for (col = 0; col < 3; col++) {
+            s16 si = (s16)(u16)(base_si + (u16)(row * 0x10) + (u16)col);
+            u8 vbyte;
+            int v, w, h, xo, yo;
+            u16 desc;
+            int r, c;
+            if (si < 0 || si >= 0x100)
+                continue;
+            vbyte = OV_CELL_TABLE[(u16)si & 0xFFu];
+            if (vbyte == 0u)
+                continue;
+            resp = 1;
+            s_menu_audit.overhead_center_cells++;
+            v = (int)(s8)vbyte - 1;
+            desc = OV_DESC_OFF[3 * row + col];
+            if (v < 0 || v >= 14) {
+                w = 0; h = 0; xo = 0; yo = 0;
+            } else {
+                xo = (int)(s8)OV_XOFF[v];
+                yo = (int)(s8)OV_YOFF[v];
+                w = (int)(s8)OV_WIDTH[v];
+                h = (int)(s8)OV_HEIGHT[v];
+            }
+            {
+                u16 base_off = (u16)(desc + (u16)(yo << 3) + (u16)xo);
+                for (r = 0; r < h; r++) {
+                    for (c = 0; c < w; c++) {
+                        u16 idx = (u16)(base_off + (u16)(r * 8 + c));
+                        if (row == 1 && col == 1) {
+                            seg[idx] = (*fill)++;
+                        } else if (seg[idx] < 0x90u) {
+                            seg[idx] = *fill;
+                        }
+                    }
+                }
+            }
+            if (row == 1 && col == 1) {
+                int loaded = (*fill != 0u);
+                ov_load_center_map(NULL, v, (int)(u8)(v + 1), bp1e, &loaded);
+            }
+            (void)band_val; (void)strip_val;
+        }
+    }
+    return resp;
+}
+
+/* 3FAE primitive: map tile value -> 8x8 pixels at (tile_col,tile_row). */
+static void ov_stamp_tile(u8 *seg, u8 tile, int tile_col, int tile_row)
+{
+    s_menu_audit.overhead_275c_calls++;
+    if (tile < 0x90u) {
+        s_menu_audit.overhead_tile_lt90++;
+        if ((unsigned)tile < 0x42u) {
+            ov_load_tinyland();
+            ov_stamp_cell_planar(s_ov_tinyland + (size_t)tile * 32u,
+                                 tile_col, tile_row);
+        } else {
+            s_menu_audit.overhead_tile_oob++;
+        }
+    } else {
+        s_menu_audit.overhead_tile_ge90++;
+        ov_1f51(seg, (u16)tile);
+        ov_0572(seg, 0x642Bu, 0x0010u);
+        ov_stamp_cell_planar(seg + 0x642Bu, tile_col, tile_row);
+    }
+}
+
+static BldState *ov_bld(void)
+{
+    return s_game_bld_valid ? &s_game_bld : NULL;
+}
+
+/* 0800:3FAE (see header block). args are the original cursor words passed by
+ * 3D40 (the blink cursor uses them); globals g.cursor on entry are the
+ * working cursor used for centering/label. */
+static void ov_render_3fae(u16 arg_x, u16 arg_y)
+{
+    BldState *bs = ov_bld();
+    const u8 *vis = (bs != NULL) ? bs->visibility : NULL;
+    static const u8 zero_vis[2048];
+    u16 start_x = g.cursor_x, start_y = g.cursor_y; /* bp-2/bp-6 */
+    int colBase, rowBase;
+    int fog_enabled = bs != NULL && bs->state[0x04] != 0u; /* D310 */
+    int d346 = bs != NULL ? (int)bs->state[0x3A] : 0;
+    int d33b = bs != NULL ? (int)bs->state[0x2F] : 0;
+    int d34e = bs != NULL ? (int)bs->state[0x42] : 0;
+    u16 fogBase;
+    u16 bp1e = 0x4000u;
+    u8 fill = 0x90u;
+    int i, row, col;
+
+    if (vis == NULL)
+        vis = zero_vis;
+    s_menu_audit.overhead_draws++;
+    render_clear(0);
+    s_menu_audit.overhead_d346 = d346;
+    s_menu_audit.overhead_d310 = fog_enabled;
+    s_menu_audit.overhead_d33b = d33b;
+    s_menu_audit.overhead_d34e = d34e;
+
+    colBase = (int)((start_x & 0x0F00u) >> 8) - 2;
+    if (colBase < 0)
+        colBase = 0;
+    if (colBase > 0x0B)
+        colBase = 0x0B;
+    rowBase = (int)((start_y & 0xF000u) >> 8) - 0x10;
+    if (rowBase < 0)
+        rowBase = 0;
+    if (rowBase > 0xD0)
+        rowBase = 0xD0;
+    fogBase = (u16)(((u16)rowBase << 3) + (u16)colBase);
+    s_menu_audit.overhead_col_base = (u16)colBase;
+    s_menu_audit.overhead_row_base = (u16)rowBase;
+    s_menu_audit.overhead_fog_base = fogBase;
+
+    if (d346 != 0) {
+        for (i = 0; i < 0x1080; i++)
+            s_world_seg[(u16)(0x644Bu + (u16)i)] =
+                s_world_seg[(u16)(0x101Du + (u16)i)];
+        for (i = 0; i < 0x3C0; i++)
+            s_world_seg[(u16)(0x244Bu + (u16)i)] =
+                (u8)((u8)d34e - 0x30u);
+        ov_1f04(s_world_seg, 0x0150u);
+    } else {
+        int band;
+        for (band = 0; band < 0x30; band += 0x10) {
+            int strip;
+            s_overhead.temp_x = (u16)((u16)colBase << 8);
+            {
+                u16 si = (u16)((u16)rowBase + (u16)band);
+                s_overhead.temp_y = (u16)(si << 8);
+                map_window_104e(s_world_seg, sizeof s_world_seg,
+                                (u16)((u16)colBase | si));
+                s_menu_audit.overhead_104e_calls++;
+            }
+            for (strip = 0; strip < 5; strip++) {
+                u16 base_si;
+                int block_hit;
+                base_si = (u16)(((u16)(colBase + strip) |
+                                (u16)(rowBase + band)) - 0x0011u);
+                block_hit = ov_block_3x3(s_world_seg, base_si, band, strip,
+                                         &fill, &bp1e);
+                if (block_hit) {
+                    map_window_1886(s_world_seg, sizeof s_world_seg);
+                    s_menu_audit.overhead_1da8_calls++;
+                }
+                ov_1f04(s_world_seg,
+                        (u16)(0x14 * (u16)band + 8 * (u16)strip));
+                s_overhead.temp_x = (u16)(s_overhead.temp_x | 0x007Fu);
+                (void)map_window_cursor_step(s_world_seg, sizeof s_world_seg,
+                                             &s_overhead.temp_x,
+                                             &s_overhead.temp_y, 1, 0);
+                s_menu_audit.overhead_17c5_calls++;
+            }
+        }
+    }
+
+    /* 24x40 fog-gated tile pass. */
+    {
+        u16 fog_idx = fogBase;
+        for (row = 0; row < 0x18; row++) {
+            u16 mask = 0x0080u;
+            for (col = 0; col < 0x28; col++) {
+                u8 tile = s_world_seg[(u16)(0x244Bu + (u16)(row * 0x28 + col))];
+                u8 fog = vis[(u16)(fog_idx & 0x07FFu)];
+                s_menu_audit.overhead_fog_bits_tested++;
+                if (((u16)(s16)mask & (u16)(s16)(s8)fog) == 0u) {
+                    s_menu_audit.overhead_fog_bits_blocked++;
+                } else {
+                    s_menu_audit.overhead_tiles_drawn++;
+                    ov_stamp_tile(s_world_seg, tile, col, row);
+                }
+                mask = (u16)((s16)mask >> 1);
+                if (mask == 0u) {
+                    mask = 0x0080u;
+                    fog_idx++;
+                }
+            }
+            fog_idx = (u16)(fog_idx + 0x0Bu);
+        }
+    }
+
+    /* Direction glyph via 0971 when D346==0 && D33B!=0 && (start high page
+     * |) != 0x8A, printed at DS:0A8A/0A92[r] with glyph r+1. */
+    s_menu_audit.overhead_dir_valid = 0;
+    s_menu_audit.overhead_dir_index = -1;
+    {
+        u16 hx = (u16)((start_x >> 8) & 0x00FFu);
+        u16 hy = (u16)((start_y >> 8) & 0x00FFu);
+        if (d346 == 0 && d33b != 0 && (u16)(hx | hy) != 0x008Au) {
+            int r = ov_0971(start_x, start_y, 0x0A38u, 0x8038u);
+            s_menu_audit.overhead_dir_index = r;
+            if (r >= 0 && r < 8) {
+                u8 ch = (u8)(r + 1);
+                s_menu_audit.overhead_dir_valid = 1;
+                s_menu_audit.overhead_dir_char = (int)ch;
+                s_menu_audit.overhead_dir_x = (int)OV_LABEL_X[r];
+                s_menu_audit.overhead_dir_y = (int)OV_LABEL_Y[r];
+                (void)font_draw_00d5(OV_LABEL_X[r], OV_LABEL_Y[r], 0x0F, 0,
+                                     &ch, 1u);
+            }
+        }
+    }
+
+    /* Black bottom 8 rows + hint string. */
+    world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H, 0, 0xC0, 0x13F, 0xC7, 0);
+    {
+        const u8 *hint;
+        int hint_id;
+        if (d346 == 0 && fog_enabled) {
+            hint = OV_HINT_LT;
+            hint_id = 0;
+        } else {
+            hint = OV_HINT_GE;
+            hint_id = 1;
+        }
+        s_menu_audit.overhead_hint_id = hint_id;
+        s_menu_audit.overhead_hint_col = 0;
+        s_menu_audit.overhead_hint_row = 0x18;
+        s_menu_audit.overhead_hint_fg = 0x0F;
+        s_menu_audit.overhead_hint_bg = 0;
+        snprintf(s_menu_audit.overhead_hint,
+                 sizeof s_menu_audit.overhead_hint, "%s", (const char *)hint);
+        (void)font_draw_00d5(0u, 0x18u, 0x0Fu, 0u, hint, strlen((const char *)hint));
+    }
+
+    /* Cursor blink: globals restored to args first (44A9..44B7). */
+    g.cursor_x = arg_x;
+    g.cursor_y = arg_y;
+    s_menu_audit.overhead_cursor_visible = 0;
+    s_menu_audit.overhead_cursor_color = 0;
+    {
+        s16 bx, by;
+        int bxv, byv;
+        bxv = (int)((arg_x & 0x0F00u) >> 8) - colBase;
+        byv = (int)((arg_y & 0xF000u) >> 8) - rowBase;
+        bx = (s16)((int)((arg_x & 0x007Fu) >> 1) + bxv * 64);
+        by = (s16)((int)((arg_y & 0x007Fu) >> 1) + byv * 4);
+        if (bx >= 0 && bx < 0x140 && by >= 0 && by < 0xC0) {
+            int cx = bx, cy = by;
+            u16 raw;
+            u8 color;
+            if (cx > 0x13E)
+                cx = 0x13E;
+            if (cy > 0xBF)
+                cy = 0xBF;
+            s_menu_audit.overhead_cursor_seed = (int)g.rng_s0;
+            raw = rng_draw_from(&g);
+            color = (u8)(raw & 0x000Fu);
+            s_menu_audit.overhead_rng_draws++;
+            s_menu_audit.overhead_cursor_raw = (int)raw;
+            s_menu_audit.overhead_cursor_color = (int)color;
+            s_menu_audit.overhead_cursor_visible = 1;
+            s_menu_audit.overhead_cursor_x = cx;
+            s_menu_audit.overhead_cursor_y = cy;
+            s_menu_audit.overhead_cursor_w = 2;
+            s_menu_audit.overhead_cursor_h = 2;
+            world_panel_fill_rect(g_fb, SCREEN_W, SCREEN_H,
+                                  cx, cy, cx + 1, cy + 1, color);
+        }
+    }
+    s_menu_audit.overhead_fnv = ov_fnv1a(g_fb, SCREEN_N);
+}
+
+static void ov_135d_0327_call(int exit_side)
+{
+    /* 135D:0327 swaps two 0xFA-byte tables ([5510]:215D/[5514]:2257 at
+     * D34E==0 else [5512]:2351); table bytes/roles OPEN, HARNESS counts. */
+    if (exit_side)
+        s_menu_audit.overhead_135d_0327_exit_calls++;
+    else
+        s_menu_audit.overhead_135d_0327_calls++;
+}
+
+static void ov_render_dispatch(void)
+{
+    BldState *bs = ov_bld();
+    /* 3D40 calls 3FAE(originals); globals hold working cursor. */
+    g.cursor_x = s_overhead.work_x;
+    g.cursor_y = s_overhead.work_y;
+    s_menu_audit.overhead_work_x = s_overhead.work_x;
+    s_menu_audit.overhead_work_y = s_overhead.work_y;
+    ov_render_3fae(s_overhead.orig_x, s_overhead.orig_y);
+    s_menu_audit.overhead_orig_x = s_overhead.orig_x;
+    s_menu_audit.overhead_orig_y = s_overhead.orig_y;
+    (void)bs;
+}
+
+static void ov_exit(int exit_kind)
+{
+    BldState *bs = ov_bld();
+    int d346 = (bs != NULL) ? (int)bs->state[0x3A] : 0;
+
+    s_menu_audit.overhead_exit_keys = exit_kind;
+    /* Restore original cursor (A44B/A44D = bp-A/E). */
+    g.cursor_x = s_overhead.orig_x;
+    g.cursor_y = s_overhead.orig_y;
+    s_menu_audit.overhead_work_x = s_overhead.work_x;
+    s_menu_audit.overhead_work_y = s_overhead.work_y;
+    s_menu_audit.overhead_orig_x = s_overhead.orig_x;
+    s_menu_audit.overhead_orig_y = s_overhead.orig_y;
+
+    if (d346 == 0 && bs != NULL) {
+        u16 cell = (u16)(((u16)g.cursor_x | (u16)g.cursor_y) >> 8) & 0x00FFu;
+        u16 base;
+        int row, col, k = 0;
+        ov_prepare_seg();
+        map_window_104e(s_world_seg, sizeof s_world_seg, cell);
+        s_menu_audit.overhead_104e_calls++;
+        base = (u16)(cell - 0x0011u);
+        for (row = 0; row < 3; row++) {
+            for (col = 0; col < 3; col++) {
+                s16 si = (s16)(u16)(base + (u16)col + (u16)(row * 0x10));
+                u8 v = 0;
+                if (si >= 0 && si < 0x100)
+                    v = OV_CELL_TABLE[(u16)si & 0xFFu];
+                if (k < 9)
+                    s_menu_audit.overhead_exit_cells[k] = v;
+                if (v != 0u) {
+                    int n = s_menu_audit.overhead_2da8_calls;
+                    if (n < 9) {
+                        s_menu_audit.overhead_2da8_cells[n] =
+                            (u8)(3 * row + col);
+                        s_menu_audit.overhead_2da8_values[n] = v;
+                    }
+                    s_menu_audit.overhead_2da8_calls++;
+                    if (bs != NULL)
+                        s_menu_audit.overhead_w014c_during_2da8 =
+                            (int)bs->w014c;
+                    if (bs != NULL)
+                        bld_invoke_0800_2da8(bs, v, (u8)(3 * row + col));
+                }
+                k++;
+            }
+        }
+        s_world_seg[0x09F3] = 0xFFu;
+        s_world_seg[0x09F4] = 0xFFu;
+        s_world_seg[0x09F5] = 0xFFu;
+        s_menu_audit.overhead_queue_clears += 3;
+        map_window_1886(s_world_seg, sizeof s_world_seg);
+        s_menu_audit.overhead_1da8_exit_calls++;
+    }
+
+    /* 1314(cursor) -> 18EF -> 051B -> 06C3 -> 4CAC(1) -> 0388. */
+    ov_prepare_seg();
+    map_window_rebuild_1314(s_world_seg, sizeof s_world_seg,
+                            g.cursor_x, g.cursor_y);
+    s_menu_audit.overhead_1314_calls++;
+    memcpy(s_menu_audit.overhead_block_codes,
+           &s_world_seg[MAP_WINDOW_CODES_OFF], 9u);
+    if (s_world_loaded && g.w014A != 0u) {
+        (void)loop_world_paint_full();  /* 18EF + 051B overlay + 06C3 commit */
+    }
+    s_menu_audit.overhead_18ef_calls++;
+    s_menu_audit.overhead_051b_calls++;
+    s_menu_audit.overhead_06c3_calls++;
+    if (bs != NULL) {
+        (void)loop_world_panel_draw(&g, bs, 1);   /* 0800:4CAC(1) */
+        s_menu_audit.overhead_4cac_calls++;
+        s_menu_audit.overhead_4cac_arg = 1;
+    }
+    menu_ensure_table();
+    (void)text_window_select(&s_menu_table, &s_menu_window, 4u);
+    text_window_clear(&s_menu_window);            /* 1E56:0388 */
+    s_menu_audit.overhead_0388_calls++;
+    if (bs != NULL) {
+        bs->w014c = 0u;                           /* [014C] = 0 */
+        s_menu_audit.overhead_w014c_after = (int)bs->w014c;
+    }
+    if (d346 != 0)
+        ov_135d_0327_call(1);
+    s_overhead.active = 0;
+    menu_close_repaint();
+}
+
+static void menu_open_overhead(void)
+{
+    BldState *bs = ov_bld();
+    int d346;
+    int persist;
+
+    menu_ensure_table();
+    s_overhead.active = 1;
+    s_overhead.work_x = g.cursor_x;
+    s_overhead.work_y = g.cursor_y;
+    s_overhead.orig_x = g.cursor_x;
+    s_overhead.orig_y = g.cursor_y;
+    s_overhead.temp_x = g.cursor_x;
+    s_overhead.temp_y = g.cursor_y;
+    s_menu_audit.overhead_opens++;
+    s_menu_audit.overhead_dir_index = -1;
+    if (bs != NULL) {
+        s_menu_audit.overhead_w014c_before = (int)bs->w014c;
+        bs->w014c = 1u;                           /* [014C] = 1 */
+        s_menu_audit.overhead_w014c_after = 1;
+    }
+    s_menu_kind = LOOP_MENU_OVERHEAD;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_audit.open_count++;
+    s_menu_audit.action_unsupported = 0;
+    ov_prepare_seg();
+    d346 = (bs != NULL) ? (int)bs->state[0x3A] : 0;
+    persist = d346 == 0 && bs != NULL && bs->state[0x04] != 0u;
+    if (d346 != 0)
+        ov_135d_0327_call(0);
+    if (bs != NULL) {
+        s_menu_audit.overhead_d346 = d346;
+        s_menu_audit.overhead_d310 = (int)bs->state[0x04];
+        s_menu_audit.overhead_d33b = (int)bs->state[0x2F];
+        s_menu_audit.overhead_d34e = (int)bs->state[0x42];
+    }
+    /* 3D40 loop start: bp-8 = 1 iff D346!=0 || D310==0; D178&=7F when
+     * D346!=0 (unmodeled DS byte, counted HARNESS). */
+    if (!persist) {
+        if (d346 != 0)
+            s_menu_audit.overhead_d178_clears++;
+    }
+    s_menu_audit.overhead_force_mode = persist ? 0 : 1;
+    menu_sync_audit();
+    ov_render_dispatch();
+}
+
+static void menu_overhead_key(int key)
+{
+    BldState *bs = ov_bld();
+    int k;
+    int persist;
+    int d346;
+
+    if (!s_overhead.active) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_audit.overhead_keys++;
+    s_menu_audit.overhead_orig_key = key;
+    k = text_key_normalize(text_key_canonical(key));
+    s_menu_audit.overhead_last_key = k;
+    d346 = (bs != NULL) ? (int)bs->state[0x3A] : 0;
+    persist = d346 == 0 && bs != NULL && bs->state[0x04] != 0u;
+
+    if (k == 0x20) {
+        s_menu_audit.overhead_space_exits++;
+        ov_exit(1);
+        return;
+    }
+
+    /* Non-SPACE: restore working cursor from bp-4/6 then apply deltas. */
+    g.cursor_x = s_overhead.work_x;
+    g.cursor_y = s_overhead.work_y;
+    if (k == 0xFFB8 || k == 0xFFB7 || k == 0xFFB9) {   /* up group */
+        if (g.cursor_y >= 0x2000u) {
+            g.cursor_y = (u16)(g.cursor_y - 0x2000u);
+            s_menu_audit.overhead_arrow_moves++;
+        } else {
+            s_menu_audit.overhead_arrow_skips++;
+        }
+    }
+    if (k == 0xFFB0 || k == 0xFFAF || k == 0xFFB1) {   /* down group */
+        if (g.cursor_y < 0xE000u) {
+            /* orig: add byte [A44E],0x20 (word += 0x2000) */
+            g.cursor_y = (u16)(g.cursor_y + 0x2000u);
+            s_menu_audit.overhead_arrow_moves++;
+        } else {
+            s_menu_audit.overhead_arrow_skips++;
+        }
+    }
+    if (k == 0xFFB5 || k == 0xFFB9 || k == 0xFFB1) {   /* left group */
+        if (g.cursor_x >= 0x0300u) {
+            g.cursor_x = (u16)(g.cursor_x - 0x0200u);
+            s_menu_audit.overhead_arrow_moves++;
+        } else {
+            s_menu_audit.overhead_arrow_skips++;
+        }
+    }
+    if (k == 0xFFB3 || k == 0xFFB7 || k == 0xFFAF) {   /* right group */
+        if (g.cursor_x < 0x0D00u) {
+            /* orig: add byte [A44C],2 (word += 0x200) */
+            g.cursor_x = (u16)(g.cursor_x + 0x0200u);
+            s_menu_audit.overhead_arrow_moves++;
+        } else {
+            s_menu_audit.overhead_arrow_skips++;
+        }
+    }
+    if (!(k == 0xFFB8 || k == 0xFFB7 || k == 0xFFB9 ||
+          k == 0xFFB0 || k == 0xFFAF || k == 0xFFB1 ||
+          k == 0xFFB5 || k == 0xFFB3)) {
+        s_menu_audit.overhead_ignored_keys++;
+    }
+    s_overhead.work_x = g.cursor_x;
+    s_overhead.work_y = g.cursor_y;
+    s_menu_audit.overhead_work_x = s_overhead.work_x;
+    s_menu_audit.overhead_work_y = s_overhead.work_y;
+    menu_sync_audit();
+
+    /* 3E8F: bp-8 != 0 -> exit path after applying the delta. */
+    if (!persist) {
+        s_menu_audit.overhead_force_exits++;
+        ov_exit(2);
+        return;
+    }
+    ov_render_dispatch();
+}
+
 static void menu_action_confirm(int row)
 {
     int party = s_menu_audit.action_party;
@@ -4374,8 +5299,12 @@ static void menu_action_confirm(int row)
         menu_open_inspect();
         return;
     }
-    /* Return closes; Show Overhead Map (3D40) remains the M5.3d stub and
-     * closes cleanly with action_unsupported=1. */
+    if (act == MENU_ACT_SHOW) {
+        s_menu_audit.action_unsupported = 0;
+        menu_open_overhead();
+        return;
+    }
+    /* Return closes. */
     if (act == MENU_ACT_RETURN) {
         s_menu_audit.action_unsupported = 0;
     } else {
@@ -4490,6 +5419,10 @@ static int menu_dispatch_key(int key)
     int r;
     if (s_menu_kind == LOOP_MENU_NONE)
         return 0;
+    if (s_menu_kind == LOOP_MENU_OVERHEAD) {
+        menu_overhead_key(key);
+        return 1;
+    }
     if (s_menu_kind == LOOP_MENU_MESSAGE) {
         s_menu_audit.key_count++;
         s_menu_audit.last_key = key;
@@ -4645,6 +5578,9 @@ void loop_menu_reset(void)
     s_menu_audit.inspect_char_selected = -1;
     s_menu_audit.inspect_4cac_arg = -1;
     s_menu_audit.inspect_stage = LOOP_INSPECT_NONE;
+    s_menu_audit.overhead_dir_index = -1;
+    s_menu_audit.overhead_exit_keys = 0;
+    memset(&s_overhead, 0, sizeof s_overhead);
     s_menu_audit.menu_id = -1;
     s_menu_audit.frame_id = -1;
     s_menu_kind = LOOP_MENU_NONE;
