@@ -824,11 +824,24 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
   12-pass turn order, 183B presentation, party-wipe death prompt/restart (closed M3.3a `4964d7b`),
   32AE/3750/D346 live checks.
 
-### M3.3a combat presentation bridge — landed 2026-12-25 (`4964d7b`, 62 OK)
+### M3.3a combat presentation bridge — landed 2026-12-25 (`4964d7b`, 62 OK; HUD corrected M3.3b)
 
-- `loop_battle_view_draw` renders battle map + units `(rel&0x7F)<<3` + panel bars/messages
-  (`S62_PANEL_FNV 0x1200A640`, real MAP1 frame `0x04B9A7F9`); natural encounter presents live
-  battle, party wipe prompts death (`--death-answer no` exits / `yes` restarts 4DC7 state+8
-  draws+051B back at MAP1 cursor); `0800:4DC7` does not call `2DA8(4,1)`. Panel is HARNESS
-  layout (clipped label strips; exact original layout OPEN). Full details/Open list in
-  `combat-system.md` M3.3a.
+- `loop_battle_view_draw` renders battle map + units `(rel&0x7F)<<3` + messages; natural
+  encounter presents live battle, party wipe prompts death (`--death-answer no` exits / `yes`
+  restarts 4DC7 state+8 draws+051B back at MAP1 cursor); `0800:4DC7` does not call `2DA8(4,1)`.
+  M3.3a panel/bars were HARNESS (bars audit-only; `PARTY WIPED` was a HARNESS string absent from
+  `UNBTECH.exe`); M3.3a pins `0x1200A640`/`0x04B9A7F9` refreshed in M3.3b. Full details in
+  `combat-system.md` M3.3a/M3.3b.
+
+### M3.3b combat HUD/effects — landed 2026-12-25 (`771aa10`, 63 OK)
+
+- Exact HUD windows 4/3: 88×88 at `(8,8)` and `(8,104)` (descriptor table EXE `0x2B9B0`);
+  rendered via text-window engine with exact force/engage strings, 10/8-item command menu
+  (`0B5E` XOR bar record 3 colour `0x0E`), shot/crit messages and fire-FX sprite from
+  DS:0x41D8 `7C 7D 7C FF`. `battle_setup_engage` exact `183B:048A..04BE` (Yes 0 draws, No 1
+  raw draw `(draw&3)!=0` evaded); battle text/weapon/armor/party/name APIs; `battle_walk_draw_pass`
+  Tandy-only 4th-pass gate (`w4FBA==1`; EGA every pass); marker toggle `(id&0x7E)==0x7C` only
+  0x7C/0x7D; path glyph DS:0x3B06 width 3 slots 0-3/12-15. Pins `S62/S63_PANEL_FNV 0x19FE7E9E`,
+  `S62/S63_REAL_FNV 0x55A6723B`; fresh pins/prior groups unchanged; real SDL exact windows +
+  command menu + `Killed him!`, party wipe frame 37, death-answer no/yes restart; reruns
+  byte-identical. Remaining HARNESS/OPEN in `combat-system.md` M3.3b.

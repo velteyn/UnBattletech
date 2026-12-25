@@ -326,12 +326,21 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `loop_combat_aftermath_reset`/`loop_combat_death_restart`, salvage/swap callbacks; natural/
       arena drivers clear `[014A]`/latch 0800:0496, `loop_run` live death prompt Yes→exact 4DC7
       vector+8 draws+051B (no 2DA8; callers 0501/50C8)/No→[0152]=1; 04F9 salvage before wrap-up/
-      scrap/1251 tail (grant consumes wreck→no scrap); real screenshot decoded PARTY WIPED/
-      Killed him!; `S62_PANEL_FNV 0x1200A640`, `S62_REAL_FNV 0x04B9A7F9`; group 62
-      `selftest_combat_presentation` -> **62 OK groups**; 61 prior/26 BLD/fresh pins unchanged;
+      scrap/1251 tail (grant consumes wreck→no scrap); M3.3a panel/bars were HARNESS
+      (`PARTY WIPED` absent from UNBTECH.exe); group 62 `selftest_combat_presentation`;
       real SDL natural encounter battle+wipe frame37, `--death-answer no` exits/yes restarts
-      200 frames MAP1 4DC7 cursor; M3.3b residual interactive turns/exact panel/beams/ANM/crit/
-      ammo text/LoS/presentation menu OPEN.
+      200 frames MAP1 4DC7 cursor.
+      **M3.3b combat presentation HUD/effects (`771aa10`):** exact HUD windows 4/3 88×88 at
+      (8,8)/(8,104) from descriptor table 0x2B9B0, rendered via text-window engine with exact
+      force/engage strings, 10/8-item menu (0B5E XOR bar record 3 colour 0x0E), shot/crit
+      messages (Killed him!/Critical!), fire-FX sprite DS:0x41D8 7C 7D 7C FF; new battle APIs
+      force/engage/shot/crit/weapon/armor/party text, engage Yes 0 draws/No 1 raw draw
+      (draw&3)!=0 evaded, blit ids stream+0x68/0xFA, walk gate Tandy-only w4FBA==1, marker
+      toggle only 0x7C/0x7D, path glyph DS:0x3B06 width3 slots0-3/12-15; pins S62/S63_PANEL_FNV
+      0x19FE7E9E, S62/S63_REAL_FNV 0x55A6723B; group 63 `selftest_combat_hud` -> **63 OK groups**;
+      62 prior/26 BLD/fresh pins unchanged; real SDL exact windows + command menu + Killed him!,
+      party wipe frame37, death-answer no/yes restart, reruns byte-identical; remaining OPEN
+      interactive turns/beams/ANM/ammo/heat/LoS/swap menu/C6EB/183B:0660.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

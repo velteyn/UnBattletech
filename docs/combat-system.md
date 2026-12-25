@@ -5104,9 +5104,10 @@ Locust Left walk pair). Per-mech-type stream bytes beyond these (the `0x1F6` tab
 runtime-populated) still need a live combat trace — **OPEN**.
 
 **Walk-frame timing (verified vs real bytes at true `1000:47BE`):** the acting-unit blit block is
-gated by `TEST [BP-0x4],3 / JNZ skip` — the unit blit plus the `1000:1919`/`1000:9193` panel
-refresh run **every 4th combat-loop pass** (`[BP-0x4]` is incremented per pass). Successive
-passes consume successive string bytes, producing the 2-frame walk alternation.
+gated by `TEST [BP-0x4],3 / JNZ skip` — **M3.3b correction:** this 4th-pass gate is **Tandy only**
+(`w4FBA==1`); EGA draws the unit blit and `1000:1919`/`1000:9193` refresh every pass. On
+Tandy the unit blit/refresh run every 4th pass (`[BP-0x4]` is incremented per pass).
+Successive passes consume successive string bytes, producing the 2-frame walk alternation.
 
 **Cue stream — the SOUND sequencer (fully decoded, verified vs real bytes).**
 `0000:30BF(cue)` [true offset `0000:19BF`] guards on `DS:[0x15C] ≠ 0`, then far-calls the cue
@@ -5512,14 +5513,16 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   **`0800:4DC7` does not call `2DA8(4,1)`** — callers are `0800:0501` death-Yes and `0800:50C8`
   boot; restart = exact state vector + exactly 8 raw draws + `051B`, no map re-stage; map
   segment after restart left as-is (identity OPEN).
-- **Presentation bridge:** battle map/terrain + unit sprites at `(rel & 0x7F) << 3` (the
-  `051B`/`2A93` formula) with `0E4B` windows (mech relX `0x0B..0x27`, infantry `0x0D..0x27`,
-  relY `0..0x1A`/`0x18`), panel/arms bars (half armor 6, full 14, heat `0x1E`→14, `0x0F`→7,
-  empty structure 0), C620 panel fallback, messages and shot message recording. Real captured
-  battle screenshot decoded via glyph match against `font_live.bin`: panel shows `PARTY WIPED`
-  and `Killed him!`; screen pin `S62_PANEL_FNV 0x1200A640`, real MAP1 frame pin
-  `S62_REAL_FNV 0x04B9A7F9`. Current panel is a HARNESS/simple layout (top-left label strips
-  visibly clipped in screenshot); **exact original combat panel layout OPEN**.
+- **Presentation bridge (M3.3a HARNESS panel; corrected in M3.3b):** battle map/terrain + unit
+  sprites at `(rel & 0x7F) << 3` (the `051B`/`2A93` formula) with `0E4B` windows (mech relX
+  `0x0B..0x27`, infantry `0x0D..0x27`, relY `0..0x1A`/`0x18`), C620 fallback, messages/shot
+  message record; M3.3a's panel/arms bars were audit-only HARNESS values (half armor 6, full
+  14, heat `0x1E`→14, `0x0F`→7, empty structure 0) and are **not** part of the real combat HUD.
+  **M3.3b correction:** the M3.3a screenshot label `PARTY WIPED` was a HARNESS string (whole-EXE
+  search: not present in `UNBTECH.exe`); the real captured combat screen shows stacked windows 4/3
+  with `Killed him!` and the command menu. M3.3a pins `S62_PANEL_FNV 0x1200A640`/`S62_REAL_FNV
+  0x04B9A7F9` were for that HARNESS panel; M3.3b refreshed them to `0x19FE7E9E`/`0x55A6723B`.
+  **M3.3b landed (`771aa10`, 63 OK)** — exact HUD/effects below.
 - **Tests/real play:** new group 62 `selftest_combat_presentation` — view draws/units/panel
   bars, twin determinism, position/message perturbation, NULL, C620 fallback, shot message,
   natural-encounter sink order `SETUP → ROUND n → outcome` and no-side-effect twins (record vs
@@ -5527,14 +5530,85 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   gate/closed/NULL default Yes/pending consumption, salvage ordering (gate 0xF, Yes 2 draws/
   grant/marker consumed, No 0 draws, scrap-before-loot in No case, credits = base + ledger tail,
   `15E6` swap tail), data-backed MAP1 battle frame; **62 OK** data/no-data; 61 prior groups/
-  26 BLD replay pins/fresh pins unchanged. Real SDL (Xvfb): `--frames 120` title reaches INFOCOM
+  26 BLD replay pins/fresh pins unchanged (M3.3a HARNESS panel pins later refreshed by M3.3b).
+  Real SDL (Xvfb): `--frames 120` title reaches INFOCOM
   phase; `--new-game --frames 120 --dump-fb` MAP1; `--encounter 0x1F` natural encounter
   presented map+units+panel+messages, party wiped at frame 37; `--death-answer no` exits,
   `--death-answer yes` restarts and runs 200 frames back on world map at `4DC7` cursor;
   deterministic across reruns; screenshots title/world/battle/after/restart captured.
-- **HARNESS/OPEN (M3.3b):** interactive player battle turns/orders (AI still drives battle);
-  exact original combat panel layout; per-class sprite-id composition (`1000:5EDB` base `0x68`/
-  `6022` `0xFA`); beam/missile steppers; movement-path visuals; crit text/`4586`; ammo/heat
-  status text; LoS display; combat ANM left-panel clips; `183B:000A` presentation menu/message
-  sequence and `24F0/2556` outcome enum; room/dummy FX chain; arena death prompt while BLD
-  active (split-mirror identity); weapon-swap menu geometry/`C6EB` semantics.
+- **HARNESS/OPEN at M3.3a (status after M3.3b):** exact HUD geometry/text/force/engage/weapon/
+  armor names, fire stream, marker mask and path-glyph API **closed M3.3b `771aa10`**. Still
+  OPEN: interactive player battle turns/orders (AI still drives battle); per-class sprite-id
+  composition beyond stream+base (`1000:5EDB` base `0x68`/`6022` `0xFA`); beam/missile steppers;
+  movement-path visuals (glyph API only; screen placement unresolved); ammo/heat status text; LoS
+  display; combat ANM left-panel clips; `24F0/2556` outcome enum; room/dummy FX chain; arena
+  death prompt while BLD active (split-mirror identity); weapon-swap menu geometry/`C6EB`;
+  `183B:0660` presentation raw RNG draw (`&3` sbb/inc) + invasion-edge branch.
+
+### M3.3b combat presentation HUD/effects — landed 2026-12-25 (`771aa10`, 63 OK)
+
+- **Exact combat HUD geometry:** pinned 1E56 descriptor table (EXE `0x2B9B0`, fixture
+  `TABLE_WINDOW_DESCRIPTORS`) gives window 4 = char `(1,1)` 11×11 → 88×88 px at `(8,8)..(95,95)`
+  and window 3 = char `(1,13)` 11×11 → 88×88 px at `(8,104)..(95,191)`; confirmed against real
+  320×200 capture `live-capture2/battle_menu.png` (two stacked boxes; top "Jason's / CHAMELEON",
+  bottom command menu). `183B:000A` fills window 4 with force text then window 3 with the engage
+  prompt; `183B:14C3` fills window 4 via `0DAB:18E8` and window 3 with the command menu.
+  `loop_battle_view_draw` now draws these two exact windows via the existing text-window engine
+  (clear + `1E56:03F5` + frame), the exact 10/8-item menu with `0B5E` XOR bar (record 3, colour
+  `0x0E`), shot/crit messages and a fire-FX sprite from the exact stream. `LoopBattleViewAudit`
+  adds `hud_fnv`, window rects, `hud_windows`, `hud_menu_items` (10 for party mech slots 0..3 else
+  8), `hud_menu_sel`, `fx_sprite`. Bars remain computed for the audit only (M3.3a HARNESS panel
+  bars are not drawn; real HUD has none in the capture).
+- **Exact HUD text/APIs (`battle.h/.c`):**
+  - `battle_setup_force_text(mechs, humans, out, cap)`: `"Attacking force:\r"` +
+    `"<n> 'Mech[s] and\r"` (only when n>0; `mechs>1` adds `s` via `0800:2A69`/DS:0x51B) +
+    `"<m> human[s]."` (`humans!=1` adds `s`; `0800:2A7E`/DS:0x51D `.`).
+  - `battle_setup_text(id)` (`BATTLE_TEXT_ENGAGE/EVADE_FAIL/UNEASY/PRESS_KEY/ELUDED/NO_ESCAPE/ENGAGED`):
+    exact DS strings `0x3428` engage, `0x343A` did-not-evade, `0x3452` uneasy, `0x050D` press-key,
+    `0x3936` eluded, `0x3497`/`0x34B8` Jenner escape texts.
+  - `battle_setup_engage(engage_yes, uneasy, rng, out)`: exact `183B:048A..04BE` gate; Yes = no
+    draw; No = exactly one raw draw, `(draw&3)!=0` → evaded, else fight + did-not-evade text
+    (independent Python `19FC` reference draws `0x88`, `0x7E`).
+  - `battle_shot_text(msg)`/`battle_critical_text()`: exact DS bytes `"\rMissed!"`,
+    `"\r\x06\rHit "`, `"\rKilled him!"`, `"\rCritical!"`; critical text shown only while
+    `0x4586` is set at view time.
+  - `battle_weapon_name(idx)` (DS:0x2ED8, 33×0x11 incl. `"Kick      "`),
+    `battle_armor_type_name/max(…)` (DS:0x4DDB max, DS:0x4E8A names), `battle_hud_armor_text`
+    (`"Ruined"` DS:0x1257), `battle_hud_party_text` (`pilot+"'s\r"+mech`, DS:0x121E).
+- **Effects state (`battle.h/.c`):** `battle_fire_stream(step)` (DS:0x41D8 = `7C 7D 7C FF`,
+  re-armed into `1F6[0x18]` at `1000:5FBB`); `battle_unit_blit_id(stream,target)` (stream + `0x68`
+  acting `5E8F` / `0xFA` target `601E`); `battle_walk_draw_pass(pass, adapter)` (`TEST [bp-4],3`
+  is Tandy-only `w4FBA==1`; EGA every pass); `battle_marker_frame(id,paint)` (`2A93` mask
+  `(id&0x7E)==0x7C` XOR bit0 — only 0x7C/0x7D toggle); `battle_path_glyph(dx,dy)`,
+  `battle_path_marker_width(slot)` (3 for slots 0-3/12-15 else 1; `183B:1774`),
+  `battle_path_glyph_run(path_row,len,out,cap)` (DS:0x3B06).
+- **No RNG/state behavior changed:** `battle_setup_engage` is a library function, not wired into
+  `loop_run`; engine RNG/state unchanged. Screen pins refreshed because HUD pixels changed:
+  `S62_PANEL_FNV 0x1200A640 → 0x19FE7E9E`, `S62_REAL_FNV 0x04B9A7F9 → 0x55A6723B`; group 63 uses
+  `S63_PANEL_FNV 0x19FE7E9E`, `S63_REAL_FNV 0x55A6723B`. Fresh pins
+  `85A1485E/6508C370/2D44F422/7DF2D70B`, all 62 prior groups and 26 BLD replay pins unchanged.
+- **Tests/real play:** new group 63 `selftest_combat_hud` (63 OK data/no-data): fire stream,
+  marker frames, walk cadence, blit ids, path glyphs/run/cap/guards, force text cases + guards,
+  engage Yes/No-evaded/No-not-evaded, uneasy/NULL, message bytes, weapon/armor tables, party text,
+  HUD geometry `(8,8,88,88)/(8,104,88,88)`, 10 vs 8 menu, twins, message/crit perturbation, NULL,
+  FX sequence `0x176,0x177,0x176,-1`, data MAP1 frame pins. Real SDL (Xvfb): `--frames 120` title→
+  INFOCOM; `--new-game` MAP1; `--encounter 0x1F` shows two exact window frames + 8/10-item menu +
+  map units + `Killed him!` in window 4, party wipe at 37 frames; `--death-answer no` exits,
+  `--death-answer yes` restarts to world map (`Jason`, `C-Bills: 20`); two reruns byte-identical
+  PPMs (md5 `715e7dbd…`). Gates: make/CMake 0 warnings, selftest 63 OK data/no-data, ASan/UBSan/
+  LSan clean, combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4, live_shots
+  141/141 (4 notes/7 controls), fixture/BLD tools, diff-check.
+- **HARNESS/OPEN:** panel background outside windows (`1F3D:06C3` border writer) = HARNESS fill;
+  frame shape id 0 for windows 4/3 = HARNESS (only decoded combat frame call is window 6 at
+  `183B:08BE`); menu default selection HARNESS; pilot vs mech name source uses one C name field
+  (identity OPEN); force counts mapped from battle slots 12-15/16-23 to original story/record
+  predicates; fire-FX descriptor art identity (`0x176/0x177`) and target selection for FX
+  placement HARNESS; path-glyph screen placement not drawn (`2B87` coordinate space unresolved);
+  walk stream contents runtime-populated; interactive player turns, ammo/heat status text, LoS
+  display, combat ANM clips, `24F0/2556` outcome enum values, room/dummy FX chain, arena death
+  prompt while BLD active, weapon-swap menu geometry/`C6EB`, `183B:0660` presentation raw RNG
+  draw (`&3` sbb/inc) and invasion-edge branch remain OPEN.
+- **Stale-doc corrections in this sync:** `PARTY WIPED` does not exist in `UNBTECH.exe`; the
+  M3.3a screenshot label was HARNESS. 0x7C/0x7D toggle only (`(id&0x7E)==0x7C` does not match
+  0x7E/0x7F). Walk 4th-pass gate is Tandy (`w4FBA==1`) only; EGA draws every pass. M3.3a panel
+  bars were audit-only HARNESS.

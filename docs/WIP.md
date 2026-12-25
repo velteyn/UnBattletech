@@ -31,7 +31,7 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 
 **Session 2026-12-17 pass 4 (engine-map audit + verification):** Verified the non-game engine map across all Reko segments. **MS C runtime corrections:** `207F:2FDC` = alloca/`__chkstk` stack probe (not segment save); `33D0` = stdio file open (INT21 3D) + `3580` fread (3F/^Z) + `366A` fgets-like + heap `38FD/3874/38E2/3A5E/3ACC`; `3EC4` = 32-bit right shift DX:AX>>CL; `3BDC` = kbhit (INT21 AH=0Bh); startup `207F:2D82–2E3B`, argv parser `207F:3000` (not text tokenizer). **Input:** `207F:0B8A` INT16 read negates extended keys; `1F3D:0259` buffers at `[56F4]:39F8`, remaps 0x68→0x48, waits ticks via `1F3D:0006` (0x1E after 0x48 else 1), calls `3BDC`; does not dispatch movement handlers (that is `0800:218F`). **Sound:** sequencer `1FC5:0002` reads DS:0x5008 bound by DS:0x5006; speaker helpers `207F:001C…00A9`; IRQ0/INT8 PWM player `204B`; wrapper `0800:19BF` gated `[015C]`. **Timing/palette:** `1F3D:0006`→`207F:0B40` retrace wait (3DA bit3); `1F3D:0525` is per-adapter 16-colour palette loader (Tandy `2B45` / EGA 16× `022A` / MCGA `207F:0FEE` INT10 AX=1010h), not an animation tick; stats-section palette calls at `0DAB:2297/2306` pass `DS:0x1348`/`0x1358` tables. **Corrections:** `1F3D:0FEE` does not exist (it is `207F:0FEE`; `19EF:0FEE` is a gencode alias); `135D` has 13 ordinary functions and **no** DISP/LOAD/INIT/CLEAR `+0x10/+0x20/+0x30` dispatch; `fn1F6F`/segment 1F6F has no code in Reko (coordinate primitives = `207F:0971` direction, `1314/1DF8` cursor↔tile); no EMS/XMS/INT33 code exists (A400 is not EMS). Shared-function map: the 25 TITAN-shared functions mix MS C runtime (alloca/stdio/heap/32-bit shift/kbhit/retrace) and Westwood planar/text code (`0313`, format-02 RLE `2368`, `1E56` window/text); full loader/input not shared. Docs synced: main-loop, segments-19ef-1000, memory-map, viewport, fingerprint, input-navigation, combat-system, engine README; wiki + megamemory updated.
 
-**Session 2026-12-17 pass 5 (object-layer audit + verification):** Verified `183B:27C9(id,wordA,wordB)`: writes D457=id, D4D7=wordA&0x7F (X low7), D517=wordB&0x7F (Y low7), D497=high byte of (wordA|wordB) (2A93: low nibble=X bits8–11, high nibble=Y bits12–15), at D557 word index; D557 low byte wraps 0x40→0 (AH=0); D517 written at old index. All 9 call sites: 183B:0989/0BCA/0C01=0x7E, 183B:0B11=0x80/0x81 (D55E<1), 1631:1A50=0x7E, 1AE8:0B18=0x7F, 1AE8:1B7F=0x7E, 1AE8:1C6E=0x80/0x81 dynamic (NOT 1AE8:3268), 1AE8:1EA7=0x7C; contexts = removal/death/hit markers; 0x7C↔7D/7E↔7F animation pairs (doc Fire/Impact/Wreck names inferred). `2A93` culling math exact (`relX=X-A44B+0x1A`, `relY=Y-A44D+0x0C`, windows 0x8D–0xA7/0xF080–0x0F98 + high-nibble tests), paints via descriptor table `[539E]+39FA + id*4` (far pointer; reader live 0x539E=0x2A0F; writer 1F3D:070A stores [56FC]+39FA, allocates via 05BC→heap INT21 48h; not asset segment). 0377 header: skip byte0, word1 low+1 rows, high columns; 7C/7D header 00 0D 02 00=14×2 cols (16px), 7E/7F 00 07 01 00=8×1 col (8px). Clears: 1CD3 case0x03 `(D457&0x7E)==0x7C`, case0x23 +D497==0x8A; new-game 0800:4F8F clears D497/D4D7/D517 + D557=0 but NOT D457. 051B clears 406A[0..B], paints 8+8+4 unit descriptors, repositions 8 units/4 mechs from D724, optional 4 fade entries [398E]≠0. Docs world-map/combat/memory-map/viewport fixed (D4D7=X, D517=Y, D497 packed high bits; 2A93 is marker overlay not base map).
+**Session 2026-12-17 pass 5 (object-layer audit + verification):** Verified `183B:27C9(id,wordA,wordB)`: writes D457=id, D4D7=wordA&0x7F (X low7), D517=wordB&0x7F (Y low7), D497=high byte of (wordA|wordB) (2A93: low nibble=X bits8–11, high nibble=Y bits12–15), at D557 word index; D557 low byte wraps 0x40→0 (AH=0); D517 written at old index. All 9 call sites: 183B:0989/0BCA/0C01=0x7E, 183B:0B11=0x80/0x81 (D55E<1), 1631:1A50=0x7E, 1AE8:0B18=0x7F, 1AE8:1B7F=0x7E, 1AE8:1C6E=0x80/0x81 dynamic (NOT 1AE8:3268), 1AE8:1EA7=0x7C; contexts = removal/death/hit markers; 0x7C↔7D animation pair (M3.3b correction: 2A93's `(id&0x7E)==0x7C` mask matches only 0x7C/0x7D; old 0x7E↔0x7F pair claim wrong; doc Fire/Impact/Wreck names inferred). `2A93` culling math exact (`relX=X-A44B+0x1A`, `relY=Y-A44D+0x0C`, windows 0x8D–0xA7/0xF080–0x0F98 + high-nibble tests), paints via descriptor table `[539E]+39FA + id*4` (far pointer; reader live 0x539E=0x2A0F; writer 1F3D:070A stores [56FC]+39FA, allocates via 05BC→heap INT21 48h; not asset segment). 0377 header: skip byte0, word1 low+1 rows, high columns; 7C/7D header 00 0D 02 00=14×2 cols (16px), 7E/7F 00 07 01 00=8×1 col (8px). Clears: 1CD3 case0x03 `(D457&0x7E)==0x7C`, case0x23 +D497==0x8A; new-game 0800:4F8F clears D497/D4D7/D517 + D557=0 but NOT D457. 051B clears 406A[0..B], paints 8+8+4 unit descriptors, repositions 8 units/4 mechs from D724, optional 4 fade entries [398E]≠0. Docs world-map/combat/memory-map/viewport fixed (D4D7=X, D517=Y, D497 packed high bits; 2A93 is marker overlay not base map).
 
 **Session 2026-12-17 pass 6 (stats/status screen layout audit + verification):** U1 stats layout closed. **View A `0800:3D40`→`3FAE`:** sets `[014C]=1`, saves cursor, loops 3FAE→`1E56:0D1D`→key (SPACE exits); exit 3×3 unit-cell refresh via `2DA8`, clears 3 slots, `1DA8`, `1314/18EF/051B/06C3/4CAC/0388`, `[014C]=0`; input deltas B8/B7/B9 Y−0x2000, B0/AF/B1 Y+0x2000, B5/B9/B1 X−0x200, B3/B7/AF X+0x200. `3FAE`: `1FBE` clear; colBase clamp ((A44B>>8&0xF)−2,0,0xB), rowBase clamp ((A44D>>12&0xF)−0x10,0,0xD0); D346 branch copies `53FA:101D`→`53C6:644B` 0x1080 + fill 0x3C0 + 1F04(0x150); 3 bands (0,0x10,0x20)×5 strips via 104E/1F04(0x14*band+8*strip)/17C5; 3×3 map-cell block descriptors DS:0x170 + 0A38/0A46/0A54/0A62 offsets; 24×40 8×8 fog-gated pass via 275C (tile `<0x90`→45C2/1F51→642B, `≥0x90`→53FC:4588/458A+tile*0x20; fog mask 0x80 sar, +0x0B row); black 01FB(0,0xC0,0x13F,0xC7,0); hint 00D5(0,0x18,0F,0) string 09F7 if D346==0&&D310!=0 else 0A16; blink 2×2 cursor with RNG&0F. **No BTSTATS.CMP load** in 3D40/3FAE. **View B `0DAB:1467`→`1AFE`:** load-once [5454:4594], 063B ds:1272→3092:A0, `[5456:4FBC]=0`, 00D1(0,3056), 049D→246C:244B, adapter2 0260→A800 + 245C full-screen else 0086; `1E56:0281(4)`/`0388`; header template ds:127E at (0,0) fg0F; fields: name (6,0) fg0E, tons (6,1) fg0E C734, pilot (6,2) fg2, rider (6,3) fg3/Unknown at (6,2) fg2 for slot≥4; skill bars 1858 at (0x25,0/1/2) counts 3/2/2 fill from C799/C79A/C79B; armament bar 1858(0x22,6,0x0A, fill=C74A+count prop22), rows at x0/x0B y6+, weapon name 3EDB:2EC7+val*0x11; actuators header (0,0x13), labels (0,0x14), conditions x0x0A y0x14..17; `1858` lights from fill onward 3×3-px cells 5/row; `174C(x,y,armor,aux)` draws bottom rect height aux colour4 iff aux≠0 then upper rect height armor colour2 iff armor≠0 (heights exact; old `vb−1`/order wrong); 11 bars at 131C/1332, armor +0x11..1B, aux +0x1C..23 via 1306; heat bar 174C(0x100,0xB7,0x1E−heat,heat) from [5458:slot+0x6E] clamp 0..0x1E; every 16 passes palette table 1348/1358 via 1F3D:0525 (not anim) and updates 134C/1360 from 1378/137C; waits any key 1F3D:0259. Docs viewport/memory-map fixed; wiki/memory synced.
 
@@ -1094,6 +1094,33 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M3.3b combat presentation HUD/effects landed (`771aa10`, 2026-12-25, group 63):** exact
+  combat HUD windows from pinned descriptor table (EXE 0x2B9B0): window 4 char (1,1) 11×11 =
+  88×88 at (8,8)..(95,95), window 3 char (1,13) 11×11 at (8,104)..(95,191), confirmed vs real
+  capture (two stacked boxes; top "Jason's / CHAMELEON", bottom command menu); `183B:000A` fills
+  window4 force text/window3 engage prompt, `183B:14C3` fills window4 via 0DAB:18E8/window3 menu.
+  `loop_battle_view_draw` draws exact windows via text-window engine (clear+1E56:03F5+frame),
+  exact 10/8-item menu with 0B5E XOR bar (record3 col0x0E), shot/crit messages, fire-FX sprite
+  from exact stream; audit adds hud_fnv/window rects/hud_windows/hud_menu_items/hud_menu_sel/
+  fx_sprite; bars audit-only (not drawn). New battle APIs: `battle_setup_force_text` (Attacking
+  force/mechs/humans strings, quirks 0800:2A69/2A7E DS:0x51B/0x51D), `battle_setup_text`
+  (BATTLE_TEXT_* DS 0x3428/0x343A/0x3452/0x050D/0x3936/0x3497/0x34B8), `battle_setup_engage`
+  (183B:048A..04BE; Yes no draw; No 1 raw draw (draw&3)!=0 evaded else fight+did-not-evade;
+  ref draws 0x88/0x7E), `battle_shot_text`/`battle_critical_text` (\rMissed!/\r\x06\rHit /
+  \rKilled him!/\rCritical!, crit shown while 0x4586 set), `battle_weapon_name` (DS:0x2ED8
+  33×0x11 incl Kick), `battle_armor_type_name/max/hud_armor_text` (DS:0x4DDB/0x4E8A/Ruined
+  0x1257), `battle_hud_party_text` (pilot+'s\r+mech DS:0x121E), `battle_fire_stream` (DS:0x41D8
+  7C 7D 7C FF re-arm 1F6[0x18] 1000:5FBB), `battle_unit_blit_id` (stream+0x68 acting 5E8F/0xFA
+  target 601E), `battle_walk_draw_pass` (TEST [bp-4],3 Tandy-only w4FBA==1; EGA every pass),
+  `battle_marker_frame` ((id&0x7E)==0x7C XOR bit0), `battle_path_glyph`/`_run`/`_marker_width`
+  (DS:0x3B06, 183B:1774 width 3 slots0-3/12-15 else1). No engine RNG/state changed; screen pins
+  refreshed S62/S63_PANEL_FNV 0x19FE7E9E, S62/S63_REAL_FNV 0x55A6723B; fresh pins and prior pins
+  unchanged. Group 63 `selftest_combat_hud` 63 OK data/no-data; real SDL exact windows/menu/
+  Killed him!, party wipe frame37, death no exits/yes restart MAP1 world; reruns byte-identical.
+  HARNESS/OPEN: background outside windows/frame shape id0/menu default selection/pilot-mech
+  name source/force count mapping/FX descriptor art+placement/path glyph screen placement/walk
+  stream runtime populate; interactive turns, ammo/heat text, LoS, ANM clips, 24F0/2556 enum,
+  room dummy FX, arena death prompt, swap menu/C6EB, 183B:0660 raw RNG draw + invasion-edge OPEN.
 - **M3.3a combat loop wiring + battle presentation bridge landed (`4964d7b`, 2026-12-25,
   group 62):** `loop.h/.c` `LoopBattleMessage` SETUP/ROUND/HIT/MISS/KILL/VICTORY/ELUDE/WIPE,
   `LoopBattlePresentFn`/`loop_set_battle_present_cb`, `loop_battle_view_draw`+
@@ -1110,12 +1137,13 @@ FIXTURE OK).
   (default Yes), Yes→0800:4DC7 + world render invalidation, No→[0152]=1. **0800:4DC7 does not
   call 2DA8(4,1)** (callers 0800:0501 death-Yes/0800:50C8 boot); restart exact vector + exactly
   8 raw draws + 051B, no map re-stage; map segment after restart left as-is (identity OPEN).
-  **Presentation:** battle map/units `(rel&0x7F)<<3` (051B/2A93 formula) + 0E4B windows (mech
-  relX 0x0B..0x27/infantry 0x0D..0x27/relY 0..0x1A|0x18); panel bars half armor 6/full14/heat
-  0x1E→14/0x0F→7/empty structure 0, C620 fallback, messages/shot message record; real captured
-  screenshot glyph-match decoded `PARTY WIPED`/`Killed him!`; S62_PANEL_FNV 0x1200A640,
-  S62_REAL_FNV 0x04B9A7F9. Current panel HARNESS layout with clipped top-left labels — exact
-  original combat panel layout OPEN. Group 62 `selftest_combat_presentation`: view draw/units/
+  **Presentation (M3.3a HARNESS panel; corrected M3.3b `771aa10`):** battle map/units
+  `(rel&0x7F)<<3` (051B/2A93 formula) + 0E4B windows (mech relX 0x0B..0x27/infantry
+  0x0D..0x27/relY 0..0x1A|0x18); C620 fallback, messages/shot message record. M3.3a panel bars
+  (half armor 6/full14/heat 0x1E→14/0x0F→7/empty structure 0) were audit-only HARNESS, not the
+  original HUD. `PARTY WIPED` was a HARNESS string (not in UNBTECH.exe). M3.3a pins
+  `S62_PANEL_FNV 0x1200A640`/`S62_REAL_FNV 0x04B9A7F9` were refreshed by M3.3b to
+  `0x19FE7E9E`/`0x55A6723B`. Group 62 `selftest_combat_presentation`: view draw/units/
   bars/twins/perturb/NULL/C620/shot message; sink order SETUP→ROUND n→outcome + no-side-effect
   twins; death Yes/No/Jason/Rex/[01A8] gate/closed/NULL default Yes/pending; salvage ordering
   gate 0xF/2 draws/marker consumed/No 0 draws/scrap-before-loot/credits/15E6 swap; data MAP1
@@ -2473,12 +2501,20 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M3.3b combat HUD/effects: exact HUD windows 4/3 88×88 at (8,8)/(8,104) from descriptor table
+  0x2B9B0; exact force/engage/shot/crit/weapon/armor/party text APIs; engage Yes 0 draws/No 1 raw
+  draw `(draw&3)!=0` evaded; fire stream DS:0x41D8 `7C 7D 7C FF`; blit base 0x68 acting/0xFA
+  target; walk 4th-pass gate Tandy-only (`w4FBA==1`), EGA every pass; marker mask
+  `(id&0x7E)==0x7C` toggles only 0x7C/0x7D (0x7E/0x7F wrong); path glyph DS:0x3B06 width3 slots
+  0-3/12-15 else1; `PARTY WIPED` not in UNBTECH.exe (M3.3a HARNESS string); screen pins
+  S62/S63_PANEL_FNV 0x19FE7E9E, S62/S63_REAL_FNV 0x55A6723B; 63 OK; remaining OPEN in
+  [`combat-system.md`](combat-system.md) M3.3b.
 - M3.3a combat presentation: victory order 04F9 salvage before wrap-up/scrap/1251 tail (grant
   consumes wreck → no scrap); party-wipe [014A] cleared by battle, latch 0800:0496, loop_run
   prompt default Yes→4DC7 exact vector+8 draws+051B (no 2DA8; callers 0501/50C8), No→[0152]=1;
-  battle view map+units `(rel&0x7F)<<3` + panel bars/messages (`S62_PANEL_FNV 0x1200A640`,
-  `S62_REAL_FNV 0x04B9A7F9`; panel HARNESS layout/exact original OPEN); [569A]:0x65B noted
-  elsewhere — [`combat-system.md`](combat-system.md) M3.3a.
+  battle view map+units `(rel&0x7F)<<3` + messages (M3.3a HARNESS panel bars audit-only; pins
+  `0x1200A640`/`0x04B9A7F9` superseded by M3.3b `0x19FE7E9E`/`0x55A6723B`); [569A]:0x65B noted
+  elsewhere — [`combat-system.md`](combat-system.md) M3.3a/M3.3b.
 - M3.2b combat residual: `[569A]:0x65B` = runtime `0x2965:0x65B` = URBANMECH template (DS:0x569A
   file 0x3F84A=0x27E8 = DS:0x54F2/0x2DF8; EXE file 0x2B8DB FNV 0824F0ED); marker 0x7C packs
   D497=(x|y)>>8/D4D7=x&0x7F/D517=y&0x7F, bit0 toggle `(id&0x7E)==0x7C` two-frame impact;

@@ -791,8 +791,9 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
   dynamic id — **not 1AE8:3268**), `1AE8:1EA7` (0x7C). Contexts are removal/
   death/hit markers (0x7E/0x80/0x81 at unit positions immediately before
   slot invalidation; 0x7C offset from unit by (−1,0)/(0,−1)). `183B:27C9`
-  itself performs no validity/status writes. 0x7C↔0x7D and 0x7E↔0x7F are frame
-  pairs (2A93 toggles bit 0); the doc mapping Fire/Impact/Wreck is inferred.
+  itself performs no validity/status writes. **M3.3b correction:** 2A93 toggles bit 0 only
+  for `(id&0x7E)==0x7C` — i.e. only 0x7C↔0x7D; 0x7E/0x7F are not matched by the mask and
+  do not toggle. The doc mapping Fire/Impact/Wreck is inferred.
   `1CD3` case 0x03 and case 0x23 clear entries with `(D457&0x7E)==0x7C`
   (case 0x23 additionally requires D497==0x8A); new-game `0800:4F8F` clears
   D497/D4D7/D517 and D557=0 but **not D457** (quirk: ids remain).
@@ -1517,7 +1518,8 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   `X=D4D7|((D497&0x0F)<<8)`, `Y=D517|((D497&0xF0)<<8)`, cursor-relative cull window
   (`relX 0x8D..0xA7`, `relY 0xF080..0xF98`, plus borrow checks 0x80/0xF80 partially OPEN),
   `x<<=3,y<<=3`, descriptor `[539E]+39FA+id*4`, paint `0377` dst `AC00`; animated ids
-  `(id&0x7E)==0x7C` toggle bit0 each call (`0x7C↔0x7D`, `0x7E↔0x7F`). Writer `183B:27C9`
+  `(id&0x7E)==0x7C` toggle bit0 each call — only `0x7C↔0x7D` (M3.3b correction: 0x7E/0x7F
+  do not match the mask). Writer `183B:27C9`
   appends ids/coords/counter (`D557` wraps 0x3F→0). Marker identities: Fire_Large/Small,
   Impact_Small/Large, Locust/Commando wrecks (0x7C..0x81).
 - **`0800:051B` unit layers:** party records 0..7 gated `C614[i*0x11]!=FF && C620[i*0x11]>=8`

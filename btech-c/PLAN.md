@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **62 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **63 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -252,9 +252,15 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `loop_battle_view_draw`/audit + battle message sink, natural/arena party-wipe clears [014A]/
   latches 0800:0496, loop_run live death prompt Yes→4DC7+8 draws+051B/No→[0152]=1 (no 2DA8;
   callers 0501/50C8); salvage 04F9 before wrap-up/scrap/1251 tail (grant consumes wreck/no scrap);
-  battle map+units `(rel&0x7F)<<3`/panel bars/messages; screenshots decoded PARTY WIPED/Killed
-  him!; S62_PANEL_FNV 0x1200A640, S62_REAL_FNV 0x04B9A7F9; group 62 `selftest_combat_presentation`
-  62 OK; 61 prior/26 BLD/fresh pins unchanged; M3.3b residual presentation details OPEN.
+  battle map+units `(rel&0x7F)<<3`/messages; M3.3a panel/bars were HARNESS (`PARTY WIPED` absent
+  from UNBTECH.exe); group 62 `selftest_combat_presentation`.
+  **M3.3b combat presentation HUD/effects (`771aa10`, group 63):** exact HUD windows 4/3 88×88
+  at (8,8)/(8,104) from 0x2B9B0, exact force/engage/shot/crit/weapon/armor/party texts,
+  `battle_setup_engage` (Yes 0 draws; No 1 raw draw `(draw&3)!=0` evaded), fire stream
+  DS:0x41D8 `7C 7D 7C FF`, blit bases 0x68/0xFA, walk gate Tandy-only, marker toggle only
+  0x7C/0x7D, path glyph DS:0x3B06; pins S62/S63_PANEL_FNV 0x19FE7E9E, S62/S63_REAL_FNV
+  0x55A6723B; group 63 `selftest_combat_hud`; **63 OK**; 62 prior/26 BLD/fresh pins unchanged;
+  real SDL exact windows/menu/Killed him!; residual interactive turns/ANM/LoS/ammo/swap OPEN.
 - **BLD interpreter:** raw container/cipher/28-opcode VM, event bridge,
   window/menu/Yes-No/numeric-editor/text renderers, all 47 `F5` dispatch cases
   have bodies (several delegated UI/helper bodies still open), world entry and
@@ -462,9 +468,12 @@ world: tiles, panels, sprites and animated movement.
   heat status, movement path animation, salvage/loot/weapon-swap UI, repair/
   heal/credit sync, death prompt/restart/traitor cleanup wired into `loop_run`.
   **M3.3a landed `4964d7b` (group 62):** loop death prompt/restart/traitor
-  cleanup wired into `loop_run`, salvage 04F9 ordering, battle map/units/panel
-  bars/messages presentation bridge; residual interactive turns/exact panel/
-  beams/animation/ANM/crit/ammo text/LoS/presentation menu OPEN (M3.3b).
+  cleanup wired into `loop_run`, salvage 04F9 ordering, battle map/units
+  presentation bridge (HARNESS panel bars/audit; `PARTY WIPED` not real).
+  **M3.3b landed `771aa10` (group 63):** exact HUD windows 4/3 88×88 at
+  (8,8)/(8,104), exact force/engage/shot/crit/weapon/armor/party texts,
+  fire stream/blit ids/Tandy-only walk gate/marker mask/path glyph APIs;
+  residual interactive turns/beams/ANM/ammo/LoS/swap menu OPEN.
 - **M3 gate:** real SDL play from world map through natural combat, all weapon/
   melee/ammo/heat/crit/kill/salvage/repair paths, victory/flee/defeat and
   restart; presentation screenshots and draw/state/RNG/full-loop differential
@@ -755,7 +764,8 @@ column** is the minimum proof required to close.
    residual closure + arena setup/render + presentation follow).
 9. **M3.3** combat presentation/UI/animations + post-combat/salvage/repair/
    death/restart loop wiring; real-play combat acceptance (M3.3a `4964d7b`
-   loop wiring/battle bridge landed; M3.3b exact presentation/interactive turns).
+   loop wiring/battle bridge; M3.3b `771aa10` exact HUD/effects; interactive
+   turns/remaining presentation OPEN).
 10. **M4.2/M4.3 + M5.1/M5.2 + M6 + M7** remaining BLD UI/story buildings,
     economy/equipment/save completeness, audio/ANM edge cases, scripted full
     campaign + original-save acceptance + release gates.
