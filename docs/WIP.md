@@ -587,7 +587,7 @@ FIXTURE OK).
   load→save-without-play identity, [0x3092] vs live segment relocation, D390 row layout.
   **Updated 2026-12-22 (M1.4 b51a305):** live GAME1..6 load→capture/write identity and
   `BldPosRec` row-field mapping landed; row tails/visibility/D118/D138 remain opaque by design;
-  action-menu Save/Load wiring still OPEN (M5.3).
+  action-menu Save/Load wiring later closed M5.3a `b467e49`.
   Docs memory-map/file-formats/WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **BLD UI small slice landed (`5daac0e` cherry-pick `cb0b264`):** bld.c/.h, font.c/.h,
   loop.c, main.c (+546/-45). (1) public `int text_menu_set_selection(TextWindowTable*,
@@ -1094,6 +1094,50 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M5.3a SPACE action menu + Save/Load menus landed (`b467e49`, 2026-12-25, group 65):**
+  `loop.h/.c` exact incremental `0800:2C50` action menu + `0800:32B3` Load menu + `0800:35D3`
+  Save menu/messages in `loop_dispatch_key`/live loop; new public `loop_menu_reset`,
+  `loop_menu_active`, `loop_menu_kind`, `loop_menu_audit`, `loop_menu_window`,
+  `loop_menu_state`, `loop_menu_open_action`; `LoopMenuKind`, `LoopMenuMessage`,
+  `LoopMenuAudit`. Menu suspends encounter/timer loop and blocks `phase_render` overwriting;
+  close repaints world+panel via `loop_world_paint_full` or clears when no map; successful Load
+  replays `saveload_apply` and refreshes live cursor/unit/render/panel. `saveload.c/.h` adds
+  `saveload_load_slot_status` (`OK/NO_FILE/NO_INFOCOM/BAD_SAVE`, existing `saveload_load_slot`
+  preserved), `saveload_set_load_override` (test-only), `saveload_set_save_override`,
+  `saveload_save_slot_path`, `saveload_save_slot`; `world.c/.h` adds `world_write_file`
+  (HARNESS resolved write under --workdir/CWD); `main.c` `--dump-fb` also saves final frame
+  after loop_run exits. **Exact ASM findings:** `2C50` mutates window-1 top/height (fresh
+  `(14,13,25×7)`, party `(14,12,25×8)`), menu 1 rows 7/8 `yoff=0,width=25,colour=0x0E`, draws
+  frame id 1; chunks DS:051F/0543/055B/0592; cursor fresh (17,6)/party (17,7); party gate any
+  story slot0..3 byte0!=FF, Allocate inserted row2. `32B3` Load window3 `(1,13,11×11)` pixels
+  (8,104) 88×88, no frame, DS:05C7, menu 0x28 file 0x2BCC0 `yoff=1,width=11,rows=7,colour=0x0E`,
+  cursor (6,7), bar x8..95 y=(13+1+sel)*8, Cancel row6, slot rows DS:0158='1'..'6'
+  (DS:0154 "Game0"→Game1..6); missing GameN clears win3 + DS:640+GameN+DS:658 + key wait;
+  invalid save DS:601 + key wait; missing INFOCOM original 2913 retry loop HARNESS keeps
+  menu. `35D3` Save gate `D34E == state[0x42]` before menu; refusal window7 `(14,10,25×5)` clear
+  +frame0+DS:6D2+1F3D:086A 50-retrace/drain+key wait; normal window3 clear+DS:0673, menu0x28,
+  no frame, cursor (6,7), Cancel row6 no key wait; no overwrite confirmation; original opens
+  INFOCOM then existing GameN write-only without truncation (new via AH=3Ch), writes version
+  0x0C + 0xF44 body + cursor X/Y (2+2) with per-write checks; success no message/key wait/tail
+  repaint; failure clear win3, window fg4 (2 on adapter0), DS:6AD `06 0F` +key wait+tail.
+  Persistent shared menu selection quirk: menu1/menu0x28 retain last confirmed selection
+  across reopen (`0B5E` record +8; e.g. after Load Five next Save opens row4); `loop_menu_reset`
+  resets for tests. **Tests:** group 65 `selftest_save_load_menus` 65 OK data/no-data: fresh
+  7/party 8 rows all slots, exact text rows/cursors/menu records/frame ids/bar pixels, all
+  action-row mappings, Load/Save geometry/cancel/wrap/ESC ignored, missing/invalid load UI,
+  missing-INFOCOM HARNESS, Save failure + map-room refusal, temp write/reload/capture identity,
+  real GAME5 menu load (57cr, holdings `{0,13326,0}`, cursor 0x0215/0xC035, CHAMELEON, flags/UI,
+  RNG preserved), twins, unknown-byte preservation, guards/reset; 64 prior/26 BLD/fresh/HUD
+  pins unchanged. Gates green: make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff 209/209,
+  ai_diff OK, full-loop strict 0/10, ledger 0/4, live_shots 141/141, fixture/BLD tools,
+  diff-check. Real SDL temp workdir: fresh SPACE exact 7 rows; Load Five GAME5 → world 57cr
+  Jason/Rex/Russ cursor; Save temp GAME3 3913 B differs GAME5 by one byte (offset 3344 D323
+  0x58→0x44 live tick) proving unknown-byte preservation; tracked saves untouched.
+  HARNESS/OPEN: non-Load/Save action rows close-clean stubs `action_unsupported` (3BD0/4D57/
+  378D/1431:000A(0)/3D40); refusal delay/key drain collapsed; invalid save leaves pre-load state
+  unchanged (U-SAVE-4); 1631:032F(0)/28CC(1) tail disk/flush side-effects HARNESS; existing-file
+  truncation differs on longer files (`fopen wb` vs write-only no truncation); no overwrite
+  confirmation original; MAP1 assumption/other-map saves and D346!=0 135D:0004 redraw OPEN.
 - **M3.3c full 4DC7 restart correction landed (`23dd7e4`, 2026-12-25, group 64):** pipeline
   A/B test caught the stale M3.3a claim "`0800:4DC7` does not call `2DA8(4,1)`"; actual
   `reko/segments/UNBTECH_0800.asm` `fn0800_4DC7` spans `0800:4DC7..5135`, calls `2DA8(4,1)` at
@@ -1491,7 +1535,7 @@ FIXTURE OK).
   2D44F422/7DF2D70B). Real SDL: 5U Citadel prompt → Citadel; 23L+89D Training Center prompt →
   quiz; Right moves 22359 map px, left panel 0 px identical; deep water not reachable on fresh
   MAP1 (no 0x0F block code; GAME5-era coastal grids only). OPEN/HARNESS: 2DA8/1DA8 queue drain
-  body ([53D0]+30 ramp) not ported; direction-label print; 2C50 SPACE stub; per-scene t0150
+  body ([53D0]+30 ramp) not ported; direction-label print; 2C50 SPACE stub (closed M5.3a); per-scene t0150
   writer; exact-mode prompt deferred Yes/No; D55C transient deep latch vs WorldTrigger latch;
   interactive GAME5 load not re-run (group 45 covers). Group 51; 51 OK data/no-data (43 skips);
   gates green.
@@ -1584,7 +1628,7 @@ FIXTURE OK).
   question→Yes→Down×4→Return GAME5→O15→loop at loaded state. OPEN/HARNESS: invalid save
   original DS:0601 message+keywait then pre-load state vs C stays menu; post-load 104E/2DA8/
   1DA8 redraw; [53D8]:3920, [53E6]:02F8; D346!=0 135D branch; visibility opaque; D118/D138;
-  pos_rec/state aliasing; full Save/Load action-menu wiring M5.3. Group 45; 45 OK data/no-data
+  pos_rec/state aliasing; full Save/Load action-menu wiring M5.3 (closed M5.3a `b467e49`). Group 45; 45 OK data/no-data
   (33 skips no-data); gates green.
 - **Audio policy (decided 2026-12-22, user-directed):** audio is a small part of the game
   and will be reproduced in **rudimentary SDL2 square-wave form** from original data:
@@ -2520,6 +2564,15 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M5.3a Save/Load menus: `0800:2C50` SPACE action menu (7 fresh/8 party rows, window1 top/height
+  13/12, menu1, frame1, cursor (17,6)/(17,7), Allocate row2) + `32B3` Load (window3 (1,13,11×11)
+  no frame, DS:05C7, menu0x28 0x2BCC0, Cancel row6, slot DS:0158 Game1..6) + `35D3` Save (gate
+  D34E==state[0x42]; refusal window7 DS:6D2; normal window3 DS:0673 no frame; no overwrite
+  confirm; success silent, fail DS:6AD fg4) wired in loop.c/.h; new loop_menu_* APIs,
+  saveload_load_slot_status/saveload_save_slot(_path)/overrides, world_write_file; shared menu
+  selection persists across reopen; group 65 65 OK; tracked saves untouched; remaining
+  non-Load/Save stubs/refusal delay/U-SAVE-4/truncation/other-map OPEN —
+  [`formats/memory-map.md`](formats/memory-map.md) M5.3a.
 - M3.3c restart correction: `0800:4DC7` (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8`
   and `051B` at `0800:5094`; full restart = pre-vector + 8 inline draws + 2DA8 8 draws/map
   staging + 051B projection; `loop_restart_new_game_full`/`loop_death_prompt` Yes wired;

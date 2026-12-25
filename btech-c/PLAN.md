@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **64 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **65 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -570,6 +570,12 @@ world: tiles, panels, sprites and animated movement.
   unknown fields round-trip opaque, wire Save/Load from action menu, validate
   `GAME1..6` load→play→save in C and save→load in original emulator; add
   original-save differential fixtures. Close U-SAVE-1..6.
+  **M5.3a landed `b467e49` (group 65):** `0800:2C50` SPACE action menu + `0800:32B3` Load
+  menu + `0800:35D3` Save menu wired live; new loop_menu_* APIs, saveload_load_slot_status/
+  save_slot(_path)/overrides, world_write_file; exact window/files/cursors/bar/frame/strings,
+  persistent shared menu selection, temp save unknown-byte preservation; tracked GAME1..6
+  untouched; remaining non-Load/Save rows stubs + refusal delay collapsed + invalid-load
+  U-SAVE-4 + truncation/other-map OPEN.
 - **M5 gate:** all shops/economy/equipment/character flows differential or
   real-play verified; original-save acceptance matrix green; no unmapped
   saved byte that affects behavior without a decision.

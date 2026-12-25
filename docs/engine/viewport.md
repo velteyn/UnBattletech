@@ -1723,7 +1723,8 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   only GAME5-era coastal grids have it).
 - **HARNESS/OPEN:** `2DA8/1DA8` queue drain body (`[53D0]+0x30` ramp start) not ported (bytes
   queued only; `18EF/06C3` commit stays on existing paint path); direction-label print not
-  wired; `2C50` action menu remains SPACE stub; per-scene `t0150` writes from `135D` not
+  wired; `2C50` action menu later wired M5.3a `b467e49` (Save/Load menus; other rows stub);
+  per-scene `t0150` writes from `135D` not
   wired (accessor only); exact-mode prompt uses deferred Yes/No model; `[D55C]` transient
   deep latch separate from `WorldTrigger` prompt latch; interactive GAME5 load not re-run in
   this slice (covered by group 45). Group 51 `selftest_world_traverse`: 51 OK data/no-data

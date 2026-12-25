@@ -477,7 +477,7 @@ back, ESC ignored; highlight XOR bar x8..95, y `(13+1+sel)*8..+7`. Cancel (`row 
 `0x0C` (else `DS:0601` invalid-game message + key wait), read `0xF44` bytes to `3092:C614`
 + 2-byte cursor X to `246C:A44B` + 2-byte cursor Y to `246C:A44D`. Load prompt/first-time exact line layout is pinned in
 `docs/engine/main-loop.md`; live state wiring of `0800:32B3` landed in M1.4 (`b51a305`,
-`saveload.c`; Save/Load action-menu wiring remains M5.3).
+`saveload.c`; Save/Load action-menu wiring landed M5.3a `b467e49` below).
 
 **Verified file size (2026-12-18, byte-checked):** all six shipped saves
 (`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6` and `original/saves/GAME1..6`)
@@ -1609,3 +1609,46 @@ Known hitloc-name mappings (transcript): `0x11`=Left Arm (armor idx 0), `0x12`=L
 Torso (idx 1), `0x15`=Center Torso (idx 4). Invariant: hitloc code = damaged armor
 idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
 
+
+### M5.3a — 0800:2C50 SPACE action menu + 0800:32B3 Load / 0800:35D3 Save menus (2026-12-25, `b467e49`, 65 OK)
+
+- **`0800:2C50` SPACE action menu:** verified window 1 descriptor top/height mutation (not
+  x/w): fresh `(14,13,25×7)`, party `(14,12,25×8)`; menu 1 rows 7/8 with
+  `yoff=0,width=25,colour=0x0E`, draws frame id 1; strings DS:051F/0543/055B/0592; cursor fresh
+  `(17,6)` / party `(17,7)`. Party gate is any story slot 0..3 byte0 != 0xFF; Allocate inserts
+  at row 2 (Load 4/5, Save 5/6, Show 6/7). Menu suspends encounter/timer loop and blocks
+  `phase_render` from overwriting; close repaints world+panel or clears when no map. New loop
+  APIs: `loop_menu_reset/active/kind/audit/window/state/open_action`, `LoopMenuKind`,
+  `LoopMenuMessage`, `LoopMenuAudit`. Non-Load/Save action rows are close-clean stubs flagged
+  `action_unsupported` (`3BD0` settings, `4D57` allocate, `378D` inspect, `1431:000A(0)` heal,
+  `3D40` overhead).
+- **`0800:32B3` Load menu:** window 3 `(1,13,11×11)` at pixel `(8,104)` 88×88, **no frame**,
+  `DS:05C7`, menu `0x28` file `0x2BCC0` (`yoff=1,width=11,rows=7,colour=0x0E`), cursor
+  `(6,7)`, highlight bar x8..95 y=`(13+1+sel)*8`, Cancel row 6; slot rows set `DS:0158='1'..'6'`
+  (`DS:0154 "Game0"` → `Game1..6`). Missing `GameN`: clear window3 + `DS:640` + `GameN` +
+  `DS:658` (`06 0F`) + key wait. Invalid version: clear + `DS:601` + key wait; original then
+  runs `34D3` fixups — C keeps pre-load state unchanged (documented U-SAVE-4 boundary).
+  Missing `INFOCOM.CMP`: original enters `2913` disk-swap retry loop; C HARNESS keeps menu open.
+- **`0800:35D3` Save menu:** gate `D34E == state[0x42]` before menu. Refusal: window 7
+  `(14,10,25×5)` clear + frame 0 + `DS:6D2` + `1F3D:086A` 50-retrace/drain + key wait. Normal:
+  window3 clear + `DS:0673`, menu `0x28`, no frame, cursor `(6,7)`, Cancel row 6 without key
+  wait. No overwrite confirmation. Original opens `INFOCOM.CMP`, then opens existing `GameN`
+  write-only without truncation (new via `AH=3Ch`), writes version `0x0C` + `0xF44` body +
+  cursor X/Y with per-write length checks. Success: no message/key wait, tail repaint.
+  Failure: clear window3, window fg `4` (`2` on adapter 0), print `DS:6AD` (`06 0F`) + key wait
+  + tail. C `saveload_capture`/`saveload_save_slot`/`saveload_save_slot_path` implement the
+  capture/write; `saveload_load_slot_status` returns `OK/NO_FILE/NO_INFOCOM/BAD_SAVE`; test
+  overrides `saveload_set_load_override`/`saveload_set_save_override`; `world_write_file`
+  writes under `--workdir`/CWD.
+- **Persistent selection quirk:** shared menu records (`menu 1` / `menu 0x28`) retain the last
+  confirmed selection across reopen (e.g. after Load Five, next Save opens on row 4) — faithful
+  `0B5E` record +8 persistence; `loop_menu_reset` resets it in tests.
+- **Verification:** new group 65 `selftest_save_load_menus`, 65 OK data/no-data; 64 prior
+  groups/26 BLD pins/fresh pins/HUD pins unchanged. Real SDL temp workdir: fresh SPACE 7 rows;
+  Load Five GAME5 → 57 credits/Jason/Rex/Russ/cursor; Save temp GAME3 3913 B differs from GAME5
+  by one byte (offset 3344 = `D323` econ_cycle `0x58→0x44`) proving unknown-byte preservation;
+  tracked `GAME1..6` untouched. HARNESS/OPEN: non-Load/Save rows stub; refusal delay/key drain
+  collapsed; invalid-load pre-load state U-SAVE-4; `1631:032F(0)`/`28CC(1)` tail disk/flush
+  side effects; existing-file truncation differs on longer files (`fopen wb` vs write-only
+  no-truncate); no overwrite confirm; MAP1 assumption/other-map saves and `D346!=0`
+  `135D:0004` redraw OPEN.

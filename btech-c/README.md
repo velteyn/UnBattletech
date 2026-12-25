@@ -352,6 +352,20 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       groups**; 63 prior/26 BLD/fresh pins & HUD pins unchanged; real SDL
       `--new-game --encounter 0x1F --death-answer yes --frames 200` returns MAP1 world
       C45/C019, `--death-answer no` exits frame37.
+      **M5.3a SPACE action menu + Save/Load menus (`b467e49`):** exact `0800:2C50` action menu
+      (fresh 7 rows/party 8 with Allocate row2, window1 top/height 13/12, menu1 rows 7/8,
+      frame1, cursor 17,6/17,7) + `0800:32B3` Load menu (window3 (1,13,11×11) at (8,104) no
+      frame, DS:05C7, menu0x28 0x2BCC0, bar/slot path DS:0158 Game1..6, Cancel row6) +
+      `0800:35D3` Save menu (gate D34E==state[0x42], refusal window7 (14,10,25×5) DS:6D2,
+      normal window3 DS:0673 no frame cursor (6,7), no overwrite confirm; success silent,
+      failure clear/fg4 DS:6AD+key wait); new `loop_menu_*` APIs, `saveload_load_slot_status`,
+      `saveload_save_slot(_path)`, test overrides, `world_write_file`; persistent shared menu
+      selection across reopen faithful; group 65 `selftest_save_load_menus` -> **65 OK groups**;
+      64 prior/26 BLD/fresh/HUD pins unchanged; real SDL temp workdir fresh SPACE 7 rows, Load
+      Five GAME5 -> 57cr/Jason/Rex/Russ/cursor, Save temp GAME3 3913 B differs GAME5 one byte
+      (offset 3344 D323 0x58->0x44) proving unknown-byte preservation; tracked saves untouched;
+      remaining non-Load/Save rows stubs, refusal delay collapsed, U-SAVE-4/truncation/other-map
+      OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

@@ -152,3 +152,15 @@ then menu `0x21`:
   `DS:0xAC4` against an RNG roll — outtake occurrence gate. Row probabilities OPEN.
 - 4 → quit confirm (`0x993`, `0x9CF`, `1A13(0)` → `[0x152]`).
 - Else → exit (`3D3F`).
+
+### M5.3a SPACE/Save/Load menu implementation (2026-12-25, `b467e49`, 65 OK)
+
+- `0800:2C50` action menu now wired in `loop.c` (fresh 7 rows / party 8 with Allocate inserted
+  row 2; window1 top/height 13/12; menu1 rows 7/8; frame id 1; cursor (17,6)/(17,7)).
+- `0800:32B3` Load menu exact window3/DS:05C7/menu 0x28/bar/slot path and live `saveload_apply`;
+  `0800:35D3` Save menu decoded/implemented (gate `D34E==state[0x42]`, refusal window7 DS:6D2,
+  normal window3 DS:0673, no overwrite confirmation, success silent, failure DS:6AD fg4), with
+  `saveload_save_slot`/`world_write_file` writing version `0x0C` + body + cursor preserving
+  unknown bytes. Persistent shared menu selection across reopen is faithful.
+- Verification/Open list: `docs/formats/memory-map.md` M5.3a; group 65
+  `selftest_save_load_menus` (65 OK data/no-data).
