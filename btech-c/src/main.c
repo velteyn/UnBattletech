@@ -137,6 +137,7 @@ static int selftest_world_paint(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_restart_4dc7(void); /* HARNESS: defined below selftest */
 static int selftest_save_load_menus(void); /* HARNESS: defined below selftest */
+static int selftest_action_settings_heal(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -447,6 +448,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: M3.3c full 0800:4DC7 restart 2DA8(4,1)+051B correction green)\n");
     if (selftest_save_load_menus() != 0) return 1;
     printf("selftest: OK (phaseC: M5.3a SPACE action menu 2C50 + Load 32B3/Save 35D3 menus green)\n");
+    if (selftest_action_settings_heal() != 0) return 1;
+    printf("selftest: OK (phaseC: M5.3b SPACE settings 3BD0/submenus/quit + Heal Characters 2D72/1431:000A(0) green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -27499,6 +27502,20 @@ static int selftest_save_load_menus(void)
             bad |= check(!loop_menu_active() && a->save_choice == 6 &&
                          a->save_cancels == 1 && a->save_attempts == 0,
                          "menu: Save Cancel tail closes");
+        } else if (i == 1) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_SETTINGS &&
+                         a->action_unsupported == 0 &&
+                         a->settings_kind == LOOP_SETTINGS_MAIN &&
+                         a->settings_main_opens == 1,
+                         "menu: fresh Change opens settings (M5.3b)");
+        } else if (i == 3) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_HEAL &&
+                         a->action_unsupported == 0 &&
+                         a->heal_calls == 1 &&
+                         a->heal_result == LOOP_HEAL_NOBODY,
+                         "menu: fresh Heal opens free heal (M5.3b)");
         } else {
             bad |= check(!loop_menu_active() &&
                          a->kind == LOOP_MENU_NONE &&
@@ -27575,6 +27592,18 @@ static int selftest_save_load_menus(void)
             loop_dispatch_key(KEY_ENTER);
             bad |= check(!loop_menu_active() && a->save_cancels == 1,
                          "menu: party Save cancel");
+        } else if (i == 1) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_SETTINGS &&
+                         a->action_unsupported == 0 &&
+                         a->settings_kind == LOOP_SETTINGS_MAIN,
+                         "menu: party Change opens settings (M5.3b)");
+        } else if (i == 4) {
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_HEAL &&
+                         a->action_unsupported == 0 &&
+                         a->heal_calls == 1,
+                         "menu: party Heal opens free heal (M5.3b)");
         } else {
             bad |= check(!loop_menu_active() &&
                          a->action_unsupported == (i == 0 ? 0 : 1),
@@ -28062,5 +28091,1015 @@ static int selftest_save_load_menus(void)
     saveload_set_load_override(NULL);
     saveload_session_reset();
     loop_menu_reset();
+    return bad;
+}
+
+
+/* --- M5.3b SPACE settings (0800:3BD0) + Heal Characters (0800:2D72 ->
+ * 1431:000A(0)) (group 66) ------------------------------------------------
+ * Covers fresh/party row mapping, exact 3BD0 main/submenu strings, window 1
+ * geometry/cursors, shared menu records 0x21/0x22/0x26/0x27, wrap/ESC
+ * ignored, movement [015A] 1/2/4 + D34E reset + live arrow repeat, speed
+ * [015E] 0..5 + 4CAC(1) call, sound xor both ways + audio guard, outtake
+ * D35B/DS:0xAC4 masks + save body D35B, quit 1A13(0) Yes/No/w0152, and the
+ * free field heal (cooldown/nobody/wounded/doctor/treat/mult/cap/rejection
+ * RNG determinism/D335=0x3F) with shared g RNG. Data: GAME5 (all healthy ->
+ * nobody wounded), MAP1 movement repeat, optional GAME5 wounded stage. */
+static void t66_d6_sim(GameState *gs, int rolls, int *sum, int *draws)
+{
+    int i, d = 0, sm = 0;
+    for (i = 0; i < rolls; i++) {
+        u8 v;
+        do {
+            v = (u8)(rng_draw_from(gs) & 7u);
+            d++;
+        } while (v > 5u);
+        sm += (int)v + 1;
+    }
+    if (sum)
+        *sum = sm;
+    if (draws)
+        *draws = d;
+}
+
+static int selftest_action_settings_heal(void)
+{
+    static BldState mb;
+    static LoopMenuAudit a1, a2;
+    const LoopMenuAudit *a;
+    const TextWindow *w;
+    const TextMenuState *st;
+    const TextYesNoState *yn;
+    GameState rgs;
+    int bad = 0;
+
+    if (check(bld_hospital_free(NULL) == 0,
+              "heal: bld_hospital_free NULL guard")) return 1;
+    bad |= check(loop_settings_outtake_mask(0) == 0x0003u &&
+                 loop_settings_outtake_mask(1) == 0x000Fu &&
+                 loop_settings_outtake_mask(2) == 0x003Fu &&
+                 loop_settings_outtake_mask(-1) == 0xFFFFu &&
+                 loop_settings_outtake_mask(3) == 0xFFFFu,
+                 "settings: DS:0xAC4 outtake masks 3/F/3F + guard");
+
+    /* --- 1. Fresh action row1 Change -> 3BD0 main menu 0x21 exact. --- */
+    audio_set_enabled(1);
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    w = loop_menu_window();
+    st = loop_menu_state();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_SETTINGS &&
+                 a->action_result == 1 &&
+                 strcmp(a->action_name, "Change game settings") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->settings_kind == LOOP_SETTINGS_MAIN &&
+                 a->settings_main_opens == 1 &&
+                 a->settings_choice == -1 &&
+                 a->settings_movement == 1 &&
+                 a->settings_speed == 2 &&
+                 a->settings_sound == 1 &&
+                 a->settings_outtake == 0,
+                 "settings: fresh Change opens 3BD0 main");
+    bad |= check(a->window_id == 1 && a->frame_id == -1 &&
+                 a->menu_id == 0x21 &&
+                 a->win_x == 14 && a->win_y == 13 && a->win_w == 25 &&
+                 a->win_h == 7 && a->win_cur_x == 6 && a->win_cur_y == 5 &&
+                 a->win_fg == 0x0F && a->win_bg == 0,
+                 "settings: window1 fresh (14,13,25x7) cursor(6,5)");
+    bad |= check(a->menu_yoff == 0 && a->menu_width == 25 &&
+                 a->menu_rows == 6 && a->menu_sel == 0 &&
+                 a->menu_colour == 0x0E && a->selection == 0 &&
+                 w != NULL && w->left_x == 14 && w->top_y == 13 &&
+                 w->width == 25 && w->height == 7 && w->cur_x == 6 &&
+                 w->cur_y == 5 && st != NULL && st->active &&
+                 st->selection == 0 && st->rec.rows == 6,
+                 "settings: menu0x21 yoff0 width25 rows6 sel0 col0E");
+    bad |= check(t44_text_eq(14, 39, 13, "Change movement rate") &&
+                 t44_text_eq(14, 39, 14, "Set combat speed") &&
+                 t44_text_eq(14, 39, 15, "Turn Sound Off") &&
+                 t44_text_eq(14, 39, 16, "Change Outtake Frequency") &&
+                 t44_text_eq(14, 39, 17, "Quit game") &&
+                 t44_text_eq(14, 39, 18, "Cancel"),
+                 "settings: main DS:0896/08C9/08CE rows 13-18");
+    bad |= check(t44_count_color(112, 104, 312, 112, 0x0E) > 0 &&
+                 t44_count_color(112, 112, 312, 120, 0x0E) == 0,
+                 "settings: main bar row13 (Change movement)");
+
+    /* Menu wrap/ignored keys: Up wraps 0->5 Cancel, Down 5->0, ESC/Left
+     * ignored with no redraw; menu blocks timer/render. */
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_menu_audit()->selection == 5 &&
+                 loop_menu_audit()->move_count == 2 &&
+                 t44_count_color(112, 144, 312, 152, 0x0E) > 0 &&
+                 t44_count_color(112, 104, 312, 112, 0x0E) == 0,
+                 "settings: Up wraps to row5 Cancel");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_audit()->selection == 0,
+                 "settings: Down wraps to row0");
+    {
+        u8 snap[SCREEN_N];
+        memcpy(snap, g_fb, sizeof snap);
+        loop_dispatch_key(0x1B);
+        loop_dispatch_key(KEY_LEFT);
+        bad |= check(loop_menu_audit()->selection == 0 &&
+                     loop_menu_audit()->ignored_count == 2 &&
+                     memcmp(snap, g_fb, sizeof snap) == 0,
+                     "settings: main ESC/Left ignored no redraw");
+        g.timer_c = 5;
+        g_fb[0] = 0xAA;
+        phase_timer();
+        phase_render();
+        bad |= check(g.timer_c == 5 && g_fb[0] == 0xAA,
+                     "settings: menu blocks timer/render while active");
+    }
+    /* Cancel row5 closes clean with tail repaint. */
+    mn_action_select(5);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && a->kind == LOOP_MENU_NONE &&
+                 a->action_result == 1 &&
+                 strcmp(a->action_name, "Change game settings") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->settings_choice == 5 && a->settings_cancelled == 1 &&
+                 g.w0152 == 0 && g_fb[0] == 0,
+                 "settings: Cancel closes, action_unsupported=0, repaint");
+
+    /* --- 2. Party action row1 mapping + window top12/height8. --- */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[0][0] = 0x00u;
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(loop_menu_audit()->action_party == 1 &&
+                 loop_menu_audit()->action_rows == 8,
+                 "settings: party 8 rows");
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_SETTINGS &&
+                 a->win_y == 12 && a->win_h == 8 &&
+                 a->win_cur_x == 6 && a->win_cur_y == 5 &&
+                 t44_text_eq(14, 39, 12, "Change movement rate") &&
+                 t44_text_eq(14, 39, 17, "Cancel"),
+                 "settings: party main window (14,12,25x8) rows12-17");
+    loop_dispatch_key(KEY_ENTER);   /* Return not Cancel: select row0 would open move */
+    /* (row0 opens the movement submenu; leave via mn_reset below) */
+
+    /* --- 3. Movement submenu 0x27: strings/record/cursor/bar/wrap. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);   /* settings main */
+    loop_dispatch_key(KEY_ENTER);   /* row0 movement */
+    a = loop_menu_audit();
+    w = loop_menu_window();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_SETTINGS_MOVE &&
+                 a->settings_kind == LOOP_SETTINGS_MOVE &&
+                 a->settings_move_opens == 1 &&
+                 a->window_id == 1 && a->frame_id == -1 &&
+                 a->menu_id == 0x27 &&
+                 a->win_x == 14 && a->win_y == 13 && a->win_w == 25 &&
+                 a->win_h == 7 && a->win_cur_x == 10 && a->win_cur_y == 3 &&
+                 a->menu_yoff == 1 && a->menu_width == 25 &&
+                 a->menu_rows == 3 && a->menu_sel == 0 &&
+                 a->menu_colour == 0x0E,
+                 "settings: move submenu window1/menu0x27 yoff1 rows3 cursor(10,3)");
+    bad |= check(t44_text_eq(14, 39, 13, "Set movement rate to...") &&
+                 t44_text_eq(14, 39, 14, "One step") &&
+                 t44_text_eq(14, 39, 15, "Two steps") &&
+                 t44_text_eq(14, 39, 16, "Four steps"),
+                 "settings: move DS:08F9 rows 13-16");
+    bad |= check(t44_count_color(112, 112, 312, 120, 0x0E) > 0 &&
+                 t44_count_color(112, 104, 312, 112, 0x0E) == 0,
+                 "settings: move bar row14 y112..119");
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_menu_audit()->selection == 2 &&
+                 t44_count_color(112, 128, 312, 136, 0x0E) > 0,
+                 "settings: move Up wraps to Four step row2");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_audit()->selection == 0,
+                 "settings: move Down wraps to One step row0");
+    loop_dispatch_key(0x1B);
+    bad |= check(loop_menu_audit()->selection == 0 &&
+                 loop_menu_audit()->ignored_count == 1,
+                 "settings: move ESC ignored");
+    /* Confirm Four steps (sel 2): [015A] = 4, menu closer/repaint. */
+    loop_dispatch_key(KEY_UP);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 loop_world_repeat() == 4 &&
+                 a->settings_movement == 4 &&
+                 a->settings_move_choice == 2 &&
+                 a->settings_moved == 1 &&
+                 a->action_result == 1 &&
+                 a->action_unsupported == 0 && g.w0152 == 0,
+                 "settings: move Four -> [015A]=4 closes");
+
+    /* Values 1/2/4 + initial selection from [015A] (4 -> sel2). */
+    mn_reset();
+    loop_world_set_repeat(2);
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_kind() == LOOP_MENU_SETTINGS_MOVE &&
+                 loop_menu_audit()->menu_sel == 1 &&
+                 t44_count_color(112, 120, 312, 128, 0x0E) > 0,
+                 "settings: move init sel1 for [015A]=2");
+    loop_dispatch_key(KEY_ENTER);   /* Two steps stays 2 */
+    bad |= check(!loop_menu_active() && loop_world_repeat() == 2 &&
+                 loop_menu_audit()->settings_moved == 1,
+                 "settings: move Two -> [015A]=2");
+    mn_reset();
+    loop_world_set_repeat(4);
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_kind() == LOOP_MENU_SETTINGS_MOVE &&
+                 loop_menu_audit()->menu_sel == 2 &&
+                 t44_count_color(112, 128, 312, 136, 0x0E) > 0,
+                 "settings: move init sel2 for [015A]=4");
+    loop_dispatch_key(KEY_UP);
+    loop_dispatch_key(KEY_UP);      /* 2->1->0 One step */
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(!loop_menu_active() && loop_world_repeat() == 1 &&
+                 loop_menu_audit()->settings_move_choice == 0 &&
+                 loop_menu_audit()->settings_movement == 1,
+                 "settings: move One -> [015A]=1");
+
+    /* D34E map-room guard forces [015A]=1 after a Four confirm. */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.state[0x42] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    loop_world_set_repeat(4);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);   /* init sel2 Four */
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->settings_move_choice == 2 &&
+                 loop_menu_audit()->settings_movement == 1 &&
+                 loop_world_repeat() == 1,
+                 "settings: D34E forces movement [015A]=1");
+
+    /* --- 4. Combat speed submenu 0x22: strings/record/cursor/4CAC(1). --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    bad |= check(loop_settings_speed_value() == 2,
+                 "settings: combat speed boot default 2");
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);   /* row1 speed */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_SETTINGS_SPEED &&
+                 a->settings_kind == LOOP_SETTINGS_SPEED &&
+                 a->settings_speed_opens == 1 &&
+                 a->window_id == 1 && a->frame_id == -1 &&
+                 a->menu_id == 0x22 &&
+                 a->win_x == 14 && a->win_y == 13 && a->win_w == 25 &&
+                 a->win_h == 7 && a->win_cur_x == 8 && a->win_cur_y == 5 &&
+                 a->menu_yoff == 0 && a->menu_width == 25 &&
+                 a->menu_rows == 6 && a->menu_sel == 0 &&
+                 a->menu_colour == 0x0E,
+                 "settings: speed submenu window1/menu0x22 cursor(8,5)");
+    bad |= check(t44_text_eq(14, 39, 13, "Fastest") &&
+                 t44_text_eq(14, 39, 14, "Faster") &&
+                 t44_text_eq(14, 39, 15, "Normal") &&
+                 t44_text_eq(14, 39, 16, "Slower") &&
+                 t44_text_eq(14, 39, 17, "Slowest") &&
+                 t44_text_eq(14, 39, 18, "Keypress"),
+                 "settings: speed DS:092F rows 13-18");
+    bad |= check(t44_count_color(112, 104, 312, 112, 0x0E) > 0 &&
+                 t44_count_color(112, 112, 312, 120, 0x0E) == 0,
+                 "settings: speed bar row13 (Fastest)");
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_menu_audit()->selection == 5 &&
+                 t44_count_color(112, 144, 312, 152, 0x0E) > 0,
+                 "settings: speed Up wraps to Keypress row5");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_audit()->selection == 0,
+                 "settings: speed Down wraps to Fastest row0");
+    loop_dispatch_key(KEY_DOWN);    /* row1 Faster */
+    loop_dispatch_key(KEY_DOWN);    /* row2 Normal */
+    loop_dispatch_key(KEY_DOWN);    /* row3 Slower */
+    loop_dispatch_key(KEY_DOWN);    /* row4 Slowest */
+    bad |= check(loop_menu_audit()->selection == 4,
+                 "settings: speed select row4 Slowest");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 loop_settings_speed_value() == 4 &&
+                 a->settings_speed == 4 &&
+                 a->settings_speed_choice == 4 &&
+                 a->settings_panel_draws == 1 &&
+                 a->settings_4cac_arg == 1 &&
+                 a->action_result == 1 &&
+                 a->action_unsupported == 0 && g.w0152 == 0,
+                 "settings: speed Slowest -> [015E]=4 + 4CAC(1)");
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_kind() == LOOP_MENU_SETTINGS_SPEED &&
+                 loop_menu_audit()->menu_sel == 0,
+                 "settings: speed reopen starts static sel0 after reset");
+    loop_dispatch_key(KEY_UP);      /* wrap to row5 Keypress */
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(!loop_menu_active() &&
+                 loop_settings_speed_value() == 5 &&
+                 loop_menu_audit()->settings_speed_choice == 5 &&
+                 loop_menu_audit()->settings_speed == 5 &&
+                 loop_menu_audit()->settings_panel_draws == 1,
+                 "settings: speed Keypress -> [015E]=5");
+
+    /* --- 5. Sound row2 XOR both directions + audio guard. --- */
+    mn_reset();
+    audio_set_enabled(1);
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);    /* row2 Turn Sound */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 audio_enabled() == 0 &&
+                 loop_settings_sound_value() == 0 &&
+                 a->settings_sound == 0 &&
+                 a->settings_choice == 2 &&
+                 a->settings_sound_toggles == 1 &&
+                 a->action_result == 1 &&
+                 a->action_unsupported == 0,
+                 "settings: sound On -> Off (xor) closes");
+    bad |= check(audio_play_cue(1) == 0,
+                 "settings: audio guard off -> cue silent");
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(t44_text_eq(14, 39, 15, "Turn Sound On"),
+                 "settings: dynamic sound line Turn Sound On");
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 audio_enabled() == 1 &&
+                 a->settings_sound == 1 &&
+                 a->settings_choice == 2 &&
+                 a->settings_sound_toggles == 1,
+                 "settings: sound Off -> On (xor)");
+    audio_set_enabled(1);
+
+    /* --- 6. Outtake submenu 0x26 + D35B + save body mapping. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);    /* row3 outtakes */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_SETTINGS_OUTTAKE &&
+                 a->settings_kind == LOOP_SETTINGS_OUTTAKE &&
+                 a->settings_outtake_opens == 1 &&
+                 a->window_id == 1 && a->frame_id == -1 &&
+                 a->menu_id == 0x26 &&
+                 a->win_x == 14 && a->win_y == 13 && a->win_w == 25 &&
+                 a->win_h == 7 && a->win_cur_x == 12 && a->win_cur_y == 3 &&
+                 a->menu_yoff == 1 && a->menu_width == 25 &&
+                 a->menu_rows == 3 && a->menu_sel == 0 &&
+                 a->menu_colour == 0x0E,
+                 "settings: outtake submenu window1/menu0x26 yoff1 rows3 cursor(12,3)");
+    bad |= check(t44_text_eq(14, 39, 13, "Show Outtakes") &&
+                 t44_text_eq(14, 39, 14, "Very Frequently") &&
+                 t44_text_eq(14, 39, 15, "Frequently") &&
+                 t44_text_eq(14, 39, 16, "Infrequently"),
+                 "settings: outtake DS:095D rows 13-16");
+    bad |= check(t44_count_color(112, 112, 312, 120, 0x0E) > 0 &&
+                 t44_count_color(112, 104, 312, 112, 0x0E) == 0,
+                 "settings: outtake bar row14 y112..119");
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_menu_audit()->selection == 2 &&
+                 t44_count_color(112, 128, 312, 136, 0x0E) > 0,
+                 "settings: outtake Up wraps to Infrequently row2");
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);    /* row1 Frequently */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->settings_outtake_choice == 1 &&
+                 loop_menu_audit()->settings_outtake == 1 &&
+                 loop_menu_audit()->settings_panel_draws == 1 &&
+                 loop_menu_audit()->settings_4cac_arg == 1 &&
+                 loop_new_game_bld()->state[0x4F] == 1u,
+                 "settings: outtake Frequently -> D35B=1 + 4CAC(1)");
+    /* Reopen outtake: record selection tracks D35B (=1) -> bar row15. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    loop_new_game_bld_mut()->state[0x4F] = 1u;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);    /* row1 -> row2 Infrequently */
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(!loop_menu_active() &&
+                 loop_new_game_bld()->state[0x4F] == 2u &&
+                 loop_menu_audit()->settings_outtake == 2 &&
+                 loop_menu_audit()->settings_outtake_choice == 2,
+                 "settings: outtake Infrequently -> D35B=2");
+    /* D35B is in the save body (file 0xD48) and round-trips through
+     * saveload capture/apply. */
+    {
+        static SaveGame sg;
+        GameState g2;
+        BldState b2;
+        memset(&g2, 0, sizeof g2);
+        bld_state_reset(&b2);
+        b2.state[0x4F] = 2u;
+        bad |= check(saveload_capture_base(&sg, NULL, &g, &b2),
+                     "settings: D35B capture");
+        bad |= check(sg.body[(SAVEGAME_DS_OUTTAKE - SAVEGAME_DS_BASE)] == 2u &&
+                     saveload_apply(&sg, &g2, &b2) &&
+                     b2.state[0x4F] == 2u,
+                     "settings: D35B save body offset + apply");
+    }
+
+    /* --- 7. Quit confirm 1A13(0) default No: wrap/keys/w0152. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);    /* row4 Quit */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    yn = loop_menu_yesno_state();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_QUIT &&
+                 a->settings_kind == LOOP_SETTINGS_QUIT &&
+                 a->settings_quit_opens == 1 &&
+                 a->settings_quit_answer == -1 &&
+                 a->window_id == 1 && a->frame_id == -1 &&
+                 a->menu_id == -1 &&
+                 a->win_x == 14 && a->win_y == 13 && a->win_w == 25 &&
+                 a->win_h == 7 &&
+                 a->action_result == 1 && a->action_unsupported == 0 &&
+                 yn != NULL && yn->active && yn->default_yes == 0 &&
+                 yn->answer == 0 && g.w0152 == 0,
+                 "settings: quit opens 1A13(0) default No, w0152 stays 0");
+    bad |= check(t44_text_eq(14, 39, 13, "Quitting will exit the") &&
+                 t44_text_eq(14, 39, 14, "game and return you to") &&
+                 t44_text_eq(14, 39, 15, "the system.  Are you sure") &&
+                 t44_text_eq(14, 39, 16, "you want to quit?") &&
+                 t44_text_eq(14, 39, 17, "Yes No"),
+                 "settings: quit wrapped text rows13-17 + Yes No prompt");
+    /* ESC is ignored by 1A13 (redraw stay); Left -> Yes, Right -> No;
+     * Y/y and Enter/Space confirm semantics; No writes w0152=0. */
+    loop_dispatch_key(0x1B);
+    bad |= check(loop_menu_kind() == LOOP_MENU_QUIT &&
+                 loop_menu_yesno_state()->answer == 0 &&
+                 g.w0152 == 0,
+                 "settings: quit ESC redraws, stays default No");
+    loop_dispatch_key(KEY_LEFT);
+    bad |= check(loop_menu_kind() == LOOP_MENU_QUIT &&
+                 loop_menu_yesno_state()->answer == 1 &&
+                 g.w0152 == 0,
+                 "settings: quit Left selects Yes, w0152 still 0");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && loop_menu_yesno_state() == NULL &&
+                 g.w0152 == 1 && a->settings_quit_answer == 1 &&
+                 a->settings_quit_confirmed == 1 &&
+                 a->settings_w0152_after == 1 &&
+                 a->settings_quit_cancelled == 0,
+                 "settings: quit Left+Enter -> w0152=1 closes");
+    g.w0152 = 0;
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_NO);      /* N -> No */
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && g.w0152 == 0 &&
+                 a->settings_quit_answer == 0 &&
+                 a->settings_quit_cancelled == 1 &&
+                 a->settings_quit_confirmed == 0 &&
+                 a->settings_w0152_after == 0,
+                 "settings: quit N -> No closes, w0152=0");
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);   /* default No confirm */
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && g.w0152 == 0 &&
+                 a->settings_quit_answer == 0 &&
+                 a->settings_quit_cancelled == 1,
+                 "settings: quit Enter default No");
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(1);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_YES);     /* Y -> Yes */
+    bad |= check(!loop_menu_active() && g.w0152 == 1 &&
+                 loop_menu_audit()->settings_quit_confirmed == 1,
+                 "settings: quit Y -> Yes, w0152=1");
+    g.w0152 = 0;
+
+    /* --- 8. Heal Characters free field heal (0800:2D72 -> 1431:000A(0)). --- */
+    /* (a) fresh nobody: window7 frame0 DS:2591, no RNG, D335 unchanged. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);            /* fresh row3 Heal */
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() && loop_menu_kind() == LOOP_MENU_HEAL &&
+                 a->action_result == 3 &&
+                 strcmp(a->action_name, "Heal Characters") == 0 &&
+                 a->action_unsupported == 0 &&
+                 a->heal_calls == 1 &&
+                 a->heal_result == LOOP_HEAL_NOBODY &&
+                 a->heal_was_cooldown == 0 &&
+                 a->heal_targets == 0 && a->heal_hp_delta == 0 &&
+                 a->heal_rng_draws == 0 && a->heal_frames_waited == 0 &&
+                 a->heal_key_timeouts == 1 &&
+                 a->heal_d335_after == 0 &&
+                 a->heal_panel_draws == 0 && a->heal_4cac_arg == -1 &&
+                 a->window_id == 7 && a->frame_id == 0 &&
+                 a->menu_id == -1 &&
+                 a->win_x == 14 && a->win_y == 10 && a->win_w == 25 &&
+                 a->win_h == 5 &&
+                 loop_new_game_bld()->state[0x29] == 0u &&
+                 strstr(a->heal_text, "Nobody is wounded.") != NULL,
+                 "heal: fresh nobody window7/frame0 no RNG D335 unchanged");
+    bad |= check(t44_text_eq(14, 39, 10, "Nobody is wounded."),
+                 "heal: nobody text rendered");
+    g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    loop_dispatch_key(KEY_ENTER);   /* any key dismisses */
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->heal_dismissed == 1 &&
+                 g.rng_s0 == 0x04 && g.rng_s1 == 0x03 &&
+                 g.rng_s2 == 0x02,
+                 "heal: nobody key dismiss repaint, RNG untouched");
+
+    /* (b) cooldown D335=1 wounded/nobody: DS:25A4 / DS:25CF, 50 frames,
+     * D335 unchanged, 0 RNG. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    hosp_unit(loop_new_game_bld_mut(), 0, 3u, 8u, 40u, 1u);
+    loop_new_game_bld_mut()->state[0x29] = 1u;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->heal_result == LOOP_HEAL_COOLDOWN_WOUNDED &&
+                 a->heal_was_cooldown == 1 &&
+                 a->heal_frames_waited == 50 &&
+                 a->heal_key_timeouts == 1 &&
+                 a->heal_rng_draws == 0 &&
+                 a->heal_d335_after == 1 &&
+                 loop_new_game_bld()->units[0x0Fu] == 40u &&
+                 a->window_id == 7 && a->frame_id == 0 &&
+                 strstr(a->heal_text,
+                        "Your characters need more time to recover.") != NULL,
+                 "heal: cooldown wounded 50 frames D335 kept 0 RNG");
+    bad |= check(t44_text_eq(14, 39, 10, "Your characters need more") &&
+                 t44_text_eq(14, 39, 11, "time to recover."),
+                 "heal: cooldown wrapped text window7 rows10-11");
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(!loop_menu_active(),
+                 "heal: cooldown wounded key dismiss");
+    mn_reset();
+    mn_stage_fresh(&mb);
+    loop_new_game_bld_mut()->state[0x29] = 1u;
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 a->heal_result == LOOP_HEAL_COOLDOWN_NOBODY &&
+                 a->heal_frames_waited == 50 &&
+                 a->heal_d335_after == 1 &&
+                 a->heal_rng_draws == 0 &&
+                 strstr(a->heal_text, "Nobody is wounded.") != NULL,
+                 "heal: cooldown nobody DS:25CF");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* (c) free wounded: doctor skill5 (max), treat1, dice 0xA1 mult10 x1
+     * draw: seed 04 03 02 first raw 4 -> 1D6 5 -> +50 capped at 80. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    {
+        BldState *lb = loop_new_game_bld_mut();
+        hosp_unit(lb, 0, 3u, 8u, 40u, 5u);
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        rgs = g;
+    }
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    {
+        int sum = 0, draws = 0;
+        t66_d6_sim(&rgs, 1, &sum, &draws);
+        bad |= check(loop_menu_active() &&
+                     loop_menu_kind() == LOOP_MENU_HEAL &&
+                     a->heal_result == LOOP_HEAL_TREATED &&
+                     a->heal_was_cooldown == 0 &&
+                     a->heal_targets == 1 &&
+                     a->heal_hp_delta == 40 &&
+                     loop_new_game_bld()->units[0x0Fu] == 80u &&
+                     loop_new_game_bld()->state[0x19] == 1u &&
+                     loop_new_game_bld()->state[0x29] == 0x3Fu &&
+                     a->heal_d335_after == 0x3F &&
+                     a->heal_rng_draws == 1 && draws == 1 && sum == 5 &&
+                     g.rng_s0 == rgs.rng_s0 &&
+                     g.rng_s1 == rgs.rng_s1 &&
+                     g.rng_s2 == rgs.rng_s2 &&
+                     a->heal_frames_waited == 50 &&
+                     a->heal_key_timeouts == 1 &&
+                     a->heal_panel_draws == 1 &&
+                     a->heal_4cac_arg == 0 &&
+                     a->window_id == 1 && a->frame_id == 1 &&
+                     strstr(a->heal_text, "Hospital Surgery") != NULL &&
+                     strstr(a->heal_text, "MedKit") != NULL &&
+                     strstr(a->heal_text, "Press a key.") != NULL,
+                     "heal: free wounded skill5 treat1 mult10 cap80 RNG 1 draw");
+    }
+    bad |= check(t44_text_eq(14, 39, 13, "Russ uses his Hospital") &&
+                 t44_text_eq(14, 39, 14, "Surgery skill and his") &&
+                 t44_text_eq(14, 39, 15, "MedKit to assist the") &&
+                 t44_text_eq(14, 39, 16, "wounded.") &&
+                 t44_text_eq(14, 39, 18, "Press a key."),
+                 "heal: treatment window1 scrolled text + Press a key");
+    {
+        u8 r0 = g.rng_s0, r1 = g.rng_s1, r2 = g.rng_s2;
+        loop_dispatch_key(KEY_SPACE);   /* dismiss */
+        bad |= check(!loop_menu_active() &&
+                     loop_menu_audit()->heal_dismissed == 1 &&
+                     g.rng_s0 == r0 && g.rng_s1 == r1 && g.rng_s2 == r2 &&
+                     loop_new_game_bld()->units[0x0Fu] == 80u &&
+                     loop_new_game_bld()->state[0x29] == 0x3Fu,
+                     "heal: key dismiss keeps healed state/RNG");
+    }
+
+    /* (d) rejection path: doctor skill0 fumbles, seed 01 03 00 draws 6
+     * (reject &7=6) then 4 -> 1D6 5; dice 0x01 one roll, +5. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    {
+        BldState *lb = loop_new_game_bld_mut();
+        hosp_unit(lb, 0, 0u, 8u, 40u, 0u);
+        g.rng_s0 = 0x01; g.rng_s1 = 0x03; g.rng_s2 = 0x00;
+        rgs = g;
+    }
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    {
+        int sum = 0, draws = 0;
+        t66_d6_sim(&rgs, 1, &sum, &draws);
+        bad |= check(a->heal_result == LOOP_HEAL_TREATED &&
+                     a->heal_rng_draws == 2 && draws == 2 && sum == 5 &&
+                     a->heal_hp_delta == 5 &&
+                     loop_new_game_bld()->units[0x0Fu] == 45u &&
+                     loop_new_game_bld()->state[0x29] == 0x3Fu &&
+                     g.rng_s0 == rgs.rng_s0 &&
+                     g.rng_s1 == rgs.rng_s1 &&
+                     g.rng_s2 == rgs.rng_s2 &&
+                     strstr(a->heal_text,
+                            "fumbles with some bandages") != NULL,
+                     "heal: 1D6 rejection (2 raw draws) fumbles +5");
+    }
+    loop_dispatch_key(KEY_ENTER);
+
+    /* (e) training_complete -> treat2: dice idx 4*2+2=10 -> 0x02 two 1D6
+     * (5+6=11) on seed 04 03 02; cur10 -> 21. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    {
+        BldState *lb = loop_new_game_bld_mut();
+        hosp_unit(lb, 0, 2u, 8u, 10u, 2u);
+        lb->training_complete = 1u;
+        lb->milestone = 0u;
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        rgs = g;
+    }
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    {
+        int sum = 0, draws = 0;
+        t66_d6_sim(&rgs, 2, &sum, &draws);
+        bad |= check(a->heal_result == LOOP_HEAL_TREATED &&
+                     a->heal_rng_draws == 2 && draws == 2 && sum == 11 &&
+                     a->heal_hp_delta == 11 &&
+                     loop_new_game_bld()->units[0x0Fu] == 21u &&
+                     loop_new_game_bld()->state[0x29] == 0x3Fu &&
+                     g.rng_s0 == rgs.rng_s0 &&
+                     g.rng_s1 == rgs.rng_s1 &&
+                     g.rng_s2 == rgs.rng_s2 &&
+                     strstr(a->heal_text, "Field Surgery Kit") != NULL,
+                     "heal: training treat2 two 1D6 (5+6) +11");
+    }
+    loop_dispatch_key(KEY_ENTER);
+
+    /* (f) multi-unit doctor selection: slot0 wounded med1, slot1 full
+     * med5 (doctor Zeke), full slot skipped/no healing line. */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    {
+        BldState *lb = loop_new_game_bld_mut();
+        hosp_unit(lb, 0, 0u, 8u, 40u, 1u);   /* Jason wounded */
+        hosp_unit(lb, 1, 5u, 8u, 80u, 5u);   /* Zeke full doctor */
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        rgs = g;
+    }
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    {
+        int sum = 0, draws = 0;
+        t66_d6_sim(&rgs, 1, &sum, &draws);
+        bad |= check(a->heal_result == LOOP_HEAL_TREATED &&
+                     a->heal_targets == 1 &&
+                     a->heal_hp_delta == 40 &&
+                     loop_new_game_bld()->units[0x0Fu] == 80u &&
+                     loop_new_game_bld()->units[BLD_UNIT_STRIDE + 0x0Fu] == 80u &&
+                     a->heal_rng_draws == 1 &&
+                     g.rng_s0 == rgs.rng_s0 &&
+                     g.rng_s1 == rgs.rng_s1 &&
+                     g.rng_s2 == rgs.rng_s2 &&
+                     strstr(a->heal_text, "Zeke") != NULL &&
+                     strstr(a->heal_text, "Jason") != NULL &&
+                     strstr(a->heal_text, "The doctor") == NULL,
+                     "heal: doctor slot1 Zeke full skip, Jason healed");
+    }
+    loop_dispatch_key(KEY_ENTER);
+
+    /* (g) party row4 Heal mapping in the 8-row action menu. */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[0][0] = 0x00u;
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(4);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_HEAL &&
+                 loop_menu_audit()->action_result == 4 &&
+                 strcmp(loop_menu_audit()->action_name,
+                        "Heal Characters") == 0 &&
+                 loop_menu_audit()->heal_calls == 1 &&
+                 loop_menu_audit()->action_unsupported == 0,
+                 "heal: party row4 Heal opens 1431:000A(0)");
+    loop_dispatch_key(KEY_ENTER);
+
+    /* (h) NULL/guards + twin determinism (same sequence gives same audit). */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    {
+        BldState *lb = loop_new_game_bld_mut();
+        hosp_unit(lb, 0, 3u, 8u, 40u, 5u);
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+    }
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(3);
+    loop_dispatch_key(KEY_ENTER);
+    a1 = *loop_menu_audit();
+    loop_dispatch_key(KEY_ENTER);
+    {
+        mn_reset();
+        mn_stage_fresh(&mb);
+        {
+            BldState *lb = loop_new_game_bld_mut();
+            hosp_unit(lb, 0, 3u, 8u, 40u, 5u);
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        }
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(3);
+        loop_dispatch_key(KEY_ENTER);
+        a2 = *loop_menu_audit();
+        bad |= check(memcmp(&a1, &a2, sizeof a1) == 0 &&
+                     loop_new_game_bld()->units[0x0Fu] == 80u &&
+                     loop_new_game_bld()->state[0x29] == 0x3Fu,
+                     "heal: twin deterministic audit/state");
+        loop_dispatch_key(KEY_ENTER);
+    }
+
+    /* --- 9. Data: GAME5 (healthy -> nobody), MAP1 repeat, wounded stage. --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/mtp/MAP1.MTP")) {
+        selftest_skip("M5.3b GAME5 heal", "original/saves/GAME5");
+    } else {
+        mn_reset();
+        if (!loop_world_load("MAP1")) {
+            selftest_skip("M5.3b MAP1", "original/mtp/MAP1.MTP");
+        } else {
+            bld_state_reset(&mb);
+            memset(&g, 0, sizeof g);
+            g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+            saveload_session_reset();
+            bad |= check(saveload_load_path("original/saves/GAME5",
+                                            &g, &mb),
+                         "heal: GAME5 load for menu");
+            (void)loop_stage_natural_bld(&mb);
+            loop_menu_reset();
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            bad |= check(loop_menu_audit()->action_party == 1 &&
+                         loop_menu_audit()->action_rows == 8,
+                         "heal: GAME5 party 8 rows");
+            mn_action_select(4);    /* party row4 Heal */
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_HEAL &&
+                         a->heal_result == LOOP_HEAL_NOBODY &&
+                         a->heal_rng_draws == 0 &&
+                         a->heal_d335_after == 0 &&
+                         loop_new_game_bld()->units[0x0Fu] == 80u &&
+                         strstr(a->heal_text, "Nobody is wounded.") != NULL,
+                         "heal: GAME5 all healthy -> Nobody, 0 RNG");
+            loop_dispatch_key(KEY_ENTER);
+
+            /* Wounded temp stage from GAME5 data: wound Jason (cur 40),
+             * give Russ medical skill 5 (max doctor; GAME5 D450=1 ->
+             * treat2, dice table index 4*5+2=22 = 0xC1 mult12 x1 roll). */
+            loop_menu_reset();
+            bld_state_reset(&mb);
+            saveload_session_reset();
+            memset(&g, 0, sizeof g);
+            g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+            bad |= check(saveload_load_path("original/saves/GAME5",
+                                            &g, &mb),
+                         "heal: GAME5 wounded load");
+            mb.units[0x0Fu] = 40u;       /* wound Jason */
+            mb.units[2u * BLD_UNIT_STRIDE + 0x0Au] = 5u; /* Russ med5 */
+            (void)loop_stage_natural_bld(&mb);
+            loop_menu_reset();
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(4);
+            loop_dispatch_key(KEY_ENTER);
+            bad |= check(loop_menu_active() &&
+                         loop_menu_audit()->heal_result == LOOP_HEAL_TREATED &&
+                         loop_new_game_bld()->units[0x0Fu] == 80u &&
+                         loop_new_game_bld()->state[0x29] == 0x3Fu &&
+                         strstr(loop_menu_audit()->heal_text, "Russ") != NULL &&
+                         strstr(loop_menu_audit()->heal_text, "Jason") != NULL,
+                         "heal: GAME5 wounded temp stage Jason healed");
+            loop_dispatch_key(KEY_ENTER);
+            loop_world_unload();
+        }
+
+        /* MAP1 live arrow repeat after settings movement Four. */
+        if (loop_new_game()) {
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(1);
+            loop_dispatch_key(KEY_ENTER);   /* settings main */
+            loop_dispatch_key(KEY_ENTER);   /* movement */
+            loop_dispatch_key(KEY_UP);      /* sel0 -> wrap to row2 Four */
+            loop_dispatch_key(KEY_ENTER);
+            bad |= check(!loop_menu_active() &&
+                         loop_world_repeat() == 4 &&
+                         loop_menu_audit()->settings_movement == 4,
+                         "settings: MAP1 menu movement Four [015A]=4");
+            if (loop_world_render_init()) {
+                loop_world_reset_trigger();
+                loop_dispatch_key(KEY_RIGHT);
+                bad |= check(g.cursor_x == 0x0C49,
+                             "settings: MAP1 arrow repeat 4 moves 4 units");
+            } else {
+                selftest_skip("M5.3b MAP1 arrow repeat",
+                              "original/icn/BTTLTECH.ICN");
+            }
+            loop_world_unload();
+        } else {
+            selftest_skip("M5.3b MAP1 new game", "original/mtp/MAP1.MTP");
+        }
+    }
+
+    loop_world_unload();
+    saveload_set_save_override(NULL);
+    saveload_set_load_override(NULL);
+    saveload_session_reset();
+    loop_menu_reset();
+    audio_set_enabled(1);
+    g.w0152 = 0;
     return bad;
 }

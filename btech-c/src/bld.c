@@ -1999,6 +1999,17 @@ static void bld_disp_hospital(BldState *st, s16 level)
     st->state[BLD_STATE_335] = 0x3Fu;       /* mov byte es:[D335],3Fh */
 }
 
+/* Public SPACE-menu entry for 1431:000A(0) (0800:2D72 calls the same helper
+ * with argument 0 as F5 case 0x18's free branch; 2D72 has no other tail than
+ * 2D9F -> 1F3D:06C3). The body and event/RNG/wait behaviour are shared. */
+int bld_hospital_free(BldState *st)
+{
+    if (!st)
+        return 0;
+    bld_disp_hospital(st, 0);
+    return 1;
+}
+
 /* --- F5 dispatch heavy cases (0x01 enter building, 0x29 combat equip;
  * verified EXE bytes 2026-12-19 against reko/segments/UNBTECH_1CD3.asm and
  * UNBTECH_0FDC.asm, cross-checked against the raw EXE) ---

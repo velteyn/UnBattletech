@@ -36,6 +36,7 @@
 #define SAVEGAME_DS_STATE      0xD30Cu  /* 256 B BLD state block */
 #define SAVEGAME_DS_ENCOUNTER  0xD330u  /* encounter mask byte */
 #define SAVEGAME_DS_STARMAP  0xD346u  /* star-map flag byte */
+#define SAVEGAME_DS_OUTTAKE    0xD35Bu  /* outtake frequency D35B (0..2) */
 #define SAVEGAME_DS_CREDITS    0xD370u  /* C-Bills u32 (little-endian) */
 #define SAVEGAME_DS_HOLDINGS   0xD374u  /* 3 x u32 (D374/D378/D37C) */
 #define SAVEGAME_DS_SHARED     0xD390u  /* 8 x 0x1A shared table (row layout OPEN) */

@@ -220,6 +220,11 @@
 #define BLD_STATE_325 0x19u
 #define BLD_STATE_326 0x1Au
 #define BLD_STATE_335 0x29u
+/* D35B outtake frequency (0..2) is inside the same D30C state block:
+ * D35B - D30C = 0x4F, also saved at body offset 0xD47 (save file 0xD48).
+ * 0800:3BD0 row3 stores the menu 0x26 result; 0800:33FE copies it to
+ * menu record +8 [53E6]:02F8; 0800:48B7 reads DS:0xAC4[D35B]. */
+#define BLD_STATE_35B 0x4Fu
 
 typedef struct {
     /* aC724 STORAGE: 8 slots of 0x7D bytes; BLD party loops walk slots 0..3
@@ -1306,6 +1311,20 @@ int bld_room_stored_set(BldRoomState *room, unsigned i, u8 v);
  * slot was not 0, restores +0x79/+0x7A of all four slots and rebuilds the
  * unit +0xC/byte-0 staging for slots 1..7 (slot 0 byte 0 untouched). */
 void bld_room_restore(BldState *st);
+
+/* 1431:000A(0) free field heal (SPACE menu row "Heal Characters" via
+ * 0800:2D72: push 0; lcall 1431:000A; 2D9F 1F3D:06C3 tail). Runs the exact
+ * hospital helper body documented for BLD case 0x18: D335 cooldown branch
+ * (window-7 reset + DS:0x25A4/0x25CF + 50-frame delay + key wait), doctor
+ * scan max signed unit[+0xA], nested 1CD3:0004(0x17) wounded scan, free
+ * nobody branch (window-7 reset + DS:0x2591 + drain + key wait), treatment
+ * window 1/frame1/clear + text + 1D6 draws (DS:0x2601 table via the shared
+ * BldState.link rng_next or private rng), C623 clamp to 10*C615, tail
+ * fg0F/50-frame delay/DS:0x050D/key wait/UI 0800:4CAC(0)/D335=0x3F.
+ * The helper emits BLD_EV_* events to st->event_sink and uses st->link for
+ * RNG/waits/keys exactly like the F5 case (no extra RNG, no 1631:1FDF).
+ * Returns 1 when st != NULL, 0 on NULL. */
+int bld_hospital_free(BldState *st);
 
 /* Run the internal 1543:0CDE numeric input editor: print the buffer at the
  * saved text cursor, erase/redraw the input rectangle (geometry recorded in

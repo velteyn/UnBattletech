@@ -2665,18 +2665,70 @@ static const u8 MENU_S_SAVE_FAIL[] =
 static const u8 MENU_S_MAP_ROOM[] =
     "You can't save the game inside the map room.";
 
+/* M5.3b 0800:3BD0/1A13(0) settings strings (exact DS bytes, file =
+ * DS+0x3A1B0; verified 2026-12-25 against UNBTECH.exe):
+ *   0x896 "Change movement rate\rSet combat speed\rTurn Sound O" (45 B)
+ *   0x8C9 "ff" (2 B) / 0x8CC "n" (1 B)  dynamic sound suffix
+ *   0x8CE "\rChange Outtake Frequency\rQuit game\rCancel" (43 B)
+ *   0x8F9 "Set movement rate to...\rOne step\rTwo steps\rFour steps"
+ *   0x92F "Fastest\rFaster\rNormal\rSlower\rSlowest\rKeypress"
+ *   0x95D "Show Outtakes\rVery Frequently\rFrequently\rInfrequently"
+ *   0x993 "Quitting will exit the game and return you to the system.  "
+ *   0x9CF "Are you sure you want to quit?"
+ * Menus: 0x21 (yoff0,width25,rows6,col0E), 0x22 (0,25,6,0E), 0x26
+ * (yoff1,width25,rows3,col0E), 0x27 (yoff0 statically; 3BD0 sets rows3/yoff1/
+ * selection then restores yoff0 after 0x0B5E, width25, col0E). 3BD0/3CEB/
+ * 3D13 use the current window (window 1 from 2C50, no 0281/0004 call) and
+ * only 1E56:0388 clear + 03F5 prints; speed/outtake tails call 0800:4CAC(1)
+ * (world_panel_draw clear=1). Movement row stores [015A] = result+1 (result
+ * 2 becomes 4, skipping 3) unless BldState D34E (state[0x42]) != 0, which
+ * forces 1. Combat speed stores [015E] = result 0..5 (boot default 2).
+ * Main row2 XORs [015C] (audio_enabled/audio_set_enabled). Outtake stores
+ * BldState.state[0x4F] (D35B) = result 0..2; DS:0xAC4 words 3/0xF/0x3F
+ * tested by 0800:48B7 with (draw & mask) == 0 triggering. Main row4 prints both DS:0x993/0x9CF
+ * strings then 0800:1A13(0) (default No): answer 1 writes w0152=1, 0 keeps 0.
+ * Heal row (2D72) pushes 0 -> 1431:000A(0) (bld_hospital_free) sharing g RNG
+ * through a temporary BldLink; 2D9F tail is the border repaint (menu close
+ * repaint). */
+static const u8 MENU_S_SET_TOP[] =
+    "Change movement rate\rSet combat speed\rTurn Sound O";
+static const u8 MENU_S_SOUND_ON[] = "ff";
+static const u8 MENU_S_SOUND_OFF[] = "n";
+static const u8 MENU_S_SET_TAIL[] =
+    "\rChange Outtake Frequency\rQuit game\rCancel";
+static const u8 MENU_S_MOVE_LIST[] =
+    "Set movement rate to...\rOne step\rTwo steps\rFour steps";
+static const u8 MENU_S_SPEED_LIST[] =
+    "Fastest\rFaster\rNormal\rSlower\rSlowest\rKeypress";
+static const u8 MENU_S_OUTTAKE_LIST[] =
+    "Show Outtakes\rVery Frequently\rFrequently\rInfrequently";
+static const u8 MENU_S_QUIT_LEAD[] =
+    "Quitting will exit the game and return you to the system.  ";
+static const u8 MENU_S_QUIT_Q[] =
+    "Are you sure you want to quit?";
+
 #define MENU_WINDOW_ACTION 1u
 #define MENU_WINDOW_LOAD   3u
 #define MENU_WINDOW_ROOM   7u
 #define MENU_ID_ACTION     1u
 #define MENU_ID_LOADSAVE   0x28u
+#define MENU_ID_SETTINGS   0x21u
+#define MENU_ID_SPEED      0x22u
+#define MENU_ID_OUTTAKE    0x26u
+#define MENU_ID_MOVE       0x27u
+
+/* 0800:3BD0 writes [015E] directly in the main DS; boot image word is 2
+ * (Normal). 0800:4CAC(1) tails run from the speed/outtake submenus. */
+static u16 s_settings_speed = 2u;
 
 static LoopMenuKind s_menu_kind;
 static LoopMenuMessage s_menu_message;
+static LoopSettingsKind s_settings_kind;
 static LoopMenuAudit s_menu_audit;
 static TextWindowTable s_menu_table;
 static TextWindow s_menu_window;
 static TextMenuState s_menu_state;
+static TextYesNoState s_menu_yesno;
 static int s_menu_table_init;
 static int s_menu_window_id;
 static int s_menu_menu_id;
@@ -2739,10 +2791,22 @@ static void menu_sync_audit(void)
         s_menu_audit.menu_colour = 0;
     }
     if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
-        s_menu_kind == LOOP_MENU_SAVE) {
+        s_menu_kind == LOOP_MENU_SAVE ||
+        s_menu_kind == LOOP_MENU_SETTINGS ||
+        s_menu_kind == LOOP_MENU_SETTINGS_MOVE ||
+        s_menu_kind == LOOP_MENU_SETTINGS_SPEED ||
+        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE) {
         s_menu_audit.selection = s_menu_state.selection;
         s_menu_audit.menu_sel = s_menu_state.selection;
     }
+    /* M5.3b live settings snapshot (movement [015A] = s_world_repeat,
+     * combat speed [015E] = s_settings_speed, sound [015C] = audio_enabled,
+     * outtake D35B = BldState.state[0x4F]). */
+    s_menu_audit.settings_kind = s_settings_kind;
+    s_menu_audit.settings_movement = (int)loop_world_repeat();
+    s_menu_audit.settings_speed = (int)s_settings_speed;
+    s_menu_audit.settings_sound = audio_enabled();
+    s_menu_audit.settings_outtake = (int)s_game_bld.state[BLD_STATE_35B];
 }
 
 static void menu_repaint_world(void)
@@ -2762,6 +2826,7 @@ static void menu_close_repaint(void)
     s_menu_audit.active = 0;
     s_menu_audit.kind = LOOP_MENU_NONE;
     s_menu_audit.message = LOOP_MENU_MSG_NONE;
+    menu_sync_audit();
     menu_repaint_world();
 }
 
@@ -2990,6 +3055,383 @@ static void menu_after_load(GameState *gs, BldState *bs)
         s_world_cursor_exact = 1;
         world_follow_formation(bs);
     }
+    /* 0800:33FE: after the loaded body (which includes D35B at save offset
+     * 0xD47), copy D35B into menu record 0x26 selection word [53E6]:02F8
+     * so the outtake submenu shows the saved frequency. */
+    if (bs && s_menu_table_init)
+        (void)text_menu_set_selection(&s_menu_table, MENU_ID_OUTTAKE,
+                                      (u16)bs->state[BLD_STATE_35B]);
+}
+
+/* --- M5.3b settings submenus + heal result screen --------------------- */
+
+static void menu_settings_open_main(void)
+{
+    menu_ensure_table();
+    /* 3BD0 uses the current window (window 1 from 2C50): 1E56:0388 clear,
+     * then DS:0x896 + dynamic DS:0x8C9/0x8CC sound suffix + DS:0x8CE. No
+     * 0281/0004 call (the action frame stays). */
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_SET_TOP);
+    (void)text_03f5(&s_menu_window,
+                    audio_enabled() ? MENU_S_SOUND_ON : MENU_S_SOUND_OFF);
+    (void)text_03f5(&s_menu_window, MENU_S_SET_TAIL);
+    if (!text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_SETTINGS,
+                         &s_menu_state)) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_kind = LOOP_MENU_SETTINGS;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_ACTION;
+    s_menu_menu_id = (int)MENU_ID_SETTINGS;
+    s_menu_frame_id = -1;
+    s_settings_kind = LOOP_SETTINGS_MAIN;
+    s_menu_audit.settings_main_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_settings_open_move(void)
+{
+    /* 3BD0 axis-0 submenu: clear, DS:0x8F9, record 0x27 rows=3 yoff=1
+     * selection = [015A]-1 (4 subtracts one more -> One/Two/Four). */
+    u16 v = loop_world_repeat();
+    u16 sel = (u16)(v - 1u);
+    menu_ensure_table();
+    if (v == 4u)
+        sel--;
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_MOVE_LIST);
+    (void)text_menu_set_rows(&s_menu_table, MENU_ID_MOVE, 3u);
+    (void)text_menu_set_top(&s_menu_table, MENU_ID_MOVE, 1u);
+    (void)text_menu_set_selection(&s_menu_table, MENU_ID_MOVE, sel);
+    if (!text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_MOVE,
+                         &s_menu_state)) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_kind = LOOP_MENU_SETTINGS_MOVE;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_ACTION;
+    s_menu_menu_id = (int)MENU_ID_MOVE;
+    s_menu_frame_id = -1;
+    s_settings_kind = LOOP_SETTINGS_MOVE;
+    s_menu_audit.settings_move_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_settings_open_speed(void)
+{
+    /* 3BD0 axis-1 submenu: clear, DS:0x92F, menu 0x22. */
+    menu_ensure_table();
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_SPEED_LIST);
+    if (!text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_SPEED,
+                         &s_menu_state)) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_kind = LOOP_MENU_SETTINGS_SPEED;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_ACTION;
+    s_menu_menu_id = (int)MENU_ID_SPEED;
+    s_menu_frame_id = -1;
+    s_settings_kind = LOOP_SETTINGS_SPEED;
+    s_menu_audit.settings_speed_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_settings_open_outtake(void)
+{
+    /* 3BD0 axis-3 submenu: clear, DS:0x95D, menu 0x26. The shared record
+     * selection tracks D35B (3CEB stores the result there and 33FE copies
+     * D35B back on load). */
+    menu_ensure_table();
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_OUTTAKE_LIST);
+    if (!text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_OUTTAKE,
+                         &s_menu_state)) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_kind = LOOP_MENU_SETTINGS_OUTTAKE;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_ACTION;
+    s_menu_menu_id = (int)MENU_ID_OUTTAKE;
+    s_menu_frame_id = -1;
+    s_settings_kind = LOOP_SETTINGS_OUTTAKE;
+    s_menu_audit.settings_outtake_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_settings_open_quit(void)
+{
+    /* 3BD0 row 4: clear, DS:0x993 then DS:0x9CF (same text cursor), then
+     * 0800:1A13(0) default-No. */
+    menu_ensure_table();
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_QUIT_LEAD);
+    (void)text_03f5(&s_menu_window, MENU_S_QUIT_Q);
+    (void)text_yesno_begin(&s_menu_window, 0, &s_menu_yesno);
+    s_menu_kind = LOOP_MENU_QUIT;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_ACTION;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+    s_settings_kind = LOOP_SETTINGS_QUIT;
+    s_menu_audit.settings_quit_opens++;
+    s_menu_audit.settings_quit_answer = -1;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_settings_main_confirm(int sel)
+{
+    s_menu_audit.settings_choice = sel;
+    s_menu_audit.selection = sel;
+    switch (sel) {
+    case 0:
+        menu_settings_open_move();
+        return;
+    case 1:
+        menu_settings_open_speed();
+        return;
+    case 2:
+        /* 0800:3CE4: xor byte [015C],1 (sound On/Off). */
+        audio_set_enabled(audio_enabled() ? 0 : 1);
+        s_menu_audit.settings_sound_toggles++;
+        menu_close_repaint();
+        return;
+    case 3:
+        menu_settings_open_outtake();
+        return;
+    case 4:
+        menu_settings_open_quit();
+        return;
+    default:
+        /* row 5 Cancel (and any out-of-range result) -> exit 3D3F. */
+        s_menu_audit.settings_cancelled++;
+        menu_close_repaint();
+        return;
+    }
+}
+
+static void menu_settings_move_confirm(int sel)
+{
+    u16 v = (u16)(sel + 1);
+    if (sel == 2)
+        v++;                       /* skip 3: 0->1, 1->2, 2->4 */
+    loop_world_set_repeat(v);
+    (void)text_menu_set_top(&s_menu_table, MENU_ID_MOVE, 0u); /* restore yoff */
+    if (s_game_bld_valid && s_game_bld.state[0x42] != 0u)
+        loop_world_set_repeat(1u); /* D34E map-room guard */
+    s_menu_audit.settings_move_choice = sel;
+    s_menu_audit.settings_moved++;
+    menu_close_repaint();
+}
+
+static void menu_settings_speed_confirm(int sel)
+{
+    s_settings_speed = (u16)sel;
+    s_menu_audit.settings_speed_choice = sel;
+    /* 0800:3CD7: push 1; call 0800:4CAC (window3/frame3/clear, BDC, party
+     * rows, C-Bills, select/frame window4). */
+    s_menu_audit.settings_4cac_arg = 1;
+    s_menu_audit.settings_panel_draws++;
+    (void)loop_world_panel_draw(&g, menu_bld(), 1);
+    menu_close_repaint();
+}
+
+static void menu_settings_outtake_confirm(int sel)
+{
+    menu_bld()->state[BLD_STATE_35B] = (u8)sel;
+    s_menu_audit.settings_outtake_choice = sel;
+    s_menu_audit.settings_4cac_arg = 1;
+    s_menu_audit.settings_panel_draws++;
+    (void)loop_world_panel_draw(&g, menu_bld(), 1);
+    menu_close_repaint();
+}
+
+static void menu_settings_quit_confirm(int answer)
+{
+    s_menu_audit.settings_quit_answer = answer ? 1 : 0;
+    if (answer)
+        s_menu_audit.settings_quit_confirmed++;
+    else
+        s_menu_audit.settings_quit_cancelled++;
+    /* 0800:3D35: mov [0152], ax (1 Yes / 0 No). */
+    g.w0152 = answer ? 1u : 0u;
+    s_menu_audit.settings_w0152_after = g.w0152;
+    menu_close_repaint();
+}
+
+typedef struct {
+    LoopHealResult result;
+    int panel_draws;
+    int fourcac_arg;
+    char text[192];
+    size_t text_len;
+} MenuHealCtx;
+
+static void menu_heal_text_append(MenuHealCtx *c, const u8 *str, size_t n)
+{
+    size_t i;
+    if (!c || !str)
+        return;
+    for (i = 0; i < n && c->text_len + 1u < sizeof c->text; i++) {
+        u8 ch = str[i];
+        if (ch == 0x0Du)
+            ch = '\n';
+        else if (ch < 0x20u || ch >= 0x7Fu)
+            continue;
+        c->text[c->text_len++] = (char)ch;
+    }
+    c->text[c->text_len] = '\0';
+}
+
+static void menu_heal_event(void *ctx, const BldEvent *ev)
+{
+    MenuHealCtx *c = (MenuHealCtx *)ctx;
+    if (!ev)
+        return;
+    switch (ev->kind) {
+    case BLD_EV_WINDOW:
+        (void)text_window_select(&s_menu_table, &s_menu_window, ev->arg0);
+        s_menu_window_id = (int)ev->arg0;
+        s_menu_menu_id = -1;
+        s_menu_frame_id = -1;
+        break;
+    case BLD_EV_CLEAR:
+        text_window_clear(&s_menu_window);
+        break;
+    case BLD_EV_FRAME:
+        (void)text_frame_draw(&s_menu_table, &s_menu_window, ev->arg0);
+        s_menu_frame_id = (int)(s16)ev->arg0;
+        break;
+    case BLD_EV_PRINT:
+    case BLD_EV_TEXT:
+        if (ev->str && ev->str_len > 0) {
+            (void)text_03f5_len(&s_menu_window, ev->str, ev->str_len);
+            menu_heal_text_append(c, ev->str, ev->str_len);
+        }
+        if (ev->kind == BLD_EV_PRINT && c) {
+            switch (ev->arg0) {
+            case BLD_PRINT_HOSP_MORE_TIME:
+                c->result = LOOP_HEAL_COOLDOWN_WOUNDED;
+                break;
+            case BLD_PRINT_HOSP_NOBODY_CF:
+                c->result = LOOP_HEAL_COOLDOWN_NOBODY;
+                break;
+            case BLD_PRINT_HOSP_NOBODY_91:
+                c->result = LOOP_HEAL_NOBODY;
+                break;
+            case BLD_PRINT_HOSP_HEALING:
+            case BLD_PRINT_HOSP_USES_HIS:
+            case BLD_PRINT_HOSP_FUMBLES:
+                c->result = LOOP_HEAL_TREATED;
+                break;
+            default:
+                break;
+            }
+        }
+        break;
+    case BLD_EV_WINDOW_FG:
+        s_menu_window.fg = (u8)ev->arg0;
+        break;
+    case BLD_EV_DRAW_TEXT:
+        if (ev->str && ev->str_len > 0)
+            (void)font_draw_00d5((u16)ev->arg0, (u16)ev->arg1,
+                                (u8)ev->arg2, (u8)ev->arg3, ev->str,
+                                ev->str_len);
+        break;
+    case BLD_EV_UI:
+        /* 1431:000A tail 0800:4CAC(0): the M2.3a panel composer
+         * (world_panel_draw, clear = arg 0). */
+        if (ev->arg0 == (u16)BLD_UI_0800_4CAC && c) {
+            c->panel_draws++;
+            c->fourcac_arg = (int)ev->arg1;
+            (void)loop_world_panel_draw(&g, menu_bld(), (int)ev->arg1);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static u8 menu_heal_rng(void *ctx)
+{
+    (void)ctx;
+    /* 207F:0BC0 shared roller: live game 3-byte RNG state. */
+    return (u8)rng_draw_from(&g);
+}
+
+/* 0800:2D72 -> 1431:000A(0): run the free field heal on the live BldState
+ * and leave the final message/treatment window active until any key (the
+ * original blocks in 1F3D:0259). The helper's own BldLink/event sink are
+ * temporarily swapped and restored; only the helper's 1D6 rolls draw RNG. */
+static void menu_open_heal(void)
+{
+    BldState *bs = menu_bld();
+    BldEventSink old_sink = bs->event_sink;
+    void *old_ctx = bs->event_ctx;
+    BldLink *old_link = bs->link;
+    BldLink lk;
+    MenuHealCtx hc;
+    int prev_cooldown;
+    int prev_targets = 0;
+    int before_hp = 0, after_hp = 0;
+    unsigned i;
+
+    menu_ensure_table();
+    memset(&lk, 0, sizeof lk);
+    lk.rng_next = menu_heal_rng;
+    memset(&hc, 0, sizeof hc);
+    hc.fourcac_arg = -1;
+    prev_cooldown = bs->state[BLD_STATE_335] != 0u;
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
+        const u8 *rec = bs->units + (size_t)i * BLD_UNIT_STRIDE;
+        if (rec[0] == (u8)BLD_UNIT_EMPTY)
+            continue;
+        before_hp += (int)(s8)rec[0x0Fu];
+        if ((s16)(s8)rec[0x0Fu] != (s16)(10 * (s8)rec[1]))
+            prev_targets++;
+    }
+    bs->event_sink = menu_heal_event;
+    bs->event_ctx = &hc;
+    bs->link = &lk;
+    s_menu_audit.heal_calls++;
+    (void)bld_hospital_free(bs);
+    bs->event_sink = old_sink;
+    bs->event_ctx = old_ctx;
+    bs->link = old_link;
+    for (i = 0; i < BLD_ACTIVE_UNITS; i++) {
+        const u8 *rec = bs->units + (size_t)i * BLD_UNIT_STRIDE;
+        if (rec[0] == (u8)BLD_UNIT_EMPTY)
+            continue;
+        after_hp += (int)(s8)rec[0x0Fu];
+    }
+    s_menu_audit.heal_result =
+        hc.result != LOOP_HEAL_NONE ? hc.result : LOOP_HEAL_NONE;
+    s_menu_audit.heal_was_cooldown = prev_cooldown ? 1 : 0;
+    s_menu_audit.heal_wounded_before = prev_targets ? 1 : 0;
+    s_menu_audit.heal_targets = prev_targets;
+    s_menu_audit.heal_hp_delta = after_hp - before_hp;
+    s_menu_audit.heal_rng_draws = (int)lk.rng_draws;
+    s_menu_audit.heal_frames_waited = (int)lk.frames_waited;
+    s_menu_audit.heal_key_timeouts = (int)lk.key_timeouts;
+    s_menu_audit.heal_d335_after = (int)bs->state[BLD_STATE_335];
+    s_menu_audit.heal_panel_draws = hc.panel_draws;
+    s_menu_audit.heal_4cac_arg = hc.fourcac_arg;
+    snprintf(s_menu_audit.heal_text, sizeof s_menu_audit.heal_text, "%s",
+             hc.text);
+    s_menu_kind = LOOP_MENU_HEAL;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
 }
 
 int loop_menu_open_action(void)
@@ -2999,6 +3441,12 @@ int loop_menu_open_action(void)
     if (s_menu_kind != LOOP_MENU_NONE)
         return 0;
     menu_ensure_table();
+    /* 0800:33FE: the outtake submenu selection word tracks D35B (loaded save
+     * body or the last 3CEB choice; Table is lazily initialized here so
+     * mirror the value now). */
+    if (s_game_bld_valid)
+        (void)text_menu_set_selection(&s_menu_table, MENU_ID_OUTTAKE,
+                                      (u16)s_game_bld.state[BLD_STATE_35B]);
     party = menu_party_present();
     rows = party ? 8u : 7u;
     top = party ? 0x0Cu : 0x0Du;
@@ -3050,8 +3498,18 @@ static void menu_action_confirm(int row)
         menu_open_save();
         return;
     }
-    /* Return closes; Change/Allocate/Inspect/Heal/Show are HARNESS/OPEN
-     * (no ported body) and close cleanly with the tail repaint. */
+    if (act == MENU_ACT_CHANGE) {
+        s_menu_audit.action_unsupported = 0;
+        menu_settings_open_main();
+        return;
+    }
+    if (act == MENU_ACT_HEAL) {
+        s_menu_audit.action_unsupported = 0;
+        menu_open_heal();
+        return;
+    }
+    /* Return closes; Allocate/Inspect/Show are HARNESS/OPEN (no ported
+     * body) and close cleanly with the tail repaint. */
     if (act == MENU_ACT_RETURN) {
         s_menu_audit.action_unsupported = 0;
     } else {
@@ -3173,6 +3631,33 @@ static int menu_dispatch_key(int key)
         menu_close_repaint();
         return 1;
     }
+    if (s_menu_kind == LOOP_MENU_HEAL) {
+        /* 1431:000A key wait (1F3D:0259): any key dismisses then repaint. */
+        s_menu_audit.key_count++;
+        s_menu_audit.last_key = key;
+        s_menu_audit.heal_dismissed++;
+        menu_close_repaint();
+        return 1;
+    }
+    if (s_menu_kind == LOOP_MENU_QUIT) {
+        /* 0800:1A13(0) Yes/No engine: Y/y/Left answer Yes, N/n/Right No,
+         * Enter/Space confirms; every key decrements cursorY + redraws. */
+        s_menu_audit.key_count++;
+        r = text_yesno_step(&s_menu_window, &s_menu_yesno, key);
+        s_menu_audit.last_key = s_menu_yesno.last_key;
+        if (r < 0) {
+            menu_close_repaint();
+            return 1;
+        }
+        if (r == 1) {
+            s_menu_audit.confirm_count++;
+            menu_settings_quit_confirm((int)s_menu_yesno.returned);
+            return 1;
+        }
+        s_menu_audit.settings_quit_answer = s_menu_yesno.answer;
+        menu_sync_audit();
+        return 1;
+    }
     old_key = s_menu_state.key_count;
     old_move = s_menu_state.move_count;
     old_confirm = s_menu_state.confirm_count;
@@ -3192,10 +3677,22 @@ static int menu_dispatch_key(int key)
             menu_load_confirm(sel);
         else if (s_menu_kind == LOOP_MENU_SAVE)
             menu_save_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_SETTINGS)
+            menu_settings_main_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_SETTINGS_MOVE)
+            menu_settings_move_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_SETTINGS_SPEED)
+            menu_settings_speed_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE)
+            menu_settings_outtake_confirm(sel);
         return 1;
     }
     if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
-        s_menu_kind == LOOP_MENU_SAVE)
+        s_menu_kind == LOOP_MENU_SAVE ||
+        s_menu_kind == LOOP_MENU_SETTINGS ||
+        s_menu_kind == LOOP_MENU_SETTINGS_MOVE ||
+        s_menu_kind == LOOP_MENU_SETTINGS_SPEED ||
+        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE)
         s_menu_audit.selection = s_menu_state.selection;
     menu_sync_audit();
     return 1;
@@ -3209,10 +3706,19 @@ void loop_menu_reset(void)
     s_menu_audit.save_choice = -1;
     s_menu_audit.load_slot = -1;
     s_menu_audit.save_slot = -1;
+    s_menu_audit.settings_choice = -1;
+    s_menu_audit.settings_move_choice = -1;
+    s_menu_audit.settings_speed_choice = -1;
+    s_menu_audit.settings_outtake_choice = -1;
+    s_menu_audit.settings_quit_answer = -1;
+    s_menu_audit.settings_4cac_arg = -1;
+    s_menu_audit.heal_4cac_arg = -1;
     s_menu_audit.menu_id = -1;
     s_menu_audit.frame_id = -1;
     s_menu_kind = LOOP_MENU_NONE;
     s_menu_message = LOOP_MENU_MSG_NONE;
+    s_settings_kind = LOOP_SETTINGS_NONE;
+    s_settings_speed = 2u;   /* [015E] boot default (Normal) */
     s_menu_table_init = 0;
     s_menu_window_id = 0;
     s_menu_menu_id = -1;
@@ -3220,6 +3726,7 @@ void loop_menu_reset(void)
     memset(&s_menu_table, 0, sizeof s_menu_table);
     memset(&s_menu_window, 0, sizeof s_menu_window);
     memset(&s_menu_state, 0, sizeof s_menu_state);
+    memset(&s_menu_yesno, 0, sizeof s_menu_yesno);
 }
 
 int loop_menu_active(void)
@@ -3245,9 +3752,50 @@ const TextWindow *loop_menu_window(void)
 const TextMenuState *loop_menu_state(void)
 {
     if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
-        s_menu_kind == LOOP_MENU_SAVE)
+        s_menu_kind == LOOP_MENU_SAVE ||
+        s_menu_kind == LOOP_MENU_SETTINGS ||
+        s_menu_kind == LOOP_MENU_SETTINGS_MOVE ||
+        s_menu_kind == LOOP_MENU_SETTINGS_SPEED ||
+        s_menu_kind == LOOP_MENU_SETTINGS_OUTTAKE)
         return &s_menu_state;
     return NULL;
+}
+
+const TextYesNoState *loop_menu_yesno_state(void)
+{
+    return (s_menu_kind == LOOP_MENU_QUIT) ? &s_menu_yesno : NULL;
+}
+
+LoopSettingsKind loop_settings_kind(void)
+{
+    return s_settings_kind;
+}
+
+int loop_settings_speed_value(void)
+{
+    return (int)s_settings_speed;
+}
+
+int loop_settings_outtake_value(void)
+{
+    return (int)s_game_bld.state[BLD_STATE_35B];
+}
+
+int loop_settings_sound_value(void)
+{
+    return audio_enabled();
+}
+
+u16 loop_settings_outtake_mask(int level)
+{
+    /* DS:0xAC4 file 0x3A1B0+0xAC4: three 16-bit bitmask words read by
+     * 0800:48B7 (`test [bx+0AC4h], cx` with bx = D35B*2). The next words
+     * at 0xACA are the "BDC" string bytes and are not part of the table.
+     * Outtake path taken when (raw 207F:0BC0 draw & mask) == 0. */
+    static const u16 masks[3] = { 0x0003u, 0x000Fu, 0x003Fu };
+    if (level < 0 || level > 2)
+        return 0xFFFFu;
+    return masks[level];
 }
 
 /* --- Slice 1B: Training Center quiz routing/API (contract in loop.h) --- */

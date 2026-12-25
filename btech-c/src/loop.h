@@ -1166,10 +1166,13 @@ void loop_set_death_prompt_cb(LoopDeathPromptCb cb, void *user);
  *   any story slot 0..3 byte0 != 0xFF: top=0x0C height=8, rows=8 (8 rows):
  *     Return, Change, 2 Allocate men in 'Mechs, 3 Inspect, 4 Heal,
  *     5 Load, 6 Save, 7 Show.
- *   Strings are the exact DS chunks 0x51F/0x543/0x55B/0x592. Return and
- *   unsupported rows (Change/Allocate/Inspect/Heal/Show; the original
- *   routines 3BD0/4D57/378D/1431:000A/3D40 are HARNESS/OPEN here) close the
- *   menu and repaint; Load/Save transition to the 32B3/35D3 menus.
+ *   Strings are the exact DS chunks 0x51F/0x543/0x55B/0x592. Return closes;
+ *   Load/Save transition to the 32B3/35D3 menus. M5.3b wires Change game
+ *   settings (3BD0: main menu 0x21 + movement 0x27/speed 0x22/outtake 0x26
+ *   submenus + quit 1A13(0)) and Heal Characters (0800:2D72 ->
+ *   1431:000A(0) via bld_hospital_free). Allocate (4D57), Inspect (378D) and
+ *   Show Overhead Map (3D40) remain close-clean HARNESS/OPEN rows with
+ *   action_unsupported=1.
  *
  * 0800:32B3 Load / 0800:35D3 Save: window 3 (1,0x0D,11x11), 0388 clear,
  * exact DS:0x5C7/0x673 string, menu 0x28 (y_off=1,width=11,rows=7,colour
@@ -1194,7 +1197,17 @@ typedef enum {
     LOOP_MENU_ACTION,
     LOOP_MENU_LOAD,
     LOOP_MENU_SAVE,
-    LOOP_MENU_MESSAGE
+    LOOP_MENU_MESSAGE,
+    /* M5.3b (append-only): 0800:3BD0 main settings (menu 0x21), its three
+     * submenus (0x27 movement / 0x22 combat speed / 0x26 outtakes), the
+     * 0800:1A13(0) quit confirm, and the 0800:2D72 -> 1431:000A(0) heal
+     * result screen (any key dismisses, then world repaint). */
+    LOOP_MENU_SETTINGS,
+    LOOP_MENU_SETTINGS_MOVE,
+    LOOP_MENU_SETTINGS_SPEED,
+    LOOP_MENU_SETTINGS_OUTTAKE,
+    LOOP_MENU_QUIT,
+    LOOP_MENU_HEAL
 } LoopMenuKind;
 
 typedef enum {
@@ -1204,6 +1217,25 @@ typedef enum {
     LOOP_MENU_MSG_SAVE_FAILED,    /* DS:6AD (window3, fg 4/2) */
     LOOP_MENU_MSG_SAVE_MAP_ROOM   /* DS:6D2 (window7, frame0) */
 } LoopMenuMessage;
+
+/* Last/active 0800:3BD0 submenu (main menu 0x21 + three submenus + quit). */
+typedef enum {
+    LOOP_SETTINGS_NONE = 0,
+    LOOP_SETTINGS_MAIN,
+    LOOP_SETTINGS_MOVE,
+    LOOP_SETTINGS_SPEED,
+    LOOP_SETTINGS_OUTTAKE,
+    LOOP_SETTINGS_QUIT
+} LoopSettingsKind;
+
+/* 1431:000A(0) outcome classification for the SPACE heal audit. */
+typedef enum {
+    LOOP_HEAL_NONE = 0,
+    LOOP_HEAL_COOLDOWN_WOUNDED,  /* D335 != 0 + DS:25A4 */
+    LOOP_HEAL_COOLDOWN_NOBODY,   /* D335 != 0 + DS:25CF */
+    LOOP_HEAL_NOBODY,            /* D335 == 0 + D325 == 0 + DS:2591 */
+    LOOP_HEAL_TREATED            /* treatment window + dice + C623 clamp */
+} LoopHealResult;
 
 typedef struct {
     int active;                  /* kind != NONE */
@@ -1256,6 +1288,44 @@ typedef struct {
     unsigned ignored_count;      /* ignored keys (incl. ESC) */
     /* last message printable text (DS:6D2/601/6AD/640+GameN+658) */
     char message_text[96];
+    /* --- M5.3b settings (0800:3BD0) + heal (0800:2D72/1431:000A(0)) ----- */
+    LoopSettingsKind settings_kind; /* active/last settings screen */
+    int settings_main_opens;
+    int settings_move_opens;
+    int settings_speed_opens;
+    int settings_outtake_opens;
+    int settings_quit_opens;
+    int settings_choice;          /* last main menu row 0..4, 5 Cancel, -1 */
+    int settings_move_choice;     /* last 0x27 row 0..2, -1 none */
+    int settings_speed_choice;    /* last 0x22 row 0..5, -1 none */
+    int settings_outtake_choice;  /* last 0x26 row 0..2, -1 none */
+    int settings_moved;           /* movement submenu confirmed count */
+    int settings_sound_toggles;   /* main row2 XOR [015C] count */
+    int settings_cancelled;       /* main row5 Cancel count */
+    int settings_quit_answer;     /* last 1A13(0) answer: -1 none,0 No,1 Yes */
+    int settings_quit_confirmed;  /* Yes count ([0152]=1) */
+    int settings_quit_cancelled;  /* No count ([0152]=0) */
+    int settings_panel_draws;     /* 0800:4CAC(1) calls from speed/outtake */
+    int settings_4cac_arg;        /* last 4CAC arg (1), -1 none */
+    int settings_movement;        /* current [015A] = loop_world_repeat() */
+    int settings_speed;           /* current [015E] 0..5 (init 2) */
+    int settings_sound;           /* current audio_enabled() [015C] */
+    int settings_outtake;         /* current D35B 0..2 */
+    u16 settings_w0152_after;     /* g.w0152 after last quit confirm */
+    int heal_calls;               /* 0800:2D72 -> 1431:000A(0) calls */
+    LoopHealResult heal_result;   /* classification of last call */
+    int heal_was_cooldown;        /* D335 was nonzero at entry */
+    int heal_wounded_before;      /* D325/wounded state seen by helper */
+    int heal_targets;             /* occupied non-full slots processed */
+    int heal_hp_delta;            /* sum(C623 after - before) */
+    int heal_rng_draws;           /* raw 207F:0BC0 draws in the helper */
+    int heal_frames_waited;       /* BldLink frames_waited (50 delay) */
+    int heal_key_timeouts;        /* BldLink key_timeouts */
+    int heal_d335_after;          /* state[0x29] after helper */
+    int heal_panel_draws;         /* 0800:4CAC(0) panels drawn by heal tail */
+    int heal_4cac_arg;            /* last heal 4CAC arg (0), -1 none */
+    int heal_dismissed;           /* any-key dismiss count for HEAL screen */
+    char heal_text[192];          /* printable print stream (CR -> newline) */
 } LoopMenuAudit;
 
 /* Reset all menu state/audit and the loop-owned TextWindowTable to the
@@ -1268,6 +1338,22 @@ const LoopMenuAudit *loop_menu_audit(void);
 /* Live menu window/state while a menu/message is active, NULL otherwise. */
 const TextWindow *loop_menu_window(void);
 const TextMenuState *loop_menu_state(void);
+/* M5.3b: live 0800:1A13(0) quit-confirm state while LOOP_MENU_QUIT is
+ * active, NULL otherwise. */
+const TextYesNoState *loop_menu_yesno_state(void);
+/* M5.3b settings state/accessors (live values; see LoopMenuAudit too).
+ *   loop_settings_kind        active/last 3BD0 screen
+ *   loop_settings_speed_value [015E] combat speed 0..5 (boot default 2)
+ *   loop_settings_outtake_value D35B 0..2 (BldState.state[0x4F])
+ *   loop_settings_sound_value [015C] = audio_enabled()
+ *   loop_settings_outtake_mask DS:0xAC4 word for level 0..2
+ *                             (0x0003/0x000F/0x003F; 0xFFFF invalid).
+ * 0800:48B7 triggers the outtake path when (raw_draw & mask) == 0. */
+LoopSettingsKind loop_settings_kind(void);
+int loop_settings_speed_value(void);
+int loop_settings_outtake_value(void);
+int loop_settings_sound_value(void);
+u16 loop_settings_outtake_mask(int level);
 /* Open the 0800:2C50 action menu directly (SPACE calls this). Returns 1
  * when opened, 0 when another menu is already active. */
 int loop_menu_open_action(void);

@@ -219,11 +219,13 @@ int saveload_apply(const SaveGame *sg, GameState *gs, BldState *bs)
     bs->w4fbc = gs->w4FBC;
     bs->adapter = gs->w4FBA;
 
-    /* Verified post-load fix-ups (0800:32B3 at 34D3..3549). The original
-     * also writes [53D8]:3920[i] = 0 and [53E6]:02F8 = (s16)D35B (both
-     * unmodeled C-side) and runs the 104E/2DA8/1DA8 map redraw (presentation
-     * OPEN, W2/W3). D346 != 0 runs 135D:0004 instead of that redraw; its
-     * state prefix is the outer-cleanup subset (OPEN here). */
+    /* Verified post-load fix-ups (0800:32B3 at 34D3..3549). D35B lives
+     * inside the copied state block (state[0x4F]); [53E6]:02F8 (menu 0x26
+     * selection) is synced from it by loop.c menu_after_load / menu open.
+     * The original also writes [53D8]:3920[i] = 0 (unmodeled C-side) and
+     * runs the 104E/2DA8/1DA8 map redraw (presentation OPEN, W2/W3).
+     * D346 != 0 runs 135D:0004 instead of that redraw; its state prefix is
+     * the outer-cleanup subset (OPEN). */
     for (i = 0; i < (int)BLD_ACTIVE_STORY; i++) {
         bs->d55e[i] = bs->room.story[i][0] != 0x4Cu ? 0x92u : 0u;
         bs->pos_409a[i] = 0;

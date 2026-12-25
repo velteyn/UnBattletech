@@ -12,7 +12,8 @@
  *                GameState aliases (D310 econ_gate, D320..D323 timer_d/e/f +
  *                econ_cycle, D329 timer_c, D330 rng_mask, D335 cooldown_a,
  *                D33F/D340 allowance threshold, D343..D345 timer_b chain,
- *                D346 starmap_flag)
+ *                D346 starmap_flag; D35B outtake frequency = state[0x4F],
+ *                copied to menu 0x26 selection by loop after load)
  *   D390..D44F  8 x 0x1A saved-position rows -> BldState.pos_rec (+0 x, +2 y,
  *                +4 w4, +6 w6, +8 b8, +9 b9; the rest of each row stays raw)
  *   D450/D451   training/milestone       -> BldState.training_complete/milestone
