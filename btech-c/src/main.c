@@ -135,6 +135,7 @@ static int selftest_world_compose(void); /* HARNESS: defined below selftest */
 static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static int selftest_world_paint(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
+static int selftest_restart_4dc7(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -441,6 +442,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: M3.2a combat integration live-world staging/arena args/24-slot arrays green)\n");
     if (selftest_combat_residual() != 0) return 1;
     printf("selftest: OK (ring5: M3.2b combat residual arena auto-wire/3992/4024 alias/marker frames/569A identity green)\n");
+    if (selftest_restart_4dc7() != 0) return 1;
+    printf("selftest: OK (ring5: M3.3c full 0800:4DC7 restart 2DA8(4,1)+051B correction green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -15229,6 +15232,182 @@ static int selftest_loop_restart(void)
     return 0;
 }
 
+/* Independent 8-draw pre-vector reference from a sentinel seed (the
+ * ASM index map: i = 0..3, k in {0,0xC} -> D55E[i + (k?0xC:0)]). */
+static void r4dc7_expected_restart(const GameState *seed,
+                                   u8 exp_d55e[BLD_D55E_CAP],
+                                   u8 exp_rng[3])
+{
+    GameState roll = *seed;
+    int i, k;
+    memset(exp_d55e, RESTART_SENTINEL, BLD_D55E_CAP);
+    exp_d55e[4] = 0x96;
+    for (i = 0x10; i < 0x18; i++)
+        exp_d55e[i] = 0xFE;
+    for (i = 0; i < 4; i++) {
+        for (k = 0; k <= 0xC; k += 0xC) {
+            u16 draw = rng_draw_from(&roll);
+            if (draw & 1)
+                exp_d55e[i + k] = 0x92;
+        }
+    }
+    exp_rng[0] = roll.rng_s0;
+    exp_rng[1] = roll.rng_s1;
+    exp_rng[2] = roll.rng_s2;
+}
+
+/* --- M3.3c: full 0800:4DC7 restart (2DA8(4,1) tail + 051B projection) ---
+ * loop_restart_new_game_full = pre-2DA8 vector (loop_restart_new_game,
+ * its 8 inline D55E draws) + loop_new_game_map (2DA8(4,1) tail: 8 NPC
+ * stock draws, block-grid ramp, map name/table staging) + the 051B
+ * unit projection, against the loaded world map/runtime. Verified here
+ * against independent reference walks (never fitted): missing-map
+ * guard (pre part only), MAP1 full-composition state/RNG (16 restart
+ * draws), block-grid ramp, pos_rec/pos_save/pos_397c/pos_40aa, 051B
+ * projection, twin determinism, the startup loop_new_game_state
+ * 273-draw pin, and the death prompt Yes path. */
+static int selftest_restart_4dc7(void)
+{
+    static GameState ga, gb, roll;
+    static BldState ba, bb;
+    static u8 exp_d55e[BLD_D55E_CAP];
+    static u8 exp_rng8[3];
+    static u8 exp_rng16[3];
+    static u16 draws16[16];
+    static LoopWorldRuntime rt;
+    static GameState start;
+    static BldState bs0;
+    static const u8 RNG_AFTER_RESTART[3] = { 0x2A, 0xD1, 0xC0 };
+    static const u8 RNG_AFTER_MAP[3] = { 0x54, 0xC0, 0xA8 };
+    static const u8 RNG_END[3] = { 0xAA, 0x81, 0x50 };
+    const WorldMap *m;
+    int i, bad = 0;
+
+    /* (1) NULL guard. */
+    if (check(loop_restart_new_game_full(NULL, NULL) == 0,
+              "r4dc7: NULL gs rejected")) return 1;
+
+    /* (2) Missing map: the full restart is the pre-2DA8 part only. */
+    loop_world_unload();
+    restart_sentinel(&ga, &ba);
+    r4dc7_expected_restart(&ga, exp_d55e, exp_rng8);
+    if (check(loop_restart_new_game_full(&ga, &ba) == 1,
+              "r4dc7: full restart without map returns 1")) return 1;
+    if (restart_check_vector(&ga, &ba, exp_d55e, exp_rng8)) return 1;
+    restart_sentinel(&gb, &bb);
+    if (check(loop_restart_new_game_full(&gb, &bb) == 1,
+              "r4dc7: twin full restart (no map) ok")) return 1;
+    if (check(memcmp(&ga, &gb, sizeof ga) == 0 &&
+              memcmp(&ba, &bb, sizeof ba) == 0,
+              "r4dc7: twin identical without map")) return 1;
+
+    /* (3) MAP1 loaded: full composition (pre vector + 2DA8 tail + 051B). */
+    if (!loop_world_load("MAP1")) {
+        selftest_skip("r4dc7 MAP1 full restart", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    m = loop_world_map();
+    restart_sentinel(&ga, &ba);
+    roll = ga;
+    for (i = 0; i < 16; i++)
+        draws16[i] = rng_draw_from(&roll);
+    exp_rng16[0] = roll.rng_s0;
+    exp_rng16[1] = roll.rng_s1;
+    exp_rng16[2] = roll.rng_s2;
+    r4dc7_expected_restart(&ga, exp_d55e, exp_rng8);
+    if (check(loop_restart_new_game_full(&ga, &ba) == 1,
+              "r4dc7: full restart with MAP1")) return 1;
+    bad |= check(memcmp(ba.d55e, exp_d55e, BLD_D55E_CAP) == 0,
+                 "r4dc7: pre-vector D55E (8 draws)");
+    bad |= check(ga.cursor_x == 0xC45 && ga.cursor_y == 0xC019,
+                 "r4dc7: pre-vector cursor A44B/A44D");
+    bad |= check(ga.w014A == 1 && ga.credits == 0x14,
+                 "r4dc7: pre-vector flags");
+    bad |= check(ga.rng_s0 == exp_rng16[0] &&
+                 ga.rng_s1 == exp_rng16[1] &&
+                 ga.rng_s2 == exp_rng16[2],
+                 "r4dc7: exactly 16 restart draws");
+    bad |= check(ba.w0150 == 0x55, "r4dc7: [0150] = 0x55 after 2DA8");
+    bad |= check(ga.starmap_flag == 0, "r4dc7: D346 = 0 after 2DA8");
+    {
+        LoopWorldRuntime *trt = loop_world_runtime();
+        for (i = 0; i < LOOP_WORLD_BLOCK_GRID; i++)
+            bad |= check(trt->block_grid[i] == (u8)(0x90 + i),
+                          "r4dc7: block grid ramp");
+        bad |= check(trt->block_grid_base == 0x664 &&
+                     trt->block_grid_len == 64,
+                     "r4dc7: block grid base/len");
+        bad |= check(trt->unit_count == 1 && trt->disp_x[0] == 0xD0 &&
+                     trt->disp_y[0] == 0x60,
+                     "r4dc7: 051B unit count/icon offsets");
+    }
+    for (i = 0; i < LOOP_WORLD_UNITS; i++) {
+        u8 dir = (u8)(draws16[8 + i] & 7u);
+        u8 tail = m->tail8[dir];
+        bad |= check(ba.pos_rec[i].b9 == 1, "r4dc7: stock b9 = 1");
+        bad |= check(ba.pos_rec[i].b8 == (u8)((dir << 4) | tail),
+                     "r4dc7: stock b8 = (dir<<4)|tail");
+        bad |= check(ba.pos_rec[i].x == m->building_x[tail] &&
+                     ba.pos_rec[i].y == m->building_y[tail],
+                     "r4dc7: stock x/y = building X/Y[tail]");
+        bad |= check(ba.pos_rec[i].w4 == m->building_x[tail] &&
+                     ba.pos_rec[i].w6 == m->building_y[tail],
+                     "r4dc7: stock w4/w6 = building X/Y[tail]");
+        bad |= check(ba.pos_save_x[i] == m->building_x[tail] &&
+                     ba.pos_save_y[i] == m->building_y[tail],
+                     "r4dc7: pos_save = building X/Y[tail]");
+        bad |= check(ba.pos_397c[i] == 0xFF && ba.pos_40aa[i] == 0x10,
+                     "r4dc7: pos_397c = FF, pos_40aa = 0x10");
+    }
+    bad |= check(ba.pos_4004[4] == 0xC45 && ba.pos_4036[4] == 0xC019 &&
+                 ba.pos_406a[4] == 1,
+                 "r4dc7: 051B unit0 at 400C/403E/4072");
+    /* Twin determinism with MAP1 loaded. */
+    restart_sentinel(&gb, &bb);
+    if (check(loop_restart_new_game_full(&gb, &bb) == 1,
+              "r4dc7: twin full restart (MAP1) ok")) return 1;
+    if (check(memcmp(&ga, &gb, sizeof ga) == 0 &&
+              memcmp(&ba, &bb, sizeof ba) == 0,
+              "r4dc7: twin identical with MAP1")) return 1;
+    /* (4) Startup loop_new_game_state keeps its exact 273-draw pin. */
+    memset(&start, 0, sizeof start);
+    memset(&bs0, 0, sizeof bs0);
+    memset(&rt, 0, sizeof rt);
+    if (check(loop_new_game_state(&start, &bs0, m, &rt),
+              "r4dc7: startup init")) return 1;
+    bad |= check(rt.rng_draws == 273, "r4dc7: 273 startup draws");
+    bad |= check(memcmp(rt.rng_after_restart, RNG_AFTER_RESTART, 3) == 0,
+                 "r4dc7: startup rng_after_restart pin");
+    bad |= check(memcmp(rt.rng_after_map, RNG_AFTER_MAP, 3) == 0,
+                 "r4dc7: startup rng_after_map pin");
+    bad |= check(memcmp(rt.rng_end, RNG_END, 3) == 0,
+                 "r4dc7: startup rng_end pin");
+    bad |= check(rt.block_grid_len == 64 &&
+                 rt.block_grid[0] == 0x90 && rt.block_grid[63] == 0xCF,
+                 "r4dc7: startup block grid ramp");
+    bad |= check(bs0.pos_rec[0].x == 0xC20 &&
+                 bs0.pos_rec[0].y == 0xC02C &&
+                 bs0.pos_rec[0].b8 == 0x63,
+                 "r4dc7: startup stock row0 live cross-check");
+    /* (5) Death prompt Yes path runs the full restart (map loaded). */
+    restart_sentinel(&ga, &ba);
+    ga.w014A = 0;
+    ga.w0152 = 0;
+    s_death_yes = 1;
+    s_death_calls = 0;
+    if (check(loop_death_prompt(&ga, &ba, death_cb, NULL) ==
+              LOOP_DEATH_CONTINUE, "r4dc7: death Yes continues")) return 1;
+    if (check(s_death_calls == 1, "r4dc7: death prompt callback ran")) return 1;
+    bad |= check(ba.w0150 == 0x55,
+                 "r4dc7: death Yes ran the full 4DC7 restart (2DA8 tail)");
+    bad |= check(ba.pos_rec[0].b9 == 1,
+                 "r4dc7: death Yes staged NPC stock rows");
+    bad |= check(loop_world_runtime()->block_grid_len == 64,
+                 "r4dc7: death Yes restaged block grid");
+    bad |= check(ga.cursor_x == 0xC45 && ga.cursor_y == 0xC019,
+                 "r4dc7: death Yes cursor A44B/A44D");
+    return bad;
+}
 /* --- Slice 1A: exact new-game startup on MAP1 (HARNESS file access) ---
  * Re-verified against reko/segments/UNBTECH_0800.asm: 50C8 dither fill,
  * 4DC7 vector, 2DA8(4,1) stock/ramp tail, 051B unit projection, 48B7(0x0F)

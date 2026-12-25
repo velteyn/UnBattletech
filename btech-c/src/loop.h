@@ -903,14 +903,28 @@ typedef enum {
 LoopDeathPromptResult loop_death_prompt(GameState *gs, BldState *bs,
                                         LoopDeathPromptCb cb, void *user);
 
-/* 0800:4DC7 new-game restart state/RNG subset (bs may be NULL: the
+/* 0800:4DC7 new-game restart pre-2DA8 part (bs may be NULL: the
  * BldState-backed writes are skipped, while the GameState writes and the
  * 8 RNG draws always run). [0152] is NOT touched. The 8 draws use the
  * shared 207F:0BC0 roller from gs->rng_s0..2: for i=0..3, k in {0,0xC}:
- * draw; if (draw & 1) D55E[i+k] = 0x92 (exactly 8 draws). UI calls
- * (2FDC(6)/1FBE/4CAC(1)/0388/104E(0xCC)/2DA8(4,1)/1DA8/1314/18EF/051B)
- * are HARNESS/presentation and not modeled. */
+ * draw; if (draw & 1) D55E[i+k] = 0x92 (exactly 8 draws). Presentation
+ * UI calls (2FDC(6)/1FBE/4CAC(1)/0388/104E(0xCC)/1DA8/1314/18EF) are
+ * HARNESS/presentation and not modeled; the 2DA8(4,1) tail and the
+ * 051B projection (8 NPC stock draws + map staging + unit
+ * projection) are modeled by loop_new_game_map and run in the full
+ * 4DC7 restart (loop_restart_new_game_full). */
 void loop_restart_new_game(GameState *gs, BldState *bs);
+
+/* Full 0800:4DC7 restart (M3.3c): the pre-2DA8 part (loop_restart_new_game,
+ * 8 inline draws) followed by the 2DA8(4,1) tail + 051B projection
+ * (loop_new_game_map, 8 NPC stock draws + map staging + unit
+ * projection) against the loaded world map/runtime when available.
+ * Used by the death prompt Yes path; the startup composition keeps its
+ * exact 273-draw pin via loop_new_game_state (loop_new_game_restart +
+ * loop_new_game_map + entry draw). Missing map/runtime (or NULL bs)
+ * skips the tail and the projection (guard); the pre-vector part
+ * always runs. */
+int loop_restart_new_game_full(GameState *gs, BldState *bs);
 
 /* --- New-game startup (slice 1A): exact MAP1 cold-boot state ---
  * The original cold boot is 0D27 main -> 0800:50C8 (title/save prompt):
@@ -1017,7 +1031,7 @@ const BldState *loop_new_game_bld(void);
 /* The MAP1 runtime tables of the staged new game (zeroed before staging).
  * The same fields are produced as an explicit output by
  * loop_new_game_state. */
-const LoopWorldRuntime *loop_world_runtime(void);
+LoopWorldRuntime *loop_world_runtime(void);
 
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */

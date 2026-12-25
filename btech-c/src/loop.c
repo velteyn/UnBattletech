@@ -177,9 +177,12 @@ u16 rng_draw(void)
     return rng_draw_from(&g);
 }
 
-/* 0800:4DC7 new-game restart, state/RNG subset (exact vector in §20.3f).
+/* 0800:4DC7 new-game restart PRE-2DA8 part (exact vector in §20.3f).
  * Every write below was re-checked against reko/segments/UNBTECH_0800.asm
- * (4DC7..5094); UI calls are HARNESS/presentation and skipped. bs may be
+ * (4DC7..4FF5); the presentation UI calls (2FDC(6)/1FBE/4CAC(1)/0388/
+ * 104E(0xCC)/1DA8/1314/18EF) are HARNESS/presentation and skipped, as are
+ * the 2DA8(4,1) tail and the 051B projection (modeled by loop_new_game_map
+ * and run by loop_restart_new_game_full). bs may be
  * NULL: only the BldState-backed stores are skipped, the shared RNG still
  * advances by exactly 8 raw draws. [0152] is never touched. */
 void loop_restart_new_game(GameState *gs, BldState *bs)
@@ -470,6 +473,30 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
     return 1;
 }
 
+/* Full 0800:4DC7 restart (M3.3c): the pre-2DA8 part (loop_restart_new_game:
+ * exact state vector, its 8 inline D55E draws, cursor A44B/A44D,
+ * slot zeroing and the 5094 flag writes), then the 2DA8(4,1) tail +
+ * 051B projection (loop_new_game_map: 8 NPC stock draws, block-grid
+ * ramp, map name/table staging, unit projection). The loaded world map
+ * and session runtime are used when available; missing map (or NULL bs)
+ * skips the tail and the projection (guard). loop_restart_new_game
+ * remains the pre-2DA8 helper for startup composition; loop_new_game_state
+ * keeps its exact 273-draw pin. Used by the death prompt Yes path. */
+int loop_restart_new_game_full(GameState *gs, BldState *bs)
+{
+    const WorldMap *m;
+    LoopWorldRuntime *rt;
+
+    if (!gs)
+        return 0;
+    loop_restart_new_game(gs, bs);
+    m = loop_world_map();
+    rt = loop_world_runtime();
+    if (!m || !rt || !bs)
+        return 1;   /* guard: no loaded map / no BldState / no runtime */
+    return loop_new_game_map(gs, bs, m, rt);
+}
+
 int loop_new_game_entry_draw(GameState *gs, LoopWorldRuntime *rt,
                              u16 *out_draw)
 {
@@ -531,7 +558,11 @@ LoopDeathPromptResult loop_death_prompt(GameState *gs, BldState *bs,
     /* 0800:04E5: DS:12F prompt + 0800:1A13(1); NULL cb = entry default Yes. */
     yes = cb != NULL ? cb(party_wipe, name, user) : 1;
     if (yes)
-        loop_restart_new_game(gs, bs);
+        /* 0800:4DC7 full restart (M3.3c): pre-2DA8 vector + its 8 inline
+         * draws, then the 2DA8(4,1) tail (8 NPC draws + map staging) and
+         * the 051B unit projection, using the loaded world map/runtime
+         * when available. */
+        loop_restart_new_game_full(gs, bs);
     else
         gs->w0152 = 1;
 
@@ -2795,7 +2826,7 @@ const BldState *loop_new_game_bld(void)
     return s_game_bld_valid ? &s_game_bld : NULL;
 }
 
-const LoopWorldRuntime *loop_world_runtime(void)
+LoopWorldRuntime *loop_world_runtime(void)
 {
     return &s_world_runtime;
 }
