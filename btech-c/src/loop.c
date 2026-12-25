@@ -13,6 +13,7 @@
 #include "map_window.h"
 #include "world_overlay.h"
 #include "world_anim.h"
+#include "saveload.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -38,6 +39,7 @@ static GameKey s_key = KEY_NONE;
 /* F4 key routing helpers (defined with their subsystems below). */
 static int bld_dispatch_key(int key);
 static int quiz_dispatch_key(int key);
+static int menu_dispatch_key(int key);
 static int world_dispatch_key(int key);
 /* M2.4 exact traversal (defined after the world paint block, where the
  * staged 1DE9 segment lives). */
@@ -83,11 +85,13 @@ void phase_dispatch(void)
         return;
     if (quiz_dispatch_key(key))
         return;
+    if (menu_dispatch_key(key))
+        return;
     if (world_dispatch_key(key))
         return;
     if (key == KEY_SPACE) {
-        /* MENU stub (ring 4 will run the real 0D27:0044 handler). */
-        fprintf(stderr, "[menu] SPACE pressed (stub)\n");
+        /* 0800:2C50 action menu (window1/menu1; Load 32B3 / Save 35D3). */
+        (void)loop_menu_open_action();
     }
 }
 
@@ -724,7 +728,7 @@ void phase_render(void)
          * Original: fn0800_240B/24C2/1314/18EF/06C3; the paint chain is
          * HARNESS-wired here (left panel/overlays still OPEN). */
         if (!loop_quiz_active() && loop_bld_state() == NULL &&
-            !loop_world_prompt_pending()) {
+            !loop_world_prompt_pending() && !loop_menu_active()) {
             /* 0800:044A..0467 run before the map composition:
              * 240B every spin, 24C2 when [57FE] hits its third value. */
             loop_world_anim_step();
@@ -1313,6 +1317,8 @@ static int loop_encounter_suspended(void)
         return 1;
     if (s_world_prompt)
         return 1;
+    if (loop_menu_active())
+        return 1;
     if (loop_mission_active())
         return 1;
     return 0;
@@ -1438,6 +1444,7 @@ static int world_rel_path(const char *name, char *rel, size_t cap)
 
 void loop_world_unload(void)
 {
+    loop_menu_reset();   /* drop any open action/load/save menu */
     s_quiz_active = 0;   /* a pending quiz belongs to the world session */
     s_quiz_slot = -1;
     if (s_world_bld) {
@@ -2616,6 +2623,631 @@ int loop_render_world_cli(const char *map_name, const char *out_path)
     rc = render_save_ppm(out_path) == 0 ? 0 : 1;
     loop_world_unload();
     return rc;
+}
+
+/* --- M5.3a in-game SPACE action menu + Load/Save menus (0800:2C50/32B3/35D3)
+ * Exact ASM anchors (files/strings verified against UNBTECH.exe DS+0x3A1B0):
+ *   DS:051F "Return to game\rChange game settings" (35 B)
+ *   DS:0543 "\rAllocate men in 'Mechs" (23 B)
+ *   DS:055B "\rInspect Character\rHeal Characters\rLoad Game\rSave Game" (54 B)
+ *   DS:0592 "\rShow Overhead Map" (18 B)
+ *   DS:05C7 "Load Game:\rOne..Six\rCancel" (45 B)
+ *   DS:0601 invalid-save message (62 B)
+ *   DS:0640 "Load game failed! File " (23 B)
+ *   DS:0658 "\x06\x0f not found. Press a key." (26 B)
+ *   DS:0673 "Save Game:\rOne..Six\rCancel" (45 B)
+ *   DS:06AD "Save game failed! Check your disk.\x06\x0f" (36 B)
+ *   DS:06D2 "You can't save the game inside the map room." (44 B)
+ * Static descriptor/menu table (file 0x2B9B0): window 1 base (14,15,25,9),
+ * 2C50 overrides top/height to 0x0D/7 fresh or 0x0C/8 party; menu 1
+ * (yoff 0,width 25,rows 7/8,colour 0x0E); window 3 (1,13,11,11); menu
+ * 0x28 record at 0x2BCC0 (yoff 1,width 11,rows 7,colour 0x0E); window 7
+ * (14,10,25,5). 2C50 draws frame 1; 35D3 refusal draws window7 frame 0;
+ * 32B3/35D3 menus draw NO frame. */
+
+static const u8 MENU_S_ACT_TOP[] =
+    "Return to game\rChange game settings";
+static const u8 MENU_S_ACT_ALLOC[] = "\rAllocate men in 'Mechs";
+static const u8 MENU_S_ACT_MID[] =
+    "\rInspect Character\rHeal Characters\rLoad Game\rSave Game";
+static const u8 MENU_S_ACT_SHOW[] = "\rShow Overhead Map";
+static const u8 MENU_S_LOAD[] =
+    "Load Game:\rOne\rTwo\rThree\rFour\rFive\rSix\rCancel";
+static const u8 MENU_S_SAVE[] =
+    "Save Game:\rOne\rTwo\rThree\rFour\rFive\rSix\rCancel";
+static const u8 MENU_S_LOAD_FAIL_LEAD[] = "Load game failed! File ";
+static const u8 MENU_S_LOAD_FAIL_TAIL[] =
+    "\x06\x0f not found. Press a key.";
+static const u8 MENU_S_LOAD_INVALID[] =
+    "Game saved is invalid. Use only games saved from this version.";
+static const u8 MENU_S_SAVE_FAIL[] =
+    "Save game failed! Check your disk.\x06\x0f";
+static const u8 MENU_S_MAP_ROOM[] =
+    "You can't save the game inside the map room.";
+
+#define MENU_WINDOW_ACTION 1u
+#define MENU_WINDOW_LOAD   3u
+#define MENU_WINDOW_ROOM   7u
+#define MENU_ID_ACTION     1u
+#define MENU_ID_LOADSAVE   0x28u
+
+static LoopMenuKind s_menu_kind;
+static LoopMenuMessage s_menu_message;
+static LoopMenuAudit s_menu_audit;
+static TextWindowTable s_menu_table;
+static TextWindow s_menu_window;
+static TextMenuState s_menu_state;
+static int s_menu_table_init;
+static int s_menu_window_id;
+static int s_menu_menu_id;
+static int s_menu_frame_id;
+
+static void menu_put16(u8 *p, u16 v)
+{
+    p[0] = (u8)(v & 0xFFu);
+    p[1] = (u8)(v >> 8);
+}
+
+static void menu_ensure_table(void)
+{
+    if (s_menu_table_init)
+        return;
+    text_descriptors_defaults(&s_menu_table);
+    memset(&s_menu_window, 0, sizeof s_menu_window);
+    s_menu_table_init = 1;
+}
+
+static void menu_set_window_geom(u16 id, u16 top, u16 height)
+{
+    u8 *rec;
+    if (!s_menu_table_init || id >= TEXT_DESC_WINDOW_RECORDS)
+        return;
+    rec = s_menu_table.records + (size_t)id * TEXT_WINDOW_RECORD_SIZE;
+    menu_put16(rec + 2u, top);
+    menu_put16(rec + 6u, height);
+}
+
+static void menu_sync_audit(void)
+{
+    TextMenuRecord rec;
+    s_menu_audit.active = s_menu_kind != LOOP_MENU_NONE;
+    s_menu_audit.kind = s_menu_kind;
+    s_menu_audit.message = s_menu_message;
+    s_menu_audit.window_id = s_menu_window_id;
+    s_menu_audit.frame_id = s_menu_frame_id;
+    s_menu_audit.menu_id = s_menu_menu_id;
+    s_menu_audit.win_x = s_menu_window.left_x;
+    s_menu_audit.win_y = s_menu_window.top_y;
+    s_menu_audit.win_w = s_menu_window.width;
+    s_menu_audit.win_h = s_menu_window.height;
+    s_menu_audit.win_cur_x = s_menu_window.cur_x;
+    s_menu_audit.win_cur_y = s_menu_window.cur_y;
+    s_menu_audit.win_fg = s_menu_window.fg;
+    s_menu_audit.win_bg = s_menu_window.bg;
+    if (s_menu_menu_id >= 0 &&
+        text_menu_read(&s_menu_table, (u16)s_menu_menu_id, &rec)) {
+        s_menu_audit.menu_yoff = rec.y_off;
+        s_menu_audit.menu_width = rec.width;
+        s_menu_audit.menu_rows = rec.rows;
+        s_menu_audit.menu_sel = rec.selection;
+        s_menu_audit.menu_colour = rec.colour;
+    } else {
+        s_menu_audit.menu_yoff = 0;
+        s_menu_audit.menu_width = 0;
+        s_menu_audit.menu_rows = 0;
+        s_menu_audit.menu_sel = 0;
+        s_menu_audit.menu_colour = 0;
+    }
+    if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
+        s_menu_kind == LOOP_MENU_SAVE) {
+        s_menu_audit.selection = s_menu_state.selection;
+        s_menu_audit.menu_sel = s_menu_state.selection;
+    }
+}
+
+static void menu_repaint_world(void)
+{
+    if (s_world_loaded && g.w014A != 0) {
+        if (!loop_world_paint_full())
+            render_clear(0);
+    } else {
+        render_clear(0);
+    }
+}
+
+static void menu_close_repaint(void)
+{
+    s_menu_kind = LOOP_MENU_NONE;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_audit.active = 0;
+    s_menu_audit.kind = LOOP_MENU_NONE;
+    s_menu_audit.message = LOOP_MENU_MSG_NONE;
+    menu_repaint_world();
+}
+
+static BldState *menu_bld(void)
+{
+    return &s_game_bld;
+}
+
+/* 0800:2C50 party gate: any story slot 0..3 byte0 != 0xFF. */
+static int menu_party_present(void)
+{
+    BldState *bs;
+    int i;
+    if (!s_game_bld_valid)
+        return 0;
+    bs = menu_bld();
+    if (!bs)
+        return 0;
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++) {
+        if (bs->room.story[i][0] != 0xFFu)
+            return 1;
+    }
+    return 0;
+}
+
+static const char *menu_action_name(int party, int row)
+{
+    switch (row) {
+    case 0: return "Return to game";
+    case 1: return "Change game settings";
+    case 2: return party ? "Allocate men in 'Mechs" : "Inspect Character";
+    case 3: return party ? "Inspect Character" : "Heal Characters";
+    case 4: return party ? "Heal Characters" : "Load Game";
+    case 5: return party ? "Load Game" : "Save Game";
+    case 6: return party ? "Save Game" : "Show Overhead Map";
+    case 7: return party ? "Show Overhead Map" : NULL;
+    default: return NULL;
+    }
+}
+
+enum {
+    MENU_ACT_RETURN = 0,
+    MENU_ACT_CHANGE,
+    MENU_ACT_ALLOC,
+    MENU_ACT_INSPECT,
+    MENU_ACT_HEAL,
+    MENU_ACT_LOAD,
+    MENU_ACT_SAVE,
+    MENU_ACT_SHOW
+};
+
+static int menu_action_id(int party, int row)
+{
+    if (row == 0)
+        return MENU_ACT_RETURN;
+    if (row == 1)
+        return MENU_ACT_CHANGE;
+    if (!party) {
+        switch (row) {
+        case 2: return MENU_ACT_INSPECT;
+        case 3: return MENU_ACT_HEAL;
+        case 4: return MENU_ACT_LOAD;
+        case 5: return MENU_ACT_SAVE;
+        case 6: return MENU_ACT_SHOW;
+        default: break;
+        }
+    } else {
+        switch (row) {
+        case 2: return MENU_ACT_ALLOC;
+        case 3: return MENU_ACT_INSPECT;
+        case 4: return MENU_ACT_HEAL;
+        case 5: return MENU_ACT_LOAD;
+        case 6: return MENU_ACT_SAVE;
+        case 7: return MENU_ACT_SHOW;
+        default: break;
+        }
+    }
+    return -1;
+}
+
+static void menu_open_load(void);
+
+static void menu_open_message(LoopMenuMessage msg, const char *plain)
+{
+    s_menu_kind = LOOP_MENU_MESSAGE;
+    s_menu_message = msg;
+    s_menu_audit.message_opens++;
+    s_menu_audit.open_count++;
+    if (plain)
+        snprintf(s_menu_audit.message_text, sizeof s_menu_audit.message_text,
+                 "%s", plain);
+    else
+        s_menu_audit.message_text[0] = '\0';
+    menu_sync_audit();
+}
+
+static void menu_open_map_room_refusal(void)
+{
+    menu_ensure_table();
+    (void)text_window_select(&s_menu_table, &s_menu_window,
+                             MENU_WINDOW_ROOM);
+    text_window_clear(&s_menu_window);
+    (void)text_frame_draw(&s_menu_table, &s_menu_window, 0);
+    (void)text_03f5(&s_menu_window, MENU_S_MAP_ROOM);
+    s_menu_window_id = (int)MENU_WINDOW_ROOM;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = 0;
+    s_menu_audit.save_refused = 1;
+    menu_open_message(LOOP_MENU_MSG_SAVE_MAP_ROOM,
+                      "You can't save the game inside the map room.");
+}
+
+static void menu_open_save(void)
+{
+    BldState *bs = menu_bld();
+    if (bs && bs->state[0x42] != 0u) {   /* DS:0xD34E map-room flag */
+        menu_open_map_room_refusal();
+        return;
+    }
+    menu_ensure_table();
+    (void)text_window_select(&s_menu_table, &s_menu_window,
+                             MENU_WINDOW_LOAD);
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_SAVE);
+    (void)text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_LOADSAVE,
+                          &s_menu_state);
+    s_menu_kind = LOOP_MENU_SAVE;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_LOAD;
+    s_menu_menu_id = (int)MENU_ID_LOADSAVE;
+    s_menu_frame_id = -1;
+    s_menu_audit.save_menu_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_open_load(void)
+{
+    menu_ensure_table();
+    (void)text_window_select(&s_menu_table, &s_menu_window,
+                             MENU_WINDOW_LOAD);
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_LOAD);
+    (void)text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_LOADSAVE,
+                          &s_menu_state);
+    s_menu_kind = LOOP_MENU_LOAD;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_LOAD;
+    s_menu_menu_id = (int)MENU_ID_LOADSAVE;
+    s_menu_frame_id = -1;
+    s_menu_audit.load_menu_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+}
+
+static void menu_open_load_not_found(int slot)
+{
+    char gname[16];
+    char plain[96];
+    if (s_menu_window_id != (int)MENU_WINDOW_LOAD)
+        (void)text_window_select(&s_menu_table, &s_menu_window,
+                                 MENU_WINDOW_LOAD);
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_LOAD_FAIL_LEAD);
+    s_menu_window.fg = 2u;   /* 0800:35A3 [5388]:37FE = 2 */
+    snprintf(gname, sizeof gname, "Game%d", slot + 1);
+    (void)text_03f5(&s_menu_window, (const u8 *)gname);
+    (void)text_03f5(&s_menu_window, MENU_S_LOAD_FAIL_TAIL);
+    snprintf(plain, sizeof plain,
+             "Load game failed! File %s not found. Press a key.", gname);
+    s_menu_window_id = (int)MENU_WINDOW_LOAD;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+    menu_open_message(LOOP_MENU_MSG_LOAD_NOT_FOUND, plain);
+}
+
+static void menu_open_load_invalid(void)
+{
+    if (s_menu_window_id != (int)MENU_WINDOW_LOAD)
+        (void)text_window_select(&s_menu_table, &s_menu_window,
+                                 MENU_WINDOW_LOAD);
+    text_window_clear(&s_menu_window);
+    (void)text_03f5(&s_menu_window, MENU_S_LOAD_INVALID);
+    s_menu_window_id = (int)MENU_WINDOW_LOAD;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+    menu_open_message(LOOP_MENU_MSG_LOAD_INVALID,
+                      "Game saved is invalid. Use only games saved from this version.");
+}
+
+static void menu_open_save_failed(void)
+{
+    if (s_menu_window_id != (int)MENU_WINDOW_LOAD)
+        (void)text_window_select(&s_menu_table, &s_menu_window,
+                                 MENU_WINDOW_LOAD);
+    text_window_clear(&s_menu_window);
+    /* 0800:3723: [5388]:37FE = 4; adapter 0 (CGA) uses 2. */
+    s_menu_window.fg = (g.w4FBA == 0) ? 2u : 4u;
+    (void)text_03f5(&s_menu_window, MENU_S_SAVE_FAIL);
+    s_menu_window_id = (int)MENU_WINDOW_LOAD;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+    menu_open_message(LOOP_MENU_MSG_SAVE_FAILED,
+                      "Save game failed! Check your disk.");
+}
+
+/* 32B3 34D3/34CE/34D3 map refresh + live world render invalidation. C
+ * reproduces the observable post-load state (saved cursor/party/credits in
+ * g + BldState) and drops the lazily staged render/prompt/trigger state so
+ * the next paint rebuilds from the loaded cursor (MAP1 assumed). */
+static void menu_after_load(GameState *gs, BldState *bs)
+{
+    world_render_reset();
+    s_world_paint_w = -1;
+    s_world_prompt = 0;
+    s_world_prompt_slot = -1;
+    s_world_bld = 0;
+    s_world_deep_latch = 0;
+    s_world_message = NULL;
+    world_trigger_reset(&s_world_trig);
+    s_world_anim.spin_57fe = 0;
+    if (s_world_loaded) {
+        s_world_unit.x = gs->cursor_x;
+        s_world_unit.y = gs->cursor_y;
+        s_world_unit.active = 1;
+        s_world_cursor_exact = 1;
+        world_follow_formation(bs);
+    }
+}
+
+int loop_menu_open_action(void)
+{
+    int party;
+    u16 rows, top, height;
+    if (s_menu_kind != LOOP_MENU_NONE)
+        return 0;
+    menu_ensure_table();
+    party = menu_party_present();
+    rows = party ? 8u : 7u;
+    top = party ? 0x0Cu : 0x0Du;
+    height = party ? 8u : 7u;
+    menu_set_window_geom(MENU_WINDOW_ACTION, top, height);
+    (void)text_menu_set_rows(&s_menu_table, MENU_ID_ACTION, rows);
+    (void)text_window_select(&s_menu_table, &s_menu_window,
+                             MENU_WINDOW_ACTION);
+    text_window_clear(&s_menu_window);
+    (void)text_frame_draw(&s_menu_table, &s_menu_window, 1);
+    (void)text_03f5(&s_menu_window, MENU_S_ACT_TOP);
+    if (party)
+        (void)text_03f5(&s_menu_window, MENU_S_ACT_ALLOC);
+    (void)text_03f5(&s_menu_window, MENU_S_ACT_MID);
+    (void)text_03f5(&s_menu_window, MENU_S_ACT_SHOW);
+    if (!text_menu_begin(&s_menu_table, &s_menu_window, MENU_ID_ACTION,
+                         &s_menu_state))
+        return 0;
+    s_menu_kind = LOOP_MENU_ACTION;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_window_id = (int)MENU_WINDOW_ACTION;
+    s_menu_menu_id = (int)MENU_ID_ACTION;
+    s_menu_frame_id = 1;
+    s_menu_audit.action_party = party;
+    s_menu_audit.action_rows = (int)rows;
+    s_menu_audit.action_result = -1;
+    s_menu_audit.action_name = NULL;
+    s_menu_audit.action_unsupported = 0;
+    s_menu_audit.action_menu_opens++;
+    s_menu_audit.open_count++;
+    menu_sync_audit();
+    return 1;
+}
+
+static void menu_action_confirm(int row)
+{
+    int party = s_menu_audit.action_party;
+    int act = menu_action_id(party, row);
+    s_menu_audit.action_result = row;
+    s_menu_audit.action_name = menu_action_name(party, row);
+    s_menu_audit.selection = row;
+    if (act == MENU_ACT_LOAD) {
+        s_menu_audit.action_unsupported = 0;
+        menu_open_load();
+        return;
+    }
+    if (act == MENU_ACT_SAVE) {
+        s_menu_audit.action_unsupported = 0;
+        menu_open_save();
+        return;
+    }
+    /* Return closes; Change/Allocate/Inspect/Heal/Show are HARNESS/OPEN
+     * (no ported body) and close cleanly with the tail repaint. */
+    if (act == MENU_ACT_RETURN) {
+        s_menu_audit.action_unsupported = 0;
+    } else {
+        s_menu_audit.action_unsupported = 1;
+    }
+    menu_close_repaint();
+}
+
+static void menu_load_confirm(int choice)
+{
+    SaveLoadStatus st;
+    s_menu_audit.load_choice = choice;
+    s_menu_audit.selection = choice;
+    if (choice == SAVELOAD_SLOTS) {   /* row 6 Cancel -> 0800:35AD */
+        s_menu_audit.load_cancels++;
+        s_menu_audit.load_slot = -1;
+        menu_close_repaint();
+        return;
+    }
+    if (choice < 0 || choice >= SAVELOAD_SLOTS) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_audit.load_attempts++;
+    s_menu_audit.load_slot = choice;
+    st = saveload_load_slot_status(choice, &g, menu_bld());
+    s_menu_audit.load_error = (int)st;
+    if (st == SAVELOAD_LOAD_OK) {
+        s_game_bld_valid = 1;
+        s_menu_audit.load_ok = 1;
+        snprintf(s_menu_audit.load_path, sizeof s_menu_audit.load_path, "%s",
+                 saveload_session()->path);
+        menu_after_load(&g, menu_bld());
+        menu_close_repaint();
+        return;
+    }
+    s_menu_audit.load_ok = 0;
+    if (st == SAVELOAD_LOAD_NO_FILE) {
+        menu_open_load_not_found(choice);
+    } else if (st == SAVELOAD_LOAD_NO_INFOCOM) {
+        /* M1.4 HARNESS boundary: missing INFOCOM.CMP keeps the menu open. */
+        text_menu_draw_bar(&s_menu_window, &s_menu_state.rec,
+                           s_menu_state.selection);
+        (void)text_menu_begin(&s_menu_table, &s_menu_window,
+                              MENU_ID_LOADSAVE, &s_menu_state);
+        s_menu_kind = LOOP_MENU_LOAD;
+        s_menu_message = LOOP_MENU_MSG_NONE;
+        s_menu_window_id = (int)MENU_WINDOW_LOAD;
+        s_menu_menu_id = (int)MENU_ID_LOADSAVE;
+        s_menu_frame_id = -1;
+        menu_sync_audit();
+    } else {
+        menu_open_load_invalid();
+    }
+}
+
+static void menu_save_confirm(int choice)
+{
+    SaveGame sg;
+    char path[128];
+    int ok = 0;
+    s_menu_audit.save_choice = choice;
+    s_menu_audit.selection = choice;
+    if (choice == SAVELOAD_SLOTS) {   /* row 6 Cancel -> 0800:376B */
+        s_menu_audit.save_cancels++;
+        s_menu_audit.save_slot = -1;
+        menu_close_repaint();
+        return;
+    }
+    if (choice < 0 || choice >= SAVELOAD_SLOTS) {
+        menu_close_repaint();
+        return;
+    }
+    s_menu_audit.save_attempts++;
+    s_menu_audit.save_slot = choice;
+    s_menu_audit.save_refused = 0;
+    path[0] = '\0';
+    if (saveload_capture(&sg, &g, menu_bld()))
+        ok = saveload_save_slot(choice, &sg, path, sizeof path);
+    snprintf(s_menu_audit.save_path, sizeof s_menu_audit.save_path, "%s",
+             path[0] ? path : "");
+    if (ok) {
+        s_menu_audit.save_ok = 1;
+        s_menu_audit.save_failed = 0;
+        menu_close_repaint();
+        return;
+    }
+    s_menu_audit.save_ok = 0;
+    s_menu_audit.save_failed = 1;
+    menu_open_save_failed();
+}
+
+static void menu_audit_step_delta(unsigned old_key, unsigned old_move,
+                                  unsigned old_confirm, unsigned old_ignored)
+{
+    if (s_menu_state.key_count > old_key)
+        s_menu_audit.key_count += s_menu_state.key_count - old_key;
+    if (s_menu_state.move_count > old_move)
+        s_menu_audit.move_count += s_menu_state.move_count - old_move;
+    if (s_menu_state.confirm_count > old_confirm)
+        s_menu_audit.confirm_count +=
+            s_menu_state.confirm_count - old_confirm;
+    if (s_menu_state.ignored_count > old_ignored)
+        s_menu_audit.ignored_count +=
+            s_menu_state.ignored_count - old_ignored;
+    s_menu_audit.last_key = s_menu_state.last_key;
+}
+
+static int menu_dispatch_key(int key)
+{
+    unsigned old_key, old_move, old_confirm, old_ignored;
+    int r;
+    if (s_menu_kind == LOOP_MENU_NONE)
+        return 0;
+    if (s_menu_kind == LOOP_MENU_MESSAGE) {
+        s_menu_audit.key_count++;
+        s_menu_audit.last_key = key;
+        s_menu_audit.message_dismissed++;
+        menu_close_repaint();
+        return 1;
+    }
+    old_key = s_menu_state.key_count;
+    old_move = s_menu_state.move_count;
+    old_confirm = s_menu_state.confirm_count;
+    old_ignored = s_menu_state.ignored_count;
+    r = text_menu_step(&s_menu_table, &s_menu_window, &s_menu_state, key);
+    menu_audit_step_delta(old_key, old_move, old_confirm, old_ignored);
+    if (r < 0) {
+        menu_close_repaint();
+        return 1;
+    }
+    if (r == 1) {
+        int sel = (int)s_menu_state.returned;
+        s_menu_audit.selection = sel;
+        if (s_menu_kind == LOOP_MENU_ACTION)
+            menu_action_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_LOAD)
+            menu_load_confirm(sel);
+        else if (s_menu_kind == LOOP_MENU_SAVE)
+            menu_save_confirm(sel);
+        return 1;
+    }
+    if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
+        s_menu_kind == LOOP_MENU_SAVE)
+        s_menu_audit.selection = s_menu_state.selection;
+    menu_sync_audit();
+    return 1;
+}
+
+void loop_menu_reset(void)
+{
+    memset(&s_menu_audit, 0, sizeof s_menu_audit);
+    s_menu_audit.action_result = -1;
+    s_menu_audit.load_choice = -1;
+    s_menu_audit.save_choice = -1;
+    s_menu_audit.load_slot = -1;
+    s_menu_audit.save_slot = -1;
+    s_menu_audit.menu_id = -1;
+    s_menu_audit.frame_id = -1;
+    s_menu_kind = LOOP_MENU_NONE;
+    s_menu_message = LOOP_MENU_MSG_NONE;
+    s_menu_table_init = 0;
+    s_menu_window_id = 0;
+    s_menu_menu_id = -1;
+    s_menu_frame_id = -1;
+    memset(&s_menu_table, 0, sizeof s_menu_table);
+    memset(&s_menu_window, 0, sizeof s_menu_window);
+    memset(&s_menu_state, 0, sizeof s_menu_state);
+}
+
+int loop_menu_active(void)
+{
+    return s_menu_kind != LOOP_MENU_NONE;
+}
+
+LoopMenuKind loop_menu_kind(void)
+{
+    return s_menu_kind;
+}
+
+const LoopMenuAudit *loop_menu_audit(void)
+{
+    return &s_menu_audit;
+}
+
+const TextWindow *loop_menu_window(void)
+{
+    return (s_menu_kind == LOOP_MENU_NONE) ? NULL : &s_menu_window;
+}
+
+const TextMenuState *loop_menu_state(void)
+{
+    if (s_menu_kind == LOOP_MENU_ACTION || s_menu_kind == LOOP_MENU_LOAD ||
+        s_menu_kind == LOOP_MENU_SAVE)
+        return &s_menu_state;
+    return NULL;
 }
 
 /* --- Slice 1B: Training Center quiz routing/API (contract in loop.h) --- */

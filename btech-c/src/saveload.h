@@ -96,6 +96,27 @@ int saveload_find_slot(int slot, char *out, size_t cap);
 int saveload_load_slot(int slot, GameState *gs, BldState *bs);
 int saveload_load_path(const char *rel, GameState *gs, BldState *bs);
 
+/* Detailed result of the 0800:32B3 load-menu slot path (M5.3a). The
+ * original distinguishes a missing GameN (clears window, prints DS:0x640 +
+ * DS:0x154 GameN + DS:0x658, key wait -> tail), an invalid container
+ * (DS:0x601 + key wait), and a missing INFOCOM.CMP (2913 disk-swap retry;
+ * C HARNESS keeps the menu open as before). saveload_load_slot keeps its
+ * exact 1/0 contract and is implemented over this status call. */
+typedef enum {
+    SAVELOAD_LOAD_OK = 0,
+    SAVELOAD_LOAD_NO_FILE = 1,    /* no GameN candidate readable */
+    SAVELOAD_LOAD_NO_INFOCOM = 2, /* INFOCOM.CMP absent: HARNESS menu stays */
+    SAVELOAD_LOAD_BAD_SAVE = 3    /* read/parse/version/apply failure */
+} SaveLoadStatus;
+SaveLoadStatus saveload_load_slot_status(int slot, GameState *gs,
+                                         BldState *bs);
+/* HARNESS test override for the 32B3 load slot path (NULL clears): when set,
+ * saveload_load_slot_status uses this explicit path instead of the slot
+ * candidate search (slot/session bookkeeping still records the menu slot).
+ * Used by the M5.3a error/invalid-save UI tests without touching shipped
+ * saves; normal code leaves it unset. */
+void saveload_set_load_override(const char *path);
+
 /* Apply one parsed container to the live state: the mapped body fields
  * above, the GameState aliases, the verified post-load fix-ups
  * (D55E[i] = story[i][0] != 'L' ? 0x92 : 0, 409A[i] = 396C[i] = 0,
@@ -118,10 +139,30 @@ int saveload_capture_base(SaveGame *out, const SaveGame *base,
                           const GameState *gs, const BldState *bs);
 
 /* Write a container to `path` (caller resolves the path; the data selftest
- * uses it for load -> save identity). 1 on success. The original Save/Load
- * action-menu entries (0800:2C50 rows 4/5) are not wired yet (M5.3 OPEN);
- * saveload_capture/write_path are the API they will call. */
+ * uses it for load -> save identity). 1 on success. */
 int saveload_write_path(const char *path, const SaveGame *sg);
+
+/* M5.3a 0800:35D3 save-menu slot path. The original patches DS:0x158
+ * "Game0" -> "Game<N>" (DS:0x154) and opens/creates that 8.3 name on the
+ * current drive (no overwrite confirmation; existing files are opened
+ * write-only without truncation, new files are created via INT 21h AH=3Ch).
+ * C resolves the slot target as:
+ *   1. an explicit HARNESS override path (saveload_set_save_override; a
+ *      printf-style "%d" is filled with slot+1) when set;
+ *   2. the first existing load candidate (saveload_find_slot) so a loaded
+ *      slot overwrites the same file name case-insensitively on Linux;
+ *   3. the exact original name "Game<N>" (slot 0 -> Game1 .. slot 5 -> Game6).
+ * saveload_save_slot_path writes that string without touching the filesystem.
+ * saveload_save_slot additionally captures nothing itself: it serializes sg
+ * and writes via saveload_write_path for an override path, else through
+ * world_write_file (resolved under --workdir for relative paths) so real
+ * play writes inside the selected game-data root. `path_out` (optional)
+ * receives the resolved path even when the write fails. Returns 1 on
+ * success, 0 on invalid arguments/path/serialization/write failure. */
+void saveload_set_save_override(const char *path);
+int saveload_save_slot_path(int slot, char *out, size_t cap);
+int saveload_save_slot(int slot, const SaveGame *sg,
+                       char *path_out, size_t path_cap);
 
 /* The retained session (NULL-safe accessor is the pointer itself; never
  * returns NULL). Reset drops the retained body. */

@@ -220,5 +220,9 @@ int world_trigger_unit(WorldTrigger *t, const WorldMap *m,
  * Returns 1 and sets *len on success, 0 when not found/too large. */
 void world_set_repo_root(const char *dir);
 int world_read_file(const char *rel, u8 *buf, size_t cap, size_t *len);
+/* HARNESS data-file write (M5.3a save menus): write len bytes to rel,
+ * resolving a relative path under --workdir when set (otherwise CWD), or
+ * directly when rel is absolute. Returns 1 on success, 0 on failure. */
+int world_write_file(const char *rel, const void *data, size_t len);
 
 #endif /* BTECH_WORLD_H */

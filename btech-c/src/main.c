@@ -136,6 +136,7 @@ static int selftest_world_icn(void); /* HARNESS: defined below selftest */
 static int selftest_world_paint(void); /* HARNESS: defined below selftest */
 static int selftest_loop_restart(void); /* HARNESS: defined below selftest */
 static int selftest_restart_4dc7(void); /* HARNESS: defined below selftest */
+static int selftest_save_load_menus(void); /* HARNESS: defined below selftest */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -444,6 +445,8 @@ static int selftest(void)
     printf("selftest: OK (ring5: M3.2b combat residual arena auto-wire/3992/4024 alias/marker frames/569A identity green)\n");
     if (selftest_restart_4dc7() != 0) return 1;
     printf("selftest: OK (ring5: M3.3c full 0800:4DC7 restart 2DA8(4,1)+051B correction green)\n");
+    if (selftest_save_load_menus() != 0) return 1;
+    printf("selftest: OK (phaseC: M5.3a SPACE action menu 2C50 + Load 32B3/Save 35D3 menus green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -15790,6 +15793,14 @@ static int run_startup_driver(u32 frames, const char *dump, int mute)
             loop_set_battle_shot_path(s_cli_battle_shot);
             install_death_answer_cli();
             loop_run();
+            /* HARNESS capture: after the live loop exits (ESC/frames), write
+             * the final framebuffer (menus/loaded world screenshots) when
+             * --dump-fb was requested. Startup-only dumps keep the earlier
+             * write above. */
+            if (dump && render_save_ppm(dump) != 0) {
+                fprintf(stderr, "btech-c: cannot write %s\n", dump);
+                rc = 1;
+            }
         }
     }
     return rc;
@@ -27253,4 +27264,803 @@ static int selftest_combat_hud(void)
     printf("selftest: OK (ring5: M3.3b combat HUD windows/menu/force text + "
            "sprite/FX stream + message/armour tables green)\n");
     return 0;
+}
+
+/* --- M5.3a in-game SPACE action menu + Load/Save menus (group 65) --------
+ * HARNESS tests for loop.c's 0800:2C50/32B3/35D3 state machine: exact
+ * strings/descriptors/geometry/cursor/menu records/highlight bar, fresh 7
+ * vs party 8 rows (Allocate inserted), all action rows, Load/Save cancel and
+ * slot paths, temp override write/round-trip/unknown-byte preservation,
+ * save failure + map-room refusal, load missing/invalid UI, guards and twin
+ * determinism. Data-only checks use original/saves/GAME5 and MAP1. */
+static void mn_fresh_bld(BldState *bs)
+{
+    int i;
+    bld_state_reset(bs);
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+        bs->room.story[i][0] = 0xFFu;
+}
+
+static void mn_stage_fresh(BldState *bs)
+{
+    mn_fresh_bld(bs);
+    (void)loop_stage_natural_bld(bs);
+}
+
+static void mn_reset(void)
+{
+    loop_world_unload();
+    saveload_set_save_override(NULL);
+    saveload_set_load_override(NULL);
+    saveload_session_reset();
+    memset(&g, 0, sizeof g);
+    g.w4FBA = 2;
+    g.w4FBC = 1;
+    g.w014A = 1;
+    g.credits = 1234u;
+    g.cursor_x = 0x0C45u;
+    g.cursor_y = 0xC019u;
+    g.rng_s0 = 0x11; g.rng_s1 = 0x22; g.rng_s2 = 0x33;
+    loop_menu_reset();
+}
+
+static void mn_action_select(int row)
+{
+    int i;
+    for (i = 0; i < row; i++)
+        loop_dispatch_key(KEY_DOWN);
+}
+
+static int selftest_save_load_menus(void)
+{
+    static BldState mb;
+    static BldState snapb;
+    static BldState ba;
+    static GameState snapg;
+    static GameState ga;
+    static SaveGame sg, sg2, want, cap;
+    static LoopMenuAudit a1, a2;
+    static u8 raw[SAVEGAME_TOTAL];
+    static u8 raw2[SAVEGAME_TOTAL];
+    static u8 out[SAVEGAME_TOTAL];
+    static u8 screen_snap[SCREEN_N];
+    static const char *const FRESH_NAMES[7] = {
+        "Return to game", "Change game settings", "Inspect Character",
+        "Heal Characters", "Load Game", "Save Game", "Show Overhead Map"
+    };
+    static const char *const PARTY_NAMES[8] = {
+        "Return to game", "Change game settings", "Allocate men in 'Mechs",
+        "Inspect Character", "Heal Characters", "Load Game", "Save Game",
+        "Show Overhead Map"
+    };
+    static const char TMP_BAD[] = "btech-c-menu-selftest-bad.tmp";
+    static const char TMP_SAVE[] = "btech-c-menu-selftest-save.tmp";
+    static const char TMP_SAVE2[] = "btech-c-menu-selftest-save2.tmp";
+    static const char TMP_MISSING[] = "btech-c-menu-no-such-save.tmp";
+    static const char TMP_BADDIR[] = "btech-c-menu-no-such-dir/save.tmp";
+    char path[160];
+    const LoopMenuAudit *a;
+    const TextWindow *w;
+    const TextMenuState *st;
+    size_t len = 0, len2 = 0;
+    u32 wv = 0, hv0 = 0, hv1 = 0, hv2 = 0;
+    int i, slot, bad = 0;
+
+    /* --- 1. Fresh 0800:2C50 action menu: 7 rows, window1/menu1. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    a = loop_menu_audit();
+    w = loop_menu_window();
+    st = loop_menu_state();
+    bad |= check(loop_menu_active() && loop_menu_kind() == LOOP_MENU_ACTION &&
+                 a->active && a->kind == LOOP_MENU_ACTION &&
+                 a->message == LOOP_MENU_MSG_NONE,
+                 "menu: SPACE opens action menu");
+    bad |= check(a->action_party == 0 && a->action_rows == 7 &&
+                 a->action_menu_opens == 1 && a->open_count == 1,
+                 "menu: fresh 7 rows/no party");
+    bad |= check(a->window_id == 1 && a->frame_id == 1 && a->menu_id == 1,
+                 "menu: action window1/menu1/frame1");
+    bad |= check(a->win_x == 14 && a->win_y == 13 && a->win_w == 25 &&
+                 a->win_h == 7 && a->win_cur_x == 17 && a->win_cur_y == 6 &&
+                 a->win_fg == 0x0F && a->win_bg == 0,
+                 "menu: window1 fresh (14,13,25x7) cursor(17,6)");
+    bad |= check(a->menu_yoff == 0 && a->menu_width == 25 &&
+                 a->menu_rows == 7 && a->menu_sel == 0 &&
+                 a->menu_colour == 0x0E && a->selection == 0,
+                 "menu: menu1 record yoff0 width25 rows7 sel0 colour0E");
+    bad |= check(w != NULL && w->left_x == 14 && w->top_y == 13 &&
+                 w->width == 25 && w->height == 7 && w->cur_x == 17 &&
+                 w->cur_y == 6 &&
+                 st != NULL && st->active && st->selection == 0 &&
+                 st->rec.rows == 7 && st->rec.width == 25,
+                 "menu: live window/state accessors");
+    bad |= check(t44_text_eq(14, 39, 13, "Return to game") &&
+                 t44_text_eq(14, 39, 14, "Change game settings") &&
+                 t44_text_eq(14, 39, 15, "Inspect Character") &&
+                 t44_text_eq(14, 39, 16, "Heal Characters") &&
+                 t44_text_eq(14, 39, 17, "Load Game") &&
+                 t44_text_eq(14, 39, 18, "Save Game") &&
+                 t44_text_eq(14, 39, 19, "Show Overhead Map"),
+                 "menu: fresh DS:051F/055B/0592 rows 13-19");
+    bad |= check(t44_count_color(112, 104, 312, 112, 0x0E) > 0 &&
+                 t44_count_color(112, 112, 312, 120, 0x0E) == 0,
+                 "menu: fresh bar y104..111 (Return)");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_audit()->selection == 1 &&
+                 loop_menu_audit()->move_count == 1 &&
+                 t44_count_color(112, 104, 312, 112, 0x0E) == 0 &&
+                 t44_count_color(112, 112, 312, 120, 0x0E) > 0,
+                 "menu: Down -> row1 bar y112..119");
+    loop_dispatch_key(KEY_UP);
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_menu_audit()->selection == 6 &&
+                 t44_count_color(112, 152, 312, 160, 0x0E) > 0,
+                 "menu: Up wraps to row6 Show");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_audit()->selection == 0,
+                 "menu: Down wraps to row0 Return");
+    memcpy(screen_snap, g_fb, SCREEN_N);
+    loop_dispatch_key(0x1B);
+    a = loop_menu_audit();
+    bad |= check(a->selection == 0 && a->ignored_count == 1 &&
+                 a->last_key == 0x1B &&
+                 memcmp(screen_snap, g_fb, SCREEN_N) == 0,
+                 "menu: action ESC ignored");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && loop_menu_kind() == LOOP_MENU_NONE &&
+                 a->action_result == 0 &&
+                 strcmp(a->action_name, "Return to game") == 0 &&
+                 a->action_unsupported == 0 && a->confirm_count == 1 &&
+                 loop_menu_window() == NULL && loop_menu_state() == NULL,
+                 "menu: Return closes action menu");
+    bad |= check(t44_count_color(0, 0, 320, 200, 0x0E) == 0 &&
+                 g_fb[0] == 0,
+                 "menu: Return repaint clears no-world frame");
+
+    /* --- 2. Fresh all 7 rows map/transition/cancel. --- */
+    for (i = 0; i < 7; i++) {
+        mn_reset();
+        mn_stage_fresh(&mb);
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(i);
+        bad |= check(loop_menu_audit()->selection == i,
+                     "menu: fresh select row");
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        bad |= check(a->action_result == i &&
+                     a->action_name != NULL &&
+                     strcmp(a->action_name, FRESH_NAMES[i]) == 0,
+                     "menu: fresh action name/index");
+        if (i == 4) {
+            bad |= check(loop_menu_kind() == LOOP_MENU_LOAD &&
+                         a->active && a->load_menu_opens == 1 &&
+                         a->window_id == 3 && a->frame_id == -1 &&
+                         a->menu_id == 0x28 &&
+                         a->win_x == 1 && a->win_y == 13 &&
+                         a->win_w == 11 && a->win_h == 11 &&
+                         a->win_cur_x == 6 && a->win_cur_y == 7 &&
+                         a->menu_yoff == 1 && a->menu_width == 11 &&
+                         a->menu_rows == 7 && a->menu_colour == 0x0E,
+                         "menu: Load menu exact window3/menu0x28/cursor");
+            bad |= check(t44_text_eq(1, 12, 13, "Load Game:") &&
+                         t44_text_eq(1, 12, 14, "One") &&
+                         t44_text_eq(1, 12, 15, "Two") &&
+                         t44_text_eq(1, 12, 16, "Three") &&
+                         t44_text_eq(1, 12, 17, "Four") &&
+                         t44_text_eq(1, 12, 18, "Five") &&
+                         t44_text_eq(1, 12, 19, "Six") &&
+                         t44_text_eq(1, 12, 20, "Cancel"),
+                         "menu: Load Game rows 13-20 DS:05C7");
+            bad |= check(t44_count_color(8, 112, 96, 120, 0x0E) > 0 &&
+                         t44_count_color(8, 120, 96, 128, 0x0E) == 0 &&
+                         t44_count_color(0, 96, 8, 104, 0x0E) == 0,
+                         "menu: Load bar y112..119, no frame0");
+            loop_dispatch_key(KEY_UP);
+            bad |= check(loop_menu_state() != NULL &&
+                         loop_menu_state()->selection == 6 &&
+                         loop_menu_audit()->menu_sel == 6 &&
+                         t44_count_color(8, 160, 96, 168, 0x0E) > 0,
+                         "menu: Load Up wraps to Cancel row6");
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(!loop_menu_active() && a->load_choice == 6 &&
+                         a->load_cancels == 1 && a->load_attempts == 0 &&
+                         a->action_name != NULL &&
+                         strcmp(a->action_name, "Load Game") == 0,
+                         "menu: Load Cancel tail closes");
+        } else if (i == 5) {
+            bad |= check(loop_menu_kind() == LOOP_MENU_SAVE &&
+                         a->active && a->save_menu_opens == 1 &&
+                         a->window_id == 3 && a->frame_id == -1 &&
+                         a->menu_id == 0x28 &&
+                         a->win_x == 1 && a->win_y == 13 &&
+                         a->win_w == 11 && a->win_h == 11 &&
+                         a->win_cur_x == 6 && a->win_cur_y == 7 &&
+                         a->menu_yoff == 1 && a->menu_width == 11 &&
+                         a->menu_rows == 7 && a->menu_colour == 0x0E,
+                         "menu: Save menu exact window3/menu0x28/cursor");
+            bad |= check(t44_text_eq(1, 12, 13, "Save Game:") &&
+                         t44_text_eq(1, 12, 14, "One") &&
+                         t44_text_eq(1, 12, 19, "Six") &&
+                         t44_text_eq(1, 12, 20, "Cancel"),
+                         "menu: Save Game rows 13-20 DS:0673");
+            bad |= check(t44_count_color(8, 112, 96, 120, 0x0E) > 0,
+                         "menu: Save bar y112..119");
+            loop_dispatch_key(KEY_UP);
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(!loop_menu_active() && a->save_choice == 6 &&
+                         a->save_cancels == 1 && a->save_attempts == 0,
+                         "menu: Save Cancel tail closes");
+        } else {
+            bad |= check(!loop_menu_active() &&
+                         a->kind == LOOP_MENU_NONE &&
+                         a->action_unsupported == (i == 0 ? 0 : 1),
+                         "menu: fresh action close/unsupported");
+        }
+    }
+
+    /* --- 3. Party gate: any story slot 0..3 non-FF inserts Allocate. --- */
+    for (slot = 0; slot < (int)BLD_ACTIVE_STORY; slot++) {
+        mn_reset();
+        mn_fresh_bld(&mb);
+        mb.room.story[slot][0] = 0x00u;
+        (void)loop_stage_natural_bld(&mb);
+        loop_dispatch_key(KEY_SPACE);
+        a = loop_menu_audit();
+        bad |= check(a->action_party == 1 && a->action_rows == 8 &&
+                     a->win_x == 14 && a->win_y == 12 &&
+                     a->win_w == 25 && a->win_h == 8 &&
+                     a->win_cur_x == 17 && a->win_cur_y == 7 &&
+                     a->menu_rows == 8 && a->menu_colour == 0x0E,
+                     "menu: party slot gate 8 rows y12 h8 cursor(17,7)");
+        loop_dispatch_key(KEY_ENTER);
+        bad |= check(!loop_menu_active() &&
+                     loop_menu_audit()->action_result == 0,
+                     "menu: party Return closes");
+    }
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.room.story[3][0] = 0x02u;
+    (void)loop_stage_natural_bld(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(t44_text_eq(14, 39, 12, "Return to game") &&
+                 t44_text_eq(14, 39, 13, "Change game settings") &&
+                 t44_text_eq(14, 39, 14, "Allocate men in 'Mechs") &&
+                 t44_text_eq(14, 39, 15, "Inspect Character") &&
+                 t44_text_eq(14, 39, 16, "Heal Characters") &&
+                 t44_text_eq(14, 39, 17, "Load Game") &&
+                 t44_text_eq(14, 39, 18, "Save Game") &&
+                 t44_text_eq(14, 39, 19, "Show Overhead Map"),
+                 "menu: party DS:051F/0543/055B/0592 rows 12-19");
+    bad |= check(t44_count_color(112, 96, 312, 104, 0x0E) > 0 &&
+                 t44_count_color(112, 104, 312, 112, 0x0E) == 0,
+                 "menu: party bar y96..103 (Return)");
+    loop_dispatch_key(KEY_ENTER);
+    for (i = 0; i < 8; i++) {
+        mn_reset();
+        mn_fresh_bld(&mb);
+        mb.room.story[0][0] = 0x00u;
+        (void)loop_stage_natural_bld(&mb);
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(i);
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        bad |= check(a->action_result == i &&
+                     a->action_name != NULL &&
+                     strcmp(a->action_name, PARTY_NAMES[i]) == 0,
+                     "menu: party action name/index");
+        if (i == 5) {
+            bad |= check(loop_menu_kind() == LOOP_MENU_LOAD,
+                         "menu: party Load at row5");
+            loop_dispatch_key(KEY_UP);
+            loop_dispatch_key(KEY_ENTER);
+            bad |= check(!loop_menu_active() && a->load_cancels == 1,
+                         "menu: party Load cancel");
+        } else if (i == 6) {
+            bad |= check(loop_menu_kind() == LOOP_MENU_SAVE,
+                         "menu: party Save at row6");
+            loop_dispatch_key(KEY_UP);
+            loop_dispatch_key(KEY_ENTER);
+            bad |= check(!loop_menu_active() && a->save_cancels == 1,
+                         "menu: party Save cancel");
+        } else {
+            bad |= check(!loop_menu_active() &&
+                         a->action_unsupported == (i == 0 ? 0 : 1),
+                         "menu: party action close/unsupported");
+        }
+    }
+
+    /* --- 4. Load menu key wrap/ESC ignored. --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(4);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_menu_kind() == LOOP_MENU_LOAD,
+                 "menu: load key test open");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_state()->selection == 1 &&
+                 t44_count_color(8, 120, 96, 128, 0x0E) > 0,
+                 "menu: Load Down -> Two");
+    loop_dispatch_key(KEY_UP);
+    loop_dispatch_key(KEY_UP);
+    bad |= check(loop_menu_state()->selection == 6 &&
+                 t44_count_color(8, 160, 96, 168, 0x0E) > 0,
+                 "menu: Load Up wraps to Cancel");
+    loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_menu_state()->selection == 0,
+                 "menu: Load Down wraps to One");
+    memcpy(screen_snap, g_fb, SCREEN_N);
+    loop_dispatch_key(0x1B);
+    bad |= check(loop_menu_state()->selection == 0 &&
+                 loop_menu_audit()->ignored_count == 1 &&
+                 memcmp(screen_snap, g_fb, SCREEN_N) == 0,
+                 "menu: Load ESC ignored");
+    loop_dispatch_key(KEY_UP);
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->load_cancels == 1,
+                 "menu: Load cancel closes");
+
+    /* --- 5. Load missing-file UI (override absent path). --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    saveload_set_load_override(TMP_MISSING);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(4);
+    loop_dispatch_key(KEY_ENTER);
+    loop_dispatch_key(KEY_ENTER);   /* slot 0 (One) */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                 a->message == LOOP_MENU_MSG_LOAD_NOT_FOUND &&
+                 a->load_ok == 0 &&
+                 a->load_error == (int)SAVELOAD_LOAD_NO_FILE &&
+                 a->load_slot == 0 && a->load_attempts == 1 &&
+                 a->window_id == 3 && a->frame_id == -1 &&
+                 a->win_x == 1 && a->win_y == 13 && a->win_w == 11 &&
+                 a->win_h == 11 &&
+                 strstr(a->message_text, "Game1 not found") != NULL,
+                 "menu: load missing Game1 UI");
+    snapg = g;
+    memcpy(&snapb, loop_new_game_bld(), sizeof snapb);
+    loop_dispatch_key(KEY_SPACE);   /* any key dismisses */
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->message_dismissed == 1 &&
+                 g.credits == snapg.credits &&
+                 g.cursor_x == snapg.cursor_x &&
+                 g.cursor_y == snapg.cursor_y &&
+                 memcmp(loop_new_game_bld(), &snapb, sizeof snapb) == 0,
+                 "menu: load missing keywait state unchanged");
+
+    /* --- 6. Invalid-save UI via temp bad-version container (DS:0601).
+     * Requires INFOCOM.CMP (32B3 opens it before checking the save byte);
+     * without it the no-data run covers the missing-disk HARNESS below. --- */
+    if (t44_have("original/cmp/INFOCOM.CMP")) {
+        mn_reset();
+        mn_stage_fresh(&mb);
+        memset(&sg, 0, sizeof sg);
+        sg.version = 0x0B;
+        bad |= check(saveload_write_path(TMP_BAD, &sg),
+                     "menu: write bad-version temp");
+        saveload_set_load_override(TMP_BAD);
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(4);
+        loop_dispatch_key(KEY_ENTER);
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        bad |= check(loop_menu_active() &&
+                     loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                     a->message == LOOP_MENU_MSG_LOAD_INVALID &&
+                     a->load_error == (int)SAVELOAD_LOAD_BAD_SAVE &&
+                     a->load_ok == 0 &&
+                     strcmp(a->message_text,
+                            "Game saved is invalid. Use only games saved from this version.") == 0 &&
+                     a->window_id == 3 && a->frame_id == -1 &&
+                     a->win_x == 1 && a->win_y == 13 &&
+                     a->menu_id == -1,
+                     "menu: load invalid DS:0601 UI");
+        snapg = g;
+        loop_dispatch_key('Y');
+        bad |= check(!loop_menu_active() && g.credits == snapg.credits &&
+                     g.cursor_x == snapg.cursor_x,
+                     "menu: load invalid keywait leaves pre-load state");
+        saveload_set_load_override(NULL);
+        remove(TMP_BAD);
+    }
+
+    /* --- 7. Missing INFOCOM.CMP HARNESS keeps menu open (no-data). --- */
+    if (!t44_have("original/cmp/INFOCOM.CMP")) {
+        mn_reset();
+        mn_stage_fresh(&mb);
+        memset(&sg, 0, sizeof sg);
+        sg.version = SAVEGAME_VERSION;
+        bad |= check(saveload_write_path(TMP_BAD, &sg),
+                     "menu: write valid temp for INFOCOM gate");
+        saveload_set_load_override(TMP_BAD);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(4);
+        loop_dispatch_key(KEY_ENTER);
+        loop_dispatch_key(KEY_ENTER);   /* slot 0 */
+        a = loop_menu_audit();
+        bad |= check(loop_menu_active() &&
+                     loop_menu_kind() == LOOP_MENU_LOAD &&
+                     a->load_error == (int)SAVELOAD_LOAD_NO_INFOCOM &&
+                     a->load_ok == 0 && a->load_menu_opens == 1,
+                     "menu: missing INFOCOM keeps load menu open");
+        loop_dispatch_key(KEY_UP);     /* Cancel row6 */
+        loop_dispatch_key(KEY_ENTER);
+        bad |= check(!loop_menu_active() &&
+                     loop_menu_audit()->load_cancels == 1,
+                     "menu: INFOCOM gate cancel closes");
+        saveload_set_load_override(NULL);
+        remove(TMP_BAD);
+    }
+
+    /* --- 8. Save failure UI (bad target directory). --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    saveload_set_save_override(TMP_BADDIR);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(5);
+    loop_dispatch_key(KEY_ENTER);   /* open Save menu */
+    loop_dispatch_key(KEY_ENTER);   /* slot 0 Game1 */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                 a->message == LOOP_MENU_MSG_SAVE_FAILED &&
+                 a->save_failed == 1 && a->save_ok == 0 &&
+                 a->save_attempts == 1 && a->save_slot == 0 &&
+                 a->save_choice == 0 &&
+                 strcmp(a->message_text,
+                        "Save game failed! Check your disk.") == 0 &&
+                 strcmp(a->save_path, TMP_BADDIR) == 0 &&
+                 a->window_id == 3 && a->frame_id == -1 &&
+                 a->win_x == 1 && a->win_y == 13 && a->win_w == 11 &&
+                 a->win_h == 11 && a->menu_id == -1,
+                 "menu: save failure UI DS:06AD + target path");
+    snapg = g;
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(!loop_menu_active() &&
+                 loop_menu_audit()->message_dismissed == 1 &&
+                 g.credits == snapg.credits,
+                 "menu: save failure keywait closes");
+    saveload_set_save_override(NULL);
+
+    /* --- 9. Map-room refusal (D34E = state[0x42] != 0). --- */
+    mn_reset();
+    mn_fresh_bld(&mb);
+    mb.state[0x42] = 1u;
+    (void)loop_stage_natural_bld(&mb);
+    saveload_set_save_override(TMP_SAVE);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    mn_action_select(5);
+    loop_dispatch_key(KEY_ENTER);   /* Save -> refusal directly */
+    a = loop_menu_audit();
+    bad |= check(loop_menu_active() &&
+                 loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                 a->message == LOOP_MENU_MSG_SAVE_MAP_ROOM &&
+                 a->save_refused == 1 && a->save_menu_opens == 0 &&
+                 a->save_attempts == 0 && a->save_failed == 0 &&
+                 strcmp(a->message_text,
+                        "You can't save the game inside the map room.") == 0 &&
+                 a->window_id == 7 && a->frame_id == 0 &&
+                 a->win_x == 14 && a->win_y == 10 && a->win_w == 25 &&
+                 a->win_h == 5 && a->menu_id == -1,
+                 "menu: map-room refusal window7 frame0 DS:06D2");
+    bad |= check(t44_text_eq(14, 39, 10, "You can't save the game") &&
+                 t44_text_eq(14, 39, 11, "inside the map room."),
+                 "menu: map-room refusal text rendered");
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(!loop_menu_active() &&
+                 loop_new_game_bld()->state[0x42] == 1u,
+                 "menu: map-room refusal closes, state stays");
+    saveload_set_save_override(NULL);
+
+    /* --- 10. Save menu write + round-trip via temp override (no data). --- */
+    mn_reset();
+    mn_stage_fresh(&mb);
+    g.credits = 0x11223344u;
+    g.holdings[0] = 0x55667788u;
+    g.holdings[1] = 0x99AABBCCu;
+    g.holdings[2] = 0xDEADBEEFu;
+    g.cursor_x = 0x0215u;
+    g.cursor_y = 0xC035u;
+    loop_new_game_bld_mut()->training_complete = 1;
+    loop_new_game_bld_mut()->milestone = 0;
+    loop_new_game_bld_mut()->unit_id_counter = 7;
+    loop_new_game_bld_mut()->room.story[0][0] = 'L';
+    saveload_set_save_override(TMP_SAVE);
+    t44_font();
+    render_clear(0);
+    loop_dispatch_key(KEY_SPACE);
+    bad |= check(loop_menu_audit()->action_party == 1 &&
+                 loop_menu_audit()->action_rows == 8,
+                 "menu: synthetic save party 8 rows");
+    mn_action_select(6);            /* party Save row6 */
+    loop_dispatch_key(KEY_ENTER);   /* Save menu */
+    mn_action_select(2);            /* slot 2 = Game3 */
+    bad |= check(loop_menu_state() != NULL &&
+                 loop_menu_state()->selection == 2,
+                 "menu: Save select slot2");
+    loop_dispatch_key(KEY_ENTER);
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && a->save_ok == 1 &&
+                 a->save_failed == 0 && a->save_attempts == 1 &&
+                 a->save_slot == 2 && a->save_choice == 2 &&
+                 strcmp(a->save_path, TMP_SAVE) == 0,
+                 "menu: Save slot2 succeeds no message");
+    bad |= check(world_read_file(TMP_SAVE, raw, sizeof raw, &len) &&
+                 len == SAVEGAME_TOTAL &&
+                 savegame_parse(raw, len, &sg) &&
+                 sg.version == SAVEGAME_VERSION &&
+                 savegame_credits(&sg, &wv) && wv == 0x11223344u &&
+                 savegame_holdings(&sg, 0, &hv0) && hv0 == 0x55667788u &&
+                 savegame_holdings(&sg, 1, &hv1) && hv1 == 0x99AABBCCu &&
+                 savegame_holdings(&sg, 2, &hv2) && hv2 == 0xDEADBEEFu &&
+                 sg.cursor_x == 0x0215u && sg.cursor_y == 0xC035u,
+                 "menu: temp save container contents");
+    memset(&ga, 0, sizeof ga);
+    bld_state_reset(&ba);
+    saveload_session_reset();
+    bad |= check(saveload_load_path(TMP_SAVE, &ga, &ba) &&
+                 ga.credits == 0x11223344u &&
+                 ga.holdings[2] == 0xDEADBEEFu &&
+                 ga.cursor_x == 0x0215u && ga.cursor_y == 0xC035u &&
+                 ba.training_complete == 1 && ba.unit_id_counter == 7 &&
+                 saveload_session()->valid &&
+                 strcmp(saveload_session()->path, TMP_SAVE) == 0,
+                 "menu: temp save load round-trip state");
+    bad |= check(saveload_capture(&cap, &ga, &ba) &&
+                 savegame_write(&cap, out, sizeof out) == SAVEGAME_TOTAL &&
+                 memcmp(out, raw, SAVEGAME_TOTAL) == 0,
+                 "menu: temp save load->capture byte identity");
+    remove(TMP_SAVE);
+    saveload_set_save_override(NULL);
+    saveload_session_reset();
+
+    /* --- 11. Guards / reset / path formatting. --- */
+    mn_reset();
+    loop_menu_reset();
+    a = loop_menu_audit();
+    bad |= check(!loop_menu_active() && a->action_result == -1 &&
+                 a->load_choice == -1 && a->save_choice == -1 &&
+                 a->open_count == 0 && a->key_count == 0 &&
+                 a->menu_id == -1 && a->frame_id == -1 &&
+                 loop_menu_window() == NULL && loop_menu_state() == NULL,
+                 "menu: reset clears state/audit");
+    bad |= check(loop_menu_open_action() == 1 &&
+                 loop_menu_open_action() == 0,
+                 "menu: open action guard/active reject");
+    loop_menu_reset();
+    memset(&sg, 0, sizeof sg);
+    saveload_set_save_override(NULL);
+    saveload_set_load_override(NULL);
+    bad |= check(!saveload_save_slot_path(-1, path, sizeof path) &&
+                 !saveload_save_slot_path(SAVELOAD_SLOTS, path,
+                                          sizeof path) &&
+                 !saveload_save_slot_path(0, NULL, 0) &&
+                 !saveload_save_slot(-1, &sg, path, sizeof path) &&
+                 !saveload_save_slot(0, NULL, path, sizeof path),
+                 "menu: save path/slot guards");
+    bad |= check(saveload_save_slot_path(0, path, sizeof path) &&
+                 (strcmp(path, "Game1") == 0 ||
+                  strcmp(path, "original/saves/GAME1") == 0),
+                 "menu: default slot0 path Game1/candidate");
+    saveload_set_save_override("menu-%d.tmp");
+    bad |= check(saveload_save_slot_path(2, path, sizeof path) &&
+                 strcmp(path, "menu-3.tmp") == 0,
+                 "menu: save override %d formatting");
+    saveload_set_save_override(NULL);
+    memset(&ga, 0, sizeof ga);
+    bld_state_reset(&ba);
+    snapg = ga;
+    snapb = ba;
+    bad |= check(saveload_load_slot_status(0, NULL, &ba) ==
+                 SAVELOAD_LOAD_BAD_SAVE &&
+                 saveload_load_slot_status(0, &ga, NULL) ==
+                 SAVELOAD_LOAD_BAD_SAVE &&
+                 saveload_load_slot_status(-1, &ga, &ba) ==
+                 SAVELOAD_LOAD_NO_FILE &&
+                 saveload_load_slot_status(SAVELOAD_SLOTS, &ga, &ba) ==
+                 SAVELOAD_LOAD_NO_FILE &&
+                 memcmp(&ga, &snapg, sizeof ga) == 0 &&
+                 memcmp(&ba, &snapb, sizeof ba) == 0,
+                 "menu: load status guards/no mutation");
+
+    /* --- 12. Data: real GAME5 through the action/Load menu on MAP1. --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/cmp/INFOCOM.CMP")) {
+        selftest_skip("M5.3a menu GAME5 load", "original/saves/GAME5");
+    } else {
+        int have_map = loop_world_load("MAP1");
+        if (!have_map)
+            selftest_skip("M5.3a menu GAME5 MAP1 refresh",
+                          "original/mtp/MAP1.MTP");
+        mn_fresh_bld(&mb);
+        (void)loop_stage_natural_bld(&mb);
+        g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+        g.credits = 1234u;
+        g.cursor_x = 0x0C45u; g.cursor_y = 0xC019u;
+        g.rng_s0 = 0x11; g.rng_s1 = 0x22; g.rng_s2 = 0x33;
+        loop_menu_reset();
+        saveload_session_reset();
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        bad |= check(loop_menu_audit()->action_party == 0 &&
+                     loop_menu_audit()->action_rows == 7,
+                     "menu: data fresh 7 rows before load");
+        mn_action_select(4);
+        loop_dispatch_key(KEY_ENTER);
+        bad |= check(loop_menu_kind() == LOOP_MENU_LOAD,
+                     "menu: data Load menu open");
+        mn_action_select(4);   /* row4 = Five / GAME5 */
+        bad |= check(loop_menu_state()->selection == 4,
+                     "menu: data select Five");
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        bad |= check(!loop_menu_active() && a->load_ok == 1 &&
+                     a->load_error == (int)SAVELOAD_LOAD_OK &&
+                     a->load_choice == 4 && a->load_slot == 4 &&
+                     a->load_attempts == 1 &&
+                     strcmp(a->load_path, "original/saves/GAME5") == 0,
+                     "menu: GAME5 menu load success + path");
+        bad |= check(g.credits == 57u && g.holdings[0] == 0u &&
+                     g.holdings[1] == 13326u && g.holdings[2] == 0u &&
+                     g.cursor_x == 0x0215u && g.cursor_y == 0xC035u &&
+                     g.rng_s0 == 0x11 && g.rng_s1 == 0x22 &&
+                     g.rng_s2 == 0x33,
+                     "menu: GAME5 credits/holdings/cursor/RNG kept");
+        bad |= check(loop_new_game_bld() != NULL &&
+                     strncmp((const char *)loop_new_game_bld()->room.story[0],
+                             "CHAMELEON", 9) == 0 &&
+                     loop_new_game_bld()->training_complete == 1 &&
+                     loop_new_game_bld()->milestone == 0 &&
+                     loop_new_game_bld()->unit_id_counter == 4 &&
+                     loop_new_game_bld()->d557 == 14,
+                     "menu: GAME5 story/flags/unit id");
+        bad |= check(g.econ_gate == 1 && g.econ_cycle == 0x58 &&
+                     g.rng_mask == 0x7F && g.allow_thr_lo == 0xB8 &&
+                     g.allow_thr_hi == 0x0B && g.starmap_flag == 0 &&
+                     loop_new_game_bld()->ui_53d0_fc == 0x0B &&
+                     loop_new_game_bld()->ui_53d0_64 == 0x0C,
+                     "menu: GAME5 state aliases/UI bytes");
+        bad |= check(saveload_session()->valid &&
+                     saveload_session()->slot == 4 &&
+                     strcmp(saveload_session()->path,
+                            "original/saves/GAME5") == 0,
+                     "menu: GAME5 retained session");
+        if (have_map) {
+            bad |= check(loop_world_map() != NULL &&
+                         loop_world_unit().x == 0x0215u &&
+                         loop_world_unit().y == 0xC035u &&
+                         loop_world_unit().active == 1,
+                         "menu: GAME5 world unit refreshed to cursor");
+        }
+        a1 = *loop_menu_audit();
+        /* After load GAME5 story slot0 non-FF -> party 8 rows. */
+        loop_menu_reset();
+        loop_dispatch_key(KEY_SPACE);
+        bad |= check(loop_menu_audit()->action_party == 1 &&
+                     loop_menu_audit()->action_rows == 8 &&
+                     loop_menu_audit()->win_y == 12 &&
+                     loop_menu_audit()->win_h == 8 &&
+                     loop_menu_audit()->menu_rows == 8,
+                     "menu: GAME5 loaded -> party 8-row action menu");
+        loop_dispatch_key(KEY_ENTER);
+
+        /* Twin determinism: repeat the same fresh->GAME5 menu sequence. */
+        mn_reset();
+        saveload_session_reset();
+        (void)loop_world_load("MAP1");
+        mn_fresh_bld(&mb);
+        (void)loop_stage_natural_bld(&mb);
+        g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+        g.credits = 1234u;
+        g.cursor_x = 0x0C45u; g.cursor_y = 0xC019u;
+        g.rng_s0 = 0x11; g.rng_s1 = 0x22; g.rng_s2 = 0x33;
+        loop_menu_reset();
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(4);
+        loop_dispatch_key(KEY_ENTER);
+        mn_action_select(4);
+        loop_dispatch_key(KEY_ENTER);
+        a2 = *loop_menu_audit();
+        bad |= check(memcmp(&a1, &a2, sizeof a1) == 0,
+                     "menu: twin GAME5 load audit deterministic");
+        bad |= check(g.credits == 57u && g.cursor_x == 0x0215u &&
+                     g.cursor_y == 0xC035u &&
+                     strncmp((const char *)loop_new_game_bld()->room.story[0],
+                             "CHAMELEON", 9) == 0,
+                     "menu: twin GAME5 load state deterministic");
+
+        /* Unknown-byte preservation through the Save menu:
+         * load GAME5 retained raw body, mutate mapped fields, save slot2
+         * to temp override, compare only expected bytes changed. */
+        bad |= check(world_read_file("original/saves/GAME5", raw, sizeof raw,
+                                     &len) &&
+                     len == SAVEGAME_TOTAL &&
+                     savegame_parse(raw, len, &sg),
+                     "menu: GAME5 original parse");
+        g.credits += 1000u;
+        g.cursor_y = (u16)(g.cursor_y ^ 0x0100u);
+        g.holdings[2] = 7u;
+        saveload_set_save_override(TMP_SAVE2);
+        loop_menu_reset();
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        bad |= check(loop_menu_audit()->action_party == 1 &&
+                     loop_menu_audit()->action_rows == 8,
+                     "menu: GAME5 Save party menu 8 rows");
+        mn_action_select(6);   /* Save row6 */
+        loop_dispatch_key(KEY_ENTER);
+        bad |= check(loop_menu_kind() == LOOP_MENU_SAVE,
+                     "menu: GAME5 Save menu open");
+        mn_action_select(2);   /* slot2 Game3 -> temp override */
+        loop_dispatch_key(KEY_ENTER);
+        a = loop_menu_audit();
+        bad |= check(!loop_menu_active() && a->save_ok == 1 &&
+                     a->save_slot == 2 && a->save_attempts == 1 &&
+                     a->save_failed == 0 &&
+                     strcmp(a->save_path, TMP_SAVE2) == 0,
+                     "menu: GAME5 save temp succeeds");
+        bad |= check(world_read_file(TMP_SAVE2, raw2, sizeof raw2, &len2) &&
+                     len2 == SAVEGAME_TOTAL &&
+                     savegame_parse(raw2, len2, &sg2),
+                     "menu: GAME5 temp save parse");
+        want = sg;
+        sg_put32(&want, SAVEGAME_DS_CREDITS, g.credits);
+        sg_put32(&want, (u16)(SAVEGAME_DS_HOLDINGS + 8u), g.holdings[2]);
+        want.cursor_x = g.cursor_x;
+        want.cursor_y = g.cursor_y;
+        bad |= check(sg2.version == want.version &&
+                     sg2.cursor_x == want.cursor_x &&
+                     sg2.cursor_y == want.cursor_y &&
+                     memcmp(sg2.body, want.body, SAVEGAME_BODY) == 0,
+                     "menu: GAME5 save preserves unknown bytes/mapped diff");
+        memset(&ga, 0, sizeof ga);
+        bld_state_reset(&ba);
+        bad |= check(saveload_load_path(TMP_SAVE2, &ga, &ba) &&
+                     ga.credits == 57u + 1000u &&
+                     ga.cursor_y == (u16)(0xC035u ^ 0x0100u) &&
+                     ga.holdings[2] == 7u,
+                     "menu: GAME5 temp save reload state");
+        remove(TMP_SAVE2);
+        saveload_set_save_override(NULL);
+        loop_world_unload();
+        saveload_session_reset();
+    }
+
+    loop_world_unload();
+    saveload_set_save_override(NULL);
+    saveload_set_load_override(NULL);
+    saveload_session_reset();
+    loop_menu_reset();
+    return bad;
 }

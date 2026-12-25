@@ -1154,4 +1154,122 @@ LoopCombatDeathAudit loop_combat_death_restart(GameState *gs, BldState *bs,
  * uses the Yes/No key UI). NULL restores the key UI. */
 void loop_set_death_prompt_cb(LoopDeathPromptCb cb, void *user);
 
+/* --- M5.3a in-game SPACE action menu + Load/Save menus (0800:2C50/32B3/35D3)
+ * Incremental live/HARNESS state machine (the original routines block in
+ * 1E56:0B5E and 1F3D:0259; C drives the same windows/strings/menu records
+ * from loop_dispatch_key so loop_run never deadlocks).
+ *
+ * 0800:2C50 action menu: SPACE opens window 1 with frame id 1 and menu 1.
+ *   fresh/no party: window1 top=0x0D height=7, menu1 rows=7 (7 rows):
+ *     0 Return to game, 1 Change game settings, 2 Inspect Character,
+ *     3 Heal Characters, 4 Load Game, 5 Save Game, 6 Show Overhead Map.
+ *   any story slot 0..3 byte0 != 0xFF: top=0x0C height=8, rows=8 (8 rows):
+ *     Return, Change, 2 Allocate men in 'Mechs, 3 Inspect, 4 Heal,
+ *     5 Load, 6 Save, 7 Show.
+ *   Strings are the exact DS chunks 0x51F/0x543/0x55B/0x592. Return and
+ *   unsupported rows (Change/Allocate/Inspect/Heal/Show; the original
+ *   routines 3BD0/4D57/378D/1431:000A/3D40 are HARNESS/OPEN here) close the
+ *   menu and repaint; Load/Save transition to the 32B3/35D3 menus.
+ *
+ * 0800:32B3 Load / 0800:35D3 Save: window 3 (1,0x0D,11x11), 0388 clear,
+ * exact DS:0x5C7/0x673 string, menu 0x28 (y_off=1,width=11,rows=7,colour
+ * 0x0E) at 0x2BCC0, NO 0004 frame, cursor (6,7). Up/Down wrap, Enter/Space
+ * confirm+record+8 write back, other keys incl ESC ignored; row 6 Cancel
+ * returns without key wait. Slot rows 0..5 patch Game1..Game6. Load success
+ * runs saveload_load_slot_status + saveload_apply and refreshes the live
+ * world render/cursor/panel state (MAP1 assumed per saveload.h). Load
+ * failure UI: missing GameN -> DS:640 + GameN + DS:658, invalid save ->
+ * DS:601, both key-wait then close (state unchanged; original 34D3 fix-ups
+ * on invalid load stay HARNESS/U-SAVE-4); missing INFOCOM.CMP keeps the
+ * menu open (M1.4 HARNESS boundary).
+ * Save gates on D34E (state[0x42]) != 0 -> window 7 clear + frame 0 +
+ * DS:0x6D2 map-room refusal, key wait (original 1F3D:086A
+ * 50-retrace delay collapsed HARNESS). Normal save captures via
+ * saveload_capture (retained raw body preserves unknown bytes), writes the
+ * slot through saveload_save_slot; success has NO message/key wait (tail
+ * repaint); failure clears window 3, sets fg 4 (2 on adapter 0), prints
+ * DS:0x6AD and waits a key. No overwrite confirmation exists in 35D3. */
+typedef enum {
+    LOOP_MENU_NONE = 0,
+    LOOP_MENU_ACTION,
+    LOOP_MENU_LOAD,
+    LOOP_MENU_SAVE,
+    LOOP_MENU_MESSAGE
+} LoopMenuKind;
+
+typedef enum {
+    LOOP_MENU_MSG_NONE = 0,
+    LOOP_MENU_MSG_LOAD_NOT_FOUND, /* DS:640 + GameN + DS:658 */
+    LOOP_MENU_MSG_LOAD_INVALID,   /* DS:601 */
+    LOOP_MENU_MSG_SAVE_FAILED,    /* DS:6AD (window3, fg 4/2) */
+    LOOP_MENU_MSG_SAVE_MAP_ROOM   /* DS:6D2 (window7, frame0) */
+} LoopMenuMessage;
+
+typedef struct {
+    int active;                  /* kind != NONE */
+    LoopMenuKind kind;
+    LoopMenuMessage message;
+    /* action menu (0800:2C50) */
+    int action_party;            /* party gate (story slot 0..3 != FF) */
+    int action_rows;             /* 7 fresh / 8 party */
+    int action_result;           /* last confirmed raw row 0..7, -1 none */
+    const char *action_name;     /* semantic name of action_result or NULL */
+    int action_unsupported;      /* last action row was HARNESS/OPEN */
+    /* load menu (0800:32B3) */
+    int load_choice;             /* last confirmed row 0..6, -1 none */
+    int load_attempts;
+    int load_cancels;
+    int load_ok;                 /* last slot load succeeded */
+    int load_error;              /* SaveLoadStatus of last attempt (0=OK) */
+    int load_slot;               /* last attempted slot 0..5, -1 none */
+    char load_path[128];         /* retained session path after success */
+    /* save menu (0800:35D3) */
+    int save_choice;             /* last confirmed row 0..6, -1 none */
+    int save_attempts;
+    int save_cancels;
+    int save_ok;                 /* last slot write succeeded */
+    int save_failed;             /* last attempt failed/wrote nothing */
+    int save_refused;            /* map-room gate refused (D34E != 0) */
+    int save_slot;               /* last attempted slot 0..5, -1 none */
+    char save_path[128];         /* resolved target path of last attempt */
+    /* current/last menu window + record snapshot (live TextWindow/menu) */
+    int window_id;               /* 1 action, 3 load/save, 7 map-room */
+    int frame_id;                /* frame drawn: 1 action, 0 refusal, -1 none */
+    int menu_id;                 /* 1 action, 0x28 load/save, -1 none */
+    int selection;               /* live menu selection/confirmed row */
+    u16 win_x, win_y, win_w, win_h;
+    u16 win_cur_x, win_cur_y;
+    u8 win_fg, win_bg;
+    u16 menu_yoff, menu_width, menu_rows, menu_sel;
+    u8 menu_colour;
+    /* counters / last key (HARNESS audit) */
+    int last_key;                /* normalized last consumed key */
+    unsigned open_count;         /* menu sessions opened (all kinds) */
+    unsigned action_menu_opens;
+    unsigned load_menu_opens;
+    unsigned save_menu_opens;
+    unsigned message_opens;
+    unsigned message_dismissed;
+    unsigned key_count;          /* keys consumed by menus */
+    unsigned move_count;         /* Up/Down moves */
+    unsigned confirm_count;      /* Enter/Space confirms */
+    unsigned ignored_count;      /* ignored keys (incl. ESC) */
+    /* last message printable text (DS:6D2/601/6AD/640+GameN+658) */
+    char message_text[96];
+} LoopMenuAudit;
+
+/* Reset all menu state/audit and the loop-owned TextWindowTable to the
+ * static descriptor defaults (HARNESS test helper; also called by
+ * loop_world_unload). Returns nothing; next open initializes cleanly. */
+void loop_menu_reset(void);
+int loop_menu_active(void);
+LoopMenuKind loop_menu_kind(void);
+const LoopMenuAudit *loop_menu_audit(void);
+/* Live menu window/state while a menu/message is active, NULL otherwise. */
+const TextWindow *loop_menu_window(void);
+const TextMenuState *loop_menu_state(void);
+/* Open the 0800:2C50 action menu directly (SPACE calls this). Returns 1
+ * when opened, 0 when another menu is already active. */
+int loop_menu_open_action(void);
+
 #endif /* BTECH_LOOP_H */

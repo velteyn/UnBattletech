@@ -441,6 +441,38 @@ int world_read_file(const char *rel, u8 *buf, size_t cap, size_t *len)
     return 1;
 }
 
+int world_write_file(const char *rel, const void *data, size_t len)
+{
+    char path[2048];
+    FILE *f;
+    int absolute;
+    if (!rel || !rel[0] || (!data && len != 0))
+        return 0;
+    absolute = (rel[0] == '/') || (rel[0] == '\\') ||
+               (rel[1] == ':');
+    f = NULL;
+    if (!absolute && s_repo_root[0]) {
+        int n = snprintf(path, sizeof path, "%s/%s", s_repo_root, rel);
+        if (n > 0 && (size_t)n < sizeof path)
+            f = fopen(path, "wb");
+        if (f)
+            return fwrite(data, 1, len, f) == len && fclose(f) == 0;
+    }
+    if (absolute || !s_repo_root[0]) {
+        f = fopen(rel, "wb");
+        if (f)
+            return fwrite(data, 1, len, f) == len && fclose(f) == 0;
+    }
+    if (!absolute) {
+        int n = snprintf(path, sizeof path, "../%s", rel);
+        if (n > 0 && (size_t)n < sizeof path)
+            f = fopen(path, "wb");
+        if (f)
+            return fwrite(data, 1, len, f) == len && fclose(f) == 0;
+    }
+    return 0;
+}
+
 int world_map_load(const char *rel, WorldMap *out)
 {
     FILE *f;

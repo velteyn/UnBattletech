@@ -42,6 +42,10 @@ typedef char saveload_layout_must_match[
 #define SL_D456   0xD456u
 
 static SaveLoadSession s_session;
+static char s_save_override[SAVELOAD_PATH_CAP];
+static int s_save_override_on;
+static char s_load_override[SAVELOAD_PATH_CAP];
+static int s_load_override_on;
 
 static size_t sl_off(u16 ds)
 {
@@ -392,24 +396,98 @@ int saveload_load_path(const char *rel, GameState *gs, BldState *bs)
     return 1;
 }
 
-int saveload_load_slot(int slot, GameState *gs, BldState *bs)
+SaveLoadStatus saveload_load_slot_status(int slot, GameState *gs,
+                                         BldState *bs)
 {
     static u8 probe[0x10000];
     char rel[SAVELOAD_PATH_CAP];
     size_t len = 0;
 
-    if (!saveload_find_slot(slot, rel, sizeof rel))
-        return 0;
+    if (!gs || !bs)
+        return SAVELOAD_LOAD_BAD_SAVE;
+    if (s_load_override_on) {
+        snprintf(rel, sizeof rel, "%s", s_load_override);
+        if (!world_read_file(rel, probe, sizeof probe, &len))
+            return SAVELOAD_LOAD_NO_FILE;
+    } else if (!saveload_find_slot(slot, rel, sizeof rel)) {
+        return SAVELOAD_LOAD_NO_FILE;
+    }
     /* 0800:32B3 opens INFOCOM.CMP before the save and retries forever via
      * the 2913 disk service when it is missing. C fails the load instead
      * (menu stays; documented HARNESS boundary). */
     if (!world_read_file("original/cmp/INFOCOM.CMP", probe, sizeof probe,
                          &len))
-        return 0;
+        return SAVELOAD_LOAD_NO_INFOCOM;
     if (!saveload_load_path(rel, gs, bs))
-        return 0;
+        return SAVELOAD_LOAD_BAD_SAVE;
     s_session.slot = slot;
-    return 1;
+    return SAVELOAD_LOAD_OK;
+}
+
+int saveload_load_slot(int slot, GameState *gs, BldState *bs)
+{
+    return saveload_load_slot_status(slot, gs, bs) == SAVELOAD_LOAD_OK;
+}
+
+void saveload_set_load_override(const char *path)
+{
+    if (!path || !path[0]) {
+        s_load_override[0] = '\0';
+        s_load_override_on = 0;
+        return;
+    }
+    snprintf(s_load_override, sizeof s_load_override, "%s", path);
+    s_load_override_on = 1;
+}
+
+void saveload_set_save_override(const char *path)
+{
+    if (!path || !path[0]) {
+        s_save_override[0] = '\0';
+        s_save_override_on = 0;
+        return;
+    }
+    snprintf(s_save_override, sizeof s_save_override, "%s", path);
+    s_save_override_on = 1;
+}
+
+int saveload_save_slot_path(int slot, char *out, size_t cap)
+{
+    int n;
+    if (slot < 0 || slot >= SAVELOAD_SLOTS || !out || cap == 0)
+        return 0;
+    if (s_save_override_on) {
+        if (strchr(s_save_override, '%'))
+            n = snprintf(out, cap, s_save_override, slot + 1);
+        else
+            n = snprintf(out, cap, "%s", s_save_override);
+        return n > 0 && (size_t)n < cap;
+    }
+    if (saveload_find_slot(slot, out, cap))
+        return 1;
+    return saveload_candidate(slot, 3, out, cap);
+}
+
+int saveload_save_slot(int slot, const SaveGame *sg,
+                       char *path_out, size_t path_cap)
+{
+    static u8 raw[SAVEGAME_TOTAL];
+    char path[SAVELOAD_PATH_CAP];
+    size_t n;
+    int ok;
+
+    if (!sg || !saveload_save_slot_path(slot, path, sizeof path))
+        return 0;
+    if (path_out && path_cap)
+        snprintf(path_out, path_cap, "%s", path);
+    n = savegame_write(sg, raw, sizeof raw);
+    if (n != SAVEGAME_TOTAL)
+        return 0;
+    if (s_save_override_on)
+        ok = saveload_write_path(path, sg);
+    else
+        ok = world_write_file(path, raw, n);
+    return ok;
 }
 
 const SaveLoadSession *saveload_session(void)
