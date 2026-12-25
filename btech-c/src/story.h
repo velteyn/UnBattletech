@@ -195,4 +195,18 @@ unsigned story_marker_clear_tagged(u8 *d457, u8 *d497, u8 *d4d7,
 unsigned story_marker_clear_tagged_id(u8 *d457, u8 *d497, u8 *d4d7,
                                       size_t n, u8 id);
 
+/* 0800:2A93 marker render unpack (zero RNG):
+ *   x12 = D4D7 | ((D497 & 0x0F) << 8)
+ *   y   = D517 | ((D497 & 0xF0) << 8)
+ * The renderer then compares (D497 & 0x0F) with the cursor band
+ * ((cursor_x|cursor_y) >> 8) & 0x0F and computes the screen position
+ * (x12 - cursor_x + 0x1A, y - cursor_y + 0x0C), culling by that band.
+ * NULL outputs are skipped. */
+void story_marker_unpack(u8 d497, u8 d4d7, u8 d517, u16 *x, u16 *y);
+
+/* 0800:2AF7/2B0C two-frame marker animation: when (D457 & 0x7E) == 0x7C
+ * the renderer toggles bit 0 after drawing (0x7C/0x7D alternate as frame
+ * A/B on each overlay pass). Returns the (possibly toggled) id. */
+u8 story_marker_anim_toggle(u8 id);
+
 #endif /* BTECH_STORY_H */

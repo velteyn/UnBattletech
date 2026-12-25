@@ -139,6 +139,7 @@ static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
 static int selftest_encounter_spawn(void); /* HARNESS: defined below selftest */
 static int selftest_battle_salvage(void); /* HARNESS: defined below selftest */
 static int selftest_combat_integration(void); /* HARNESS: defined below selftest */
+static int selftest_combat_residual(void); /* HARNESS: defined below selftest */
 static int selftest_anm(void); /* HARNESS: defined below selftest */
 static int selftest_startup_title(void); /* HARNESS: defined below selftest */
 static int selftest_save_live(void);      /* HARNESS: defined below selftest */
@@ -432,6 +433,8 @@ static int selftest(void)
     printf("selftest: OK (phaseB: M4.4a story-state 1631:11AB caps/latches + map-number/MAP11 latch + marker arrays + NPC schedule green)\n");
     if (selftest_combat_integration() != 0) return 1;
     printf("selftest: OK (ring5: M3.2a combat integration live-world staging/arena args/24-slot arrays green)\n");
+    if (selftest_combat_residual() != 0) return 1;
+    printf("selftest: OK (ring5: M3.2b combat residual arena auto-wire/3992/4024 alias/marker frames/569A identity green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -18013,6 +18016,258 @@ static int selftest_combat_integration(void)
     loop_world_unload();
     loop_stage_natural_bld(NULL);
     es_reset_staging();
+    memset(&g, 0, sizeof g);
+    return 0;
+}
+
+/* ---- M3.2b group 61 helpers ---- */
+typedef struct {
+    int rounds, shots;
+    u8 rng[3];
+    u32 credits;
+    u32 battle_credits;
+    u8 d32d;
+    u16 save0;
+    u16 pos4014_8;
+} S61Arena;
+
+static int s61_mission_cb(void *ctx, BldState *st, int arg)
+{
+    (void)ctx;
+    return loop_mission_start(st, arg);
+}
+
+static u8 s61_rng_next(void *ctx)
+{
+    (void)ctx;
+    return (u8)rng_draw();
+}
+
+/* One synthetic arena BLD run: F5 23 (arena case), then the ARENA.BLD
+ * reward shape F7 21 -> win E5 +500 / loss E5 +0, then FF. The arena case
+ * runs 0FDC:0629(8) through the mission host, which runs 183B:000A(2)
+ * through the combat engine. Returns 0 when the run is consistent. */
+static int s61_arena_run(S61Arena *o, int empty_party)
+{
+    static u8 aimg[BLD_BASE + 16u];
+    static BldLink link;
+    BldState *mut;
+    const LoopNaturalResult *ar;
+    const BattleState *last;
+    const BldState *nb;
+    int i, guard, expect;
+
+    memset(aimg, 0, sizeof aimg);
+    aimg[BLD_BASE + 0] = 0xF5u;  /* F5 23 */
+    aimg[BLD_BASE + 1] = 0x23u;
+    aimg[BLD_BASE + 2] = 0xF7u;  /* F7 21 0B 00: D32D set -> win */
+    aimg[BLD_BASE + 3] = 0x21u;
+    aimg[BLD_BASE + 4] = 0x0Bu;
+    aimg[BLD_BASE + 5] = 0x00u;
+    aimg[BLD_BASE + 6] = 0xE5u;  /* loss: E5 0 */
+    aimg[BLD_BASE + 7] = 0x00u;
+    aimg[BLD_BASE + 8] = 0x00u;
+    aimg[BLD_BASE + 9] = 0xF8u;  /* F8 0E 00 */
+    aimg[BLD_BASE + 10] = 0x0Eu;
+    aimg[BLD_BASE + 11] = 0x00u;
+    aimg[BLD_BASE + 12] = 0xE5u; /* win: E5 500 */
+    aimg[BLD_BASE + 13] = 0xF4u;
+    aimg[BLD_BASE + 14] = 0x01u;
+    aimg[BLD_BASE + 15] = 0xFFu;
+
+    loop_unstage_bld();
+    memset(&g, 0, sizeof g);
+    g.credits = 100;
+    g.rng_s0 = 4; g.rng_s1 = 3; g.rng_s2 = 2;
+    g.rng_mask = 0x1F;
+    g.econ_gate = 1;
+    g.cooldown_a = 0x3F;
+    g.w014A = 1;
+    g.w4FBA = 2;
+    g.cursor_x = 0xC45;
+    g.cursor_y = 0xC019;
+    if (check(loop_stage_bld(aimg, BLD_BASE + 16u, 100000) == 1,
+              "v61 C stage arena BLD")) return 1;
+    if (check(loop_bld_set_dispatcher(bld_dispatch_state, NULL) == 1,
+              "v61 C arena dispatcher")) return 1;
+    memset(&link, 0, sizeof link);
+    link.mission = s61_mission_cb;
+    link.rng_next = s61_rng_next;
+    if (check(loop_bld_set_link(&link) == 1, "v61 C arena link")) return 1;
+    mut = loop_bld_state_mut();
+    for (i = 0; i < 4; i++) {
+        if (empty_party)
+            memset(mut->room.story[i], 0xFF, BATTLE_STORY_STRIDE);
+        else
+            memcpy(mut->room.story[i], battle_spawn_templates[i % 3],
+                   BATTLE_STORY_STRIDE);
+    }
+    for (i = 0; i < 8; i++) {
+        u8 *r = &mut->units[(size_t)i * BLD_UNIT_STRIDE];
+        memset(r, 0, BLD_UNIT_STRIDE);
+        if (empty_party)
+            continue;
+        r[0] = 1;            /* occupied */
+        r[0x01] = 5;         /* C615 */
+        r[0x02] = 5;         /* C616 */
+        r[0x0C] = 8;         /* C620 band */
+        r[0x0D] = 30;        /* C621 armour */
+        r[0x0F] = 30;        /* C623 hp */
+    }
+    for (i = 0; i < (int)BLD_SPAWN_N; i++) {
+        mut->pos_4014[i] = (u16)(0xC45 + i);
+        mut->pos_4046[i] = (u16)(0xC019 + (i & 1));
+    }
+    mut->pos_406a[0] = 1;
+    mut->w014a = 1;
+    guard = 0;
+    while (loop_bld_active() && guard++ < 1000)
+        phase_bld();
+    if (check(!loop_bld_active() && loop_bld_status() == BLD_HALT_FF,
+              "v61 C arena BLD terminal")) return 1;
+    if (check(!loop_mission_active(), "v61 C arena mission synchronous"))
+        return 1;
+    ar = loop_arena_result();
+    last = loop_combat_last();
+    nb = loop_bld_state();
+    if (check(nb && last && ar->ran && ar->engaged && ar->scene_arg == 2 &&
+              (empty_party ? ar->rounds == 0 : ar->rounds >= 1),
+              "v61 C arena fight ran")) return 1;
+    /* 183B:136D verdict: w014A != 0, 3772 == 0, D32F == 0 (no escape) ->
+     * D32D = (story slot 0 occupied). */
+    expect = (last->story[0][0] != 0xFFu) ? 1 : 0;
+    if (check(nb->state[0x21] == (u8)expect, "v61 C arena verdict D32D"))
+        return 1;
+    if (check(nb->credits == (u32)(ar->credits + (expect ? 500u : 0u)),
+              "v61 C arena reward path")) return 1;
+    for (i = 0; i < (int)BLD_POS_RECS; i++)
+        if (check(BLD_POS_4024_X(nb, i) == nb->pos_save_x[i] &&
+                  BLD_POS_4056_Y(nb, i) == nb->pos_save_y[i],
+                  "v61 C 4024/4056 alias after 141A")) return 1;
+    o->rounds = ar->rounds;
+    o->shots = ar->shots;
+    o->rng[0] = g.rng_s0; o->rng[1] = g.rng_s1; o->rng[2] = g.rng_s2;
+    o->credits = nb->credits;
+    o->battle_credits = ar->credits;
+    o->d32d = nb->state[0x21];
+    o->save0 = nb->pos_save_x[0];
+    o->pos4014_8 = nb->pos_4014[8];
+    loop_unstage_bld();
+    return 0;
+}
+
+static int selftest_combat_residual(void)
+{
+    S61Arena a1, a2;
+
+    /* ============ A: 4014/4024 alias views + marker fields ============ */
+    {
+        static BldState bs;
+        u8 d457[64], d497[64], d4d7[64], d517[64];
+        u16 idx, x, y;
+        int i;
+        memset(&bs, 0, sizeof bs);
+        for (i = 0; i < 8; i++) {
+            BLD_POS_4024_X(&bs, i) = (u16)(0x1000 + i);
+            BLD_POS_4056_Y(&bs, i) = (u16)(0x2000 + i);
+        }
+        bld_pos_4024_sync(&bs, 0);
+        for (i = 0; i < 8; i++)
+            if (check(bs.pos_save_x[i] == (u16)(0x1000 + i) &&
+                      bs.pos_save_y[i] == (u16)(0x2000 + i),
+                      "v61 A 4024 <- 4014 view")) return 1;
+        for (i = 0; i < 8; i++) {
+            bs.pos_save_x[i] = (u16)(0x3000 + i);
+            bs.pos_save_y[i] = (u16)(0x4000 + i);
+        }
+        bld_pos_4024_sync(&bs, 1);
+        for (i = 0; i < 8; i++)
+            if (check(BLD_POS_4024_X(&bs, i) == (u16)(0x3000 + i) &&
+                      BLD_POS_4056_Y(&bs, i) == (u16)(0x4000 + i),
+                      "v61 A 4014 <- 4024 view")) return 1;
+        bld_pos_4024_sync(NULL, 0);   /* NULL no-op */
+        /* 183B:27C9 packing and 0800:2A93 unpacking. */
+        memset(d457, 0, sizeof d457);
+        memset(d497, 0, sizeof d497);
+        memset(d4d7, 0, sizeof d4d7);
+        memset(d517, 0, sizeof d517);
+        idx = 0;
+        story_marker_append(d457, d497, d4d7, d517, &idx, 0x7Cu,
+                            0xC035u, 0xC019u);
+        if (check(idx == 1u && d457[0] == 0x7Cu && d497[0] == 0xC0u &&
+                  d4d7[0] == 0x35u && d517[0] == 0x19u,
+                  "v61 A marker pack")) return 1;
+        story_marker_unpack(d497[0], d4d7[0], d517[0], &x, &y);
+        if (check(x == 0x0035u && y == 0xC019u, "v61 A marker unpack"))
+            return 1;
+        if (check(story_marker_anim_toggle(0x7Cu) == 0x7Du &&
+                  story_marker_anim_toggle(0x7Du) == 0x7Cu &&
+                  story_marker_anim_toggle(0x7Eu) == 0x7Eu,
+                  "v61 A 0x7C two-frame toggle")) return 1;
+        idx = 0x3Fu;
+        story_marker_append(d457, d497, d4d7, d517, &idx, 0x7Cu, 0x0102u,
+                            0x0304u);
+        if (check(idx == 0u && d457[0x3F] == 0x7Cu,
+                  "v61 A marker ring wrap")) return 1;
+    }
+
+    /* ============ B: [569A]:0x65B = URBANMECH ============ */
+    {
+        BattleState b;
+        battle_init(&b);
+        if (check(memcmp(b.room_story_src, "URBANMECH", 9) == 0,
+                  "v61 B 569A:65B is URBANMECH")) return 1;
+        if (check(bld_fnv(b.room_story_src, BATTLE_STORY_STRIDE) ==
+                  0x0824F0EDu, "v61 B URBANMECH record FNV")) return 1;
+    }
+
+    /* ============ C: 3992 writers ============ */
+    {
+        BattleState b;
+        BattleOrder plan[BATTLE_UNITS][BATTLE_TARGET_STAGES];
+        u8 rng[3] = { 4, 3, 2 };
+        memset(plan, 0, sizeof plan);          /* ORDER_HOLD */
+        battle_init(&b);
+        b.units[0].alive = 1;
+        b.setup_arg = 2;
+        plan[0][0].kind = ORDER_FLEE;
+        (void)battle_run_round_staged(&b, plan, rng, combat_weapons);
+        if (check(b.flag_3992 == 1u && b.fled == 1,
+                  "v61 C flee arg2 sets 3992")) return 1;
+        battle_init(&b);
+        b.units[0].alive = 1;
+        b.setup_arg = 0;
+        plan[0][0].kind = ORDER_FLEE;
+        (void)battle_run_round_staged(&b, plan, rng, combat_weapons);
+        if (check(b.flag_3992 == 0u, "v61 C flee arg0 keeps 3992 0"))
+            return 1;
+    }
+
+    /* ============ D: arena entry -> fight -> verdict -> reward ============ */
+    if (s61_arena_run(&a1, 0) != 0)
+        return 1;
+    if (s61_arena_run(&a2, 0) != 0)
+        return 1;
+    if (check(a1.rounds == a2.rounds && a1.shots == a2.shots &&
+              a1.rng[0] == a2.rng[0] && a1.rng[1] == a2.rng[1] &&
+              a1.rng[2] == a2.rng[2] && a1.credits == a2.credits &&
+              a1.d32d == a2.d32d && a1.save0 == a2.save0 &&
+              a1.pos4014_8 == a2.pos4014_8,
+              "v61 D arena twin determinism")) return 1;
+    if (check(a1.d32d == 1u, "v61 D arena win verdict")) return 1;
+    /* 0D49 saved the 4024 view (= staged 4014[8] = 0xC45+8) into D390 and
+     * 141A restored it; the post-sync keeps both model views equal. */
+    if (check(a1.save0 == 0xC4Du && a1.pos4014_8 == 0xC4Du,
+              "v61 D 4024 saved/restored through the alias")) return 1;
+    /* Empty party: the bout resolves as a loss and ARENA.BLD's F7 21 takes
+     * the no-award branch. */
+    if (s61_arena_run(&a1, 1) != 0)
+        return 1;
+    if (check(a1.d32d == 0u, "v61 D arena loss verdict")) return 1;
+    if (check(a1.credits == a1.battle_credits,
+              "v61 D arena loss pays no award")) return 1;
+
+    loop_unstage_bld();
     memset(&g, 0, sizeof g);
     return 0;
 }

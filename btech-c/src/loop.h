@@ -540,6 +540,12 @@ Mission *loop_mission_mut(void);
 /* One mission iteration (0FDC:0883..): returns 1 while running, 0 when the
  * mission graded and the BLD may resume. */
 int loop_mission_step(void);
+/* Start 0FDC:0629(arg) for the current BLD session from a BldLink.mission
+ * callback (same body the F5 case 0x01 tail uses). Returns 1 when the walk
+ * must yield until loop_mission_step() finishes (resumable args), 0 when the
+ * mission completed synchronously (arg 8: 0FDC:0894 forces the inner loop to
+ * exit, so the arena case keeps running in order) or could not start. */
+int loop_mission_start(BldState *st, int arg);
 
 /* --- M2.4 exact traversal (see the M2.4 note above selftest_world_traverse) ---
  * In an exact session (loop_new_game stages the cursor == unit0) the arrow

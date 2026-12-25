@@ -174,6 +174,7 @@ typedef struct {
     u8 outer_ui_id[2];
     u8 outer_ui_arg[2];
     u8 outer_135d_calls[2];
+    u8 ui_3992[2];
     u8 arena_render_10[2];
     u8 pos_4036[BLD_SPAWN_N * 2u];
     u8 pos_406a[BLD_SPAWN_N * 2u];
@@ -291,6 +292,7 @@ static void snap_take(const BldState *st, BldSnap *snap)
     snap16(snap->outer_ui_id, st->outer_ui_id);
     snap16(snap->outer_ui_arg, st->outer_ui_arg);
     snap16(snap->outer_135d_calls, st->outer_135d_calls);
+    snap16(snap->ui_3992, st->ui_3992);
     snap16(snap->arena_render_10, st->arena_render_10);
     for (i = 0; i < BLD_SPAWN_N; i++) {
         snap16(snap->pos_4036 + i * 2u, st->pos_4036[i]);
@@ -638,6 +640,22 @@ void bld_pos_src_set(BldState *st, u16 x, u16 y, u16 w4, u16 w6)
     st->pos_src_y = y;
     st->pos_src_w4 = w4;
     st->pos_src_w6 = w6;
+}
+
+void bld_pos_4024_sync(BldState *st, int to_4014)
+{
+    unsigned i;
+    if (!st)
+        return;
+    for (i = 0; i < BLD_POS_RECS; i++) {
+        if (to_4014) {
+            BLD_POS_4024_X(st, i) = st->pos_save_x[i];
+            BLD_POS_4056_Y(st, i) = st->pos_save_y[i];
+        } else {
+            st->pos_save_x[i] = BLD_POS_4024_X(st, i);
+            st->pos_save_y[i] = BLD_POS_4056_Y(st, i);
+        }
+    }
 }
 
 void bld_set_entry_index(BldState *st, int index)
@@ -2456,8 +2474,10 @@ static void bld_disp_0800_2da8(BldState *st, u8 v, u8 cell)
  * Modelled RNG draws (raw 207F:0BC0): 0800:48B7's entry draw (0800:4900),
  * 11B8:137F's single draw (stored & 3 at [54EA]:0010) and 11B8:1441's
  * 0/5/10/7 draws in the normal path. OPEN draws, documented but not taken
- * here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0) variable + 183B:000A(2)). */
-static void bld_disp_arena(BldState *st)
+ * here: 0FDC:0629(8) (0FDC:07F7 -> 0D49(0x81,0) variable + 183B:000A(2)).
+ * Returns 0 always: the 0629(8) call is synchronous in the original
+ * ([bp-10] is forced to 1 at 0FDC:0894, so the world inner loop never runs). */
+static int bld_disp_arena(BldState *st)
 {
     unsigned i, j, k;
     int flag;
@@ -2482,8 +2502,23 @@ static void bld_disp_arena(BldState *st)
     st->arena_stage_n = 0u;
     bld_disp_arena_137f(st);
     bld_disp_ui(st, BLD_UI_11B8_137F, 0u);
-    /* 0FDC:0629(8) -> 0FDC:07F7 (0D49(0x81,0) + 183B:000A(2)); OPEN. */
-    bld_disp_ui(st, BLD_UI_0FDC_0629, 8u);
+    /* 1CD3:1082 (file 0x191B2): push 8; lcall 0FDC:0629.  0FDC:07F7 runs
+     * 0D49(0x81,0) then 183B:000A(2).  A mission host runs it (in the loop
+     * host arg 8 completes synchronously, see loop_mission_begin); a NULL
+     * host keeps the legacy UI request and the pinned replays.
+     * 0D49 reads 4024/4056 and 183B:141A restores them; those are the
+     * 4014/4046 arrays at +8 words in the original, so sync the two model
+     * views around the call (see bld_pos_4024_sync). A host that cannot
+     * finish synchronously is recorded (HARNESS: the suffix below still
+     * runs while the host drives the mission). */
+    if (st->link && st->link->mission) {
+        bld_pos_4024_sync(st, 0);        /* 4024 <- 4014 view */
+        if (st->link->mission(st->link->mission_ctx, st, 8))
+            st->mission_pending = 1u;
+        bld_pos_4024_sync(st, 1);        /* 141A wrote 4024 -> 4014 */
+    } else {
+        bld_disp_ui(st, BLD_UI_0FDC_0629, 8u);
+    }
     /* Marker clear 1CD3:10EF: i < 0x40. */
     (void)story_marker_clear_tagged_id(st->d457, st->d497, st->d4d7,
                                       BLD_MARK_N, 0x8Au);
@@ -2552,6 +2587,7 @@ static void bld_disp_arena(BldState *st)
             st->units[(size_t)i * BLD_UNIT_STRIDE + 0x0Cu] = 8u; /* C620 */
     }
     st->room.room_active = 0u;           /* [56C6]:E48E, both paths */
+    return 0;
 }
 
 /* --- F5 dispatch case 0x1E: 11B8:104E party generation ---
@@ -3532,8 +3568,8 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         bld_disp_room_pop(st);
         break;
     case 0x23u: /* 1CD3:1062 (file 0x19192): arena/room combat setup
-                 * (see bld_disp_arena). */
-        bld_disp_arena(st);
+                 * (see bld_disp_arena; always synchronous). */
+        (void)bld_disp_arena(st);
         break;
     case 0x29u: { /* 1CD3:140D (file 0x1953D): combat equip / HP clamp. */
         u8 raw31a = st->state[BLD_STATE_31A];   /* bD31A */

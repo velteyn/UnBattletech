@@ -464,7 +464,11 @@ typedef struct {
     u8 block_window[9];
     /* [0x40A2] per-record byte (16 records): 0DAB:0D3D writes 0x10 on
      * infantry-placement success (records 8..15) and 0 on mech success
-     * (story 4..7). Last consumer UNKNOWN/OPEN (docs 20.3e). */
+     * (story 4..7). No consumer exists in the shipped EXE: an exhaustive
+     * whole-file scan for the immediate 0x40A2 (byte pair A2 40, which also
+     * covers mov reg,40A2h and stored far-pointer offsets) finds exactly
+     * the four documented writer stores (0DAB:1925/2230, 0FDC:2086,
+     * 11B8:1818) and nothing else. Modelled for state fidelity only. */
     u8 unit_40a2[BATTLE_INFANTRY_RECORDS];
     BattlePhase phase;
     int current_unit;
@@ -508,6 +512,11 @@ typedef struct {
     /* 0x014A combat-active guard: outer passes skip when 0 and the final
      * epilogue (heat dissipation) is skipped as well (1465:000C). */
     u8 combat_active;
+    /* 183B:000A [bp+6] argument (0 normal encounter, 1..3 mission/arena).
+     * 183B:056B clears [55F8]:3992 at entry; 183B:06D1 sets it to 1 when the
+     * player flees and this argument is > 0; 1631:06EC stores the attacker
+     * side. 0FDC:0C88 grades mission args 2..7 on it. */
+    u16 setup_arg;
     /* Manual-plan state (1543:0004/07CB, 183B:1C1F): [55E6]:3994 per-slot
      * flags (12 entries; 183B:000A clears only 8 — C memset makes 8-11 0),
      * picker cursor [55CA]:2B20 init 0x0C (range 0x0C..0x17), plan tag. */
@@ -539,8 +548,14 @@ typedef struct {
     u16 room_stream[2][2];    /* [5640]:0x22E / 0x232 far-pointer pairs
                                * (offset, segment) := 0x02A0,0x27E8 both
                                * (Reko prints the relocated 2FE8) */
-    u8 room_story_src[BATTLE_STORY_STRIDE];   /* staged [569A]:0x65B source
-                                              * (segment identity OPEN) */
+    u8 room_story_src[BATTLE_STORY_STRIDE];   /* [569A]:0x65B source:
+                                              * [569A] = mech-definition segment
+                                              * 0x27E8 link (runtime 0x2965,
+                                              * same as [54F2]) and 0x65B =
+                                              * record 7 URBANMECH. battle_init
+                                              * fills the exact record (FNV-1a32
+                                              * 0x0824F0ED); harnesses may stage
+                                              * over it. */
     u8 room_story_slot6[BATTLE_STORY_STRIDE]; /* [5648]:0xCA12 = story slot 6 */
     u8 room_story_slot7[BATTLE_STORY_STRIDE]; /* [5648]:0xCA8F = story slot 7 */
     /* 03AB destination/selection support (2026-12-18): */

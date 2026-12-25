@@ -2261,12 +2261,25 @@ static void loop_mission_action(void *ctx, u16 x, u16 y)
     s_mission_actions++;   /* 0800:48B7 body OPEN */
 }
 
+/* 183B:000A(arg) from the mission engine.  Only arg 2 is wired to the combat
+ * engine: 0FDC:07F7 (0629 arg 8) calls it exactly once and the original
+ * returns after the whole arena bout resolved (183B:136D writes the D32D
+ * verdict).  Args 1/3 keep the counter HARNESS: their battles are not staged
+ * by the mission tests and their presentation bodies are OPEN. */
 static void loop_mission_scene_setup(void *ctx, u16 n)
 {
     (void)ctx;
-    (void)n;
-    s_mission_scene_setups++;  /* 183B:000A body: arena staging OPEN (see
-                                * loop_combat_arena HARNESS runner) */
+    s_mission_scene_setups++;
+    if (n == 2u) {
+        u8 rng[3];
+        rng[0] = g.rng_s0;
+        rng[1] = g.rng_s1;
+        rng[2] = g.rng_s2;
+        (void)loop_combat_arena(2, rng);   /* 183B:000A(2) */
+        g.rng_s0 = rng[0];
+        g.rng_s1 = rng[1];
+        g.rng_s2 = rng[2];
+    }
 }
 
 static void loop_mission_unit_draw(void *ctx, u16 index)
@@ -2285,6 +2298,13 @@ static s8 loop_mission_terrain(void *ctx)
 static u16 loop_mission_flag_3992(void *ctx)
 {
     (void)ctx;
+    /* [547C]:3992 is one shared UI word ([55F8]/[559E] are the same
+     * segment).  Combat writes it (183B:056B clear, 06D1 flee, 1631:06EC
+     * attacker side) and combat_bld_return mirrors BattleState.flag_3992
+     * into BldState.ui_3992; the staged value is the fallback when no BLD
+     * session is active. */
+    if (s_bld_active)
+        return s_bld_state.ui_3992;
     return s_mission_3992;
 }
 
@@ -2364,7 +2384,22 @@ static int loop_mission_begin(void *ctx, BldState *st, int arg)
         return 0;
     s_mission_398e = st->ui_53b0_398e;
     s_mission_active = 1;
+    if (arg == 8) {
+        /* 0FDC:0894 forces [bp-10]=1 for arg 8, so 0FDC:0629(8) never runs
+         * the world inner loop: after 0D49(0x81,0) + 183B:000A(2) it grades
+         * (no arg-8 grade case) and runs the epilogue in the same far call.
+         * Drive it to completion here and return 0 so the caller (the
+         * arena case 0x23 suffix) continues in order, exactly like the
+         * synchronous original. */
+        (void)loop_mission_step();
+        return 0;
+    }
     return 1;
+}
+
+int loop_mission_start(BldState *st, int arg)
+{
+    return loop_mission_begin(NULL, st, arg);
 }
 
 int loop_mission_step(void)
@@ -3875,6 +3910,10 @@ static int combat_stage_from_bld(BattleState *b, BldState *bs, int spawn,
     aud->ran = 1;
     aud->spawn = spawn;
     aud->scene_arg = arg;
+    /* 183B:056B: [55F8]:3992 = 0 at entry (the shared UI word the flee
+     * and attack paths rewrite).  [bp+6] arg is kept for 06D1. */
+    b->flag_3992 = 0;
+    b->setup_arg = (u16)arg;
     /* 183B:0057/0062: only arg 0 saves 4024/4056 into the D390/D392 rows
      * (arena/mission args 1..3 skip the loop entirely). */
     if (arg == 0) {
@@ -4147,6 +4186,7 @@ static void combat_bld_return(BattleState *b, BldState *bs,
         bs->d517[i] = b->marker_d517[i];
     }
     bs->d557 = (u8)b->marker_d557;
+    bs->ui_3992 = b->flag_3992;            /* [55F8]:3992 shared UI word */
     bs->state[0x24] = b->d330;             /* D330 */
     bs->state[0x25] = b->d331;             /* D331 */
     bs->state[0x26] = b->d332;             /* D332 */
@@ -4154,6 +4194,32 @@ static void combat_bld_return(BattleState *b, BldState *bs,
     bs->state[0x29] = b->d335;             /* D335 */
     bs->ui_53ec_374a = b->w374a;           /* [53EC]:374A */
     combat_restore_141a(bs);              /* 183B:141A */
+}
+
+/* 183B:136D..13D5 arena verdict subset (zero RNG).  Entry from the finish
+ * epilogue only when a battle ran and the 183B arg is 1 or 2 (1037/1057);
+ * arg 1 only prints DS:0x398B ("return to base"), so the state write is
+ * arg 2's:
+ *   [55FC]:014A == 0            -> 1379 no write
+ *   [55EE]:3772 != 0            -> 13E2 eluded path, no write
+ *   [bp-0Ch] != 0               -> 141A no write, where [bp-0Ch] is set at
+ *                                  183B:0D09 iff D32F != 0 && 406A[0] != 0
+ *                                  && 0x900 < 4004[0] < 0xA07 (escaped)
+ *   else D32D (D30C[0x21]) = 1, and 0 when C724[0] == 0xFF (boos text).
+ * D32D is the arena win/loss byte ARENA.BLD reads with F7 21 to pay the
+ * 500-credit award or run the loss branch. */
+static void combat_arena_verdict(BldState *bs)
+{
+    int escaped;
+    if (!bs || bs->w014a == 0u)
+        return;
+    if (bs->invasion_3772 != 0u)
+        return;
+    escaped = bs->state[0x23] != 0u && bs->pos_406a[0] != 0u &&
+              bs->pos_4004[0] > 0x900u && bs->pos_4004[0] < 0xA07u;
+    if (escaped)
+        return;
+    bs->state[0x21] = (bs->room.story[0][0] == 0xFFu) ? 0u : 1u;
 }
 
 /* Shared natural/arena driver: stage from bs, run AI rounds, apply the
@@ -4176,6 +4242,8 @@ static int combat_run_from_bld(BattleState *b, BldState *bs, int spawn,
         combat_apply_outcome(b, rng);
     }
     combat_bld_return(b, bs, snapshot);
+    if (arg == 2)
+        combat_arena_verdict(bs);         /* 183B:136D arena win/loss */
     b->cursor_x = saved_cx;
     b->cursor_y = saved_cy;
     aud->party_wipe = b->party_wipe;
@@ -4200,6 +4268,9 @@ static void combat_sync_shared(BattleState *b, BldState *bs, u8 d330_in)
         g.rng_mask = b->d330; /* only 183B:0CD5 traitor cleanup */
     g.cooldown_a = b->d335;
     if (bs) {
+        /* tD370 is one word in the original: the BLD session and the
+         * battle share it, so the script sees post-battle credits. */
+        bs->credits = b->credits;
         bs->state[0x24] = g.rng_mask;
         bs->state[0x29] = g.cooldown_a;
     }

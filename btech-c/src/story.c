@@ -507,3 +507,18 @@ unsigned story_marker_clear_tagged(u8 *d457, u8 *d497, u8 *d4d7, size_t n)
     }
     return cleared;
 }
+
+void story_marker_unpack(u8 d497, u8 d4d7, u8 d517, u16 *x, u16 *y)
+{
+    if (x)
+        *x = (u16)(((u16)(d497 & 0x0Fu) << 8) | d4d7);
+    if (y)
+        *y = (u16)(((u16)(d497 & 0xF0u) << 8) | d517);
+}
+
+u8 story_marker_anim_toggle(u8 id)
+{
+    if ((id & 0x7Eu) == 0x7Cu)
+        id ^= 1u;
+    return id;
+}

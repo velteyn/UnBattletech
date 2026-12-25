@@ -141,6 +141,17 @@
 #define BLD_REC_X(bs, i)      ((bs)->pos_4004[4 + (i)])
 #define BLD_REC_Y(bs, i)      ((bs)->pos_4036[4 + (i)])
 #define BLD_REC_ACTIVE(bs, i)  ((bs)->pos_406a[4 + (i)])
+/* The same two segments continue past the record views:
+ *   4014 = 4004+0x10   and   4024 = 4014+0x10 = 4004+0x20
+ *   4046 = 4036+0x10   and   4056 = 4046+0x10 = 4036+0x20
+ * (0FDC:0D70 reads 4024/4056, 183B:141A restores them, 183B:0067 saves them,
+ * 0800:2A93 renders them, 0800:31C8 clears them, 1CD3:2242/2267 (cases 0x2A/
+ * 0x2B) save/restore them, 11B8:1725 saves them). BldState models the 4024
+ * view as pos_save_x/y and the 4014 view as pos_4014/4046; these accessors
+ * name the overlap and bld_pos_4024_sync() copies between the model fields
+ * at a boundary where the original has one memory image. */
+#define BLD_POS_4024_X(bs, i)  ((bs)->pos_4014[8 + (i)])
+#define BLD_POS_4056_Y(bs, i)  ((bs)->pos_4046[8 + (i)])
 /* Entries in each [53CA]:4564 / [53CC]:4596 word table indexed by a byte. */
 #define BLD_POS_TABLE_N 256u
 /* Recorded writes to the arena graphics staging buffer behind [54EC]
@@ -1063,6 +1074,17 @@ struct BldState {
     u8 ui_53d0_64;
     u8 ui_53d0_fc;
     u8 ui_53b0_398e;
+    u16 ui_3992;            /* [547C]/[55F8]/[559E]:3992 shared UI word
+                             * (all three selectors hold the same segment).
+                             * Word writers: 183B:056B clears it at the
+                             * 14C3 round setup, 183B:06D1 sets 1 when the
+                             * player flees and the 183B arg > 0, and
+                             * 1631:06EC stores (attacker slot < 0xC) on the
+                             * far-side mech-target branch. Readers:
+                             * 183B:0812 (flee exit), 0FDC:0C88 mission
+                             * grading args 2..7 (pass iff story0[0] != FF
+                             * and 3992 == 0). Mirrored from
+                             * BattleState.flag_3992 after each battle. */
     u16 ui_53ec_374a;
     u16 invasion_3772;      /* [5474]:3772 invasion/raid trigger word:
                              * args 6/7 of 0FDC:0629 arm it, grading
@@ -1663,6 +1685,14 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
  * w6 [56CC]:4596). The tables' full identity/length beyond entry 0 is OPEN
  * (they are map position tables shared with 0800 code); NULL is a no-op. */
 void bld_pos_src_set(BldState *st, u16 x, u16 y, u16 w4, u16 w6);
+
+/* 4014/4024 (and 4046/4056) are one memory image each: 4024 = 4014+0x10.
+ * BldState keeps the two views in separate fields (see BLD_POS_4024_X), so
+ * these helpers copy between them at a boundary where the original has a
+ * single array. to_4014 == 0: pos_save_x/y <- pos_4014/4046[8..15] (the
+ * 0FDC:0D70 read of 4024/4056). to_4014 != 0: pos_4014/4046[8..15] <-
+ * pos_save_x/y (the 183B:141A restore of 4024/4056). NULL is a no-op. */
+void bld_pos_4024_sync(BldState *st, int to_4014);
 
 /* Stage the BLD file index fn0FDC_0008 receives in [bp+6] after its
  * [5460]:4602 slot map (valid indexes 0..25; 0x14 = ENTRANCE.BLD). A negative
