@@ -9,10 +9,11 @@ Large use (a tree, split into context-sized parts):
 
     pack_corpus.py OUT.txt --glob 'reko/segments/*.c' --root . --max-bytes 2000000
 
-2,000,000 bytes per part is the default budget for the 1M-context free
-bulk-evidence model (~500K tokens); use 8,000,000 only with the paid 4M
-subq-savant escalation. Single files larger than the cap keep their own part
-and trigger a warning so the caller can split them.
+8,000,000 bytes per part is the default budget for the paid OpenCode Go
+bulk-evidence model `subq-savant-1.5` (4M context, ~2M tokens). For a 1M-token
+Go fallback (`deepseek-v4.1-flash`, `muse-ember-1.1`, `hy4-flash`), use
+`--max-bytes 2000000` (~500K tokens). Single files larger than the cap keep
+their own part and trigger a warning so the caller can split them.
 
 Every file becomes one section headed
 `===== FILE <relative path> (<n> chars) =====`, sorted by path. With

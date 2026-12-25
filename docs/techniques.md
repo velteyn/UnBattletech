@@ -194,25 +194,27 @@ Two agents, two contracts (fresh sessions only — completed ones can't resume):
   independent perturbation, and a diff read for scope creep. Record the
   session ID for follow-ups.
 
-**Free-first model pipeline (2026-12-25; `subq-savant-1.4` is no longer free
-on OpenCode Go):**
-- `bulk-evidence` default `opencode/muse-ember-1.1-free` (1M context, 270K
-  output, tools/reasoning/PDF; free limited-time). Pack parts with
-  `pack_corpus.py ... --max-bytes 2000000` (~500K tokens per part); the tool
-  warns if a single oversized file exceeds the cap. For true 4M single-request
-  work, override the same agent to paid `opencode-go/subq-savant-1.5`
-  ($0.10/M in, $0.50/M out, $30 monthly usage on Go) or use it as escalation.
-- `general`/`explore`/`helper-local` default `opencode/deepseek-v4.1-flash-free`
-  (flint-v1.1-free built M3.3c then hit its free usage limit, so it is not the
-  general default). Free promos rotate; check
-  `opencode models` if a model stops resolving. Avoid contributor/training
-  Go free models (`beam-contributor`, `iceman-contributor-free`) for
-  sensitive notes.
-- Same verification rule as before: every cited fact is re-checked against
-  source because the corpus can itself contain contradictory old claims
-  (a 2026-12-25 A/B on a 1.9 MB pack: Muse Ember returned all graded facts
-  and flagged the `4DC7`/`2DA8` doc-vs-Reko contradiction; Nemotron missed
-  that contradiction and repeated the stale doc claim). Free builder
+**Go-roster model pipeline (2026-12-25; we have an OpenCode Go paid
+subscription, so all agent defaults are chosen from the Go roster; free
+`opencode/*` promos are not used by project agents):**
+- `bulk-evidence` default `opencode-go/subq-savant-1.5` (4M context, 1M
+  output; Go roster). Pack parts with `pack_corpus.py ... --max-bytes 8000000`
+  (~2M tokens per part); the tool warns if a single oversized file exceeds the
+  cap. Go monthly allowance: Savant has a $30 monthly-usage limit on Go; all
+  Go models share one allowance. If Savant quota/region limits require a 1M
+  fallback, override the same agent to `opencode-go/deepseek-v4.1-flash`
+  ($100 monthly limit), `opencode-go/muse-ember-1.1` ($60), or
+  `opencode-go/hy4-flash` ($100), and cap parts at `--max-bytes 2000000`.
+- `general`/`explore`/`helper-local` default `opencode-go/deepseek-v4.1-flash`
+  (1M context, strong agentic coding; $0.15/M in, $0.60/M out, $100 monthly
+  limit on Go; same model as the primary session). Free promos rotate and hit
+  daily request limits (flint-v1.1-free hit its limit after one builder run),
+  so they are not defaults. Avoid contributor/training Go free models
+  (`beam-contributor`, `iceman-contributor-free`) for sensitive notes.
+- Verification rule unchanged: every cited fact is re-checked against source
+  because the corpus can itself contain contradictory old claims. A 2026-12-25
+  A/B on a 1.9 MB pack: `muse-ember-1.1-free` returned all graded facts and
+  flagged the `4DC7`/`2DA8` doc-vs-Reko contradiction; `nemotron-3.5-super-vl-free`
+  missed that contradiction and repeated the stale doc claim. Free
   `flint-v1.1-free` then implemented the M3.3c fix/commit (`23dd7e4`, 64 OK)
-  before hitting its free usage limit; primary verification caught/validated all
-  gates and switched the general default to `deepseek-v4.1-flash-free`.
+  before hitting its free usage limit; primary verification validated all gates.
