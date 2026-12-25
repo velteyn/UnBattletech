@@ -189,8 +189,8 @@ then menu `0x21`:
   counted, key wait any-key dismiss; D335/4CAC(0) execute before UI dismiss (original keywait
   precedes them; final state same, timing collapsed).
 - At M5.3b Allocate `4D57`, Inspect `378D`, Show Overhead Map `3D40` remained
-  close-clean `action_unsupported`; Allocate/Inspect landed M5.3c `4a01e8d`, only Show
-  Overhead Map `3D40` remains unsupported (M5.3d).
+  close-clean `action_unsupported`; Allocate/Inspect landed M5.3c `4a01e8d`; Show Overhead
+  Map `3D40` landed M5.3d `d92a227` (no SPACE action rows remain unsupported).
 
 ### M5.3c Allocate + Inspect Character implementation (2026-12-25, `4a01e8d`, 67 OK)
 
@@ -227,3 +227,13 @@ then menu `0x21`:
   signed story/unit/roster indices and `arg>=12` detail fields guarded; real-play load does not
   yet refresh 1DE9 `0x7A4` block table before SPACE (gate staging via setter/gdb; selftest
   checks exact gate).
+
+### M5.3d Show Overhead Map (`0800:3D40`/`3FAE`) — 2026-12-25 (`d92a227`, 68 OK)
+
+- Wires final action row to `LOOP_MENU_OVERHEAD`: `[014C]=1`, cursor save/arrows/SPACE exit
+  (`D346!=0 || D310==0` forced non-SPACE exit), optional D346 branch, deterministic `3FAE`
+  screen (3 bands×5 strips, 3×3 cell blocks, 24×40 fog pass, center `MAP<n>.MTP` load,
+  `<0x90` TINYLAND / `>=0x90` MAP chunk, bottom hint `09F7`/`0A16`, 2×2 blinking cursor with
+  one raw RNG draw iff cursor on-screen), exit 3×3 `2DA8`/`1DA8` refresh only when `D346==0`,
+  `1314/18EF/051B/06C3/4CAC(1)/0388/014C=0`; visibility[2048] mapped in save.
+- Tests/Open: `docs/formats/memory-map.md` M5.3d; group 68 `selftest_action_overhead_map`.

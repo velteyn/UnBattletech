@@ -33,7 +33,7 @@ Open next: `1C83` count resolved static (13 side calls/18EF; 182 total tile call
 
 **Session 2026-12-17 pass 5 (object-layer audit + verification):** Verified `183B:27C9(id,wordA,wordB)`: writes D457=id, D4D7=wordA&0x7F (X low7), D517=wordB&0x7F (Y low7), D497=high byte of (wordA|wordB) (2A93: low nibble=X bits8–11, high nibble=Y bits12–15), at D557 word index; D557 low byte wraps 0x40→0 (AH=0); D517 written at old index. All 9 call sites: 183B:0989/0BCA/0C01=0x7E, 183B:0B11=0x80/0x81 (D55E<1), 1631:1A50=0x7E, 1AE8:0B18=0x7F, 1AE8:1B7F=0x7E, 1AE8:1C6E=0x80/0x81 dynamic (NOT 1AE8:3268), 1AE8:1EA7=0x7C; contexts = removal/death/hit markers; 0x7C↔7D animation pair (M3.3b correction: 2A93's `(id&0x7E)==0x7C` mask matches only 0x7C/0x7D; old 0x7E↔0x7F pair claim wrong; doc Fire/Impact/Wreck names inferred). `2A93` culling math exact (`relX=X-A44B+0x1A`, `relY=Y-A44D+0x0C`, windows 0x8D–0xA7/0xF080–0x0F98 + high-nibble tests), paints via descriptor table `[539E]+39FA + id*4` (far pointer; reader live 0x539E=0x2A0F; writer 1F3D:070A stores [56FC]+39FA, allocates via 05BC→heap INT21 48h; not asset segment). 0377 header: skip byte0, word1 low+1 rows, high columns; 7C/7D header 00 0D 02 00=14×2 cols (16px), 7E/7F 00 07 01 00=8×1 col (8px). Clears: 1CD3 case0x03 `(D457&0x7E)==0x7C`, case0x23 +D497==0x8A; new-game 0800:4F8F clears D497/D4D7/D517 + D557=0 but NOT D457. 051B clears 406A[0..B], paints 8+8+4 unit descriptors, repositions 8 units/4 mechs from D724, optional 4 fade entries [398E]≠0. Docs world-map/combat/memory-map/viewport fixed (D4D7=X, D517=Y, D497 packed high bits; 2A93 is marker overlay not base map).
 
-**Session 2026-12-17 pass 6 (stats/status screen layout audit + verification):** U1 stats layout closed. **View A `0800:3D40`→`3FAE`:** sets `[014C]=1`, saves cursor, loops 3FAE→`1E56:0D1D`→key (SPACE exits); exit 3×3 unit-cell refresh via `2DA8`, clears 3 slots, `1DA8`, `1314/18EF/051B/06C3/4CAC/0388`, `[014C]=0`; input deltas B8/B7/B9 Y−0x2000, B0/AF/B1 Y+0x2000, B5/B9/B1 X−0x200, B3/B7/AF X+0x200. `3FAE`: `1FBE` clear; colBase clamp ((A44B>>8&0xF)−2,0,0xB), rowBase clamp ((A44D>>12&0xF)−0x10,0,0xD0); D346 branch copies `53FA:101D`→`53C6:644B` 0x1080 + fill 0x3C0 + 1F04(0x150); 3 bands (0,0x10,0x20)×5 strips via 104E/1F04(0x14*band+8*strip)/17C5; 3×3 map-cell block descriptors DS:0x170 + 0A38/0A46/0A54/0A62 offsets; 24×40 8×8 fog-gated pass via 275C (tile `<0x90`→45C2/1F51→642B, `≥0x90`→53FC:4588/458A+tile*0x20; fog mask 0x80 sar, +0x0B row); black 01FB(0,0xC0,0x13F,0xC7,0); hint 00D5(0,0x18,0F,0) string 09F7 if D346==0&&D310!=0 else 0A16; blink 2×2 cursor with RNG&0F. **No BTSTATS.CMP load** in 3D40/3FAE. **View B `0DAB:1467`→`1AFE`:** load-once [5454:4594], 063B ds:1272→3092:A0, `[5456:4FBC]=0`, 00D1(0,3056), 049D→246C:244B, adapter2 0260→A800 + 245C full-screen else 0086; `1E56:0281(4)`/`0388`; header template ds:127E at (0,0) fg0F; fields: name (6,0) fg0E, tons (6,1) fg0E C734, pilot (6,2) fg2, rider (6,3) fg3/Unknown at (6,2) fg2 for slot≥4; skill bars 1858 at (0x25,0/1/2) counts 3/2/2 fill from C799/C79A/C79B; armament bar 1858(0x22,6,0x0A, fill=C74A+count prop22), rows at x0/x0B y6+, weapon name 3EDB:2EC7+val*0x11; actuators header (0,0x13), labels (0,0x14), conditions x0x0A y0x14..17; `1858` lights from fill onward 3×3-px cells 5/row; `174C(x,y,armor,aux)` draws bottom rect height aux colour4 iff aux≠0 then upper rect height armor colour2 iff armor≠0 (heights exact; old `vb−1`/order wrong); 11 bars at 131C/1332, armor +0x11..1B, aux +0x1C..23 via 1306; heat bar 174C(0x100,0xB7,0x1E−heat,heat) from [5458:slot+0x6E] clamp 0..0x1E; every 16 passes palette table 1348/1358 via 1F3D:0525 (not anim) and updates 134C/1360 from 1378/137C; waits any key 1F3D:0259. Docs viewport/memory-map fixed; wiki/memory synced.
+**Session 2026-12-17 pass 6 (stats/status screen layout audit + verification):** U1 stats layout closed. **View A `0800:3D40`→`3FAE`:** sets `[014C]=1`, saves cursor, loops 3FAE→`1E56:0D1D`→key (SPACE exits); exit 3×3 unit-cell refresh via `2DA8`, clears 3 slots, `1DA8`, `1314/18EF/051B/06C3/4CAC/0388`, `[014C]=0`; input deltas B8/B7/B9 Y−0x2000, B0/AF/B1 Y+0x2000, B5/B9/B1 X−0x200, B3/B7/AF X+0x200. `3FAE`: `1FBE` clear; colBase clamp ((A44B>>8&0xF)−2,0,0xB), rowBase clamp ((A44D>>12&0xF)−0x10,0,0xD0); D346 branch copies `53FA:101D`→`53C6:644B` 0x1080 + fill 0x3C0 + 1F04(0x150); 3 bands (0,0x10,0x20)×5 strips via 104E/1F04(0x14*band+8*strip)/17C5; 3×3 map-cell block descriptors DS:0x170 + 0A38/0A46/0A54/0A62 offsets; 24×40 8×8 fog-gated pass via 275C (tile `<0x90`→TINYLAND 53FC:4588/458A+tile*0x20, `≥0x90`→45C2/1F51→642B — M5.3d correction, old order reversed; fog mask 0x80 sar, +0x0B row); black 01FB(0,0xC0,0x13F,0xC7,0); hint 00D5(0,0x18,0F,0) string 09F7 if D346==0&&D310!=0 else 0A16; blink 2×2 cursor with RNG&0F. **No BTSTATS.CMP load** in 3D40/3FAE. **View B `0DAB:1467`→`1AFE`:** load-once [5454:4594], 063B ds:1272→3092:A0, `[5456:4FBC]=0`, 00D1(0,3056), 049D→246C:244B, adapter2 0260→A800 + 245C full-screen else 0086; `1E56:0281(4)`/`0388`; header template ds:127E at (0,0) fg0F; fields: name (6,0) fg0E, tons (6,1) fg0E C734, pilot (6,2) fg2, rider (6,3) fg3/Unknown at (6,2) fg2 for slot≥4; skill bars 1858 at (0x25,0/1/2) counts 3/2/2 fill from C799/C79A/C79B; armament bar 1858(0x22,6,0x0A, fill=C74A+count prop22), rows at x0/x0B y6+, weapon name 3EDB:2EC7+val*0x11; actuators header (0,0x13), labels (0,0x14), conditions x0x0A y0x14..17; `1858` lights from fill onward 3×3-px cells 5/row; `174C(x,y,armor,aux)` draws bottom rect height aux colour4 iff aux≠0 then upper rect height armor colour2 iff armor≠0 (heights exact; old `vb−1`/order wrong); 11 bars at 131C/1332, armor +0x11..1B, aux +0x1C..23 via 1306; heat bar 174C(0x100,0xB7,0x1E−heat,heat) from [5458:slot+0x6E] clamp 0..0x1E; every 16 passes palette table 1348/1358 via 1F3D:0525 (not anim) and updates 134C/1360 from 1378/137C; waits any key 1F3D:0259. Docs viewport/memory-map fixed; wiki/memory synced.
 
 **Session 2026-12-17 pass 7 (w4FBC + descriptor table closure):** Exhaustive grep confirms `4FBCh` has only two reads (both `1F3D:049D` inside the `w4FBA==0` CGA tail: `0163` width `0x04` vs `0x50`, optional `01D7`); all other references are writes. Therefore `w4FBC`'s only gameplay effect is CGA-only decode width (inert on adapters 1/2/3; live EGA `w4FBC=1` still 104-px panel). Descriptor table closure: `1F3D:070A` is sole writer (`39FA/39FC`: writer only `1F3D:070A`; readers `0800:051B`, `0800:0E4B`, `0800:2A93`, `1631:1F73`). Boot `0D27` loads `BTBORDER.CMP` (DS:0CAE), `TINYLAND.CMP` (DS:0CBB), `MECHSHAP.CMP` (DS:0CC8; file offsets base 0x3A1B0), then 27 `070A` loops extract IDs `0x00–0x177` (376 sprites) from decoded MECHSHAP staging `246C:244B` into heap descriptors: ranges 0x00–0x0B 24×3, 0x0C–0x0F 24×3, 0x10–0x23 8×1, 0x24–0x77 8×1, 0x78–0x7B 24×3, 0x7C–0x7D 14×2, 0x7E–0x7F 8×1, 0x80–0x81 16×2, 0x82–0x91 8×1, 0x92–0x9D 24×3, 0x9E–0xA1 24×3, 0xA2–0xA5 24×3, 0xA6–0xB9 8×1, 0xBA–0x10D 8×1, 0x10E–0x121 8×1, 0x122–0x175 8×1, 0x176–0x177 11×2; no per-scene repopulation.
 
@@ -586,7 +586,8 @@ FIXTURE OK).
   7 controls)/fixture/bld_tools green. OPEN full body map D40C..D44F/D50x..D557,
   load→save-without-play identity, [0x3092] vs live segment relocation, D390 row layout.
   **Updated 2026-12-22 (M1.4 b51a305):** live GAME1..6 load→capture/write identity and
-  `BldPosRec` row-field mapping landed; row tails/visibility/D118/D138 remain opaque by design;
+  `BldPosRec` row-field mapping landed; row tails remain opaque; visibility mapped M5.3d
+  (`BldState.visibility[2048]`), D118/D138 open;
   action-menu Save/Load wiring later closed M5.3a `b467e49`.
   Docs memory-map/file-formats/WIP/README/PLAN/AGENTS/wiki/memory synced.
 - **BLD UI small slice landed (`5daac0e` cherry-pick `cb0b264`):** bld.c/.h, font.c/.h,
@@ -1094,9 +1095,35 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M5.3d Show Overhead Map `0800:3D40`/`3FAE` landed (`d92a227`, 2026-12-25, group 68):**
+  `bld.h/.c` adds `BldState.visibility[2048]` (`BLD_VISIBILITY_BYTES`) mapped from/to save
+  body visibility block and `bld_invoke_0800_2da8()` for exit refresh; `saveload.c` round-trips
+  visibility. `loop.h/.c` adds `LOOP_MENU_OVERHEAD`, `LoopMenuAudit.overhead_*`,
+  `loop_visibility_reveal()`, full 3D40 input/cursor save/restore/arrows/SPACE/forced exit
+  and deterministic 3FAE renderer. **Decode corrections:** center cell builds/loads
+  `MAP<cellByte>.MTP` (`3B68/3BB6/3B22`, `28CC(1)`, conditional `28CC(2)`), not a label;
+  `<0x90` tile branch is TINYLAND via `state:4588+tile*0x20`, `>=0x90` is MAP chunk via
+  `1F51/45C2` (old docs reversed); `1F04` row stride `0x28`; `0971` clears DX before
+  direction-bit assembly; forced non-SPACE exit when `D346!=0 || D310==0`; GAME5 cursor
+  `0x0215/0xC035`. Exit: 3×3 `2DA8` cells only when `D346==0`, queue clear, `1DA8`,
+  `1314/18EF/051B/06C3/4CAC(1)/0388/014C=0`. Group 68 `selftest_action_overhead_map` 68 OK
+  data/no-data: row fresh/party, 014C set/clear, cursor save/restore/arrow clamps/SPACE/forced
+  exit/key ignore, 3FAE geometry/tables/labels/hint branches, center cell descriptor/MAP load,
+  24×40 fog pass, cursor formula/blink/RNG exact, screen FNV, exit 3×3 2DA8/1DA8 + D346 gate,
+  twins/guards, GAME5 data; all 67 prior groups/26 BLD/fresh/HUD/action-menu pins unchanged.
+  Gates green: make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK,
+  full-loop strict 0/10, ledger 0/4, live_shots 141/141, fixture/BLD tools, diff-check.
+  Real SDL temp workdir: fresh Show Overhead Map hidden-map/cursor/hint `Press any key to
+  return to game.`, Right/forced exit pixel-identical world; GAME5 map/cursor/hint `Arrows
+  to move, space to exit.`, arrows change overhead view, SPACE exit 0-pixel-diff world/panel;
+  tracked saves untouched. HARNESS/OPEN: timed blink redraws collapsed (one raw `207F:0BC0`
+  draw per 3FAE render iff cursor on-screen); `135D:0327` table swap/`D178&=0x7F` counted
+  no-ops; DOS drive-select `28CC/207F:014C` and missing-`MAPn.MTP` retry HARNESS; TINYLAND
+  cells beyond loaded range/palette-cycle timing/live capture frames OPEN; visibility block
+  now mapped (no longer opaque), D118/D138 remain open.
 - **M5.3c Allocate + Inspect Character action rows landed (`4a01e8d`, 2026-12-25, group 67):**
   `loop.h/.c` wires Allocate row (`4D57`) and Inspect Character (`378D`); Show Overhead Map
-  (`3D40`) remains `action_unsupported`. New menu kinds `LOOP_MENU_INSPECT_PROMPT/MECH/CHAR/
+  (`3D40`) remained `action_unsupported` at M5.3c (landed M5.3d `d92a227`). New menu kinds `LOOP_MENU_INSPECT_PROMPT/MECH/CHAR/
   CHAR_DETAIL/MECH_DETAIL`, `LoopMenuMessage::LOOP_MENU_MSG_ALLOCATE_DANGER`, audit fields/
   counters, accessors `loop_menu_inspect_detail/character`, `loop_world_block_codes[_set]`.
   `bld.h/.c` adds `BldState.heat[8]` runtime-only ([5458]:slot+0x6E, not save body), public
@@ -1171,8 +1198,8 @@ FIXTURE OK).
   presentation path not newly wired; heal 50-retrace counted/keywait any-key, D335/4CAC(0)
   before dismiss (original keywait precedes; final state exact, timing collapsed); 4CAC
   window select-back not reflected in menu accessor for heal (panel pixels drawn); at M5.3b
-  Allocate 4D57/Inspect 378D/Overhead 3D40 remained unsupported stubs (Allocate/Inspect landed
-  M5.3c `4a01e8d`; only Overhead 3D40 remains).
+  Allocate 4D57/Inspect 378D/Overhead 3D40 remained unsupported stubs at M5.3b (Allocate/
+  Inspect landed M5.3c `4a01e8d`; Overhead 3D40 landed M5.3d `d92a227`).
 - **M5.3a SPACE action menu + Save/Load menus landed (`b467e49`, 2026-12-25, group 65):**
   `loop.h/.c` exact incremental `0800:2C50` action menu + `0800:32B3` Load menu + `0800:35D3`
   Save menu/messages in `loop_dispatch_key`/live loop; new public `loop_menu_reset`,
@@ -1214,7 +1241,7 @@ FIXTURE OK).
   0x58→0x44 live tick) proving unknown-byte preservation; tracked saves untouched.
   HARNESS/OPEN at M5.3a: non-Load/Save action rows close-clean stubs `action_unsupported`
   (3BD0/4D57/378D/1431:000A(0)/3D40; 3BD0/1431:000A(0) landed M5.3b `a8111a3`; 4D57/378D
-  landed M5.3c `4a01e8d`; 3D40 remains);
+  landed M5.3c `4a01e8d`; 3D40 landed M5.3d `d92a227`);
   refusal delay/key drain collapsed; invalid save leaves pre-load state
   unchanged (U-SAVE-4); 1631:032F(0)/28CC(1) tail disk/flush side-effects HARNESS; existing-file
   truncation differs on longer files (`fopen wb` vs write-only no truncation); no overwrite
@@ -1708,7 +1735,8 @@ FIXTURE OK).
   → MAP1 assumed (all six cursors fit). Real Xvfb/SDL flow verified: INFOCOM→title→N→load
   question→Yes→Down×4→Return GAME5→O15→loop at loaded state. OPEN/HARNESS: invalid save
   original DS:0601 message+keywait then pre-load state vs C stays menu; post-load 104E/2DA8/
-  1DA8 redraw; [53D8]:3920, [53E6]:02F8; D346!=0 135D branch; visibility opaque; D118/D138;
+  1DA8 redraw; [53D8]:3920, [53E6]:02F8; D346!=0 135D branch; visibility opaque (mapped M5.3d
+  `d92a227`); D118/D138;
   pos_rec/state aliasing; full Save/Load action-menu wiring M5.3 (closed M5.3a `b467e49`). Group 45; 45 OK data/no-data
   (33 skips no-data); gates green.
 - **Audio policy (decided 2026-12-22, user-directed):** audio is a small part of the game
@@ -2645,6 +2673,13 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M5.3d Show Overhead Map: `3D40`/`3FAE` wired (`LOOP_MENU_OVERHEAD`, visibility[2048] mapped
+  in save, `bld_invoke_0800_2da8`); center `MAP<cellByte>.MTP` load (`3B68/3BB6/3B22`, 28CC),
+  `<0x90` TINYLAND state:4588+tile*0x20, `>=0x90` 45C2/1F51, `1F04` stride 0x28, 0971 DX
+  clear, forced exit D346!=0||D310==0, GAME5 cursor 0215/C035; hint 09F7/0A16; cursor 2×2
+  RNG draw iff on-screen; exit 3×3 2DA8 only D346==0 + 1DA8; 68 OK; remaining blink collapse/
+  135D no-ops/missing MAP retry/TINYLAND range OPEN — [`formats/memory-map.md`](formats/memory-map.md)
+  M5.3d.
 - M5.3c Allocate/Inspect: `4D57` 9-byte ES:1DE9:[0x7A4..0x7AC]&0x80 gate (GAME5 live bytes
   9d 9e 9f 3e 3c 26 3f 39 27 refusal); pass `1467:0002(0)`+4CAC(1)+0388; fail window7+DS:ACE
   +086A+0259. `378D` window6 prompt DS:6FF + char screen (armor 4DDB-C622, traitor DS:7FF
@@ -2660,8 +2695,8 @@ FIXTURE OK).
   speed DS:92F/menu0x22 -> [015E]0..5 default2 +4CAC(1); outtake DS:95D/menu0x26 -> D35B=
   state[0x4F] + DS:AC4 masks 3/F/3F `(raw&mask)==0`; quit DS:993/9CF default No Y/y/Left=Yes
   N/n/Right=No Enter/Space -> [0152]; heal `2D72` -> `1431:000A(0)` via new
-  `bld_hospital_free`, 4CAC(1)/4CAC(0) panel/heal sink; remaining Allocate/Inspect/Overhead
-  stubs; group 66 66 OK; HARNESS timing/delay/combat-speed/outtake-presentation OPEN —
+  `bld_hospital_free`, 4CAC(1)/4CAC(0) panel/heal sink; Allocate/Inspect/Overhead remained
+  stubs at M5.3b (closed M5.3c `4a01e8d`/M5.3d `d92a227`); group 66 66 OK; HARNESS timing/delay/combat-speed/outtake-presentation OPEN —
   [`formats/memory-map.md`](formats/memory-map.md) M5.3b.
 - M5.3a Save/Load menus: `0800:2C50` SPACE action menu (7 fresh/8 party rows, window1 top/height
   13/12, menu1, frame1, cursor (17,6)/(17,7), Allocate row2) + `32B3` Load (window3 (1,13,11×11)
@@ -2671,7 +2706,7 @@ FIXTURE OK).
   saveload_load_slot_status/saveload_save_slot(_path)/overrides, world_write_file; shared menu
   selection persists across reopen; group 65 65 OK; tracked saves untouched; remaining
   non-Load/Save stubs (3BD0/heal landed M5.3b `a8111a3`; 4D57/378D landed M5.3c `4a01e8d`;
-  3D40 remains)/refusal delay/U-SAVE-4/truncation/other-map OPEN —
+  3D40 landed M5.3d `d92a227`)/refusal delay/U-SAVE-4/truncation/other-map OPEN —
   [`formats/memory-map.md`](formats/memory-map.md) M5.3a/M5.3b/M5.3c.
 - M3.3c restart correction: `0800:4DC7` (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8`
   and `051B` at `0800:5094`; full restart = pre-vector + 8 inline draws + 2DA8 8 draws/map

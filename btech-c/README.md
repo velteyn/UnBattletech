@@ -379,8 +379,9 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `selftest_action_settings_heal` -> **66 OK groups**; 65 prior/26 BLD/fresh/HUD pins
       unchanged; real SDL temp workdir verified all settings submenus/values/dynamic sound/quit
       Yes, heal fresh/GAME5 Nobody is wounded, wounded temp GAME5 Russ Hospital Surgery/Field
-      Surgery Kit/Jason healing/Press a key; Allocate/Inspect/Overhead remained stubs (Allocate/Inspect closed M5.3c below) +
-      combat-speed delays/outtake presentation/heal timing HARNESS OPEN.
+      Surgery Kit/Jason healing/Press a key; Allocate/Inspect/Overhead remained stubs at
+      M5.3b (closed M5.3c/M5.3d below) + combat-speed delays/outtake presentation/heal
+      timing HARNESS OPEN.
       **M5.3c Allocate + Inspect Character (`4a01e8d`):** `0800:4D57` 9-byte
       `1DE9:[0x7A4..0x7AC]&0x80` gate (live GAME5 values 9d 9e 9f 3e 3c 26 3f 39 27 refusal),
       pass `1467:0002(0)`→4CAC(1)→0388, fail window7+DS:0ACE+delay+keywait; `0800:378D`
@@ -393,8 +394,19 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `selftest_action_allocate_inspect` -> **67 OK groups**; 66 prior/26 BLD/fresh/HUD pins
       & BLD case0x18/M5.3a/b checks green; real SDL temp workdir fresh Inspect char screen,
       GAME5 party/roster/detail with BTSTATS, Allocate pass/refusal staged gdb; remaining
-      Overhead 3D40 stub + 1467:0002 interactive loop/1AFE palette cycling/heat blink/0x7A4
-      load-refresh HARNESS OPEN.
+      Overhead 3D40 later wired M5.3d; 1467:0002 interactive loop/1AFE palette cycling/heat
+      blink/0x7A4 load-refresh HARNESS OPEN.
+      **M5.3d Show Overhead Map (`d92a227`):** `0800:3D40`/`3FAE` wired with
+      `LOOP_MENU_OVERHEAD`; `BldState.visibility[2048]` mapped from/to save body visibility
+      (no longer opaque), `bld_invoke_0800_2da8`; 3×5 strips/3×3 cell blocks/24×40 fog pass,
+      center `MAP<cellByte>.MTP` load, `<0x90` TINYLAND state:4588 + tile*0x20 / `>=0x90` MAP
+      chunk 45C2/1F51, `1F04` stride 0x28, 0971 DX clear, forced non-SPACE exit
+      `D346!=0||D310==0`, hints 09F7/0A16, 2×2 cursor color RNG one draw iff on-screen; exit
+      3×3 `2DA8` only D346==0 + 1DA8 + 1314/18EF/051B/06C3/4CAC(1)/0388/014C=0; group 68
+      `selftest_action_overhead_map` -> **68 OK groups**; 67 prior/26 BLD/fresh/HUD/action
+      menu pins unchanged; real SDL temp workdir fresh hidden-map/cursor/hint + Right returns
+      pixel-identical world, GAME5 map/hint/arrows/SPACE exit 0-pixel-diff world/panel; blink
+      collapse/135D no-op/missing MAP retry/TINYLAND range HARNESS OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

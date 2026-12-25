@@ -458,8 +458,9 @@ parse/write + anchors and round-trips all six `original/saves/GAME1..6` byte-ide
 `saveload.c/.h` maps units/story/state aliases/pos_rec fields/credits/holdings/D450+/
 stored/unit_id/marker arrays/cursor into `GameState`+`BldState`, retains raw body, and
 captures mapped fields back while preserving every opaque byte/row tail → all six
-`GAME1..6` load→capture→write are byte-identical. `CB0C..D30B` visibility is OPAQUE (no C
-world-visibility field); row tails and the unmodelled `D118/D138` region are opaque. RNG
+`GAME1..6` load→capture→write are byte-identical. **M5.3d correction:** `CB0C..D30B`
+visibility is now mapped to `BldState.visibility[2048]` and preserved on load/capture
+(no longer opaque); row tails and the unmodelled `D118/D138` region remain opaque. RNG
 (`3858:4FC0`) is not in the save and is not modified by load. No map id exists in the body;
 load continues on MAP1 (all shipped cursors fit 64x64 MAP1); other-map saves OPEN.
 Missing `INFOCOM.CMP` fails load/menu stays; invalid save original prints `DS:0601` + key
@@ -1621,7 +1622,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   APIs: `loop_menu_reset/active/kind/audit/window/state/open_action`, `LoopMenuKind`,
   `LoopMenuMessage`, `LoopMenuAudit`. Non-Load/Save action rows are close-clean stubs flagged
   `action_unsupported` (`4D57` allocate, `378D` inspect, `3D40` overhead; `3BD0`/heal landed
-  M5.3b `a8111a3`; `4D57`/`378D` landed M5.3c `4a01e8d`, only `3D40` remains).
+  M5.3b `a8111a3`; `4D57`/`378D` landed M5.3c `4a01e8d`; `3D40` landed M5.3d `d92a227` — no
+  action rows remain unsupported).
 - **`0800:32B3` Load menu:** window 3 `(1,13,11×11)` at pixel `(8,104)` 88×88, **no frame**,
   `DS:05C7`, menu `0x28` file `0x2BCC0` (`yoff=1,width=11,rows=7,colour=0x0E`), cursor
   `(6,7)`, highlight bar x8..95 y=`(13+1+sel)*8`, Cancel row 6; slot rows set `DS:0158='1'..'6'`
@@ -1684,7 +1686,7 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   presentation not wired; heal 50-retrace counted/keywait any-key, D335/4CAC(0) before dismiss
   (original keywait precedes; final state exact, timing collapsed); 4CAC window select-back not
   reflected in menu accessor for heal; Allocate `4D57`/Inspect `378D` landed M5.3c `4a01e8d`;
-  Overhead `3D40` remains `action_unsupported` stub.
+  Overhead `3D40` landed M5.3d `d92a227`.
 
 ### M5.3c — Allocate `0800:4D57` + Inspect Character `0800:378D`/`0DAB:1AFE` (2026-12-25, `4a01e8d`, 67 OK)
 
@@ -1716,3 +1718,25 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   `BLD_UI_1467_0002`; `1AFE` multi-pass palette cycling/heat-bar blink timing OPEN; delays
   counted; out-of-range indices/`arg>=12` guarded; C real-play load does not refresh 1DE9
   `0x7A4` table before SPACE (gate staging via setter/gdb; selftest exact gate).
+
+### M5.3d — Show Overhead Map `0800:3D40`/`3FAE` + visibility block (2026-12-25, `d92a227`, 68 OK)
+
+- `bld.h/.c` adds `BldState.visibility[2048]` (`BLD_VISIBILITY_BYTES`) mapped from/to the save
+  body visibility block (saveload round-trips preserve fog bytes) and `bld_invoke_0800_2da8()`
+  for exit 3×3 refresh. `loop.h/.c`: `LOOP_MENU_OVERHEAD`, `LoopMenuAudit.overhead_*`,
+  `loop_visibility_reveal()`, full `3D40` input/cursor save/restore/arrows/SPACE/forced exit,
+  and deterministic `3FAE` renderer.
+- **Decode corrections (verified ASM/capture):** centre cell builds/loads `MAP<cellByte>.MTP`
+  (`3B68/3BB6/3B22`, `28CC(1)`, conditional `28CC(2)`), not a label; `<0x90` tile branch is
+  TINYLAND via `state:4588 + tile*0x20`, `>=0x90` is MAP chunk via `1F51/45C2`; `1F04` row
+  stride is `0x28`; `0971` clears DX before direction-bit assembly; forced non-SPACE exit
+  when `D346!=0 || D310==0`; GAME5 cursor `0x0215/0xC035`.
+- **M5.3d gates/tests:** group 68 `selftest_action_overhead_map` 68 OK data/no-data; all 67
+  prior groups/26 BLD pins/fresh/HUD/action-menu pins unchanged. Real SDL temp workdir:
+  fresh Show Overhead Map hidden-map/cursor/hint `Press any key to return to game.`,
+  Right/forced exit returns pixel-identical world; GAME5 map/cursor/hint
+  `Arrows to move, space to exit.`, arrows change overhead view, SPACE exit 0-pixel-diff
+  world/panel. **HARNESS/OPEN:** timed blink redraws collapsed (one raw `207F:0BC0` draw per
+  `3FAE` render iff cursor on-screen); `135D:0327` table swap/`D178&=0x7F` counted no-ops;
+  DOS drive-select `28CC/207F:014C` and missing-`MAPn.MTP` retry loop HARNESS; TINYLAND cells
+  beyond loaded range/palette-cycle timing/live capture frames OPEN.

@@ -1065,7 +1065,7 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
    Each sets `A44B=colBase<<8`, `A44D=(rowBase+band)<<8`, calls
    `207F:104E(colBase | rowBase+band)` (8×8 pattern builders → 0x564..0x764 →
    `1886`), copies one 8×8 cell into staging via **`207F:1F04(0x14*band+8*strip)`**
-   (`DS:664h` → `DS:244Bh+arg`, 8 rows ×8 B stride 0x20, transform ≥0x90 copy,
+   (`DS:664h` → `DS:244Bh+arg`, 8 rows ×8 B row stride 0x28, transform ≥0x90 copy,
    0x10→0x40, ≥0x20→−0x10, OR DS:424h), then advances A44B via
    `or low,0x7F; 17C5`.
    Inside each strip: a **3×3 map-cell block** from table `53D0:si+0x30` where
@@ -1073,23 +1073,29 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
    descriptor `DS:0x170+4*(3*row+col)`, `v=cellByte−1`, offsets
    `xOff=DS:0A38[v]`, `yOff=DS:0A46[v]`, `width=DS:0A54[v]`, `height=DS:0A62[v]`,
    and the image is copied into staging at `desc+yOff*8+xOff` for
-   `height` rows × `width` bytes. Centre cell also prints a label
-   (`3B68/3BB6/3B22`→`3092:12`, `28CC`, `2913`, `33D0/3580/3336` file reads).
+   `height` rows × `width` bytes. **M5.3d correction:** the centre cell builds/loads
+   `MAP<cellByte>.MTP` (`3B68/3BB6/3B22`, `28CC(1)`, conditional `28CC(2)`), not a text
+   label; `1F04` row stride is `0x28`.
 4. **24×40 fog-gated tile pass** (`row=0..0x17`, `col=0..0x27`; 320×192 px):
    tile = `[53C6:244B + 0x28*row + col]`; mask starts `0x80`, `sar` per
    column, reload `0x80` and increment fog index every 8 columns; fog byte =
    `[538A:bp-32h+0xCB0C]`; row advance `+0x0B` (5 consumed + 11 = 16-byte/128-bit
-   row stride). Visible tiles: `<0x90` → `45C2`→`1F51` expand 32 B into
-   `246C:642B` then `275C(642B,246C,col,row)`; `≥0x90` → source
-   `[53FC:4588]+tile*0x20` seg `[53FC:458A]` stamped by `275C`.
-   `275C` mode 2 stamps each 8×8 cell at byte col `col`, char row `row*0x140`.
+   row stride). Visible tiles (**M5.3d correction — old order reversed**):
+   `<0x90` → TINYLAND source `[53FC:4588]+tile*0x20` seg `[53FC:458A]` stamped by `275C`;
+   `≥0x90` → `45C2`→`1F51` expand 32 B into `246C:642B` then
+   `275C(642B,246C,col,row)`. `275C` mode 2 stamps each 8×8 cell at byte col `col`,
+   char row `row*0x140`.
 5. **Bottom row + hint**: black rect `1F3D:01FB(0,0xC0,0x13F,0xC7,0)` (rows
    0xC0–0xC7); then `1F3D:00D5(str,x=0,y=0x18,fg=0F,bg=0)` with string `09F7` if
    `D346==0 && D310≠0`, else `0A16`.
 6. **Cursor blink/input**: draws 2×2 rect at
    `x=((A44B>>8 &0x0F)−colBase)*64 + ((A44B&0x7F)>>1)`,
    `y=((A44D>>12 &0x0F)−rowBase)*4 + ((A44D&0x7F)>>1)` (clamped x≤0x13E,y≤0xBF),
-   colour `RNG&0x0F`, redrawn until key; returns scancode in AX.
+   colour `RNG&0x0F`, redrawn until key; returns scancode in AX. **M5.3d:** one raw
+   `207F:0BC0` draw is performed iff the cursor is on-screen (current C collapses timed
+   blink redraws to one render per open/key); `0971` clears DX before direction-bit
+   assembly. Forced non-SPACE exit occurs when `D346!=0 || D310==0`. Live GAME5 cursor
+   is `0x0215/0xC035`.
 
 #### `BTSTATS.CMP` load sites (both: `1F3D:063B` file→`3092:00A0`, then `w4FBC=0`, `207F:00D1(3056:0)`, `1F3D:049D` blit to `246C:244B`)
 
@@ -1721,10 +1727,13 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   Default title → MAP1 same prompt. One Right moved 22,359 map px, left panel 0 px identical,
   idle 0 px. Deep water not reachable on fresh MAP1 (no `0x0F` block code anywhere on MAP1;
   only GAME5-era coastal grids have it).
+- **M5.3d landed (`d92a227`):** Show Overhead Map `0800:3D40`/`3FAE` implemented with
+  visibility[2048] mapped in save, 3×5 strips/3×3 cells, 24×40 fog pass, hint, cursor RNG,
+  exit 3×3 `2DA8`/`1DA8` refresh; see M5.3d entry in `WIP.md`/`viewport.md` correction above.
 - **M5.3c landed (`4a01e8d`):** Inspect Character `0800:378D` and detail `0DAB:1AFE` renderer
   implemented (BTSTATS load-once background, fields/bars/armament/actuators, single-pass
   steady colours; palette cycling/heat blink timing OPEN); Allocate `0800:4D57` wired;
-  Show Overhead Map `3D40`/`3FAE` remains `action_unsupported` stub (M5.3d).
+  Show Overhead Map `3D40`/`3FAE` later wired M5.3d `d92a227` (see above).
 - **HARNESS/OPEN:** `2DA8/1DA8` queue drain body (`[53D0]+0x30` ramp start) not ported (bytes
   queued only; `18EF/06C3` commit stays on existing paint path); direction-label print not
   wired; `2C50` action menu later wired M5.3a `b467e49` (Save/Load menus; other rows stub);
