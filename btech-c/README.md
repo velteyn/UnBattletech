@@ -366,6 +366,21 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       (offset 3344 D323 0x58->0x44) proving unknown-byte preservation; tracked saves untouched;
       remaining non-Load/Save rows stubs, refusal delay collapsed, U-SAVE-4/truncation/other-map
       OPEN.
+      **M5.3b settings menu + Heal Characters (`a8111a3`):** `0800:3BD0` settings using current
+      window1 (no 0281/0004): main DS:896/dynamic DS:8C9 "ff"/DS:8CC "n"/DS:8CE, menu0x21 yoff0
+      w25 r6 col0E cursor (6,5); movement DS:8F9/menu0x27 yoff1 r3 selection [015A]-1 -> [015A]
+      1/2/4 (D34E forces1), cursor (10,3); speed DS:92F/menu0x22 -> [015E] 0..5 default2 +
+      4CAC(1), cursor (8,5); outtake DS:95D/menu0x26 -> D35B=state[0x4F] + DS:AC4 masks 3/F/3F
+      (raw&mask)==0, cursor (12,3); quit DS:993/9CF default No Y/y/Left=Yes N/n/Right=No
+      Enter/Space -> [0152]; heal 0800:2D72 -> 1431:000A(0) via new `bld_hospital_free`
+      (same helper as BLD case0x18, 4CAC(1)/4CAC(0) panel/heal sink); new LoopMenuKind modes
+      SETTINGS/MOVE/SPEED/OUTTAKE/QUIT/HEAL + LoopSettingsKind/LoopHealResult/loop_settings_*
+      accessors; `BLD_STATE_35B=0x4F`, `SAVEGAME_DS_OUTTAKE=0xD35B`; group 66
+      `selftest_action_settings_heal` -> **66 OK groups**; 65 prior/26 BLD/fresh/HUD pins
+      unchanged; real SDL temp workdir verified all settings submenus/values/dynamic sound/quit
+      Yes, heal fresh/GAME5 Nobody is wounded, wounded temp GAME5 Russ Hospital Surgery/Field
+      Surgery Kit/Jason healing/Press a key; remaining Allocate/Inspect/Overhead stubs +
+      combat-speed delays/outtake presentation/heal timing HARNESS OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

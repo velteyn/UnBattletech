@@ -1620,8 +1620,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   `phase_render` from overwriting; close repaints world+panel or clears when no map. New loop
   APIs: `loop_menu_reset/active/kind/audit/window/state/open_action`, `LoopMenuKind`,
   `LoopMenuMessage`, `LoopMenuAudit`. Non-Load/Save action rows are close-clean stubs flagged
-  `action_unsupported` (`3BD0` settings, `4D57` allocate, `378D` inspect, `1431:000A(0)` heal,
-  `3D40` overhead).
+  `action_unsupported` (`4D57` allocate, `378D` inspect, `3D40` overhead; `3BD0` settings and
+  `1431:000A(0)` heal landed M5.3b `a8111a3`).
 - **`0800:32B3` Load menu:** window 3 `(1,13,11×11)` at pixel `(8,104)` 88×88, **no frame**,
   `DS:05C7`, menu `0x28` file `0x2BCC0` (`yoff=1,width=11,rows=7,colour=0x0E`), cursor
   `(6,7)`, highlight bar x8..95 y=`(13+1+sel)*8`, Cancel row 6; slot rows set `DS:0158='1'..'6'`
@@ -1647,8 +1647,41 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   groups/26 BLD pins/fresh pins/HUD pins unchanged. Real SDL temp workdir: fresh SPACE 7 rows;
   Load Five GAME5 → 57 credits/Jason/Rex/Russ/cursor; Save temp GAME3 3913 B differs from GAME5
   by one byte (offset 3344 = `D323` econ_cycle `0x58→0x44`) proving unknown-byte preservation;
-  tracked `GAME1..6` untouched. HARNESS/OPEN: non-Load/Save rows stub; refusal delay/key drain
+  tracked `GAME1..6` untouched. HARNESS/OPEN: non-Load/Save rows stub (3BD0/heal closed M5.3b); refusal delay/key drain
   collapsed; invalid-load pre-load state U-SAVE-4; `1631:032F(0)`/`28CC(1)` tail disk/flush
   side effects; existing-file truncation differs on longer files (`fopen wb` vs write-only
   no-truncate); no overwrite confirm; MAP1 assumption/other-map saves and `D346!=0`
   `135D:0004` redraw OPEN.
+
+### M5.3b — Settings `0800:3BD0` + field heal `0800:2D72`/`1431:000A(0)` (2026-12-25, `a8111a3`, 66 OK)
+
+- **Settings `0800:3BD0`:** uses current window 1 from `2C50` (no `0281`/`0004`); clear+`03F5`.
+  Main `DS:0x896` + dynamic `DS:0x8C9 "ff"`/`DS:0x8CC "n"` + `DS:0x8CE`, menu `0x21`
+  (`yoff0,width25,rows6,colour0x0E`, cursor end `(6,5)`). Movement `DS:0x8F9`, menu `0x27`
+  (`yoff1,rows3`, selection `[015A]-1`, extra `--` when 4, restored yoff0, cursor `(10,3)`,
+  results 0/1/2 → `[015A] 1/2/4`, `D34E`/`state[0x42]` forces 1). Speed `DS:0x92F`, menu `0x22`
+  (`yoff0,width25,rows6,colour0x0E`, cursor `(8,5)`, `[015E]=0..5`, boot default 2, calls
+  `0800:4CAC(1)`). Outtake `DS:0x95D`, menu `0x26` (`yoff1,width25,rows3,colour0x0E`, cursor
+  `(12,3)`, stores `[015A]/[015E]/D35B`, calls `4CAC(1)`). Quit `DS:0x993` then `DS:0x9CF` same
+  cursor, wrapped rows 13–17 incl. `Yes No`, `1A13(0)` default No; Y/y/Left=Yes,
+  N/n/Right=No, Enter/Space confirm; writes `[0152]=1/0`. `D35B` = `BldState.state[0x4F]`,
+  inside the state block (`SAVEGAME_DS_OUTTAKE=0xD35B`, body `0xD47`, file `0xD48`);
+  `0800:33FE` copies it to menu `0x26` record+8 `[53E6]:02F8`; `DS:0xAC4` masks `0x0003`,
+  `0x000F`, `0x003F`; `0800:48B7` takes outtake path when `(raw_draw & mask)==0`.
+- **Heal `0800:2D72`:** pushes 0, calls `1431:000A(0)`, then `2D9F` calls `1F3D:06C3` border
+  repaint; same free helper as BLD case 0x18, no `1631:1FDF`. New public
+  `bld_hospital_free(BldState*)`; `BLD_STATE_35B=0x4F`; `4CAC(1)` via
+  `loop_world_panel_draw(...,1)`, `4CAC(0)` via heal event sink; C623 clamp/D335=0x3F exact.
+- **APIs/audit:** `LOOP_MENU_SETTINGS`, `_SETTINGS_MOVE`, `_SETTINGS_SPEED`, `_SETTINGS_OUTTAKE`,
+  `LOOP_MENU_QUIT`, `LOOP_MENU_HEAL`; `LoopSettingsKind`, `LoopHealResult`,
+  `loop_menu_yesno_state`, `loop_settings_kind/speed_value/outtake_value/sound_value/outtake_mask`.
+- **Tests/real play:** new group 66 `selftest_action_settings_heal`, 66 OK data/no-data; all
+  prior 65 groups/26 BLD/HUD/fresh pins/BLD case 0x18 pins unchanged. Real SDL temp workdir
+  verified all settings submenus/values/dynamic sound/quit Yes; heal fresh/GAME5 Nobody is
+  wounded (window7 with action-menu frame); wounded temp GAME5 shows Russ Hospital Surgery/Field
+  Surgery Kit/Jason healing/Press a key. **HARNESS/OPEN:** combat speed `[015E]` stored/audited
+  but actual `0xC*[015E]` delays not wired; outtake mask/helper exposed but full EA/48B7
+  presentation not wired; heal 50-retrace counted/keywait any-key, D335/4CAC(0) before dismiss
+  (original keywait precedes; final state exact, timing collapsed); 4CAC window select-back not
+  reflected in menu accessor for heal; Allocate `4D57`/Inspect `378D`/Overhead `3D40` remain
+  `action_unsupported` stubs.

@@ -3832,7 +3832,7 @@ Reko's flat-sum rendering is wrong):
 
 **Entry paths:** hospital visit (`1CD3` case `0x17`: wounded scan → `D325`; `D326==0`
 → free `1431:000A(0)`, else price → `1431:000A(D326)`); SPACE-menu field heal
-(`0800:2D72` → `1431:000A(0)`, free); encounter flow (`183B:1251` calls `0DAB:094B` and
+(`0800:2D72` → `1431:000A(0)`, free; wired M5.3b `a8111a3` via `bld_hospital_free`); encounter flow (`183B:1251` calls `0DAB:094B` and
 sets `D335=0` at `125A`, sums missing HP, heals via `1431:000A(0)` at `12B4` if >0 —
 post-combat state subset landed `6f74ce4`; L-AI-3b1 death/restart state subset landed
 `41e85fc`; UI wiring/BLD-hospital cross-call OPEN). End: `D335=0x3F`

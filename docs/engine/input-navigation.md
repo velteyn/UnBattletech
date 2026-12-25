@@ -148,8 +148,10 @@ then menu `0x21`:
 - 2 → `XOR [0x15C],1` (sound on/off — gates the `0000:30BF` PC-speaker cue player,
   §28.1). Verified display + toggle; audible effect is WONT_DO with sound.
 - 3 → outtake submenu (`0x95D`) → `D35B` = result, then `4CAC(1)`. Effect:
-  `0800:33FE` copies `D35B→[53E6]:0x2F8`; `0800:491A` tests bit `D35B·2` of table
-  `DS:0xAC4` against an RNG roll — outtake occurrence gate. Row probabilities OPEN.
+  `0800:33FE` copies `D35B→menu 0x26 record +8` (`[53E6]:0x2F8`); `0800:48B7` takes
+  the outtake path when `(raw_draw & mask) == 0`, with `DS:0xAC4` words `0x0003`,
+  `0x000F`, `0x003F` (M5.3b correction; old "bit `D35B·2`/probabilities OPEN" wording
+  imprecise). `D35B` is `BldState.state[0x4F]`, inside the 256-byte state block.
 - 4 → quit confirm (`0x993`, `0x9CF`, `1A13(0)` → `[0x152]`).
 - Else → exit (`3D3F`).
 
@@ -164,3 +166,27 @@ then menu `0x21`:
   unknown bytes. Persistent shared menu selection across reopen is faithful.
 - Verification/Open list: `docs/formats/memory-map.md` M5.3a; group 65
   `selftest_save_load_menus` (65 OK data/no-data).
+
+### M5.3b Settings menu + field heal implementation (2026-12-25, `a8111a3`, 66 OK)
+
+- **Settings `0800:3BD0`** uses the current window 1 from `2C50` (no `0281`/`0004`):
+  fresh `(14,13,25×7)` / party `(14,12,25×8)`, clear + `03F5` text. Exact strings/menus:
+  main `DS:0x896` + `DS:0x8C9 "ff"` / `DS:0x8CC "n"` + `DS:0x8CE`; menu `0x21` yoff0
+  width25 rows6 col0x0E, cursor end `(6,5)`. Movement `DS:0x8F9`, menu `0x27` yoff1 rows3,
+  selection `[015A]-1` (extra `--` when 4), restored yoff0, cursor `(10,3)`, results 0/1/2
+  -> `[015A] 1/2/4`, `D34E` (`state[0x42]`) forces 1. Speed `DS:0x92F`, menu `0x22` yoff0
+  width25 rows6 col0x0E, cursor `(8,5)`, `[015E]` result 0..5, boot default 2, calls
+  `0800:4CAC(1)`. Outtake `DS:0x95D`, menu `0x26` yoff1 width25 rows3 col0x0E, cursor
+  `(12,3)`, stores `[015A]/[015E]/D35B`, calls `4CAC(1)`. Quit `DS:0x993` then `DS:0x9CF`
+  on same cursor, wrapped rows 13–17 incl. `Yes No`, `1A13(0)` default No; Y/y/Left=Yes,
+  N/n/Right=No, Enter/Space confirm; ESC/other redraw; writes `[0152]=answer (1/0)`.
+- **Heal `0800:2D72`:** only pushes 0, calls `1431:000A(0)`, then `2D9F` calls `1F3D:06C3`
+  border repaint; same free helper as BLD case 0x18, no `1631:1FDF`. Public
+  `bld_hospital_free(BldState*)` wraps existing `1431:000A(0)`: D335 cooldown window7/messages
+  + delay + keywait; doctor scan max signed C61E (+0xA); nested `0x17` wounded scan; treatment
+  window; 1D6 rolls only RNG; C623=min(C623+mult*sum,10*C615); D335=0x3F. `4CAC(1)` routed via
+  `loop_world_panel_draw(...,1)`, `4CAC(0)` via heal event sink. HARNESS: 50-retrace delay
+  counted, key wait any-key dismiss; D335/4CAC(0) execute before UI dismiss (original keywait
+  precedes them; final state same, timing collapsed).
+- Remaining action rows Allocate `4D57`, Inspect `378D`, Show Overhead Map `3D40` remain
+  close-clean `action_unsupported`.

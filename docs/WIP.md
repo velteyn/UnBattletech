@@ -1094,6 +1094,44 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M5.3b settings menu + Heal Characters wiring landed (`a8111a3`, 2026-12-25, group 66):**
+  `loop.h/.c` adds `LOOP_MENU_SETTINGS`, `LOOP_MENU_SETTINGS_MOVE`, `LOOP_MENU_SETTINGS_SPEED`,
+  `LOOP_MENU_SETTINGS_OUTTAKE`, `LOOP_MENU_QUIT`, `LOOP_MENU_HEAL`; `LoopSettingsKind`,
+  `LoopHealResult`, audit fields/counters and `loop_menu_yesno_state`,
+  `loop_settings_kind/speed_value/outtake_value/sound_value/outtake_mask`. Exact settings
+  `0800:3BD0`: uses current window1 from `2C50` (no `0281`/`0004`), fresh (14,13,25×7)/party
+  (14,12,25×8), clear+03F5; main DS:896 + DS:8C9 "ff"/DS:8CC "n" + DS:8CE, menu 0x21 yoff0
+  width25 rows6 col0E cursor end (6,5); movement DS:8F9, menu 0x27 yoff1 rows3, selection
+  [015A]-1 (extra `--` when 4), restored yoff0 cursor (10,3), results 0/1/2 -> [015A] 1/2/4,
+  D34E state[0x42] forces 1; speed DS:92F, menu 0x22 yoff0 width25 rows6 col0E cursor (8,5),
+  [015E] result 0..5 boot default 2, calls 4CAC(1); outtake DS:95D, menu 0x26 yoff1 width25 rows3
+  col0E cursor (12,3), stores [015A]/[015E]/D35B, calls 4CAC(1); quit DS:993 then DS:9CF same
+  cursor, wrapped rows13-17 incl Yes No, 1A13(0) default No, Y/y/Left=Yes, N/n/Right=No,
+  Enter/Space confirm, ESC/other redraw, writes [0152]=1/0. Outtake correction: D35B =
+  BldState.state[0x4F] (inside 256-byte state block; save body off 0xD47/file 0xD48), 0800:33FE
+  copies to menu0x26 record+8 [53E6]:02F8; DS:AC4 words 0x0003/0x000F/0x003F; 0800:48B7 takes
+  outtake path when `(raw_draw & mask)==0`. Heal: 0800:2D72 pushes 0 -> 1431:000A -> 2D9F
+  1F3D:06C3 border repaint; same helper as BLD case0x18 free branch, no 1FDF. New public
+  `bld_hospital_free(BldState*)` wraps exact helper (D335 cooldown/doctor C61E/nested 0x17/dice
+  C623 clamp/D335=0x3F); `BLD_STATE_35B=0x4F`; `SAVEGAME_DS_OUTTAKE=0xD35B`; 4CAC(1) via
+  `loop_world_panel_draw(...,1)`, 4CAC(0) via heal event sink. Group 66
+  `selftest_action_settings_heal` 66 OK data/no-data: routing, exact settings strings/window/
+  cursors/menu records/wrap/ESC, all options/submenus/values, movement live MAP1 repeat, speed
+  4CAC(1), sound XOR both ways/audio guard, outtake D35B/masks/save-body, quit default/Yes/No/
+  w0152, heal nobody/cooldown/wounded/doctor/rejection/treat2/mult/cap/RNG end/D335/twins; 65
+  prior/26 BLD/fresh/HUD pins & BLD case0x18 pins unchanged. Gates green: make/CMake 0 warnings,
+  ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4,
+  live_shots 141/141, fixture/BLD tools, diff-check. Real SDL temp workdir: settings exact
+  6-row menu, sound On/Off dynamic, movement One/Two/Four, speed Fastest..Keypress, outtake
+  Show/Very Frequently/Frequently/Infrequently, quit wrapped Yes/No default No (Yes exits
+  w0152 at frame139/400); heal fresh/GAME5 "Nobody is wounded." window7 with action-menu frame;
+  wounded temp GAME5 copy shows Russ Hospital Surgery/Field Surgery Kit/`Jason healing.`/`Press
+  a key.`. HARNESS/OPEN: combat speed [015E] stored/audited, actual `0xC*[015E]` retrace/key-wait
+  delays not wired into combat presentation; outtake mask/helper exposed but EA/48B7 full
+  presentation path not newly wired; heal 50-retrace counted/keywait any-key, D335/4CAC(0)
+  before dismiss (original keywait precedes; final state exact, timing collapsed); 4CAC
+  window select-back not reflected in menu accessor for heal (panel pixels drawn); Allocate
+  4D57/Inspect 378D/Overhead 3D40 remain unsupported stubs.
 - **M5.3a SPACE action menu + Save/Load menus landed (`b467e49`, 2026-12-25, group 65):**
   `loop.h/.c` exact incremental `0800:2C50` action menu + `0800:32B3` Load menu + `0800:35D3`
   Save menu/messages in `loop_dispatch_key`/live loop; new public `loop_menu_reset`,
@@ -1133,8 +1171,9 @@ FIXTURE OK).
   diff-check. Real SDL temp workdir: fresh SPACE exact 7 rows; Load Five GAME5 → world 57cr
   Jason/Rex/Russ cursor; Save temp GAME3 3913 B differs GAME5 by one byte (offset 3344 D323
   0x58→0x44 live tick) proving unknown-byte preservation; tracked saves untouched.
-  HARNESS/OPEN: non-Load/Save action rows close-clean stubs `action_unsupported` (3BD0/4D57/
-  378D/1431:000A(0)/3D40); refusal delay/key drain collapsed; invalid save leaves pre-load state
+  HARNESS/OPEN at M5.3a: non-Load/Save action rows close-clean stubs `action_unsupported`
+  (3BD0/4D57/378D/1431:000A(0)/3D40; 3BD0 and 1431:000A(0) landed M5.3b `a8111a3`);
+  refusal delay/key drain collapsed; invalid save leaves pre-load state
   unchanged (U-SAVE-4); 1631:032F(0)/28CC(1) tail disk/flush side-effects HARNESS; existing-file
   truncation differs on longer files (`fopen wb` vs write-only no truncation); no overwrite
   confirmation original; MAP1 assumption/other-map saves and D346!=0 135D:0004 redraw OPEN.
@@ -2564,6 +2603,14 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M5.3b settings/heal: `0800:3BD0` uses window1; main DS:896/menu0x21 yoff0 w25 r6 col0E
+  cursor(6,5); movement DS:8F9/menu0x27 yoff1 r3 sel [015A]-1 -> [015A]1/2/4, D34E forces1;
+  speed DS:92F/menu0x22 -> [015E]0..5 default2 +4CAC(1); outtake DS:95D/menu0x26 -> D35B=
+  state[0x4F] + DS:AC4 masks 3/F/3F `(raw&mask)==0`; quit DS:993/9CF default No Y/y/Left=Yes
+  N/n/Right=No Enter/Space -> [0152]; heal `2D72` -> `1431:000A(0)` via new
+  `bld_hospital_free`, 4CAC(1)/4CAC(0) panel/heal sink; remaining Allocate/Inspect/Overhead
+  stubs; group 66 66 OK; HARNESS timing/delay/combat-speed/outtake-presentation OPEN —
+  [`formats/memory-map.md`](formats/memory-map.md) M5.3b.
 - M5.3a Save/Load menus: `0800:2C50` SPACE action menu (7 fresh/8 party rows, window1 top/height
   13/12, menu1, frame1, cursor (17,6)/(17,7), Allocate row2) + `32B3` Load (window3 (1,13,11×11)
   no frame, DS:05C7, menu0x28 0x2BCC0, Cancel row6, slot DS:0158 Game1..6) + `35D3` Save (gate
@@ -2571,8 +2618,8 @@ FIXTURE OK).
   confirm; success silent, fail DS:6AD fg4) wired in loop.c/.h; new loop_menu_* APIs,
   saveload_load_slot_status/saveload_save_slot(_path)/overrides, world_write_file; shared menu
   selection persists across reopen; group 65 65 OK; tracked saves untouched; remaining
-  non-Load/Save stubs/refusal delay/U-SAVE-4/truncation/other-map OPEN —
-  [`formats/memory-map.md`](formats/memory-map.md) M5.3a.
+  non-Load/Save stubs (3BD0/heal landed M5.3b `a8111a3`)/refusal delay/U-SAVE-4/truncation/
+  other-map OPEN — [`formats/memory-map.md`](formats/memory-map.md) M5.3a/M5.3b.
 - M3.3c restart correction: `0800:4DC7` (`0800:4DC7..5135`) calls `2DA8(4,1)` at `0800:4FF8`
   and `051B` at `0800:5094`; full restart = pre-vector + 8 inline draws + 2DA8 8 draws/map
   staging + 051B projection; `loop_restart_new_game_full`/`loop_death_prompt` Yes wired;
