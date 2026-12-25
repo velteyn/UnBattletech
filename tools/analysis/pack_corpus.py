@@ -7,14 +7,19 @@ Small use (single file or set):
 
 Large use (a tree, split into context-sized parts):
 
-    pack_corpus.py OUT.txt --glob 'reko/segments/*.c' --root . --max-bytes 8000000
+    pack_corpus.py OUT.txt --glob 'reko/segments/*.c' --root . --max-bytes 2000000
+
+2,000,000 bytes per part is the default budget for the 1M-context free
+bulk-evidence model (~500K tokens); use 8,000,000 only with the paid 4M
+subq-savant escalation. Single files larger than the cap keep their own part
+and trigger a warning so the caller can split them.
 
 Every file becomes one section headed
 `===== FILE <relative path> (<n> chars) =====`, sorted by path. With
 `--max-bytes N` the output is split on section boundaries into
 `OUT.partNN.txt` plus `OUT.manifest.txt`; a single oversized section keeps
 its own part. Read-only; packs are regenerable scratch (put them under
-/mnt/data/opencode/corpus/, not in the repo).
+/tmp/opencode/corpus/ or /mnt/data/opencode/corpus/, not in the repo).
 """
 from __future__ import annotations
 
@@ -85,6 +90,10 @@ def main() -> int:
             path = f"{stem}.part{part_no:02d}{ext}"
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("".join(buf))
+            if buf_bytes > args.max_bytes:
+                print(f"warning: {path} is {buf_bytes} bytes (> --max-bytes "
+                      f"{args.max_bytes}); split the oversized source file",
+                      file=sys.stderr)
             parts.append((buf_headers, [path], buf_bytes))
             buf, buf_headers, buf_bytes = [], [], 0
 

@@ -193,3 +193,22 @@ Two agents, two contracts (fresh sessions only — completed ones can't resume):
   independent spot-checks (hand-computed or cross-implementation), an
   independent perturbation, and a diff read for scope creep. Record the
   session ID for follow-ups.
+
+**Free-first model pipeline (2026-12-25; `subq-savant-1.4` is no longer free
+on OpenCode Go):**
+- `bulk-evidence` default `opencode/muse-ember-1.1-free` (1M context, 270K
+  output, tools/reasoning/PDF; free limited-time). Pack parts with
+  `pack_corpus.py ... --max-bytes 2000000` (~500K tokens per part); the tool
+  warns if a single oversized file exceeds the cap. For true 4M single-request
+  work, override the same agent to paid `opencode-go/subq-savant-1.5`
+  ($0.10/M in, $0.50/M out, $30 monthly usage on Go) or use it as escalation.
+- `general` default `opencode/flint-v1.1-free`; `explore`/`helper-local`
+  default `opencode/deepseek-v4.1-flash-free`. Free promos rotate; check
+  `opencode models` if a model stops resolving. Avoid contributor/training
+  Go free models (`beam-contributor`, `iceman-contributor-free`) for
+  sensitive notes.
+- Same verification rule as before: every cited fact is re-checked against
+  source because the corpus can itself contain contradictory old claims
+  (a 2026-12-25 A/B on a 1.9 MB pack: Muse Ember returned all graded facts
+  and flagged the `4DC7`/`2DA8` doc-vs-Reko contradiction; Nemotron missed
+  that contradiction and repeated the stale doc claim).
