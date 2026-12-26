@@ -197,7 +197,9 @@ then menu `0x21`:
 - **Allocate `0800:4D57`:** exact 9-byte gate `ES:[0x7A4 + 0..8] & 0x80` with `ES=[53C8]` =
   1DE9 render segment (Reko `~0x079A` is display of `cmp ...,9h`, no 0x79A range). Live GAME5
   table at `/mnt/data/opencode/live-capture4/ev028_03AB_map.bin` offset `0x7A4`:
-  `9d 9e 9f 3e 3c 26 3f 39 27` (bit7 set → refusal). Pass tail: `1467:0002(0)` → `4CAC(1)` →
+  `9d 9e 9f 3e 3c 26 3f 39 27`; **M4.4b1 correction:** that capture is cursor
+  `0x0220/0xC041` (block 2,4), not GAME5 save cursor `0x0215/0xC035`, whose exact codes are
+  `98 99 9a 9c 9d 9e 3e 3e 3c` (bit7 set → refusal). Pass tail: `1467:0002(0)` → `4CAC(1)` →
   `0388` clear window4. Fail: `1CD3:17C6` window7 clear/frame0 + `DS:0xACE`
   `"It would be dangerous to dismount so close to a populated area."` + `1F3D:086A` delay +
   `1F3D:0259` key wait. New `loop_world_block_codes[_set]` accessors; `BldState.heat[8]`
@@ -237,3 +239,13 @@ then menu `0x21`:
   one raw RNG draw iff cursor on-screen), exit 3×3 `2DA8`/`1DA8` refresh only when `D346==0`,
   `1314/18EF/051B/06C3/4CAC(1)/0388/014C=0`; visibility[2048] mapped in save.
 - Tests/Open: `docs/formats/memory-map.md` M5.3d; group 68 `selftest_action_overhead_map`.
+
+### M4.4b1 full `0800:2DA8` refresh — 2026-12-26 (`743530c`, 69 OK)
+
+- `bld.c/.h` full `0800:2DA8` body (`Bld2da8Host`, `bld_invoke_0800_2da8_host`,
+  `bld_invoke_0800_4621`) + loop parallel exact 1DE9 model (`loop_world_exact_*`,
+  `loop_world_invoke_2da8`, `loop_world_refresh_after_load`); `loop_world_block_codes` exact
+  `1DE9:7A4..7AC`. 32B3 menu/startup load refresh now fills exact codes (GAME5 refusal natural
+  without gdb/setter); 3D40 exit/4D57 gate use exact model. MTP read always runs; only trailing
+  `28CC(2)` conditional on n==1||n==0xB||signed n>=0xE; `28CC` = DOS drive-select INT21h AH=0Eh.
+  Cell table static `2965:0030`/EXE 0x2B2B0. Details/Open in `formats/memory-map.md` M4.4b1.

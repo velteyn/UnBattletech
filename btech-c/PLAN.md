@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **68 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **69 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -587,14 +587,21 @@ world: tiles, panels, sprites and animated movement.
   bld_party_menu_candidates/BldState.heat[8]/loop_world_block_codes) + Inspect Character
   `378D` + detail `0DAB:1AFE` (window6 prompt/char/mech rosters, armor/traitor/flags, BTSTATS
   background, fields/bars/armament/actuators, pre-detail heat zero); Overhead 3D40 landed
-  M5.3d below; 1467:0002 interactive loop/1AFE palette cycling/heat blink/0x7A4 load-refresh
-  HARNESS/OPEN.
+  M5.3d below; 1467:0002 interactive loop/1AFE palette cycling/heat blink HARNESS/OPEN;
+  0x7A4 load-refresh closed M4.4b1 below.
   **M5.3d landed `d92a227` (group 68):** Show Overhead Map `0800:3D40`/`3FAE` wired
   (`LOOP_MENU_OVERHEAD`, visibility[2048] mapped in save, `bld_invoke_0800_2da8`); 3×5 map
   strips/3×3 cell blocks/24×40 fog pass, center `MAP<n>.MTP`, `<0x90` TINYLAND / `>=0x90`
   MAP chunk, hint 09F7/0A16, 2×2 cursor RNG iff on-screen, exit 3×3 2DA8 only D346==0 +
   1DA8 + world repaint; all SPACE action rows now wired; blink collapse/135D no-ops/missing
   MAP retry/TINYLAND range HARNESS/OPEN.
+  **M4.4b1 landed `743530c` (group 69):** full `0800:2DA8` body + parallel exact 1DE9 model
+  (`Bld2da8Host`, host/invoke APIs, `loop_world_exact_*`/`loop_world_invoke_2da8`/
+  `loop_world_refresh_after_load`), MTP reads/tables/ramp/latch/ICN/28CC drive-select, static
+  cell table 2965:0030/EXE 0x2B2B0; 32B3 load/3D40 exit/4D57 gate exact 1DE9:7A4..7AC codes;
+  GAME5 MAP5 codes `98..3c`/ev028 cursor 0x0220; fresh MAP1 exact codes `93..a5` while legacy
+  paint pins unchanged; mirror refresh preserves save RNG/D390 HARNESS; GAME5 paint MAP1/EGA
+  00D1/missing-file retry/non-EGA OPEN.
 - **M5 gate:** all shops/economy/equipment/character flows differential or
   real-play verified; original-save acceptance matrix green; no unmapped
   saved byte that affects behavior without a decision.

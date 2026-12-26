@@ -1095,6 +1095,43 @@ FIXTURE OK).
   capture reality (map_mcp left-only; 11:55 hashes; never pair bad sets); ordered plan
   M2.3a panel (no capture needed) → M2.3b MECHSHAP/0377/overlay → M2.3c anim/240B/24C2 →
   M2.4 traversal/passability/deep-water/formation/scroll/2DA8-1DA8. OPEN list recorded.
+- **M4.4b1 full `0800:2DA8` refresh + block-grid/codes landed (`743530c`, 2026-12-26, group 69):**
+  `bld.h/.c` adds `Bld2da8Host` (`read_mtp`, `icn_load`, `grid_ramp`, `drive_select`),
+  `BldLink.host_2da8/host_2da8_ctx`, `alt_x_table[16]`/`alt_y_table[16]`, map2da8_*/
+  drive_select_*/icn_*/d1_2da8 audit fields, public `bld_invoke_0800_2da8_host`,
+  `bld_invoke_0800_4621`; full `fn0800_2DA8` body: MAP filename, 28CC sequence, n==0x0B
+  DESTRUCT/latch, `0800:4621` restore, MTP reads/tables, DS:170 cell ramp host call, `[014C]`
+  gate, signed args, missing/truncated MTP headless break. `loop.c/.h` parallel exact 1DE9 model
+  (0x3000): `loop_world_exact_prepare/reset/segment_mut`, `loop_world_invoke_2da8`,
+  `loop_world_refresh_after_load`; host callbacks for MTP read/DESTRUCT+BTTLTECH ICN/DS:170 tile
+  ramp/drive-select; `loop_world_block_codes` exact `1DE9:7A4..7AC`; 32B3 3×3 refresh wired into
+  `menu_after_load`; 3D40 exit exact refresh; 4DC7/new-game build exact model without extra
+  draws; startup_load_slot_cb promotes dither + refresh after startup GAME5 load. **Decode
+  corrections:** args `[bp+6]`=cell index `DS:0x170[arg6]` (world 4; 3x3 grid 3*row+col),
+  `[bp+8]`=map word sign-extended; filename always signed decimal `MAP<decimal>.MTP` (0x80 ->
+  `MAP-128.MTP`). MTP read NOT skipped for n=1/0xB/>=0xE; only trailing `28CC(2)` conditional on
+  n==1||n==0x0B||signed n>=0x0E. `0800:28CC` is DOS drive-select INT21h AH=0Eh, not sound
+  (map7 2,1; map1/0xB/0x0E 2,1,2; restore 2,2,1,...). MTP offsets: 5 header, 0x80 NPC names,
+  0x100 building names, 4x0x20 tables X/Y/altX/altY, 0x10 slot map, 0x08 tail8, 0x1000 raw
+  tiles at +0x21D; ramp 0x90++ DS:170[cell] at `(header[2]<<3)+header[1]`, rows=height>>3,
+  cols=width>>3, stride 8. Static caller cell table `2965:0030`/EXE 0x2B2B0 sparse 256 B
+  nonzero at 0x28,4B,62,66,7D,8A,A6,B9,C2,CC,D5. GAME5 uses MAP5.MTP (32x32, 0x400 tiles);
+  captured base_map tiles match MAP5; fresh dither GAME5 cursor 0x0215/0xC035 exact codes
+  `98 99 9a 9c 9d 9e 3e 3e 3c` (cells/prop 576/576 vs tracked json, shadow centre 64/64, B0B
+  intact). Captured ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` = cursor 0x0220/0xC041 (block
+  2,4), not save cursor; reproduced. Exact 4DC7 order `104E(0xCC) -> 2DA8(4,1) ramp 8x8 ->
+  1DA8/1886 -> 1314` gives fresh MAP1 codes `93 94 95 9b 9c 9d a3 a4 a5`; pinned paint page
+  uses older inverted staging so prior fresh pins unchanged. Group 69 `selftest_bld_2da8_full`
+  69 OK data/no-data; all 68 prior/26 BLD/fresh/HUD/action/save pins unchanged. Gates green:
+  make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full-loop strict 0/10,
+  ledger 0/4, live_shots 141/141, fixture/BLD tools, diff-check. Real SDL+Xvfb+xdotool temp
+  workdir: fresh SPACE/overhead/exit/inspect; GAME5 load menu/startup -> 8 rows 57cr; Allocate
+  natural refusal without gdb/setter; Inspect prompt/roster/detail; GAME5 overhead; tracked
+  saves untouched. HARNESS/OPEN: 32B3 load refresh runs full 2DA8 on a mirror so M5.3a save/RNG
+  pins preserved (ledger 8 draws, but g RNG/BldState.rng/saved D390/state preserved; original
+  would advance shared RNG/rewrite D390); legacy paint page/pins retain inverted 104E/ramp
+  staging; GAME5 s_world_map paint still stages MAP1 not MAP5; 207F:00D1 EGA path counted only;
+  0800:2913 missing-file UI/retry headless break; non-EGA graphics paths OPEN.
 - **M5.3d Show Overhead Map `0800:3D40`/`3FAE` landed (`d92a227`, 2026-12-25, group 68):**
   `bld.h/.c` adds `BldState.visibility[2048]` (`BLD_VISIBILITY_BYTES`) mapped from/to save
   body visibility block and `bld_invoke_0800_2da8()` for exit refresh; `saveload.c` round-trips
@@ -1129,8 +1166,9 @@ FIXTURE OK).
   `bld.h/.c` adds `BldState.heat[8]` runtime-only ([5458]:slot+0x6E, not save body), public
   `bld_assign_1467_0002(BldState*,u16)` and `bld_party_menu_candidates()`. **4D57:** gate
   exactly 9 bytes `ES:[0x7A4..0x7AC]&0x80` with `ES=[53C8]`=1DE9 render segment (Reko ~0x079A
-  is display of cmp 9h, no 0x79A range; live GAME5 table at `live-capture4/ev028_03AB_map.bin`
-  offset 0x7A4 = `9d 9e 9f 3e 3c 26 3f 39 27` bit7 set => refusal). Pass tail `1467:0002(0)` ->
+  is display of cmp 9h, no 0x79A range; `live-capture4/ev028_03AB_map.bin` offset 0x7A4 =
+  `9d 9e 9f 3e 3c 26 3f 39 27` is cursor 0x0220/0xC041 block 2,4 per M4.4b1; GAME5 save cursor
+  0x0215/0xC035 exact codes `98 99 9a 9c 9d 9e 3e 3e 3c` bit7 set => refusal). Pass tail `1467:0002(0)` ->
   `4CAC(1)` -> `0388` clear window4. Fail `1CD3:17C6` window7 clear/frame0 + DS:0ACE
   `It would be dangerous to dismount so close to a populated area.` + 086A delay + 0259 key
   wait. **378D:** window6 (14,1,25×23) clear/frame0, prompt DS:06FF rows1–3 Yes/No row4;
@@ -1160,7 +1198,7 @@ FIXTURE OK).
   untouched. HARNESS/OPEN: 1467:0002 interactive assignment loop remains delegated
   `BLD_UI_1467_0002`; 1AFE 16-pass palette cycling/1F3D:0525/134C/1360 + heat-bar blink
   timer OPEN; 086A delays counted; out-of-range signed story/unit/roster indices and arg>=12
-  detail fields guarded; real-play load needs 1DE9 0x7A4 refresh before SPACE (OPEN).
+  detail fields guarded; real-play 1DE9 0x7A4 refresh closed M4.4b1 `743530c`.
 - **M5.3b settings menu + Heal Characters wiring landed (`a8111a3`, 2026-12-25, group 66):**
   `loop.h/.c` adds `LOOP_MENU_SETTINGS`, `LOOP_MENU_SETTINGS_MOVE`, `LOOP_MENU_SETTINGS_SPEED`,
   `LOOP_MENU_SETTINGS_OUTTAKE`, `LOOP_MENU_QUIT`, `LOOP_MENU_HEAL`; `LoopSettingsKind`,
@@ -1437,7 +1475,7 @@ FIXTURE OK).
   different MTP (building 0 Barracks vs Training Center, slot map 0x13… vs 0x00…, X/Y except
   slot0 zero); 2DA8 sets [0150]=55/D346=0, n==0E→21/1; first n==0B loads DESTRUCT.ICN (DS:5AE)
   w4FBC=1 latch3988=1; non-0B with latch calls 0800:4621 restoring BTTLTECH.ICN (DS:A9A) and
-  clears 3988; MTP read skipped n=1/0B/>=0E. No runtime tile-property writer; [0150] one writer
+  clears 3988; MTP read ALWAYS runs (M4.4b1 correction; old skipped n=1/0xB/>=0xE wrong; only trailing 28CC(2) conditional). No runtime tile-property writer; [0150] one writer
   pair 0x8370/0x8376 (new-game 0x32/0) + one reader pair 0x5E04/0x5E0C; D311 one absolute writer
   ৹ 0x8ACC. **11AB corrected:** budget loop (`0x129E↔0x12A7`) with 2D6 formula, crit msg when
   DS:2E38!=0/budget!=0, overkill band mark/actuator clear; prop1F sub1/6 latch +0x78, sub2/5 +0x77
@@ -1452,7 +1490,8 @@ FIXTURE OK).
   26 BLD pins/fresh pins unchanged. Playtest helper compile lists updated to link `story.c`.
   Real SDL/CLI: `--world MAP1`, `--new-game` MAP1 frame, `--map MAP1 --enter 0` TRAINING HALT_FF,
   title→prompt→O15→world loop; ALSA warnings only; post-O15 framebuffer repaint presentation OPEN.
-  OPEN: `[53D0]:0xFC` aliasing caveat, full 2DA8 graphics/3×3 map block/[014C], DS:2E38 source/
+  CLOSED M4.4b1 `743530c`: full 2DA8 graphics/3×3 map block/[014C], cell table 2965:0030/EXE
+  0x2B2B0. OPEN: `[53D0]:0xFC` aliasing caveat, DS:2E38 source/
   4586/E484 consumers/slot>7 OOB, NPC schedules high nibble/initial, D311 reader, D333 reader
   branches, MAP11 tile-data diff, D390 row meaning. Gates green.
 - **M4.3c cache/endgame buildings + story transitions landed (`c79055b`, 2026-12-24, group 57):**
@@ -2243,7 +2282,7 @@ FIXTURE OK).
   3r+c) (8 RNG/call state subset landed `cb0b264`; graphics/live tables OPEN), UI 207F:1DA8,
   UI 1543:0C72(0), stored/79/7A=FF, C620=8; both paths E48E=0. Modelled draws 48B7 1 raw +
   137F 1 raw + 1441 0/5/10/7 (landed `cb0b264`); OPEN delegated 0629(8) 12/13+183B:000A(2) (0629 later landed M4.1 `e03ac64`),
-  104E tail only (prefix landed `1b08411`), 2DA8 graphics/state outside subset (outer cleanup landed `7234fbc`). New selftest group
+  104E tail only (prefix landed `1b08411`), 2DA8 graphics/state outside subset (later closed M4.4b1 `743530c`; outer cleanup landed `7234fbc`). New selftest group
   `selftest_bld_arena` → **24 OK groups**; gates all green. Remaining OPEN: delegated UI/RNG
   bodies + live arena fixture; E4 sound hooks/FB demo-recorder/'h'→'H' (+0x48 marker)/wait phase word
   later landed M4.2b `54bbcbc` (remaining 19BF presentation sites HARNESS/OPEN).
@@ -2673,6 +2712,14 @@ FIXTURE OK).
   255/7/1), `cx?h*100/divisor:h*divisor/110` (divisors 96/90/48), BakPhar `>>2` guard; observed
   ×100/90 on GAME5 load ticks. `D390` rows are seeded scratch, not a share quote —
   [`economy.md`](economy.md).
+- M4.4b1 full 2DA8: `Bld2da8Host`/`bld_invoke_0800_2da8_host`/`bld_invoke_0800_4621`, exact
+  1DE9 model (`loop_world_exact_*`, block codes 1DE9:7A4..7AC), 32B3 load/3D40 exit/4D57 gate
+  refresh; MTP read always runs, only trailing 28CC(2) conditional; 28CC = DOS drive-select
+  INT21h AH=0Eh; cell table 2965:0030/EXE 0x2B2B0; MTP offsets/ramp; GAME5 MAP5 32x32 cursor
+  0x0215/0xC035 codes 98 99 9a 9c 9d 9e 3e 3e 3c; ev028 9d..27 = cursor 0x0220/0xC041; fresh
+  MAP1 exact codes 93 94 95 9b 9c 9d a3 a4 a5 vs legacy pins; 32B3 mirror preserves save RNG/
+  D390; GAME5 s_world_map paint MAP1; EGA 00D1 counted/missing-file retry headless/non-EGA OPEN
+  — [`formats/memory-map.md`](formats/memory-map.md) M4.4b1.
 - M5.3d Show Overhead Map: `3D40`/`3FAE` wired (`LOOP_MENU_OVERHEAD`, visibility[2048] mapped
   in save, `bld_invoke_0800_2da8`); center `MAP<cellByte>.MTP` load (`3B68/3BB6/3B22`, 28CC),
   `<0x90` TINYLAND state:4588+tile*0x20, `>=0x90` 45C2/1F51, `1F04` stride 0x28, 0971 DX
@@ -2688,7 +2735,7 @@ FIXTURE OK).
   bars, heat clamp) with BTSTATS.CMP background/load-once and pre-detail heat zero; new
   `bld_assign_1467_0002`, `bld_party_menu_candidates`, `BldState.heat[8]`, `loop_world_block_
   codes[_set]`, inspect menu kinds/accessors; group 67 67 OK; remaining 1467:0002 interactive
-  loop/1AFE palette cycling/heat blink/0x7A4 load refresh OPEN —
+  loop/1AFE palette cycling/heat blink OPEN; 0x7A4 load refresh closed M4.4b1 `743530c` —
   [`formats/memory-map.md`](formats/memory-map.md) M5.3c.
 - M5.3b settings/heal: `0800:3BD0` uses window1; main DS:896/menu0x21 yoff0 w25 r6 col0E
   cursor(6,5); movement DS:8F9/menu0x27 yoff1 r3 sel [015A]-1 -> [015A]1/2/4, D34E forces1;

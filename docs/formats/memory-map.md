@@ -1691,8 +1691,9 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
 ### M5.3c — Allocate `0800:4D57` + Inspect Character `0800:378D`/`0DAB:1AFE` (2026-12-25, `4a01e8d`, 67 OK)
 
 - **Allocate `4D57` gate:** 9 bytes `ES:[0x7A4..0x7AC] & 0x80` with `ES=[53C8]` = 1DE9 render
-  segment (live GAME5 map table at `live-capture4/ev028_03AB_map.bin+0x7A4` =
-  `9d 9e 9f 3e 3c 26 3f 39 27` → refusal). Pass: `1467:0002(0)` → `4CAC(1)` → `0388`. Fail:
+  segment (`live-capture4/ev028_03AB_map.bin+0x7A4` = `9d 9e 9f 3e 3c 26 3f 39 27` is
+  cursor `0x0220/0xC041` block 2,4 per M4.4b1; GAME5 save cursor `0x0215/0xC035` exact codes
+  `98 99 9a 9c 9d 9e 3e 3e 3c` → refusal). Pass: `1467:0002(0)` → `4CAC(1)` → `0388`. Fail:
   `1CD3:17C6` window7 + `DS:0xACE` (`It would be dangerous to dismount so close to a populated
   area.`) + `086A` delay + `0259` key wait. Added `loop_world_block_codes[_set]`,
   `bld_assign_1467_0002`, `bld_party_menu_candidates`, `BldState.heat[8]` (runtime-only
@@ -1740,3 +1741,21 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   `3FAE` render iff cursor on-screen); `135D:0327` table swap/`D178&=0x7F` counted no-ops;
   DOS drive-select `28CC/207F:014C` and missing-`MAPn.MTP` retry loop HARNESS; TINYLAND cells
   beyond loaded range/palette-cycle timing/live capture frames OPEN.
+
+### M4.4b1 full 0800:2DA8 refresh / block-grid / 1DE9 codes (2026-12-26, `743530c`, 69 OK)
+
+- `Bld2da8Host`/`bld_invoke_0800_2da8_host`/`bld_invoke_0800_4621`, `BldState.alt_x_table[16]`/
+  `alt_y_table[16]`, map2da8/drive_select/ICN counters/audit, parallel exact 1DE9 model
+  (`loop_world_exact_*`, `loop_world_invoke_2da8`, `loop_world_refresh_after_load`); 32B3/startup
+  load full 2DA8 refresh (mirror to preserve M5.3a save/RNG pins), 3D40 exit exact refresh,
+  4D57 gate codes exact, 4DC7/new-game exact model no extra draws. Static cell table `2965:0030`/
+  EXE 0x2B2B0 sparse 256B (0x28,4B,62,66,7D,8A,A6,B9,C2,CC,D5). MTP read always runs; only
+  trailing `28CC(2)` conditional on n==1||n==0xB||signed n>=0xE; 28CC is DOS drive-select
+  INT21h AH=0Eh. MTP offsets: 5 header, 0x80 NPC names, 0x100 building names, 4×0x20 X/Y/altX/
+  altY, 0x10 slot map, 0x08 tail8, 0x1000 raw tiles +0x21D; ramp 0x90++ DS:170[cell] at
+  `(header[2]<<3)+header[1]` rows=height>>3 cols=width>>3 stride 8. GAME5 MAP5 32×32 cursor
+  0x0215/0xC035 -> codes `98 99 9a 9c 9d 9e 3e 3e 3c`; ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` =
+  cursor 0x0220/0xC041 (block 2,4); fresh MAP1 exact 4DC7 codes `93 94 95 9b 9c 9d a3 a4 a5`.
+  HARNESS/OPEN: mirror refresh preserves save RNG/D390/state vs original advances/rewrites;
+  GAME5 s_world_map paint still stages MAP1; 207F:00D1 EGA counted; 0800:2913 missing-file retry
+  headless; non-EGA paths OPEN. Group 69 69 OK; gates green.

@@ -395,7 +395,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       & BLD case0x18/M5.3a/b checks green; real SDL temp workdir fresh Inspect char screen,
       GAME5 party/roster/detail with BTSTATS, Allocate pass/refusal staged gdb; remaining
       Overhead 3D40 later wired M5.3d; 1467:0002 interactive loop/1AFE palette cycling/heat
-      blink/0x7A4 load-refresh HARNESS OPEN.
+      blink HARNESS OPEN; 0x7A4 load-refresh later closed M4.4b1.
       **M5.3d Show Overhead Map (`d92a227`):** `0800:3D40`/`3FAE` wired with
       `LOOP_MENU_OVERHEAD`; `BldState.visibility[2048]` mapped from/to save body visibility
       (no longer opaque), `bld_invoke_0800_2da8`; 3×5 strips/3×3 cell blocks/24×40 fog pass,
@@ -407,6 +407,18 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       menu pins unchanged; real SDL temp workdir fresh hidden-map/cursor/hint + Right returns
       pixel-identical world, GAME5 map/hint/arrows/SPACE exit 0-pixel-diff world/panel; blink
       collapse/135D no-op/missing MAP retry/TINYLAND range HARNESS OPEN.
+      **M4.4b1 full `0800:2DA8` refresh (`743530c`):** `Bld2da8Host`/`bld_invoke_0800_2da8_host`/
+      `bld_invoke_0800_4621` full body + loop parallel exact 1DE9 model (`loop_world_exact_*`,
+      `loop_world_invoke_2da8`, `loop_world_refresh_after_load`), MTP reads every n (only
+      trailing `28CC(2)` conditional; 28CC = DOS drive-select AH=0Eh), MTP layout/0x90++ ramp,
+      static cell table 2965:0030/EXE 0x2B2B0, latch/DESTRUCT/BTTLTECH restore; 32B3 load/3D40
+      exit/4D57 gate exact `1DE9:7A4..7AC` codes (GAME5 MAP5 cursor 0x0215/0xC035 =
+      `98 99 9a 9c 9d 9e 3e 3e 3c`; ev028 `9d..27` = cursor 0x0220/0xC041; fresh MAP1 exact
+      4DC7 order codes `93 94 95 9b 9c 9d a3 a4 a5` vs legacy paint pins); group 69
+      `selftest_bld_2da8_full` -> **69 OK groups**; 68 prior/26 BLD/fresh/HUD/save/action pins
+      green; real SDL fresh overhead/Inspect/GAME5 natural Allocate refusal without gdb staging,
+      tracked saves untouched; mirror refresh preserves save RNG/D390 (original would advance/
+      rewrite), GAME5 paint MAP1, EGA 00D1/missing-file retry/non-EGA OPEN.
       **Retrace pacing (`cecc79e`):** `plat_wait_retrace` 14 ms ≈70Hz
       per loop iteration (`1F3D:0006(1)`); clears `g_fb` on prompt answer/quiz fail/BLD
       return; real Xvfb/SDL user play verified pristine fail/cooldown/re-entry and pass/

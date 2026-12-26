@@ -267,8 +267,7 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
     slot0 zero). No runtime tile-property table writer exists. `2DA8` sets `[0150]=0x55,D346=0`
     (`n==0x0E`→0x21/1); first `n==0x0B` loads `DESTRUCT.ICN` (`DS:0x5AE`), `w4FBC=1`, latch
     `3988=1`; any non-0x0B with latch calls `0800:4621` restoring `BTTLTECH.ICN` (`DS:0xA9A`)
-    and clears 3988; MTP read skipped for n=1, 0xB, ≥0xE. Full 2DA8 graphics body/3×3
-    map-number block/`[014C]` gate remains OPEN.
+    and clears 3988; **M4.4b1 correction:** MTP read always runs for every n (old "skipped n=1,0xB,≥0xE" wrong); only trailing `28CC(2)` is conditional on n==1||n==0xB||signed n>=0xE. Full `2DA8` graphics body/3×3 map-number block/`[014C]` gate landed M4.4b1 `743530c`.
   - `bD330` set to `0x1F` (encounter probability 1/32 per frame — world becomes dangerous)
   - `bD310` = `D30C[4]` invasion flag set by `0FDC:0629` grading when `[3772]` armed;
     gates the world encounter roll and allowance/economy (enabled at invasion)
@@ -1131,7 +1130,7 @@ So the core early-game loop is:
    `[5604]:0xFC` are write-only; no reader exists in the EXE. The raid calls `2DA8(0x0B,4)`
    (`0800:14778`) and MAP11 itself is a different MTP; `2DA8(0x0B)` loads `DESTRUCT.ICN`/
    `w4FBC=1`/latch `3988=1`, non-0x0B restores `BTTLTECH.ICN`. No tile-property writer found.
-   Remaining OPEN: full `2DA8` graphics/display body, 3×3 map-number block/`[014C]` gate.
+   `2DA8` graphics/display body, 3×3 map-number block/`[014C]` gate later closed M4.4b1 `743530c`; remaining OPEN DS:2E38/4586/E484 consumers, NPC schedules, D311 reader, D333 branches.
 3. ~~The `0xC0` prefix combined with specific sub-bytes (`c0 e8`, `c0 da`, etc.) — exact semantic at bytecode level needs further investigation~~ **RESOLVED**: `0xC0` is a pure no-op/structural separator. The byte following `0xC0` is the actual opcode (0xE4-0xFF). All `c0 xx` patterns are simply `C0` (skipped) + actual opcode. See docs/formats/bld-bytecode.md for details.
 4. Animation tile selection in seg 135D — how individual animation frames map to specific CMP/ICN tiles
 5. `tB764 mode 0x03` (VGA mode X) — used in combat/stat screens? Stride 0x0A00 is unusual and only referenced in `fn207F_275C`
@@ -1293,7 +1292,7 @@ So the core early-game loop is:
   `0800:2DA8` builds `MAP<n>.MTP` (`DS:0x5A5 "MAP"`/0x5A9 `".MTP"`), sets `[0150]=0x55,D346=0`,
   `n==0x0E`→0x21/1; first `n==0x0B`→`DESTRUCT.ICN` (`DS:0x5AE`), `w4FBC=1`, latch `3988=1`; any
   non-0xB with latch calls `0800:4621` restoring `BTTLTECH.ICN` (`DS:0xA9A`) and clearing 3988;
-  MTP read skipped for n=1,0xB,≥0xE. MAP11 MTP differs from MAP1 (building 0 `"Barracks"` vs
+  MTP read always runs; only trailing `28CC(2)` conditional on n==1||n==0xB||signed n>=0xE (M4.4b1 correction; old skipped claim wrong). MAP11 MTP differs from MAP1 (building 0 `"Barracks"` vs
   `"Training Center"`, slot map `0x13…` vs `0x00…`, X/Y except slot0 zero).
 - **Progress events:** full `1631:11AB` budget loop/formula and corrected property semantics (see
   §17.5); `1631:163E` starts `RNG&3` without span modulo and marks first unprotected nonzero byte
@@ -1326,3 +1325,24 @@ So the core early-game loop is:
   body/3×3 map-number block/`[014C]` gate; `DS:2E38` source, `4586`/`E484` consumers, slot>7 OOB;
   NPC initial schedule values/high-nibble meaning; `D311` reader identity; `D333` reader branches
   (traitor state machine); MAP11 tile-data diff beyond header fields; `D390` row meaning.
+
+### M4.4b1 `0800:2DA8` refresh closure (2026-12-26, `743530c`, 69 OK)
+
+- Full `0800:2DA8` body now decoded/implemented in `bld.c/.h` + parallel exact 1DE9 model in
+  `loop.c/.h`; `[53D0]` 10 refs include static caller cell table `2965:0030`/EXE file `0x2B2B0`
+  (sparse 256 B: nonzero at `0x28,4B,62,66,7D,8A,A6,B9,C2,CC,D5`). `2DA8` args `[bp+6]`=cell
+  index `DS:0x170[arg6]`, `[bp+8]`=signed map-number word; `MAP<decimal>.MTP` filename; MTP
+  read always runs, only trailing `28CC(2)` conditional; `28CC` = DOS drive-select INT21h AH=0Eh.
+  MTP layout: 5 header, 0x80 NPC names, 0x100 building names, 4×0x20 tables X/Y/altX/altY, 0x10
+  slot map, 0x08 tail8, 0x1000 raw tiles at +0x21D; ramp 0x90++ into DS:170[cell] at
+  `(header[2]<<3)+header[1]` rows=`height>>3` cols=`width>>3` stride 8.
+- GAME5 uses MAP5.MTP (32×32, 0x400 tiles), cursor `0x0215/0xC035` → exact codes
+  `98 99 9a 9c 9d 9e 3e 3e 3c` (cells/prop 576/576, shadow centre 64/64, B0B intact); captured
+  ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` = cursor `0x0220/0xC041` (block 2,4), not save
+  cursor; fresh MAP1 exact 4DC7 order `104E(CC)→2DA8(4,1) ramp→1DA8/1886→1314` → codes
+  `93 94 95 9b 9c 9d a3 a4 a5` while pinned legacy paint stays unchanged. Group 69
+  `selftest_bld_2da8_full` 69 OK; all 68 prior/26 BLD/fresh/HUD/save/action pins unchanged;
+  real SDL fresh/GAME5 overhead/Inspect + natural Allocate refusal without gdb staging (tracked
+  saves untouched). HARNESS/OPEN: 32B3 load refresh full 2DA8 runs on mirror so M5.3a save/RNG
+  pins preserved (ledger 8 draws; original would advance RNG/rewrite D390); GAME5 `s_world_map`
+  paint still stages MAP1; EGA 00D1 counted; missing-file retry headless; non-EGA paths OPEN.

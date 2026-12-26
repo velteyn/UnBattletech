@@ -1504,8 +1504,8 @@ disjoint and from different game states:
   differ). Real SDL: INFOCOM→title→prompt Yes→O15→**visible MAP1 terrain**; Right scrolls and
   repaints changed frame.
 - **OPEN/HARNESS:** exact fresh MAP1 frame differential vs coherent capture (W3a); `0x9F9`
-  dither-index high byte/fill values, B0B 2-D geometry, party-marker bounds / `[53D0]:0x30+si`
-  marker table, left EGA panel cols 0..12 (black placeholder at M2.1/M2.2; closed in M2.3a
+  dither-index high byte/fill values, B0B 2-D geometry, party-marker bounds / `[53D0]:0x30+si` marker table (static table `2965:0030`/EXE 0x2B2B0
+  decoded M4.4b1 `743530c`), left EGA panel cols 0..12 (black placeholder at M2.1/M2.2; closed in M2.3a
   below), cursor/unit/marker sprites, tile/NPC animation, palette loader 0525, 0x101D
   overlap state; A400 cache per session;
   static template from EXE image. New selftest group **46** `selftest_world_paint` (46 OK
@@ -1585,7 +1585,7 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **OPEN:** marker cull borrow interpretation; 070A extraction/walk frame roles; direction
   label consumer (now pinned to `0800:00B3..00E3` printing DS:0x1AA strings; UI print wiring
   still OPEN); anim source CLOSED (ANIMATE/0572/0A76); `[398E]` descriptor pass; cursor bracket (none
-  found); palette DAC; party-marker bounds/`[53D0]:0x30+si`; 400C/403E overlap semantics;
+  found); palette DAC; party-marker bounds/`[53D0]:0x30+si` (closed M4.4b1); 400C/403E overlap semantics;
   409A stream sharing across slots; fresh W3a capture.
 
 ### M2.3a left EGA panel + O15 window persistence — landed 2026-12-23 (`867ac43`, 48 OK)
@@ -1734,11 +1734,34 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   implemented (BTSTATS load-once background, fields/bars/armament/actuators, single-pass
   steady colours; palette cycling/heat blink timing OPEN); Allocate `0800:4D57` wired;
   Show Overhead Map `3D40`/`3FAE` later wired M5.3d `d92a227` (see above).
-- **HARNESS/OPEN:** `2DA8/1DA8` queue drain body (`[53D0]+0x30` ramp start) not ported (bytes
-  queued only; `18EF/06C3` commit stays on existing paint path); direction-label print not
+- **HARNESS/OPEN:** `2DA8` full body landed M4.4b1 `743530c` in parallel exact 1DE9 model
+  (`2DA8` cell ramp/codes/MAP/ICN/host/drive-select); legacy paint page retains inverted
+  staging and `1DA8`/`18EF/06C3` paint stays on existing path; direction-label print not
   wired; `2C50` action menu later wired M5.3a `b467e49` (Save/Load menus; other rows stub);
   per-scene `t0150` writes from `135D` not
   wired (accessor only); exact-mode prompt uses deferred Yes/No model; `[D55C]` transient
   deep latch separate from `WorldTrigger` prompt latch; interactive GAME5 load not re-run in
   this slice (covered by group 45). Group 51 `selftest_world_traverse`: 51 OK data/no-data
   (43 skips no-data).
+
+### M4.4b1 full `0800:2DA8` refresh — landed 2026-12-26 (`743530c`, 69 OK)
+
+- Exact 1DE9 model (0x3000) in `loop.c/.h`: `loop_world_exact_prepare/reset/segment_mut`,
+  `loop_world_invoke_2da8`, `loop_world_refresh_after_load`; `bld.h/.c` full `fn0800_2DA8` body
+  with `Bld2da8Host` (`read_mtp`, `icn_load`, `grid_ramp`, `drive_select`), `bld_invoke_0800_
+  2da8_host`, `bld_invoke_0800_4621`; `BldState` alt X/Y tables + map2da8/drive_select/ICN
+  counters/audit. Closed `[53D0]:0x30+si` cell table: static `2965:0030`/EXE 0x2B2B0 sparse
+  256B (nonzero 0x28,4B,62,66,7D,8A,A6,B9,C2,CC,D5).
+- MTP layout: 5 header, 0x80 NPC names, 0x100 building names, 4×0x20 tables (X/Y/altX/altY),
+  0x10 slot map, 0x08 tail8, 0x1000 raw tiles at +0x21D; ramp 0x90++ into DS:170[cell] at
+  `(header[2]<<3)+header[1]`, rows=height>>3, cols=width>>3, stride 8. MTP read always runs;
+  only trailing `28CC(2)` conditional on n==1||n==0xB||signed n>=0xE; `28CC` is DOS
+  drive-select INT21h AH=0Eh. GAME5 MAP5.MTP 32×32 cursor 0x0215/0xC035 -> codes
+  `98 99 9a 9c 9d 9e 3e 3e 3c`; ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` = cursor 0x0220/
+  0xC041 (block 2,4); exact 4DC7 order fresh MAP1 codes `93 94 95 9b 9c 9d a3 a4 a5` vs legacy
+  inverted paint pins unchanged.
+- 32B3/startup load refresh uses full 2DA8 on mirror preserving M5.3a save/RNG pins (HARNESS/OPEN:
+  original would advance shared RNG/rewrite D390; ledger 8 draws recorded); GAME5 s_world_map
+  paint still stages MAP1; EGA 00D1 path counted; missing-file retry headless; non-EGA OPEN.
+  Real SDL: fresh overhead/Inspect; GAME5 menu/startup load Allocate refusal natural without
+  gdb. Group 69 `selftest_bld_2da8_full` 69 OK.
