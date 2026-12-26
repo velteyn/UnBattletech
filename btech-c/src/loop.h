@@ -566,6 +566,26 @@ const char *loop_world_message(void);
  * codes / read grids). NULL before the world render page is staged. */
 u8 *loop_world_segment_mut(void);
 
+/* --- M4.4b1 exact 0800:2DA8 map-cell model (HARNESS accessors) --------
+ * The pinned world-paint 1DE9 page (loop_world_segment_mut) keeps its
+ * historical staging order (fresh frame pins 85A1485E/... unchanged).  The
+ * exact 0800:2DA8/DATA/U-104E/1DA8/1314 model is kept in a parallel 1DE9
+ * page (static EXE base + 50C8 dither + raw MTP tiles + 104E cells + the
+ * DS:0x170 cell ramps + 1886 shadow + 1314 prop window/codes).  Its
+ * 0x7A4..0x7AC block codes are the ones loop_world_block_codes returns and
+ * the 0800:4D57 Allocate gate reads.  loop_world_invoke_2da8 runs the full
+ * 0800:2DA8 body against this page with the loop host (MAP<n>.MTP open,
+ * grid ramp, DESTRUCT/BTTLTECH ICN A400 load, 28CC hooks). */
+int loop_world_exact_prepare(void);
+void loop_world_exact_reset(void);
+u8 *loop_world_exact_segment_mut(void);
+void loop_world_invoke_2da8(BldState *bs, u8 v, u8 cell);
+/* 0800:32B3 load tail (0800:3399..34C7): 207F:104E(cursor high byte) then
+ * for the 3x3 cell-table block [53D0]:0x30+si != 0 call 2DA8(cellByte,
+ * 3*row+col), 1DA8 (1886 shadow), 1314(cursor) codes/prop window, and the
+ * 32B3 tail 4621 restore when D346==0 && [3988]==2.  Returns 1. */
+int loop_world_refresh_after_load(BldState *bs, GameState *gs);
+
 /* --- M2.2 world paint (HARNESS wiring of the verified render chain) ---
  * loop_world_render_init stages one 64K 1DE9 MapWindow for the loaded map:
  * static EXE image when original/exe/UNBTECH.exe is readable, raw MTP tile

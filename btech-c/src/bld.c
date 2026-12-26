@@ -26,7 +26,9 @@
 #include "audio.h"
 #include "combat.h"
 #include "story.h"
+#include "world.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* Trace event lines (one per line, '\n'-terminated):
@@ -2422,42 +2424,169 @@ static void bld_disp_arena_1441(BldState *st)
     }
 }
 
-/* 0800:2DA8 (file 0x61A8): verified state subset of the per-sprite setup.
- * v is the first pushed argument, cell (3*row+col) the second:
- *   [0150] = 0x55; D346 = 0
- *   if (s16)(s8)v == 0x0E: [0150] = 0x21; D346 = 1
- *   if [014C] == 0: for i<8
- *       d = 207F:0BC0() & 7                    (one raw draw)
- *       c = [53DA]:3768[d]                    (byte table)
- *       D399[i] = 1
- *       D398[i] = d<<4 | c
- *       D394[i] = D390[i] = [53CA]:4564[c]     (word table)
- *       D396[i] = D392[i] = [53CC]:4596[c]     (word table)
- *       4024[i] = 4564[c]; 4056[i] = 4596[c]   (pos_save x/y)
- *       397C[i] = 0xFF; 40AA[i] = 0x10
- *       if (s16)(s8)v > 0x0A: D399[i] = 0; 4056[i] = 0; 4024[i] = 0
- * The [014C] gate is the world-map overview flag (BldState.w014c): 0800:3D40
- * sets it to 1 around its drawing and every other caller sees 0. The
- * surrounding graphics/presentation body (207F:3B68/3BB6/3B22, 0800:28CC,
- * the v==0x0B 1F3D:063B/049D/0260 blits, 207F:3580 descriptor reads and
- * 207F:3336) is OPEN. */
-static void bld_disp_0800_2da8(BldState *st, u8 v, u8 cell)
+/* 0800:2DA8 (file 0x61A8): full body (M4.4b1) decoded from
+ * UNBTECH_0800.asm fn0800_2DA8.  Arguments on the stack:
+ *   [bp+6] = cell index (DS:0x170[arg6] far pointer; 0..8 for the 3x3
+ *            grid; world callers pass 4)
+ *   [bp+8] = map number (word, sign-extended by callers' cbw): signed 0x0E
+ *            selects [0150]=0x21 / D346=1; 0x0B loads DESTRUCT.ICN.
+ * The map file name is "MAP<decimal>[bp+8].MTP" (3B68 "MAP"+3BB6+3B22
+ * ".MTP").  The MTP reads copy 0x80 NPC names, 0x100 building names,
+ * 4x0x20 word tables (X/Y/altX/altY), 0x10 slot map, 0x08 tail8 and 0x1000
+ * raw tiles to the runtime segments.  The grid ramp writes 0x90++ into the
+ * DS:0x170[cell] cell at (header[2]<<3)+header[1], rows=height>>3,
+ * cols=width>>3, row stride 8.  The [014C] gate guards only the eight
+ * 207F:0BC0 draws.  Without a host (legacy BLD replays) the staged pos_*
+ * tables are used and the file/segment/ICN side effects are not taken. */
+static void bld_2da8_drive(BldState *st, const Bld2da8Host *host, void *ctx,
+                           int arg)
 {
-    s16 sv = (s16)(s8)v;
-    unsigned i;
+    st->drive_select_calls++;
+    st->drive_select_last = (u16)arg;
+    if (arg >= 0 && arg < 4)
+        st->drive_select_count[arg]++;
+    else
+        st->drive_select_other++;
+    if (host && host->drive_select)
+        host->drive_select(ctx, arg);
+}
 
+static void bld_2da8_icn(BldState *st, const Bld2da8Host *host, void *ctx,
+                         int destruct)
+{
+    int ok = 1;
+    if (host && host->icn_load)
+        ok = host->icn_load(ctx, destruct);
+    if (!ok)
+        st->icn_load_failures++;
+    if (destruct)
+        st->icn_destruct_loads++;
+    else
+        st->icn_restore_loads++;
+}
+
+/* 0800:4621 body: 00D1(0x150,0x2FE8) (EGA tB764!=0 no-op), [4FBC]=1,
+ * 28CC(2), BTTLTECH.ICN load/decode/expand, [3988]=0. */
+static void bld_2da8_restore_4621(BldState *st, const Bld2da8Host *host,
+                                  void *ctx)
+{
+    st->d1_2da8_calls++;
+    st->w4fbc = 1u;
+    bld_2da8_drive(st, host, ctx, 2);
+    bld_2da8_icn(st, host, ctx, 0);
+    st->pos_3988 = 0u;
+}
+
+int bld_invoke_0800_4621(BldState *st, const Bld2da8Host *host,
+                         void *host_ctx)
+{
+    if (!st)
+        return 0;
+    bld_2da8_restore_4621(st, host, host_ctx);
+    return 1;
+}
+
+static void bld_disp_0800_2da8(BldState *st, u16 vraw, u16 cellraw,
+                               const Bld2da8Host *host, void *host_ctx)
+{
+    s16 sv = (s16)vraw;
+    unsigned i;
+    int found = 0;
+    const u8 *raw = NULL;
+    size_t raw_len = 0;
+    u16 rows = 0, cols = 0;
+    u8 col_origin = 0, row_origin = 0;
+
+    st->map2da8_calls++;
+    st->map2da8_last_map = vraw;
+    st->map2da8_last_cell = cellraw;
     st->w0150 = 0x55u;
     st->state[0x3A] = 0u;               /* D346 - D30C = 0x3A */
     if (sv == 0x0E) {
         st->w0150 = 0x21u;
         st->state[0x3A] = 1u;
     }
+    /* 207F:3B68("MAP") + 3BB6(decimal [bp+8]) + 3B22(".MTP"). */
+    {
+        char num[16];
+        bld_format_num16(num, sizeof num, (u16)sv, 10u);
+        snprintf(st->map2da8_file, sizeof st->map2da8_file, "MAP%s.MTP",
+                 num);
+    }
+    /* 0800:2E1C: 28CC(2) before the ICN/latch branches. */
+    bld_2da8_drive(st, host, host_ctx, 2);
+    if (sv == 0x0B) {
+        /* First n==0x0B load when [1DE9:3988] != 1 (0 or 2 load). */
+        if (st->pos_3988 != 1u) {
+            st->d1_2da8_calls++;
+            st->w4fbc = 1u;
+            bld_2da8_icn(st, host, host_ctx, 1);
+            st->pos_3988 = 1u;
+        }
+    }
+    if (sv != 0x0B && st->pos_3988 != 0u)
+        bld_2da8_restore_4621(st, host, host_ctx);
+    /* 0800:2EBE: 28CC(1); extra 28CC(2) for map 1 / 0x0B / signed >= 0x0E. */
+    bld_2da8_drive(st, host, host_ctx, 1);
+    if (sv == 1 || sv == 0x0B || sv >= 0x0E)
+        bld_2da8_drive(st, host, host_ctx, 2);
+    /* 0800:2EF0: 33D0/3580/3336 MTP read (always, every map number). */
+    st->map2da8_last_found = 0u;
+    if (host && host->read_mtp) {
+        st->map2da8_attempts++;
+        found = host->read_mtp(host_ctx, st->map2da8_file, (int)sv,
+                               &raw, &raw_len);
+        if (found && (raw == NULL || raw_len < WORLD_MTP_HEADER))
+            found = 0;   /* truncated header: headless guard */
+        if (!found) {
+            /* 0800:2EE5 2913 error/retry loop: break instead of looping. */
+            st->map2da8_failures++;
+            bld_disp_ui2(st, BLD_UI_0800_2DA8, (u16)sv, (u8)cellraw);
+            return;
+        }
+    }
+    if (found) {
+        st->map2da8_loads++;
+        st->map2da8_last_found = 1u;
+        st->map2da8_last_header[0] = raw[0];
+        st->map2da8_last_header[1] = raw[1];
+        st->map2da8_last_header[2] = raw[2];
+        col_origin = raw[1];
+        row_origin = raw[2];
+        st->map2da8_last_width = raw[3];
+        st->map2da8_last_height = raw[4];
+        rows = (u16)(raw[4] >> 3);
+        cols = (u16)(raw[3] >> 3);
+        memcpy(st->npc_name, raw + 0x05, 0x80u);
+        memcpy(st->bldg_name, raw + 0x85, 0x100u);
+        for (i = 0; i < 16u; i++) {
+            const u8 *p = raw + 0x185 + (size_t)i * 2u;
+            st->pos_x_table[i] = (u16)((u16)p[0] | ((u16)p[1] << 8));
+            p = raw + 0x1A5 + (size_t)i * 2u;
+            st->pos_y_table[i] = (u16)((u16)p[0] | ((u16)p[1] << 8));
+            p = raw + 0x1C5 + (size_t)i * 2u;
+            st->alt_x_table[i] = (u16)((u16)p[0] | ((u16)p[1] << 8));
+            p = raw + 0x1E5 + (size_t)i * 2u;
+            st->alt_y_table[i] = (u16)((u16)p[0] | ((u16)p[1] << 8));
+        }
+        memcpy(st->map4602, raw + 0x205, 0x10u);
+        memcpy(st->pos_cell_lookup, raw + 0x215, 0x08u);
+        if (host->grid_ramp) {
+            st->map2da8_grid_calls++;
+            host->grid_ramp(host_ctx, (int)(u16)cellraw, (int)col_origin,
+                            (int)row_origin, (int)rows, (int)cols,
+                            raw + WORLD_MTP_HEADER,
+                            raw_len - WORLD_MTP_HEADER);
+        }
+    }
+    /* 0800:30D8 gate [014C]: overview skips the 8 draws only. */
     if (st->w014c == 0u) {
         for (i = 0; i < BLD_POS_RECS; i++) {
             u8 d = (u8)(bld_rng_draw(st) & 7u);
             u8 c = st->pos_cell_lookup[d];
             u16 x = st->pos_x_table[c];
             u16 y = st->pos_y_table[c];
+            st->map2da8_rng_draws++;
             st->pos_rec[i].b9 = 1u;
             st->pos_rec[i].b8 = (u8)((d << 4) | c);
             st->pos_rec[i].w4 = x;
@@ -2475,14 +2604,28 @@ static void bld_disp_0800_2da8(BldState *st, u8 v, u8 cell)
             }
         }
     }
-    bld_disp_ui2(st, BLD_UI_0800_2DA8, (u16)sv, cell);
+    bld_disp_ui2(st, BLD_UI_0800_2DA8, (u16)sv, (u8)cellraw);
 }
 
 void bld_invoke_0800_2da8(BldState *st, u8 v, u8 cell)
 {
+    const Bld2da8Host *host = NULL;
+    void *ctx = NULL;
     if (!st)
         return;
-    bld_disp_0800_2da8(st, v, cell);
+    if (st->link) {
+        host = st->link->host_2da8;
+        ctx = st->link->host_2da8_ctx;
+    }
+    bld_disp_0800_2da8(st, (u16)(s16)(s8)v, (u16)cell, host, ctx);
+}
+
+void bld_invoke_0800_2da8_host(BldState *st, u8 v, u8 cell,
+                               const Bld2da8Host *host, void *host_ctx)
+{
+    if (!st)
+        return;
+    bld_disp_0800_2da8(st, (u16)(s16)(s8)v, (u16)cell, host, host_ctx);
 }
 
 /* 1CD3:1062 (file 0x19192): case 0x23 arena/room combat setup. The P1
@@ -2591,7 +2734,11 @@ static int bld_disp_arena(BldState *st)
             for (j = 0; j < 3u; j++) {
                 v = st->arena_grid[i][j];
                 if (v != 0u)
-                    bld_disp_0800_2da8(st, v, (u8)(3u * i + j));
+                    bld_disp_0800_2da8(st, (u16)(s16)(s8)v,
+                                       (u16)(3u * i + j),
+                                       st->link ? st->link->host_2da8 : NULL,
+                                       st->link ? st->link->host_2da8_ctx
+                                                : NULL);
             }
         }
         bld_disp_ui(st, BLD_UI_207F_1DA8, 0u);   /* 207F:1DA8 */

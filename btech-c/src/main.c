@@ -140,6 +140,7 @@ static int selftest_save_load_menus(void); /* HARNESS: defined below selftest */
 static int selftest_action_settings_heal(void); /* HARNESS: defined below selftest */
 static int selftest_action_allocate_inspect(void); /* HARNESS: defined below selftest */
 static int selftest_action_overhead_map(void); /* HARNESS: defined below selftest */
+static int selftest_bld_2da8_full(void); /* HARNESS: defined below selftest (M4.4b1) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -456,6 +457,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M5.3c Allocate 4D57 + Inspect Character 378D/0DAB:1AFE green)\n");
     if (selftest_action_overhead_map() != 0) return 1;
     printf("selftest: OK (phaseC: M5.3d Show Overhead Map 3D40/3FAE render + 3x3 2DA8/1DA8 exit green)\n");
+    if (selftest_bld_2da8_full() != 0) return 1;
+    printf("selftest: OK (phaseC: M4.4b1 full 0800:2DA8 refresh + 1DE9 block-grid/codes + 32B3 load refresh green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -15665,7 +15668,17 @@ static void startup_music_stop_cb(void *user)
 static int startup_load_slot_cb(void *user, int slot)
 {
     Startup *s = (Startup *)user;
-    return saveload_load_slot(slot, s->gs, s->bs);
+    int ok = saveload_load_slot(slot, s->gs, s->bs);
+    if (ok && s->gs && s->bs) {
+        const LoopWorldRuntime *srt = startup_runtime(s);
+        LoopWorldRuntime *lrt = loop_world_runtime();
+        if (srt && lrt && srt->rng_draws != 0u) {
+            memcpy(lrt->dither, srt->dither, sizeof lrt->dither);
+            lrt->rng_draws = srt->rng_draws;
+        }
+        (void)loop_world_refresh_after_load(s->bs, s->gs);
+    }
+    return ok;
 }
 
 /* --- M6.2a: cue sound at the game hand-off ----------------------------
@@ -30785,5 +30798,855 @@ static int selftest_action_overhead_map(void)
     saveload_session_reset();
     loop_menu_reset();
     g.w0152 = 0;
+    return bad;
+}
+
+/* --- M4.4b1 full 0800:2DA8 refresh + block-grid/codes (group 69) ---------
+ * Synthetic host vectors cover the decoded fn0800_2DA8 body (MAP<n>.MTP
+ * name/tables, 3x3/DS:170 ramp, 28CC drive-select sequence, DESTRUCT.ICN /
+ * 4621 latch, [014C] gate, 8-draw loop, signed map arguments, missing/
+ * truncated file guards).  Data-backed checks reproduce the tracked GAME5
+ * v2 fixture cells/shadow/prop/codes from static EXE + MAP5.MTP + fresh
+ * 050C8 dither, close the M5.3c 32B3 load-refresh gate, and exercise the
+ * DESTRUCT/BTTLTECH A400 load/restore.  Loud skips without data. */
+typedef struct {
+    int read_calls;
+    int missing;
+    int icn_fail;
+    int icn_calls;
+    int icn_destruct_calls;
+    int icn_restore_calls;
+    int grid_calls;
+    int grid_cell;
+    int grid_col_origin;
+    int grid_row_origin;
+    int grid_rows;
+    int grid_cols;
+    size_t grid_raw_len;
+    u8 grid_first_byte;
+    int map_numbers[4];
+    int drives[16];
+    int ndrives;
+    const u8 *raw;
+    size_t raw_len;
+} T69Host;
+
+static int t69_read_mtp(void *ctx, const char *file_name, int map_number,
+                        const u8 **raw, size_t *raw_len)
+{
+    T69Host *h = (T69Host *)ctx;
+    h->read_calls++;
+    if (h->read_calls <= 4)
+        h->map_numbers[h->read_calls - 1] = map_number;
+    (void)file_name;
+    if (h->missing)
+        return 0;
+    *raw = h->raw;
+    *raw_len = h->raw_len;
+    return 1;
+}
+
+static int t69_icn_load(void *ctx, int destruct)
+{
+    T69Host *h = (T69Host *)ctx;
+    h->icn_calls++;
+    if (destruct)
+        h->icn_destruct_calls++;
+    else
+        h->icn_restore_calls++;
+    return h->icn_fail ? 0 : 1;
+}
+
+static void t69_grid_ramp(void *ctx, int cell_index, int col_origin,
+                          int row_origin, int rows, int cols,
+                          const u8 *raw_tiles, size_t raw_len)
+{
+    T69Host *h = (T69Host *)ctx;
+    h->grid_calls++;
+    h->grid_cell = cell_index;
+    h->grid_col_origin = col_origin;
+    h->grid_row_origin = row_origin;
+    h->grid_rows = rows;
+    h->grid_cols = cols;
+    h->grid_raw_len = raw_len;
+    h->grid_first_byte = raw_tiles && raw_len ? raw_tiles[0] : 0;
+}
+
+static void t69_drive_select(void *ctx, int drive)
+{
+    T69Host *h = (T69Host *)ctx;
+    if (h->ndrives < (int)(sizeof h->drives / sizeof h->drives[0]))
+        h->drives[h->ndrives++] = drive;
+}
+
+static const Bld2da8Host T69_HOST = {
+    t69_read_mtp, t69_icn_load, t69_grid_ramp, t69_drive_select
+};
+
+typedef struct {
+    u8 bytes[32];
+    int n;
+    int pos;
+} T69Rng;
+
+static u8 t69_rng_next(void *ctx)
+{
+    T69Rng *r = (T69Rng *)ctx;
+    if (r->pos < r->n)
+        return r->bytes[r->pos++];
+    return 0;
+}
+
+typedef struct {
+    int count;
+    BldEvent ev[4];
+} T69Ev;
+
+static void t69_sink(void *ctx, const BldEvent *ev)
+{
+    T69Ev *e = (T69Ev *)ctx;
+    if (e->count < 4)
+        e->ev[e->count] = *ev;
+    e->count++;
+}
+
+static void t69_build_mtp(u8 *m, size_t n)
+{
+    int i;
+    memset(m, 0, n);
+    m[0] = 0xAA;
+    m[1] = 0x02;   /* col origin */
+    m[2] = 0x01;   /* row origin */
+    m[3] = 0x20;   /* 32x32 -> 4x4 cell ramp */
+    m[4] = 0x20;
+    for (i = 0; i < 0x80; i++)
+        m[0x05 + i] = (u8)(0x41 + (i & 0x1F));
+    for (i = 0; i < 0x100; i++)
+        m[0x85 + i] = (u8)(0x61 + (i & 0x0F));
+    for (i = 0; i < 16; i++) {
+        u16 x = (u16)(0x1000 + i * 3);
+        u16 y = (u16)(0x2000 + i * 5);
+        u16 ax = (u16)(0x3000 + i * 7);
+        u16 ay = (u16)(0x4000 + i * 11);
+        m[0x185 + i * 2] = (u8)x; m[0x186 + i * 2] = (u8)(x >> 8);
+        m[0x1A5 + i * 2] = (u8)y; m[0x1A6 + i * 2] = (u8)(y >> 8);
+        m[0x1C5 + i * 2] = (u8)ax; m[0x1C6 + i * 2] = (u8)(ax >> 8);
+        m[0x1E5 + i * 2] = (u8)ay; m[0x1E6 + i * 2] = (u8)(ay >> 8);
+    }
+    for (i = 0; i < 16; i++)
+        m[0x205 + i] = (u8)(0x50 + i);
+    {
+        static const u8 tail[8] = { 3, 5, 1, 7, 0, 2, 4, 6 };
+        memcpy(m + 0x215, tail, 8);
+    }
+    for (i = 0; i < 0x100; i++)
+        m[0x21D + i] = (u8)(0x77 - i);
+}
+
+static int t69_have(const char *rel)
+{
+    static u8 probe[0x50000];
+    size_t len = 0;
+    return world_read_file(rel, probe, sizeof probe, &len);
+}
+
+static int selftest_bld_2da8_full(void)
+{
+    static BldState st, mb, sb, mb0;
+    static u8 mtp[0x21D + 0x200];
+    static u8 rngbytes[8] = { 0, 3, 5, 7, 1, 2, 4, 6 };
+    static BldLink lk;
+    static T69Rng rng;
+    static T69Host host;
+    static T69Ev ev;
+    static u8 v2seg[0x3000];
+    static u8 refseg[MAP_WINDOW_SEG_BYTES];
+    static u8 exe[0x40000];
+    static u8 dither[256];
+    static u8 bt_planes[4][RENDER_PLANE_BYTES];
+    static u8 dst_planes[4][RENDER_PLANE_BYTES];
+    static u8 raw_icn[0x20000];
+    static LoopMenuAudit a1, a2;
+    const LoopMenuAudit *a;
+    GameState rgs;
+    WorldMap wm;
+    const u8 *codes;
+    const u8 *ex;
+    int i, p, bad = 0;
+    static const u8 FRESH_CODES[9] = {
+        0x93, 0x94, 0x95, 0x9b, 0x9c, 0x9d, 0xa3, 0xa4, 0xa5
+    };
+    static const u8 GAME5_CODES[9] = {
+        0x98, 0x99, 0x9a, 0x9c, 0x9d, 0x9e, 0x3e, 0x3e, 0x3c
+    };
+    static const u8 LIVE_CODES[9] = {
+        0x9d, 0x9e, 0x9f, 0x3e, 0x3c, 0x26, 0x3f, 0x39, 0x27
+    };
+
+    /* --- 0. Guards / exact-model reset/prepare. --- */
+    bld_state_reset(&st);
+    bld_invoke_0800_2da8_host(NULL, 1u, 0u, &T69_HOST, &host);
+    bad |= check(bld_invoke_0800_4621(NULL, &T69_HOST, &host) == 0 &&
+                 loop_world_block_codes_set(NULL) == 0,
+                 "2da8full: NULL guards");
+    loop_world_exact_reset();
+    bad |= check(loop_world_exact_segment_mut() == NULL,
+                 "2da8full: exact segment NULL after reset");
+    bad |= check(loop_world_exact_prepare() == 1 &&
+                 loop_world_exact_segment_mut() != NULL,
+                 "2da8full: exact prepare allocates segment");
+    loop_world_unload();
+
+    /* --- 1. Synthetic full 2DA8 body: MAP7 cell 4, [014C]=0 8 draws. --- */
+    t69_build_mtp(mtp, sizeof mtp);
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng);
+    memcpy(rng.bytes, rngbytes, sizeof rngbytes);
+    rng.n = 8;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    memset(&ev, 0, sizeof ev);
+    bld_state_reset(&st);
+    st.link = &lk;
+    st.event_sink = t69_sink; st.event_ctx = &ev;
+    st.w014c = 0u;
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    bad |= check(st.map2da8_calls == 1u && st.map2da8_attempts == 1u &&
+                 st.map2da8_loads == 1u && st.map2da8_failures == 0u &&
+                 st.map2da8_last_found == 1u &&
+                 st.map2da8_last_map == 7u && st.map2da8_last_cell == 4u &&
+                 st.map2da8_last_width == 32u &&
+                 st.map2da8_last_height == 32u &&
+                 st.map2da8_last_header[0] == 0xAA &&
+                 st.map2da8_last_header[1] == 0x02 &&
+                 st.map2da8_last_header[2] == 0x01 &&
+                 strcmp(st.map2da8_file, "MAP7.MTP") == 0,
+                 "2da8full: MAP7 header/name/audit");
+    bad |= check(host.read_calls == 1 && host.map_numbers[0] == 7 &&
+                 host.grid_calls == 1 && host.grid_cell == 4 &&
+                 host.grid_col_origin == 2 && host.grid_row_origin == 1 &&
+                 host.grid_rows == 4 && host.grid_cols == 4 &&
+                 host.grid_raw_len == 0x100u &&
+                 host.grid_first_byte == 0x77u &&
+                 host.icn_calls == 0 &&
+                 host.ndrives == 2 && host.drives[0] == 2 &&
+                 host.drives[1] == 1 &&
+                 st.drive_select_calls == 2u &&
+                 st.drive_select_count[2] == 1u &&
+                 st.drive_select_count[1] == 1u &&
+                 st.drive_select_last == 1u &&
+                 st.w0150 == 0x55u && st.state[0x3A] == 0u,
+                 "2da8full: MAP7 host ramp/drive/state");
+    bad |= check(st.npc_name[0][0] == 'A' && st.bldg_name[0][0] == 'a' &&
+                 st.bldg_name[15][15] == (char)(0x61 + 0x0F) &&
+                 st.pos_x_table[0] == 0x1000u &&
+                 st.pos_x_table[15] == (u16)(0x1000 + 15 * 3) &&
+                 st.pos_y_table[0] == 0x2000u &&
+                 st.alt_x_table[0] == 0x3000u &&
+                 st.alt_y_table[15] == (u16)(0x4000 + 15 * 11) &&
+                 st.map4602[0] == 0x50u && st.map4602[15] == 0x5Fu &&
+                 memcmp(st.pos_cell_lookup, mtp + 0x215, 8u) == 0,
+                 "2da8full: MTP tables staged into BldState");
+    bad |= check(ev.count == 1 && ev.ev[0].kind == BLD_EV_UI &&
+                 ev.ev[0].arg0 == BLD_UI_0800_2DA8 &&
+                 ev.ev[0].arg1 == 7u && ev.ev[0].arg2 == 4u &&
+                 st.map2da8_rng_draws == 8u && lk.rng_draws == 8u &&
+                 rng.pos == 8,
+                 "2da8full: one UI event + 8 raw draws");
+    for (i = 0; i < (int)BLD_POS_RECS; i++) {
+        u8 d = (u8)(rngbytes[i] & 7u);
+        u8 c = mtp[0x215 + d];
+        u16 x = (u16)(0x1000 + c * 3);
+        u16 y = (u16)(0x2000 + c * 5);
+        bad |= check(st.pos_rec[i].b8 == (u8)((d << 4) | c) &&
+                     st.pos_rec[i].b9 == 1u &&
+                     st.pos_rec[i].x == x && st.pos_rec[i].y == y &&
+                     st.pos_rec[i].w4 == x && st.pos_rec[i].w6 == y &&
+                     st.pos_save_x[i] == x && st.pos_save_y[i] == y &&
+                     st.pos_397c[i] == 0xFFu && st.pos_40aa[i] == 0x10u,
+                     "2da8full: draw loop pos_rec fields");
+    }
+
+    /* --- 2. [014C] gate: no draws, tables/ramp/28CC still run. --- */
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng); rng.n = 8;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    bld_state_reset(&st);
+    st.link = &lk; st.w014c = 1u;
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    bad |= check(st.map2da8_rng_draws == 0u && lk.rng_draws == 0u &&
+                 rng.pos == 0 && st.pos_rec[0].b9 == 0u &&
+                 st.pos_rec[0].b8 == 0u && st.pos_save_x[0] == 0u &&
+                 st.map2da8_loads == 1u && host.grid_calls == 1 &&
+                 st.pos_x_table[0] == 0x1000u &&
+                 st.w0150 == 0x55u && st.state[0x3A] == 0u,
+                 "2da8full: [014C] gate skips draws only");
+
+    /* --- 3. Map variants: 0x0E, 1, 0x0B latch, 0x80 signed, v>0A clear. --- */
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng); rng.n = 64;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    bld_state_reset(&st);
+    st.link = &lk; st.w014c = 1u;
+    bld_invoke_0800_2da8_host(&st, 0x0Eu, 4u, &T69_HOST, &host);
+    bad |= check(st.w0150 == 0x21u && st.state[0x3A] == 1u &&
+                 strcmp(st.map2da8_file, "MAP14.MTP") == 0 &&
+                 host.ndrives == 3 && host.drives[0] == 2 &&
+                 host.drives[1] == 1 && host.drives[2] == 2,
+                 "2da8full: map 0x0E mode + 28CC 2/1/2");
+    /* map 1 also triggers the trailing 28CC(2) */
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    bld_state_reset(&st); st.link = &lk; st.w014c = 1u;
+    bld_invoke_0800_2da8_host(&st, 1u, 4u, &T69_HOST, &host);
+    bad |= check(strcmp(st.map2da8_file, "MAP1.MTP") == 0 &&
+                 host.ndrives == 3 && host.drives[0] == 2 &&
+                 host.drives[1] == 1 && host.drives[2] == 2,
+                 "2da8full: map 1 trailing 28CC(2)");
+    /* 0x0B first load: DESTRUCT + latch; second skips; non-0B restores */
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    bld_state_reset(&st);
+    st.link = &lk; st.w014c = 1u;
+    bld_invoke_0800_2da8_host(&st, 0x0Bu, 4u, &T69_HOST, &host);
+    bad |= check(strcmp(st.map2da8_file, "MAP11.MTP") == 0 &&
+                 host.icn_calls == 1 && host.icn_destruct_calls == 1 &&
+                 host.icn_restore_calls == 0 &&
+                 st.pos_3988 == 1u && st.w4fbc == 1u &&
+                 st.icn_destruct_loads == 1u && st.d1_2da8_calls == 1u &&
+                 st.icn_restore_loads == 0u &&
+                 host.ndrives == 3 && host.drives[0] == 2 &&
+                 host.drives[1] == 1 && host.drives[2] == 2,
+                 "2da8full: n==0x0B DESTRUCT + latch first load");
+    bld_invoke_0800_2da8_host(&st, 0x0Bu, 4u, &T69_HOST, &host);
+    bad |= check(host.icn_calls == 1 && st.icn_destruct_loads == 1u &&
+                 st.pos_3988 == 1u && host.ndrives == 6,
+                 "2da8full: n==0x0B second call skips ICN");
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    bad |= check(host.icn_calls == 2 && host.icn_restore_calls == 1 &&
+                 st.icn_restore_loads == 1u && st.pos_3988 == 0u &&
+                 st.w4fbc == 1u && st.d1_2da8_calls == 2u &&
+                 host.ndrives == 9 && host.drives[6] == 2 &&
+                 host.drives[7] == 2 && host.drives[8] == 1,
+                 "2da8full: non-0B with latch runs 4621 restore");
+    /* signed 0x80 = -128: MAP-128.MTP, no trailing 28CC(2), no clear */
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng);
+    memcpy(rng.bytes, rngbytes, 8u); rng.n = 8;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    bld_state_reset(&st); st.link = &lk; st.w014c = 0u;
+    bld_invoke_0800_2da8_host(&st, 0x80u, 0u, &T69_HOST, &host);
+    bad |= check(strcmp(st.map2da8_file, "MAP-128.MTP") == 0 &&
+                 host.map_numbers[0] == -128 &&
+                 st.w0150 == 0x55u && st.state[0x3A] == 0u &&
+                 host.ndrives == 2 && host.drives[0] == 2 &&
+                 host.drives[1] == 1 &&
+                 st.map2da8_rng_draws == 8u &&
+                 st.pos_rec[0].b9 == 1u && st.pos_save_x[0] != 0u,
+                 "2da8full: signed 0x80 -> MAP-128 negative keeps rows");
+    /* v=0x0B w014c=0 clears D399/4024/4056 after draws (signed >0x0A) */
+    bld_state_reset(&st); st.link = &lk; st.w014c = 0u;
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    bld_invoke_0800_2da8_host(&st, 0x0Bu, 4u, &T69_HOST, &host);
+    bad |= check(st.map2da8_rng_draws == 8u &&
+                 st.pos_rec[0].b9 == 0u && st.pos_save_x[0] == 0u &&
+                 st.pos_save_y[0] == 0u && st.pos_rec[0].x != 0u &&
+                 st.pos_3988 == 1u,
+                 "2da8full: v=0x0B >0x0A clears D399/4024/4056");
+
+    /* --- 4. Missing / truncated MTP + custom host guard. --- */
+    memset(&host, 0, sizeof host);
+    host.missing = 1;
+    bld_state_reset(&st); st.w014c = 0u;
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    bad |= check(st.map2da8_attempts == 1u && st.map2da8_failures == 1u &&
+                 st.map2da8_loads == 0u && host.grid_calls == 0 &&
+                 st.map2da8_rng_draws == 0u && st.pos_rec[0].b9 == 0u &&
+                 st.w0150 == 0x55u && st.state[0x3A] == 0u &&
+                 host.ndrives == 2,
+                 "2da8full: missing MAP file breaks retry, no draws/grid");
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21Du - 1u;
+    bld_state_reset(&st); st.w014c = 0u;
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    bad |= check(st.map2da8_attempts == 1u && st.map2da8_failures == 1u &&
+                 st.map2da8_loads == 0u && host.grid_calls == 0 &&
+                 st.map2da8_rng_draws == 0u,
+                 "2da8full: truncated MTP rejected");
+    memset(&host, 0, sizeof host);
+    host.icn_fail = 1;
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    bld_state_reset(&st); st.w014c = 1u;
+    bld_invoke_0800_2da8_host(&st, 0x0Bu, 4u, &T69_HOST, &host);
+    bad |= check(st.icn_load_failures == 1u && st.icn_destruct_loads == 1u &&
+                 st.pos_3988 == 1u && st.w4fbc == 1u,
+                 "2da8full: ICN failure counted, latch/w4fbc still set");
+    bld_state_reset(&st);
+    bad |= check(bld_invoke_0800_4621(&st, &T69_HOST, &host) == 1 &&
+                 st.d1_2da8_calls == 1u && st.w4fbc == 1u &&
+                 st.pos_3988 == 0u && st.icn_restore_loads == 1u &&
+                 st.icn_load_failures == 1u &&
+                 host.ndrives == 4 && host.drives[3] == 2 &&
+                 host.icn_restore_calls == 1 && host.icn_calls == 2,
+                 "2da8full: direct 0800:4621 body");
+    /* host with NULL callbacks: legacy staged path still runs draws */
+    memset(&host, 0, sizeof host);
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng);
+    memcpy(rng.bytes, rngbytes, 8u); rng.n = 8;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    bld_state_reset(&st);
+    st.link = &lk; st.w014c = 0u;
+    for (i = 0; i < 8; i++) st.pos_cell_lookup[i] = (u8)i;
+    st.pos_x_table[3] = 0x1234u; st.pos_y_table[3] = 0x5678u;
+    {
+        static const Bld2da8Host empty_host = { 0, 0, 0, 0 };
+        bld_invoke_0800_2da8_host(&st, 7u, 4u, &empty_host, &host);
+    }
+    bad |= check(st.map2da8_rng_draws == 8u &&
+                 st.pos_x_table[3] == 0x1234u &&
+                 st.pos_rec[1].x == 0x1234u &&
+                 st.pos_rec[1].y == 0x5678u &&
+                 st.pos_rec[1].b9 == 1u,
+                 "2da8full: NULL host callbacks keep staged tables");
+
+    /* --- 5. Data: fresh MAP1 exact 104E/2DA8/1DA8/1314 reconstruction. --- */
+    if (!t69_have("original/exe/UNBTECH.exe") ||
+        !t44_have("original/mtp/MAP1.MTP")) {
+        selftest_skip("M4.4b1 MAP1 exact grid/codes", "original/mtp/MAP1.MTP");
+    } else {
+        size_t exe_len = 0;
+        u32 h1, h2;
+        mn_reset();
+        bad |= check(loop_new_game(), "2da8full: fresh loop_new_game");
+        codes = loop_world_block_codes();
+        ex = loop_world_exact_segment_mut();
+        bad |= check(codes != NULL && ex != NULL &&
+                     memcmp(codes, FRESH_CODES, 9u) == 0,
+                     "2da8full: fresh MAP1 exact codes 93..A5");
+        bad |= check(ex != NULL && ex[0x664] == 0x90 &&
+                     ex[0x664 + 63] == 0xCF &&
+                     ex[0x424] == 0x10 && (ex[0x424] & 0x80) == 0,
+                     "2da8full: fresh MAP1 center ramp + shadow");
+        h1 = s_fnv(ex + MAP_WINDOW_CELLS_OFF, 0x240u);
+        h2 = s_fnv(ex + MAP_WINDOW_PROP_OFF, MAP_WINDOW_PROP_BYTES);
+        bad |= check(h1 != 0u && h2 != 0u,
+                     "2da8full: fresh cells/prop covered");
+        /* Independent reference: static EXE 0x3000 + fresh dither +
+         * MAP1 raw tiles + 104E(0xCC) + cell4 8x8 ramp + 1886 + 1314. */
+        bad |= check(world_read_file("original/exe/UNBTECH.exe", exe,
+                                     sizeof exe, &exe_len) &&
+                     exe_len >= 0x1FAC0u + 0x3000u,
+                     "2da8full: EXE read");
+        memcpy(refseg, exe + 0x1FAC0, 0x3000u);
+        memset(refseg + 0x3000, 0, sizeof refseg - 0x3000u);
+        {
+            GameState gs;
+            memset(&gs, 0, sizeof gs);
+            gs.rng_s0 = 0x04; gs.rng_s1 = 0x03; gs.rng_s2 = 0x02;
+            for (i = 0; i < 256; i++)
+                dither[i] = (u8)rng_draw_from(&gs);
+        }
+        map_window_stage_dither(refseg, sizeof refseg, dither);
+        if (world_map_load("original/mtp/MAP1.MTP", &wm)) {
+            memcpy(refseg + 0x101D, wm.raw_tiles, 0x1000u);
+            world_map_free(&wm);
+        }
+        map_window_104e(refseg, sizeof refseg, 0xCCu);
+        (void)map_window_block_ramp(refseg, sizeof refseg, 0x664u, 8u, 8u);
+        map_window_1886(refseg, sizeof refseg);
+        map_window_rebuild_1314(refseg, sizeof refseg, 0x0C45u, 0xC019u);
+        bad |= check(ex != NULL &&
+                     memcmp(ex + MAP_WINDOW_CELLS_OFF,
+                            refseg + MAP_WINDOW_CELLS_OFF, 0x240u) == 0 &&
+                     memcmp(ex + MAP_WINDOW_PROP_OFF,
+                            refseg + MAP_WINDOW_PROP_OFF,
+                            MAP_WINDOW_PROP_BYTES) == 0 &&
+                     memcmp(ex + MAP_WINDOW_TILE_TYPES,
+                            exe + 0x1FAC0u + MAP_WINDOW_TILE_TYPES,
+                            MAP_WINDOW_TILE_TYPES_BYTES) == 0,
+                     "2da8full: fresh exact cells/prop/B0B independent ref");
+        /* Restart path reproduces the same exact codes (no extra draws). */
+        {
+            GameState rg;
+            BldState rb;
+            memset(&rg, 0, sizeof rg);
+            memcpy(&rg, &g, sizeof rg);
+            bad |= check(loop_restart_new_game_full(&rg, &rb) == 1 &&
+                         memcmp(loop_world_block_codes(), FRESH_CODES, 9u) == 0,
+                         "2da8full: 4DC7 restart full reproduces exact codes");
+        }
+        loop_world_unload();
+    }
+
+    /* --- 6. Data: GAME5 32B3 exact reconstruction vs tracked v2 fixture. --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/mtp/MAP1.MTP") ||
+        !t44_have("original/mtp/MAP5.MTP") ||
+        !t44_have(WORLD_V2_FIXTURE) ||
+        !t69_have("original/exe/UNBTECH.exe")) {
+        selftest_skip("M4.4b1 GAME5 exact grid/codes",
+                      "original/saves/GAME5");
+    } else {
+        FILE *f;
+        size_t sn = 0;
+        u8 m5[0x2000];
+        size_t m5len = 0;
+        mn_reset();
+        (void)loop_world_load("MAP1");
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        bad |= check(loop_new_game_dither(&g, loop_world_runtime()),
+                     "2da8full: stage fresh dither");
+        bld_state_reset(&mb);
+        g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+        saveload_session_reset();
+        bad |= check(saveload_load_path("original/saves/GAME5", &g, &mb),
+                     "2da8full: GAME5 apply");
+        rgs = g;
+        mb0 = mb;
+        bad |= check(loop_world_refresh_after_load(&mb, &g) == 1,
+                     "2da8full: 32B3 refresh returns");
+        codes = loop_world_block_codes();
+        ex = loop_world_exact_segment_mut();
+        bad |= check(codes != NULL && ex != NULL &&
+                     memcmp(codes, GAME5_CODES, 9u) == 0,
+                     "2da8full: GAME5 base codes 98..3C");
+        bad |= check(mb.map2da8_calls == 1u && mb.map2da8_attempts == 1u &&
+                     mb.map2da8_loads == 1u && mb.map2da8_failures == 0u &&
+                     mb.map2da8_grid_calls == 1u &&
+                     mb.map2da8_rng_draws == 8u &&
+                     mb.map2da8_last_map == 5u &&
+                     mb.map2da8_last_cell == 4u &&
+                     strcmp(mb.map2da8_file, "MAP5.MTP") == 0 &&
+                     mb.pos_3988 == 0u &&
+                     mb.drive_select_count[2] == 1u &&
+                     mb.drive_select_count[1] == 1u &&
+                     mb.drive_select_last == 1u,
+                     "2da8full: GAME5 refresh ledger MAP5 cell4 8 draws");
+        bad |= check(g.rng_s0 == rgs.rng_s0 && g.rng_s1 == rgs.rng_s1 &&
+                     g.rng_s2 == rgs.rng_s2 &&
+                     memcmp(mb.pos_rec, mb0.pos_rec,
+                            sizeof mb.pos_rec) == 0 &&
+                     memcmp(mb.pos_save_x, mb0.pos_save_x,
+                            sizeof mb.pos_save_x) == 0 &&
+                     memcmp(mb.pos_save_y, mb0.pos_save_y,
+                            sizeof mb.pos_save_y) == 0 &&
+                     memcmp(mb.state, mb0.state, sizeof mb.state) == 0 &&
+                     mb.rng[0] == mb0.rng[0] && mb.rng[1] == mb0.rng[1] &&
+                     mb.rng[2] == mb0.rng[2],
+                     "2da8full: refresh preserves g RNG + saved rows");
+        bad |= check(world_read_file("original/mtp/MAP5.MTP", m5,
+                                     sizeof m5, &m5len) &&
+                     m5len >= 0x21D,
+                     "2da8full: MAP5 read");
+        bad |= check(mb.pos_x_table[0] ==
+                         (u16)(m5[0x185] | (m5[0x186] << 8)) &&
+                     mb.pos_y_table[4] ==
+                         (u16)(m5[0x1A5 + 8] | (m5[0x1A6 + 8] << 8)) &&
+                     mb.alt_x_table[7] ==
+                         (u16)(m5[0x1C5 + 14] | (m5[0x1C6 + 14] << 8)) &&
+                     mb.alt_y_table[15] ==
+                         (u16)(m5[0x1E5 + 30] | (m5[0x1E6 + 30] << 8)) &&
+                     memcmp(mb.map4602, m5 + 0x205, 16u) == 0 &&
+                     memcmp(mb.pos_cell_lookup, m5 + 0x215, 8u) == 0,
+                     "2da8full: GAME5 MAP5 tables staged");
+        f = open_repo_file(WORLD_V2_FIXTURE);
+        bad |= check(f != NULL &&
+                     world_fixture_hex_field(f, "\"segment_hex\"", v2seg,
+                                             sizeof v2seg, &sn) &&
+                     sn == 0x3000u,
+                     "2da8full: v2 fixture read");
+        if (f) fclose(f);
+        bad |= check(ex != NULL &&
+                     memcmp(ex + MAP_WINDOW_CELLS_OFF,
+                            v2seg + MAP_WINDOW_CELLS_OFF, 0x240u) == 0 &&
+                     memcmp(ex + MAP_WINDOW_PROP_OFF,
+                            v2seg + MAP_WINDOW_PROP_OFF,
+                            MAP_WINDOW_PROP_BYTES) == 0,
+                     "2da8full: GAME5 cells+prop 576/576 vs v2 fixture");
+        bad |= check(ex != NULL &&
+                     memcmp(ex + MAP_WINDOW_SHADOW_OFF + 0x40 * 4,
+                            v2seg + MAP_WINDOW_SHADOW_OFF + 0x40 * 4,
+                            0x40u) == 0 &&
+                     ex[0x664] == 0x90 && ex[0x667] == 0x93 &&
+                     ex[0x66B] == 0x10 && ex[0x66C] == 0x94 &&
+                     ex[0x66F] == 0x97,
+                     "2da8full: GAME5 shadow centre + 4x4 ramp");
+        bad |= check(memcmp(ex + MAP_WINDOW_TILE_TYPES,
+                            v2seg + MAP_WINDOW_TILE_TYPES,
+                            MAP_WINDOW_TILE_TYPES_BYTES) == 0,
+                     "2da8full: B0B tile-type table intact");
+        /* 32B3 tail 4621 when D346==0 && [3988]==2 */
+        mb.pos_3988 = 2u;
+        mb.state[0x3A] = 0u;
+        bad |= check(loop_world_refresh_after_load(&mb, &g) == 1 &&
+                     mb.pos_3988 == 0u && mb.w4fbc == 1u &&
+                     mb.icn_restore_loads == 1u &&
+                     mb.d1_2da8_calls == 1u,
+                     "2da8full: 32B3 tail 4621 restore latch2");
+        loop_world_unload();
+    }
+
+    /* --- 7. Data: menu Load GAME5 -> 32B3 refresh closes Allocate gate. --- */
+    if (!t44_have("original/saves/GAME5") ||
+        !t44_have("original/cmp/INFOCOM.CMP") ||
+        !t44_have("original/mtp/MAP1.MTP")) {
+        selftest_skip("M4.4b1 menu GAME5 load refresh",
+                      "original/saves/GAME5");
+    } else {
+        mn_reset();
+        if (!loop_world_load("MAP1")) {
+            selftest_skip("M4.4b1 menu GAME5 MAP1", "original/mtp/MAP1.MTP");
+        } else {
+            g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+            (void)loop_new_game_dither(&g, loop_world_runtime());
+            g.rng_s0 = 0x11; g.rng_s1 = 0x22; g.rng_s2 = 0x33;
+            mn_fresh_bld(&mb);
+            (void)loop_stage_natural_bld(&mb);
+            g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+            g.credits = 1234u;
+            g.cursor_x = 0x0C45u; g.cursor_y = 0xC019u;
+            loop_menu_reset();
+            saveload_session_reset();
+            t44_font();
+            render_clear(0);
+            loop_dispatch_key(KEY_SPACE);
+            mn_action_select(4);
+            loop_dispatch_key(KEY_ENTER);
+            bad |= check(loop_menu_kind() == LOOP_MENU_LOAD,
+                         "2da8full: Load menu open");
+            mn_action_select(4);
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(!loop_menu_active() && a->load_ok == 1 &&
+                         a->load_error == (int)SAVELOAD_LOAD_OK &&
+                         g.cursor_x == 0x0215u && g.cursor_y == 0xC035u &&
+                         g.rng_s0 == 0x11 && g.rng_s1 == 0x22 &&
+                         g.rng_s2 == 0x33,
+                         "2da8full: menu GAME5 load keeps g RNG");
+            codes = loop_world_block_codes();
+            bad |= check(codes != NULL &&
+                         memcmp(codes, GAME5_CODES, 9u) == 0 &&
+                         loop_new_game_bld()->map2da8_calls == 1u &&
+                         loop_new_game_bld()->map2da8_rng_draws == 8u &&
+                         strcmp(loop_new_game_bld()->map2da8_file,
+                                "MAP5.MTP") == 0,
+                         "2da8full: menu load refreshes exact 7A4 table");
+            /* SPACE -> party 8 rows -> Allocate row2 -> natural refusal */
+            loop_menu_reset();
+            loop_dispatch_key(KEY_SPACE);
+            bad |= check(loop_menu_audit()->action_party == 1 &&
+                         loop_menu_audit()->action_rows == 8,
+                         "2da8full: GAME5 loaded party 8-row menu");
+            mn_action_select(2);
+            loop_dispatch_key(KEY_ENTER);
+            a = loop_menu_audit();
+            bad |= check(loop_menu_active() &&
+                         loop_menu_kind() == LOOP_MENU_MESSAGE &&
+                         a->message == LOOP_MENU_MSG_ALLOCATE_DANGER &&
+                         a->allocate_calls == 1 &&
+                         a->allocate_gate_checks == 1 &&
+                         a->allocate_gate_pass == 0 &&
+                         a->allocate_refusals == 1 &&
+                         memcmp(a->allocate_gate_codes,
+                                GAME5_CODES, 9u) == 0,
+                         "2da8full: Allocate 4D57 refuses from live codes");
+            loop_dispatch_key(KEY_ENTER);
+            loop_world_unload();
+            saveload_session_reset();
+        }
+    }
+
+    /* --- 8. Data: A400 DESTRUCT/BTTLTECH load + restore (n=0x0B). --- */
+    if (!t44_have("original/icn/DESTRUCT.ICN") ||
+        !t44_have("original/icn/BTTLTECH.ICN") ||
+        !t44_have("original/mtp/MAP11.MTP") ||
+        !t44_have("original/mtp/MAP1.MTP")) {
+        selftest_skip("M4.4b1 DESTRUCT/BTTLTECH ICN",
+                      "original/icn/DESTRUCT.ICN");
+    } else {
+        size_t n = 0;
+        int differs = 0;
+        mn_reset();
+        bad |= check(loop_world_load("MAP1") && loop_world_render_init(),
+                     "2da8full: ICN world render init");
+        bad |= check(world_read_file("original/icn/BTTLTECH.ICN", raw_icn,
+                                     sizeof raw_icn, &n) &&
+                     render_a400_from_icn(raw_icn, n, bt_planes),
+                     "2da8full: BTTLTECH independent decode");
+        bad |= check(world_read_file("original/icn/DESTRUCT.ICN", raw_icn,
+                                     sizeof raw_icn, &n) &&
+                     render_a400_from_icn(raw_icn, n, dst_planes),
+                     "2da8full: DESTRUCT independent decode");
+        for (p = 0; p < 4; p++) {
+            const u8 *plane = loop_world_a400_plane(p);
+            bad |= check(plane != NULL &&
+                         memcmp(plane, bt_planes[p],
+                                RENDER_PLANE_BYTES) == 0,
+                         "2da8full: initial A400 is BTTLTECH");
+            if (memcmp(bt_planes[p], dst_planes[p],
+                       RENDER_PLANE_BYTES) != 0)
+                differs = 1;
+        }
+        bad |= check(differs, "2da8full: DESTRUCT differs from BTTLTECH");
+        bld_state_reset(&sb);
+        sb.w014c = 1u;
+        loop_world_invoke_2da8(&sb, 0x0Bu, 4u);
+        bad |= check(sb.map2da8_loads == 1u && sb.map2da8_failures == 0u &&
+                     strcmp(sb.map2da8_file, "MAP11.MTP") == 0 &&
+                     sb.pos_3988 == 1u && sb.w4fbc == 1u &&
+                     sb.icn_destruct_loads == 1u &&
+                     sb.icn_restore_loads == 0u &&
+                     sb.d1_2da8_calls == 1u &&
+                     sb.drive_select_count[2] == 2u &&
+                     sb.drive_select_count[1] == 1u &&
+                     sb.map2da8_grid_calls == 1u,
+                     "2da8full: loop n=0x0B ledger");
+        for (p = 0; p < 4; p++)
+            bad |= check(memcmp(loop_world_a400_plane(p), dst_planes[p],
+                                RENDER_PLANE_BYTES) == 0,
+                         "2da8full: DESTRUCT expanded to A400");
+        ex = loop_world_exact_segment_mut();
+        bad |= check(ex != NULL && ex[0x664] == 0x90 &&
+                     ex[0x664 + 63] == 0xCF,
+                     "2da8full: MAP11 exact center ramp 8x8");
+        {
+            u32 before_d = sb.icn_destruct_loads;
+            u32 before_r = sb.icn_restore_loads;
+            u16 before_d2 = sb.drive_select_count[2];
+            loop_world_invoke_2da8(&sb, 0x0Bu, 4u);
+            bad |= check(sb.icn_destruct_loads == before_d &&
+                         sb.icn_restore_loads == before_r &&
+                         sb.pos_3988 == 1u &&
+                         sb.drive_select_count[2] ==
+                             (u16)(before_d2 + 2u),
+                         "2da8full: second n=0x0B skips DESTRUCT reload");
+        }
+        loop_world_invoke_2da8(&sb, 1u, 4u);
+        bad |= check(sb.pos_3988 == 0u && sb.w4fbc == 1u &&
+                     sb.icn_restore_loads == 1u &&
+                     sb.d1_2da8_calls == 2u &&
+                     strcmp(sb.map2da8_file, "MAP1.MTP") == 0,
+                     "2da8full: non-0B restores BTTLTECH latch");
+        for (p = 0; p < 4; p++)
+            bad |= check(memcmp(loop_world_a400_plane(p), bt_planes[p],
+                                RENDER_PLANE_BYTES) == 0,
+                         "2da8full: BTTLTECH restored in A400");
+        {
+            u32 before_f = sb.map2da8_failures;
+            loop_world_invoke_2da8(&sb, 20u, 4u);
+            bad |= check(sb.map2da8_failures == before_f + 1u &&
+                         strcmp(sb.map2da8_file, "MAP20.MTP") == 0 &&
+                         sb.pos_3988 == 0u &&
+                         memcmp(loop_world_a400_plane(0), bt_planes[0],
+                                RENDER_PLANE_BYTES) == 0,
+                         "2da8full: missing MAP20 no ICN change");
+        }
+        loop_world_unload();
+    }
+
+    /* --- 9. Data: 3D40 exit exact 3x3 refresh + live ev028 cursor. --- */
+    if (!t44_have("original/mtp/MAP1.MTP") ||
+        !t44_have("original/mtp/MAP5.MTP") ||
+        !t69_have("original/exe/UNBTECH.exe")) {
+        selftest_skip("M4.4b1 overhead exit 3x3 exact",
+                      "original/mtp/MAP1.MTP");
+    } else {
+        mn_reset();
+        (void)loop_world_load("MAP1");
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        (void)loop_new_game_dither(&g, loop_world_runtime());
+        g.w4FBA = 2; g.w4FBC = 1; g.w014A = 1;
+        g.cursor_x = 0x0C45u; g.cursor_y = 0xC019u;
+        mn_fresh_bld(&mb);
+        mb.state[0x04] = 0u;
+        (void)loop_stage_natural_bld(&mb);
+        loop_menu_reset();
+        g.rng_s0 = 0x11; g.rng_s1 = 0x22; g.rng_s2 = 0x33;
+        t44_font();
+        render_clear(0);
+        loop_dispatch_key(KEY_SPACE);
+        mn_action_select(6);
+        loop_dispatch_key(KEY_ENTER);
+        bad |= check(loop_menu_active() &&
+                     loop_menu_kind() == LOOP_MENU_OVERHEAD,
+                     "2da8full: fresh overhead open");
+        loop_dispatch_key(KEY_DOWN);
+        a = loop_menu_audit();
+        codes = loop_world_block_codes();
+        ex = loop_world_exact_segment_mut();
+        bad |= check(!loop_menu_active() &&
+                     a->overhead_2da8_calls == 1 &&
+                     a->overhead_2da8_cells[0] == 4u &&
+                     a->overhead_2da8_values[0] == 1u &&
+                     codes != NULL &&
+                     memcmp(codes, FRESH_CODES, 9u) == 0 &&
+                     memcmp(a->overhead_block_codes, FRESH_CODES, 9u) == 0 &&
+                     ex != NULL && ex[0x664] == 0x90 &&
+                     ex[0x664 + 63] == 0xCF,
+                     "2da8full: 3D40 exit refreshes exact 3x3 grid/codes");
+        loop_world_unload();
+
+        /* Live GAME5 event cursor 0x0220/0xC041 -> captured codes. */
+        mn_reset();
+        (void)loop_world_load("MAP1");
+        g.rng_s0 = 0x04; g.rng_s1 = 0x03; g.rng_s2 = 0x02;
+        (void)loop_new_game_dither(&g, loop_world_runtime());
+        loop_world_exact_reset();
+        (void)loop_world_exact_prepare();
+        g.cursor_x = 0x0220u; g.cursor_y = 0xC041u;
+        map_window_104e(loop_world_exact_segment_mut(),
+                        MAP_WINDOW_SEG_BYTES, 0xC2u);
+        bld_state_reset(&sb);
+        sb.w014c = 1u;
+        loop_world_invoke_2da8(&sb, 5u, 4u);
+        map_window_1886(loop_world_exact_segment_mut(),
+                        MAP_WINDOW_SEG_BYTES);
+        map_window_rebuild_1314(loop_world_exact_segment_mut(),
+                                MAP_WINDOW_SEG_BYTES, 0x0220u, 0xC041u);
+        bad |= check(memcmp(loop_world_block_codes(), LIVE_CODES, 9u) == 0 &&
+                     sb.map2da8_last_map == 5u &&
+                     sb.map2da8_last_cell == 4u &&
+                     strcmp(sb.map2da8_file, "MAP5.MTP") == 0,
+                     "2da8full: live GAME5 ev028 codes 9D..27");
+        loop_world_unload();
+    }
+
+    /* --- 10. Twin determinism of synthetic full-body call. --- */
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng);
+    memcpy(rng.bytes, rngbytes, 8u); rng.n = 8;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    memset(&a1, 0, sizeof a1); memset(&a2, 0, sizeof a2);
+    bld_state_reset(&st); st.link = &lk; st.w014c = 0u;
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    mb = st;
+    memset(&host, 0, sizeof host);
+    host.raw = mtp; host.raw_len = 0x21D + 0x100;
+    memset(&lk, 0, sizeof lk);
+    memset(&rng, 0, sizeof rng);
+    memcpy(rng.bytes, rngbytes, 8u); rng.n = 8;
+    lk.rng_next = t69_rng_next; lk.rng_ctx = &rng;
+    bld_state_reset(&st); st.link = &lk; st.w014c = 0u;
+    bld_invoke_0800_2da8_host(&st, 7u, 4u, &T69_HOST, &host);
+    bad |= check(memcmp(&st, &mb, sizeof st) == 0 &&
+                 rng.pos == 8,
+                 "2da8full: synthetic full-body twin deterministic");
+
+    loop_world_unload();
+    saveload_session_reset();
+    loop_menu_reset();
+    g.w0152 = 0;
+    (void)a1; (void)a2;
     return bad;
 }

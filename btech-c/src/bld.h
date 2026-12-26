@@ -386,6 +386,35 @@ typedef int (*BldCombatSetupCb)(void *ctx, struct BldState *st, int arg);
  * phase here.
  * OPEN: exact 207F:0B40 hardware timing (host-only), and the 1E56:0B5E
  * cursor reset lives in the host menu. */
+/* Optional host services for the full 0800:2DA8 body (M4.4b1).  The
+ * original opens MAP<n>.MTP and reads its tables into runtime segments,
+ * writes the raw tile buffer into 1DE9:101D, writes the DS:0x170[arg6]
+ * cell ramp and (for n==0x0B / latch restore) loads DESTRUCT.ICN or
+ * BTTLTECH.ICN into A400.  Those runtime segments are owned by the host
+ * (loop.c/world); when host is NULL the library keeps the legacy staged
+ * state-subset behavior so in-code BLD replays stay byte-identical.
+ *   read_mtp     207F:33D0/3580/3336: return 1 with raw MAP<n>.MTP bytes
+ *                (at least 0x21D header bytes; the caller copies 0x1000
+ *                tile bytes from +0x21D), 0 when the file is missing.
+ *   icn_load     1F3D:063B/049D/0260 (+207F:00D1 EGA no-op): destruct=1
+ *                loads DESTRUCT.ICN (DS:0x5AE), 0 loads BTTLTECH.ICN
+ *                (DS:0xA9A).  Returns 1 when the ICN was decoded/expanded.
+ *   grid_ramp    DS:0x170[cell_index] ramp: origin (col,row) from MTP
+ *                header bytes 1/2, rows=height>>3, cols=width>>3, ramp
+ *                0x90++; copies raw_tiles (min 0x1000) into 1DE9:101D
+ *                first (207F:3580 read 0x1000 from MTP+0x21D).
+ *   drive_select 0800:28CC(arg) DOS drive select hook (INT 21h AH=0Eh in
+ *                the original; HARNESS no-op in loop.c). */
+typedef struct Bld2da8Host {
+    int (*read_mtp)(void *ctx, const char *file_name, int map_number,
+                    const u8 **raw, size_t *raw_len);
+    int (*icn_load)(void *ctx, int destruct);
+    void (*grid_ramp)(void *ctx, int cell_index, int col_origin,
+                      int row_origin, int rows, int cols,
+                      const u8 *raw_tiles, size_t raw_len);
+    void (*drive_select)(void *ctx, int drive);
+} Bld2da8Host;
+
 typedef struct BldLink {
     u8 (*rng_next)(void *ctx);            /* 207F:0BC0 raw byte */
     void *rng_ctx;
@@ -420,6 +449,9 @@ typedef struct BldLink {
     unsigned long demo_keys_recorded; /* bytes stored by the 458C recorder */
     unsigned long demo_h_remaps; /* 0x68 -> 0x48 rewrites (not F10) */
     int last_key;               /* last FB result: 0..255, -1 none/timeout */
+    /* M4.4b1 full 0800:2DA8 host services (NULL = legacy state subset). */
+    const Bld2da8Host *host_2da8;
+    void *host_2da8_ctx;
 } BldLink;
 
 /* Synchronous verified-render event kinds. One event is emitted at opcode
@@ -794,17 +826,20 @@ typedef enum {
     BLD_UI_207F_104E,   /* 1CD3:12DB: 207F:104E(0x89) party-roster
                          * staging (copies [246C] unit tables). arg1 =
                          * 0x89 (the pushed argument); body OPEN. */
-    BLD_UI_0800_2DA8,   /* 1CD3:1314: 0800:2DA8(v, 3*row+col) for each
-                         * nonzero [56C4] grid cell. arg1 = (s16)(s8)v,
-                         * arg2 = 3*row+col. The verified state subset
-                         * (0800:2DA8 file 0x61A8) is modelled: w0150 =
+    BLD_UI_0800_2DA8,   /* 1CD3:1314: 0800:2DA8(cellIndex, v) for each
+                         * nonzero [56C4] grid cell. arg1 = (s16)(s8)v
+                         * (map number), arg2 = 3*row+col (cell index).
+                         * The full body (M4.4b1) is modelled: w0150 =
                          * 0x55 (0x21 when v == 0x0E), state[0x3A]
-                         * (D346) = 0/1, and when w014c ([014C]) == 0
+                         * (D346) = 0/1, MAP<v>.MTP read/tables/DS:170 cell
+                         * ramp, 28CC drive-select sequence, DESTRUCT.ICN /
+                         * 0800:4621 latch, and when w014c ([014C]) == 0
                          * eight raw draws fill pos_rec/pos_save_x/y,
                          * pos_397c = 0xFF and pos_40aa = 0x10 (records
-                         * with v > 0x0A signed are then zeroed). The
-                         * surrounding graphics/presentation body is
-                         * OPEN. */
+                         * with signed v > 0x0A are then zeroed). A host
+                         * supplies MAP<v>.MTP/grid/ICN (Bld2da8Host); in
+                         * code replays without a host keep the staged state
+                         * subset. */
     BLD_UI_207F_1DA8,   /* 1CD3:1332: 207F:1DA8 flush of the staged 246C
                          * tables. arg1 = 0; body OPEN. */
     BLD_UI_1543_0C72,   /* 1CD3:133A: 1543:0C72(0). Copies 0x26 bytes
@@ -1053,19 +1088,44 @@ struct BldState {
     char bldg_name[BLD_BLDG_N][BLD_NAME_LEN]; /* 246C:A561 (case 0x0C) */
     u16 pos_save_x[BLD_POS_RECS]; /* [56C8]:4024 saved cursor x */
     u16 pos_save_y[BLD_POS_RECS]; /* [56BC]:4056 saved cursor y */
-    /* 0800:2DA8 position staging (the arena case 0x23 3x3 grid calls). The
-     * original tables sit behind runtime segment pointers, so their
-     * identities are OPEN and the values are host-staged (defaults zero):
-     *   pos_cell_lookup [53DA]:3768 byte table indexed by draw & 7
-     *   pos_x_table     [53CA]:4564 word table indexed by that byte
-     *   pos_y_table     [53CC]:4596 word table indexed by that byte
-     *   pos_397c/pos_40aa [53BE]:397C / [539A]:40AA per-slot bytes written
-     *                   0xFF / 0x10 by the verified loop. */
+    /* 0800:2DA8 position staging (the arena case 0x23 3x3 grid calls).
+     * M4.4b1 decoded the source tables: the 2DA8 MTP read copies 0x08 tail
+     * bytes (MTP 0x215) -> pos_cell_lookup [53DA]:3768, 0x20 X words (MTP
+     * 0x185) -> pos_x_table [53CA]:4564, 0x20 Y words (MTP 0x1A5) ->
+     * pos_y_table [53CC]:4596; 397C/40AA are per-slot bytes written
+     * 0xFF / 0x10 by the verified loop.  Defaults stay zero for in-code
+     * staged tests; a Bld2da8Host loads them from MAP<n>.MTP. */
     u8 pos_397c[BLD_POS_RECS];    /* [53BE]:397C */
     u8 pos_40aa[BLD_POS_RECS];    /* [539A]:40AA */
     u8 pos_cell_lookup[8];       /* [53DA]:3768 */
     u16 pos_x_table[BLD_POS_TABLE_N]; /* [53CA]:4564 */
     u16 pos_y_table[BLD_POS_TABLE_N]; /* [53CC]:4596 */
+    /* 0800:2DA8 full-body MTP tables and audit (M4.4b1).  Alt X/Y are the
+     * MTP 0x1C5/0x1E5 16-word reads into 3092:39B4/39D4; the counters
+     * record the exact call/ICN/28CC sequence.  Runtime-only (not saved). */
+    u16 alt_x_table[16];        /* 3092:39B4 (MTP 0x1C5) */
+    u16 alt_y_table[16];        /* 3092:39D4 (MTP 0x1E5) */
+    u32 map2da8_calls;
+    u32 map2da8_attempts;       /* 207F:33D0 open attempts */
+    u32 map2da8_loads;          /* MAP<n>.MTP found/parsed */
+    u32 map2da8_failures;       /* missing/invalid MTP (2913 retry break) */
+    u32 map2da8_grid_calls;     /* 207F:3580 ramp writes handed to host */
+    u32 map2da8_rng_draws;      /* 207F:0BC0 draws taken by the gate loop */
+    u32 drive_select_calls;     /* 0800:28CC(arg) calls */
+    u16 drive_select_count[4];  /* args 0..3 */
+    u32 drive_select_other;
+    u16 drive_select_last;
+    u32 icn_destruct_loads;     /* n==0x0B DESTRUCT.ICN loads */
+    u32 icn_restore_loads;      /* 0800:4621 BTTLTECH.ICN loads */
+    u32 icn_load_failures;
+    u32 d1_2da8_calls;          /* 207F:00D1(0x150,0x2FE8) calls */
+    u8  map2da8_last_found;
+    u16 map2da8_last_map;       /* raw [bp+8] word (cell/map byte) */
+    u16 map2da8_last_cell;      /* raw [bp+6] word (DS:0x170 index) */
+    u16 map2da8_last_width;
+    u16 map2da8_last_height;
+    u8  map2da8_last_header[3];
+    char map2da8_file[24];      /* last built "MAP<n>.MTP" */
     u16 pos_src_x;          /* [56CA]:4572 entry 0 (case 0x2B source) */
     u16 pos_src_y;          /* [56CC]:45A4 entry 0 (case 0x2B source) */
     u16 pos_src_w4;         /* [56CA]:4564 entry 0 (case 0x2B -> D394) */
@@ -1275,10 +1335,32 @@ int bld_decode_char(u8 b, char *out);
  * 0xFF, all 8 story slots empty, 24 D55E bytes zero). */
 void bld_state_reset(BldState *st);
 
-/* 0800:2DA8 verified state subset (also used by 0800:3D40 exit 3x3 refresh).
- * State writes w0150/state[0x3A] always; the [014C]==0 8-draw position loop
- * only when w014c is 0 (during 3D40 exit w014c==1, so no RNG/positions). */
+/* 0800:2DA8 (file 0x61A8) M4.4b1 full body.
+ * Verified from UNBTECH_0800.asm fn0800_2DA8:
+ *   [0150]=0x55, D346=0; if map word [bp+8]==0x0E -> [0150]=0x21,D346=1
+ *   builds "MAP<decimal [bp+8]>.MTP" via 3B68/3BB6/3B22
+ *   28CC(2); if map==0x0B and [1DE9:3988]!=1: 00D1, w4FBC=1,
+ *       DESTRUCT.ICN load/expand, latch 3988=1
+ *   if map!=0x0B and [3988]!=0: 0800:4621 restore (00D1, w4FBC=1,
+ *       28CC(2), BTTLTECH.ICN, latch 3988=0)
+ *   28CC(1); extra 28CC(2) when map==1 || map==0x0B || signed map>=0x0E
+ *   33D0/3580 MTP read for every map (header bytes 0..4, 0x80 NPC,
+ *       0x100 building names, 0x20 X, 0x20 Y, 0x20 altX, 0x20 altY,
+ *       0x10 slot map, 0x08 tail8, 0x1000 raw tiles), width/height >>3,
+ *       3336 close; missing file = 2913 retry loop (headless break)
+ *   grid ramp 0x90++ into DS:0x170[cell] at (header[2]<<3)+header[1],
+ *       rows=height>>3, cols=width>>3, row stride 8
+ *   if [014C]==0: 8 raw 207F:0BC0 draws filling D398=(d<<4)|lookup[d],
+ *       D399=1, D390/D394=4564[c], D392/D396=4596[c], 4024/4056,
+ *       397C=FF, 40AA=10; signed map>0x0A then clears D399/4024/4056
+ * Default (no host) keeps the legacy staged tables (in-code replays). */
 void bld_invoke_0800_2da8(BldState *st, u8 v, u8 cell);
+void bld_invoke_0800_2da8_host(BldState *st, u8 v, u8 cell,
+                               const Bld2da8Host *host, void *host_ctx);
+/* 0800:4621 (file 0x6321): 00D1(0x150,0x2FE8), [4FBC]=1, 28CC(2),
+ * load BTTLTECH.ICN (DS:0xA9A) + decode/expand A400, [3988]=0. */
+int bld_invoke_0800_4621(BldState *st, const Bld2da8Host *host,
+                         void *host_ctx);
 /* New-game seed for the shared 207F:0BC0 RNG state (the 3 bytes at runtime
  * DS 0x3858:0x4FC0 used with a BldLink.rng_next, or any other shared
  * roller). Verified 0800:522C..5238 title path: mov [0x4FC0],0x1325 and

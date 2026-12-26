@@ -372,6 +372,10 @@ int loop_new_game_dither(GameState *gs, LoopWorldRuntime *rt)
     return 1;
 }
 
+static void world_exact_build_new_game(const WorldMap *m,
+                                       const LoopWorldRuntime *rt,
+                                       u16 cursor_x, u16 cursor_y);
+
 int loop_new_game_restart(GameState *gs, BldState *bs, LoopWorldRuntime *rt)
 {
     if (!gs || !rt)
@@ -449,6 +453,11 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
     memcpy(bs->pos_x_table, m->building_x, sizeof m->building_x);
     memcpy(bs->pos_y_table, m->building_y, sizeof m->building_y);
     memcpy(bs->pos_cell_lookup, m->tail8, sizeof m->tail8);
+    memcpy(bs->alt_x_table, m->alt_x, sizeof m->alt_x);
+    memcpy(bs->alt_y_table, m->alt_y, sizeof m->alt_y);
+    /* Exact parallel 1DE9 model for the 4DC7 104E(0xCC) -> 2DA8(4,1) ->
+     * 1DA8 -> 1314 grid/codes (paint page pins stay untouched). */
+    world_exact_build_new_game(m, rt, gs->cursor_x, gs->cursor_y);
 
     /* 0800:051B state projection. Party records are the 400C/403E/4072
      * arrays, story slots 0..3 the 4004/4036/406A arrays. New game:
@@ -1772,6 +1781,7 @@ static void world_render_reset(void)
     s_world_render_ok = 0;
     s_world_paint_w = -1;
     memset(&s_world_seg[MAP_WINDOW_CODES_OFF], 0, 9u);
+    loop_world_exact_reset();
 }
 
 /* Original 1DE9 EXE image base in UNBTECH.exe (runtime_phys = file - 0x1C30). */
@@ -1853,6 +1863,161 @@ int loop_world_render_init(void)
     s_world_paint_w = (int)w;
     s_world_render_ok = 1;
     return 1;
+}
+
+/* --- M4.4b1 exact 0800:2DA8 / 32B3 / 3D40 map-cell model ---------------
+ * Parallel 1DE9 page (0x3000 covers cells 0x564.., shadow 0x324.., codes
+ * 0x7A4.., prop window 0x7AD.., dither 0x9FB.., B0B tile types 0xB0B..,
+ * raw MTP tile buffer 0x101D..0x201D and the 13D9 templates used by 1314).
+ * The pinned paint/deep-water page s_world_seg is left in its historical
+ * staging order; this page follows the decoded 0800:4DC7/32B3/3D40 order:
+ * 104E(cursor) -> 2DA8 3x3 cell-table block (MAP<n>.MTP file read, DS:170
+ * cell ramp) -> 1DA8/1886 shadow -> 1314 codes/prop.  Its 0x7A4..0x7AC
+ * codes are what loop_world_block_codes returns (Allocate 4D57 gate). */
+static u8 s_world_exact_seg[0x3000];
+static u8 s_loop_mtp_raw[0x2000];
+static u8 s_loop_icn_buf[0x20000];
+static int s_world_exact_ready;
+
+static void world_exact_static_base(void)
+{
+    static u8 exe_buf[0x40000];
+    size_t exe_len = 0;
+    memset(s_world_exact_seg, 0, sizeof s_world_exact_seg);
+    if (world_read_file("original/exe/UNBTECH.exe", exe_buf, sizeof exe_buf,
+                        &exe_len) &&
+        exe_len >= (size_t)WORLD_SEG_EXE_BASE + 0x3000u)
+        memcpy(s_world_exact_seg, exe_buf + WORLD_SEG_EXE_BASE, 0x3000u);
+}
+
+void loop_world_exact_reset(void)
+{
+    memset(s_world_exact_seg, 0, sizeof s_world_exact_seg);
+    s_world_exact_ready = 0;
+}
+
+int loop_world_exact_prepare(void)
+{
+    size_t i, n;
+    if (s_world_exact_ready)
+        return 1;
+    world_exact_static_base();
+    if (s_world_runtime.rng_draws != 0)
+        map_window_stage_dither(s_world_exact_seg, sizeof s_world_exact_seg,
+                                s_world_runtime.dither);
+    if (s_world_map.raw_tiles != NULL) {
+        n = s_world_map.tile_count;
+        if (n > 0x1000u)
+            n = 0x1000u;
+        for (i = 0; i < n; i++)
+            s_world_exact_seg[0x101D + i] = s_world_map.raw_tiles[i];
+    }
+    s_world_exact_ready = 1;
+    return 1;
+}
+
+u8 *loop_world_exact_segment_mut(void)
+{
+    return s_world_exact_ready ? s_world_exact_seg : NULL;
+}
+
+static void world_exact_build_new_game(const WorldMap *m,
+                                       const LoopWorldRuntime *rt,
+                                       u16 cursor_x, u16 cursor_y)
+{
+    size_t i, n;
+    u16 w;
+    world_exact_static_base();
+    if (rt != NULL)
+        map_window_stage_dither(s_world_exact_seg, sizeof s_world_exact_seg,
+                                rt->dither);
+    if (m != NULL && m->raw_tiles != NULL) {
+        n = m->tile_count;
+        if (n > 0x1000u)
+            n = 0x1000u;
+        for (i = 0; i < n; i++)
+            s_world_exact_seg[0x101D + i] = m->raw_tiles[i];
+    }
+    w = (u16)((cursor_x | cursor_y) >> 8);
+    map_window_104e(s_world_exact_seg, sizeof s_world_exact_seg, w);
+    if (m != NULL && m->width != 0 && m->height != 0) {
+        int off = ((int)m->header[2] << 3) + (int)m->header[1];
+        (void)map_window_block_ramp(s_world_exact_seg,
+                                    sizeof s_world_exact_seg,
+                                    (u16)(0x564+0x40*4+off),
+                                    (unsigned)(m->height / 8u),
+                                    (unsigned)(m->width / 8u));
+    }
+    map_window_1886(s_world_exact_seg, sizeof s_world_exact_seg);
+    map_window_rebuild_1314(s_world_exact_seg, sizeof s_world_exact_seg,
+                            cursor_x, cursor_y);
+    s_world_exact_ready = 1;
+}
+
+static int loop_2da8_read_mtp(void *ctx, const char *file_name,
+                              int map_number, const u8 **raw,
+                              size_t *raw_len)
+{
+    char rel[128];
+    size_t n = 0;
+    (void)ctx;
+    (void)map_number;
+    snprintf(rel, sizeof rel, "original/mtp/%s", file_name);
+    if (!world_read_file(rel, s_loop_mtp_raw, sizeof s_loop_mtp_raw, &n))
+        return 0;
+    *raw = s_loop_mtp_raw;
+    *raw_len = n;
+    return 1;
+}
+
+static int loop_2da8_icn_load(void *ctx, int destruct)
+{
+    const char *name = destruct ? "original/icn/DESTRUCT.ICN"
+                                : "original/icn/BTTLTECH.ICN";
+    size_t n = 0;
+    (void)ctx;
+    if (!world_read_file(name, s_loop_icn_buf, sizeof s_loop_icn_buf, &n))
+        return 0;
+    memset(s_world_a400, 0, sizeof s_world_a400);
+    return render_a400_from_icn(s_loop_icn_buf, n, s_world_a400) ? 1 : 0;
+}
+
+static void loop_2da8_grid_ramp(void *ctx, int cell_index, int col_origin,
+                                int row_origin, int rows, int cols,
+                                const u8 *raw_tiles, size_t raw_len)
+{
+    size_t n;
+    u16 dst;
+    (void)ctx;
+    (void)loop_world_exact_prepare();
+    if (raw_tiles != NULL && raw_len > 0u) {
+        n = raw_len;
+        if (n > 0x1000u)
+            n = 0x1000u;
+        memcpy(s_world_exact_seg + 0x101D, raw_tiles, n);
+    }
+    if (cell_index < 0 || cell_index >= 9)
+        return;
+    dst = (u16)(0x564 + 0x40 * cell_index +
+                (u16)((row_origin << 3) + col_origin));
+    (void)map_window_block_ramp(s_world_exact_seg,
+                                sizeof s_world_exact_seg, dst,
+                                (unsigned)rows, (unsigned)cols);
+}
+
+static const Bld2da8Host s_loop_2da8_host = {
+    loop_2da8_read_mtp,
+    loop_2da8_icn_load,
+    loop_2da8_grid_ramp,
+    NULL
+};
+
+void loop_world_invoke_2da8(BldState *bs, u8 v, u8 cell)
+{
+    if (!bs)
+        return;
+    (void)loop_world_exact_prepare();
+    bld_invoke_0800_2da8_host(bs, v, cell, &s_loop_2da8_host, NULL);
 }
 
 /* 0800:051B overlay hook on the AC00 composition: 2A93 markers (inside
@@ -1946,13 +2111,14 @@ static void loop_world_anim_step(void)
  * 9d 9e 9f 3e 3c 26 3f 39 27). */
 const u8 *loop_world_block_codes(void)
 {
-    return &s_world_seg[MAP_WINDOW_CODES_OFF];
+    return &s_world_exact_seg[MAP_WINDOW_CODES_OFF];
 }
 
 int loop_world_block_codes_set(const u8 codes[9])
 {
     if (!codes)
         return 0;
+    memcpy(&s_world_exact_seg[MAP_WINDOW_CODES_OFF], codes, 9u);
     memcpy(&s_world_seg[MAP_WINDOW_CODES_OFF], codes, 9u);
     return 1;
 }
@@ -3118,6 +3284,9 @@ static void menu_after_load(GameState *gs, BldState *bs)
         s_world_unit.active = 1;
         s_world_cursor_exact = 1;
         world_follow_formation(bs);
+        /* 0800:32B3 load tail: 104E + 3x3 cell-table 2DA8 block + 1DA8 +
+         * 1314 so the 1DE9:0x7A4 block codes are live before SPACE. */
+        (void)loop_world_refresh_after_load(bs, gs);
     }
     /* 0800:33FE: after the loaded body (which includes D35B at save offset
      * 0xD47), copy D35B into menu record 0x26 selection word [53E6]:02F8
@@ -4441,6 +4610,85 @@ static const u8 OV_CELL_TABLE[256] = {
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
 };
+int loop_world_refresh_after_load(BldState *bs, GameState *gs)
+{
+    BldState tmp;
+    u16 cell;
+    s16 base;
+    int row, col;
+    if (!bs || !gs)
+        return 0;
+    if (bs->state[0x3A] != 0u)
+        return 0;   /* 0800:343B D346!=0 -> 135D:0004 instead */
+    (void)loop_world_exact_prepare();
+    cell = (u16)(((u16)gs->cursor_x | (u16)gs->cursor_y) >> 8) & 0x00FFu;
+    map_window_104e(s_world_exact_seg, sizeof s_world_exact_seg, cell);
+    base = (s16)(u16)(cell - 0x0011u);
+    /* Run the 3x3 2DA8 block on a mirror so the save-body fields the M5.3a
+     * load pin checks (D390 rows/state) are not rewritten; the exact grid,
+     * runtime MTP tables, latch and draw ledger are copied back below. */
+    tmp = *bs;
+    /* Keep the 32B3 refresh draw ledger off the shared game roller/event
+     * sink on the mirror (M5.3a RNG/save pins; see loop.h). */
+    tmp.link = NULL;
+    tmp.event_sink = NULL;
+    tmp.event_ctx = NULL;
+    for (row = 0; row < 3; row++) {
+        for (col = 0; col < 3; col++) {
+            s16 si = (s16)(u16)(base + row * 0x10 + col);
+            u8 v;
+            if (si < 0 || si >= 0x100)
+                continue;
+            v = OV_CELL_TABLE[(u16)si & 0xFFu];
+            if (v != 0u)
+                bld_invoke_0800_2da8_host(&tmp, v, (u8)(3 * row + col),
+                                          &s_loop_2da8_host, NULL);
+        }
+    }
+    map_window_1886(s_world_exact_seg, sizeof s_world_exact_seg);
+    map_window_rebuild_1314(s_world_exact_seg, sizeof s_world_exact_seg,
+                            gs->cursor_x, gs->cursor_y);
+    if (tmp.state[0x3A] == 0u && tmp.pos_3988 == 2u)
+        (void)bld_invoke_0800_4621(&tmp, &s_loop_2da8_host, NULL);
+    /* Copy back the runtime-only MTP tables, latch/w4fbc and audit. */
+    memcpy(bs->npc_name, tmp.npc_name, sizeof bs->npc_name);
+    memcpy(bs->bldg_name, tmp.bldg_name, sizeof bs->bldg_name);
+    memcpy(bs->map4602, tmp.map4602, sizeof bs->map4602);
+    memcpy(bs->pos_x_table, tmp.pos_x_table, sizeof bs->pos_x_table);
+    memcpy(bs->pos_y_table, tmp.pos_y_table, sizeof bs->pos_y_table);
+    memcpy(bs->alt_x_table, tmp.alt_x_table, sizeof bs->alt_x_table);
+    memcpy(bs->alt_y_table, tmp.alt_y_table, sizeof bs->alt_y_table);
+    memcpy(bs->pos_cell_lookup, tmp.pos_cell_lookup,
+           sizeof bs->pos_cell_lookup);
+    bs->w0150 = tmp.w0150;
+    bs->w4fbc = tmp.w4fbc;
+    bs->pos_3988 = tmp.pos_3988;
+    bs->map2da8_calls = tmp.map2da8_calls;
+    bs->map2da8_attempts = tmp.map2da8_attempts;
+    bs->map2da8_loads = tmp.map2da8_loads;
+    bs->map2da8_failures = tmp.map2da8_failures;
+    bs->map2da8_grid_calls = tmp.map2da8_grid_calls;
+    bs->map2da8_rng_draws = tmp.map2da8_rng_draws;
+    bs->drive_select_calls = tmp.drive_select_calls;
+    memcpy(bs->drive_select_count, tmp.drive_select_count,
+           sizeof bs->drive_select_count);
+    bs->drive_select_other = tmp.drive_select_other;
+    bs->drive_select_last = tmp.drive_select_last;
+    bs->icn_destruct_loads = tmp.icn_destruct_loads;
+    bs->icn_restore_loads = tmp.icn_restore_loads;
+    bs->icn_load_failures = tmp.icn_load_failures;
+    bs->d1_2da8_calls = tmp.d1_2da8_calls;
+    bs->map2da8_last_found = tmp.map2da8_last_found;
+    bs->map2da8_last_map = tmp.map2da8_last_map;
+    bs->map2da8_last_cell = tmp.map2da8_last_cell;
+    bs->map2da8_last_width = tmp.map2da8_last_width;
+    bs->map2da8_last_height = tmp.map2da8_last_height;
+    memcpy(bs->map2da8_last_header, tmp.map2da8_last_header,
+           sizeof bs->map2da8_last_header);
+    memcpy(bs->map2da8_file, tmp.map2da8_file, sizeof bs->map2da8_file);
+    return 1;
+}
+
 static const u8 OV_XOFF[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 static const u8 OV_YOFF[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 static const u8 OV_WIDTH[14] = {
@@ -5067,6 +5315,8 @@ static void ov_exit(int exit_kind)
         int row, col, k = 0;
         ov_prepare_seg();
         map_window_104e(s_world_seg, sizeof s_world_seg, cell);
+        (void)loop_world_exact_prepare();
+        map_window_104e(s_world_exact_seg, sizeof s_world_exact_seg, cell);
         s_menu_audit.overhead_104e_calls++;
         base = (u16)(cell - 0x0011u);
         for (row = 0; row < 3; row++) {
@@ -5089,7 +5339,9 @@ static void ov_exit(int exit_kind)
                         s_menu_audit.overhead_w014c_during_2da8 =
                             (int)bs->w014c;
                     if (bs != NULL)
-                        bld_invoke_0800_2da8(bs, v, (u8)(3 * row + col));
+                        bld_invoke_0800_2da8_host(bs, v,
+                                                  (u8)(3 * row + col),
+                                                  &s_loop_2da8_host, NULL);
                 }
                 k++;
             }
@@ -5097,8 +5349,12 @@ static void ov_exit(int exit_kind)
         s_world_seg[0x09F3] = 0xFFu;
         s_world_seg[0x09F4] = 0xFFu;
         s_world_seg[0x09F5] = 0xFFu;
+        s_world_exact_seg[0x09F3] = 0xFFu;
+        s_world_exact_seg[0x09F4] = 0xFFu;
+        s_world_exact_seg[0x09F5] = 0xFFu;
         s_menu_audit.overhead_queue_clears += 3;
         map_window_1886(s_world_seg, sizeof s_world_seg);
+        map_window_1886(s_world_exact_seg, sizeof s_world_exact_seg);
         s_menu_audit.overhead_1da8_exit_calls++;
     }
 
@@ -5106,9 +5362,11 @@ static void ov_exit(int exit_kind)
     ov_prepare_seg();
     map_window_rebuild_1314(s_world_seg, sizeof s_world_seg,
                             g.cursor_x, g.cursor_y);
+    map_window_rebuild_1314(s_world_exact_seg, sizeof s_world_exact_seg,
+                            g.cursor_x, g.cursor_y);
     s_menu_audit.overhead_1314_calls++;
     memcpy(s_menu_audit.overhead_block_codes,
-           &s_world_seg[MAP_WINDOW_CODES_OFF], 9u);
+           &s_world_exact_seg[MAP_WINDOW_CODES_OFF], 9u);
     if (s_world_loaded && g.w014A != 0u) {
         (void)loop_world_paint_full();  /* 18EF + 051B overlay + 06C3 commit */
     }
@@ -6006,6 +6264,7 @@ int loop_bld_link_game_rng(int on)
         return loop_bld_set_link(NULL);
     memset(&s_bld_game_link, 0, sizeof s_bld_game_link);
     s_bld_game_link.rng_next = bld_game_rng;
+    s_bld_game_link.host_2da8 = &s_loop_2da8_host;
     return loop_bld_set_link(&s_bld_game_link);
 }
 
