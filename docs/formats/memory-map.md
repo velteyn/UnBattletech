@@ -1757,8 +1757,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   0x0215/0xC035 -> codes `98 99 9a 9c 9d 9e 3e 3e 3c`; ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` =
   cursor 0x0220/0xC041 (block 2,4); fresh MAP1 exact 4DC7 codes `93 94 95 9b 9c 9d a3 a4 a5`.
   HARNESS/OPEN: mirror refresh preserves save RNG/D390/state vs original advances/rewrites;
-  GAME5 s_world_map paint still stages MAP1; 207F:00D1 EGA counted; 0800:2913 missing-file retry
-  headless; non-EGA paths OPEN. Group 69 69 OK; gates green.
+  207F:00D1 EGA counted; 0800:2913 missing-file retry headless; non-EGA paths OPEN.
+  GAME5 saved-cursor MAP5 promotion landed 2026-12-27 (71 OK; §Fresh page transition). Group 69 69 OK.
 
 
 ### Fresh new-game start correction (2026-12-27, 70 OK)
@@ -1779,6 +1779,27 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   corrected route reaches 0C2D/C072 + Right triggers Training Center slot 0. M3.2a v60 forced
   fresh encounter spawns mask `00A40000`/91 draws/6 rejects but 28DB scan does not engage
   (rounds/shots 0). M3.3a/3b real-map battle view pin `CC4C1847`.
-- **Selftest:** new group 70 `selftest_fresh_start`; 70 OK data+no-data (1 file skip walk1).
-  OPEN: render-only MTP page refresh does not update WorldMap trigger/name tables; prompt
-  text clearing unchanged; animation phase differs by capture instant.
+- **Selftest:** new group 70 `selftest_fresh_start`; 71 OK data+no-data (1 file skip walk1).
+  `world_map_apply_raw` + 0800:218F queue drain landed 2026-12-27 (§Fresh page transition);
+  direct harness paint-only jumps remain render-only; prompt text clearing unchanged;
+  animation phase differs by capture instant.
+
+### Fresh page-transition runtime tables (2026-12-27, 71 OK)
+
+- `0800:218F` queue drain: `map_window_scroll_step` (new per-axis API) writes 9F3 (cell index)
+  / 9F6 (static-table index) on page change; `world_process_refresh_queue` maps through
+  `OV_CELL_TABLE` → map number, calls full `2DA8` (MAPn.MTP read, table copies, cell ramp, 8
+  shared-RNG stock draws) + `1DA8`, clears queue slots. `world_traverse_exact` runs vertical
+  scroll → drain → horizontal scroll → drain → 1314/1DF8, matching 0800:218F exactly. Temp
+  BldLink RNG callback draws the shared `rng_draw()` roller.
+- `world_map_apply_raw` updates runtime `WorldMap` header/names/X/Y/alt/slotmap/tail8/raw+tiles
+  from the map file, reallocating tile buffers as needed; `loop_2da8_grid_ramp` updates both
+  exact and paint 1DE9 pages plus WorldMap. Exact page codes sync from paint after every moved
+  step's 1314.
+- Evidence: C4→C3 movement (cursor 0400/C000 → 037F/C000) loads MAP5 into cell 3
+  (`map2da8_calls=1/rng_draws=8/file=MAP5.MTP`, WorldMap 32×32/slot0=5/Mechit-Lube/
+  0x022C,0xC008, RNG +8 draws, codes match); diagonal down+right 0B7F/607F → 0C00/7000 drains
+  vertical w=0x7B → 0x8A MAP2 cell6 then horizontal w=0x7C → 0x7D MAP3 cell5
+  (`calls=2/rng_draws=16/last_map=3/last_cell=5`, final WorldMap MAP3 0x0D36/0x7038,
+  RNG +16 draws, codes match); CC→CD empty window no 2DA8/RNG; GAME5 save refresh promotes
+  MAP5. Group 71 `selftest_world_page_tables`; OPEN direct paint-only jumps / full save matrix.

@@ -1776,8 +1776,9 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   0xC041 (block 2,4); exact 4DC7 order fresh MAP1 codes `93 94 95 9b 9c 9d a3 a4 a5`; the
   legacy paint staging was corrected to this exact order on 2026-12-27 (pins refreshed).
 - 32B3/startup load refresh uses full 2DA8 on mirror preserving M5.3a save/RNG pins (HARNESS/OPEN:
-  original would advance shared RNG/rewrite D390; ledger 8 draws recorded); GAME5 s_world_map
-  paint still stages MAP1; EGA 00D1 path counted; missing-file retry headless; non-EGA OPEN.
+  original would advance shared RNG/rewrite D390; ledger 8 draws recorded); EGA 00D1 path
+  counted; missing-file retry headless; non-EGA OPEN. GAME5 saved-cursor MAP5 promotion via
+  the 2DA8 host landed 2026-12-27 (71 OK; see page-transition section below).
   Real SDL: fresh overhead/Inspect; GAME5 menu/startup load Allocate refusal natural without
   gdb. Group 69 `selftest_bld_2da8_full` 69 OK.
 
@@ -1817,7 +1818,41 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   matches `map_mcp` visually (left panel 0 diff; 44 px animation-phase diff at capture);
   default no-arg INFOCOM→title→MUSIC_WAIT→prompt Enter→O15→MAP1 reached phase DONE (250 frames,
   music 1/1) with on-foot Jason in the city; 5×Up Citadel prompt works.
-- **OPEN:** `world_stage_mtp_cell` refreshes only the 1DE9 render segment/page ramp; moving
-  across a map page whose cell table selects another `MAPn.MTP` does not yet update the
-  `WorldMap` trigger/name tables (module split); animation phase varies per capture instant;
+- **Follow-up landed 2026-12-27 (71 OK):** normal movement page changes drain the 0800:218F
+  queue into full `2DA8` (MTP read/tables/grid ramp/8 shared-RNG stock draws), `world_map_apply_raw`
+  keeps the runtime `WorldMap` trigger/name/tile view in sync, exact 1DE9 codes sync from the
+  paint segment, and GAME5 save refresh promotes WorldMap to MAP5. Remaining: direct harness
+  `world_stage_mtp_cell`/paint-only jumps stay render-only; animation phase varies per instant;
   prompt clearing/text overlay presentation unchanged.
+
+### World page-transition runtime table refresh — landed 2026-12-27 (71 OK)
+
+- **Movement queue:** `world_traverse_exact` follows the exact `0800:218F` order with new
+  `map_window_scroll_step` axis calls: vertical scroll (if dy) → drain the 3-entry queue
+  (`9F3` cell index / `9F6` static-table index → `OV_CELL_TABLE` map number →
+  `bld_invoke_0800_2da8_host` full `2DA8` + `map_window_1886`, queue slot → FF; clears stale
+  00/FF slots even without a scroll) → horizontal scroll (if dx) → drain again → `1314/1DF8`.
+  The runtime `2DA8` uses a temporary BldLink whose RNG callback is the shared game roller
+  (`rng_draw()`), so stock rows advance the exact 8 global draws. The exact 1DE9 model page is
+  mirrored from the paint segment (0x272..0xAFA) after every moved step's 1314 update, and
+  `s_world_paint_w` tracks the processed cursor block so the next paint does not redo `104E`.
+- **Runtime table sync:** `loop_2da8_grid_ramp` copies raw tiles + ramp into both the exact
+  model page and paint page and calls new `world_map_apply_raw(&s_world_map, raw, len)`
+  (header/names/X/Y/alt/slotmap/tail8/raw+decoded tiles, growing tile buffers when needed),
+  matching `2DA8`'s single-memory-image table copies for triggers, building names and prompts.
+  `loop_world_refresh_after_load` and `ov_exit` share the host, so GAME5's saved cursor
+  (`w=C2`, `MAP5.MTP`) and overhead exits now update `WorldMap` too; GAME5 paint no longer
+  stays MAP1.
+- **Evidence/tests:** synthetic `world_map_apply_raw` MAP1→MAP5→MAP1 + truncated reject; real
+  movement `0x0400/0xC000` (w=C4) Left → `0x037F/0xC000` (w=C3) queues table `C2` map 5 into
+  cell 3: `WorldMap` 32×32/1024 tiles/slot0=5/`Mechit-Lube`/`0x022C,0xC008`, BldState tables
+  MAP5, `map2da8_calls=1/rng_draws=8/file=MAP5.MTP/last_map=5/last_cell=3`, RNG advanced exactly
+  8 draws, exact block codes == paint codes, paint preserves MAP5; empty window `CC→CD` does
+  no 2DA8/RNG and keeps MAP1; GAME5 `refresh_after_load` promotes MAP5. Diagonal down+right
+  `0x0B7F/0x607F → 0x0C00/0x7000` exercises the split drain (vertical `w=0x7B` → `0x8A` MAP2
+  cell6 + 8 draws, horizontal `w=0x7C` → `0x7D` MAP3 cell5 + 8 draws): `calls=2/rng_draws=16/
+  last_map=3/last_cell=5/file=MAP3.MTP`, final `WorldMap` MAP3 tables/tiles (`0x0D36,0x7038`,
+  same `slot0=5`), shared RNG +16 draws, exact codes == paint. New group 71
+  `selftest_world_page_tables`, **71 OK data+no-data** (1 existing walk1 skip).
+- **OPEN:** direct harness cursor jumps/paint-only `world_stage_mtp_cell` refresh remain
+  render-only (no 2DA8 tables/RNG); other-map save acceptance remains M5.1/full-save matrix.

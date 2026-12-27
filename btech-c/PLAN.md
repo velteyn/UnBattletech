@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **70 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **71 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -1046,3 +1046,22 @@ not fresh guesses.
   `selftest_fresh_start` -> **70 OK data+no-data**; real SDL full startup to MAP1 verified.
   OPEN: render-only MTP page refresh does not update WorldMap trigger/name tables; prompt
   text clear; animation phase varies per instant.
+
+
+### World page-transition runtime table refresh — landed 2026-12-27 (71 OK)
+
+- `world_traverse_exact` follows exact `0800:218F` order using new `map_window_scroll_step`
+  per-axis calls: vertical scroll -> `world_process_refresh_queue` (9F3/9F6 -> `OV_CELL_TABLE`
+  map -> full `bld_invoke_0800_2da8_host` MTP read/tables/ramp/8 shared-RNG stock draws +
+  `map_window_1886`, clear slot) -> horizontal scroll -> drain again -> 1314/1DF8; exact 1DE9
+  page synced from paint after every moved step; `s_world_paint_w` updated.
+- `world_map_apply_raw` (new `WorldMap.tile_cap`) syncs runtime WorldMap tables/tiles from
+  the 2DA8 host; `loop_2da8_grid_ramp` updates exact+paint pages; GAME5 `refresh_after_load`
+  promotes WorldMap to MAP5 (old GAME5 paint MAP1 OPEN closed).
+- New group 71 `selftest_world_page_tables`: apply_raw MAP1/MAP5 round-trip/truncated; real
+  C4→C3 MAP5 queue load (WorldMap 32×32/slot0=5/Mechit-Lube/0x022C,0xC008; BldState tables;
+  calls=1/rng_draws=8/file=MAP5.MTP; RNG +8; codes sync; paint stable); diagonal down+right
+  0B7F/607F→0C00/7000 drains vertical w=0x7B→0x8A MAP2 cell6 then horizontal w=0x7C→0x7D MAP3
+  cell5 (calls=2/rng_draws=16/last_map=3/last_cell=5; final WorldMap MAP3 0x0D36,0x7038;
+  RNG +16; codes sync); CC→CD empty no map/RNG; GAME5 refresh MAP5. **71 OK data+no-data**;
+  70 prior/26 BLD/fresh/HUD/save pins green. OPEN direct harness paint-only jumps/full save matrix.

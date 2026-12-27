@@ -1351,8 +1351,10 @@ So the core early-game loop is:
   `selftest_bld_2da8_full` 69 OK; all 68 prior/26 BLD/fresh/HUD/save/action pins unchanged;
   real SDL fresh/GAME5 overhead/Inspect + natural Allocate refusal without gdb staging (tracked
   saves untouched). HARNESS/OPEN: 32B3 load refresh full 2DA8 runs on mirror so M5.3a save/RNG
-  pins preserved (ledger 8 draws; original would advance RNG/rewrite D390); GAME5 `s_world_map`
-  paint still stages MAP1; EGA 00D1 counted; missing-file retry headless; non-EGA paths OPEN.
+  pins preserved (ledger 8 draws; original would advance RNG/rewrite D390); EGA 00D1 counted;
+  missing-file retry headless; non-EGA paths OPEN. World page-transition 0800:218F queue drain
+  + `world_map_apply_raw` runtime table sync landed 2026-12-27 (71 OK; see viewport/memory-map
+  Fresh page-transition sections).
 
 
 ### Fresh-new-game start correction (2026-12-27, 70 OK)

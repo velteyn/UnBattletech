@@ -53,7 +53,7 @@ Acceptance gates recorded for Ring 5c (2026-12-16): clean `make clean && make` (
 **Working today:** builds and runs the SDL2 320×200 shell; runs the verified startup
 (INFOCOM → title/music → prompts → O15 → MAP1) and main-loop phases; replays the verified
 209-record combat corpus; implements the BLD interpreter library; `--selftest` now reports
-**70 OK groups** (data + no-data). **Fresh-start fix (2026-12-27):** fresh new game shows
+**71 OK groups** (data + no-data). **Fresh-start fix + page-transition tables (2026-12-27):** fresh new game shows
 Jason on foot in the correct city/palace MAP1 frame with the live 2FE8:0 palette fold
 (see [`btech-c/README.md`](btech-c/README.md) Latest correction and
 [`docs/engine/viewport.md`](docs/engine/viewport.md) Fresh-start visual correction).

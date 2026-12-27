@@ -1103,5 +1103,6 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   map-only `DE4150AE`, overlay `89554320`, full `96CB3402`, panel `7DF2D70B`; HUD real-map
   `CC4C1847`; live 11:55 planes raw `FA1BAA06`/map `3622A872`/left `A50BCF3D` and
   `map_mcp.png` mapped `3C775705`/map `20C3C435` match 64000/64000. Straight 23L+89D now
-  blocks at prop 0x79; Training route is the verified BFS detour + Right. See
-  `docs/engine/viewport.md` Fresh-start visual correction.
+  blocks at prop 0x79; Training route is the verified BFS detour + Right. Page-transition
+  queue drain + `world_map_apply_raw` runtime tables landed same day (group 71, 71 OK). See
+  `docs/engine/viewport.md` Fresh-start visual correction / page-transition section.

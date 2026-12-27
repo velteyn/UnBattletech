@@ -637,7 +637,7 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start (2026-12-27, **70 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables (2026-12-27, **71 OK groups**)
 
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
@@ -656,3 +656,15 @@ Every ported function carries a two-line header comment:
   70 `selftest_fresh_start` pins slots/blocks/hashes/palette/live golden frame. Real Xvfb/SDL
   default INFOCOM→title→MUSIC_WAIT→prompt→O15→MAP1 (250 frames, music 1/1) shows on-foot Jason
   in the correct city/palace map; `--new-game` colors match the live capture.
+- **Page-transition follow-up (71 OK):** `world_traverse_exact` follows exact 0800:218F order
+  with new `map_window_scroll_step` per-axis calls: vertical scroll → `world_process_refresh_queue`
+  (full `2DA8` MTP read/tables/ramp/8 shared-RNG stock draws + `1886`) → horizontal scroll →
+  drain again → `1314/1DF8`; `loop_2da8_grid_ramp` updates both exact/paint pages and calls new
+  `world_map_apply_raw` so `WorldMap` trigger/name/tile tables track loaded MAPn pieces
+  (`WorldMap.tile_cap` growth); exact 1DE9 codes mirror from paint after every moved step;
+  `s_world_paint_w` updated. Tested C4→C3 loads MAP5 into cell3 (WorldMap 32×32/slot0=5/
+  Mechit-Lube/0x022C,0xC008, RNG +8 draws, calls=1/file=MAP5.MTP), diagonal down+right
+  0B7F/607F→0C00/7000 drains MAP2 cell6 then MAP3 cell5 (calls=2/rng_draws=16/last_map=3/
+  last_cell=5, final Map3 0x0D36,0x7038, RNG +16), CC→CD empty keeps MAP1/no RNG, and GAME5
+  refresh promotes WorldMap to MAP5. Group 71 `selftest_world_page_tables`; **71 OK data+no-data**.
+  OPEN: direct harness paint-only jumps, full save/other-map matrix.
