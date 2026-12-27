@@ -637,7 +637,7 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip (2026-12-27, **73 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk (2026-12-27, **74 OK groups**)
 
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
@@ -715,3 +715,18 @@ Every ported function carries a two-line header comment:
   HARNESS/OPEN: scene pre-delay/per-frame waits collapsed to final shown frame; direct
   `--bld`/`loop_enter_bld_name/slot` harness does not route the world-entry scene call;
   endgame `135D:0004` room graphics/0AB6/D118/3248 identities remain partial OPEN.
+
+- **Citadel “Talk to others” blocking flow + world NPC walk (74 OK):** F5 case 0x0C now
+  stages real nested waits in interactive wait-hold mode (`BldState.blocking_ui`,
+  `talk_wait` KEY/MENU14, `bld_talk_continue`); the loop bridge renders/drives key waits and
+  menu 0x14, preserving Citadel menu 8 row 3 across returns; legacy/headless sync path and
+  26 BLD pins unchanged. Four live Spice86 EGA 4-plane-index frames match C **byte-identical
+  64000/64000**: Nobody + FB wait (`AAAB7A7E`), after-key menu8 row3 (`AB41F65B`), NPC list
+  with slot1 `b8=0x12,b9=5` (`4DB27C0B`), selected Marcos Lyton dialogue + wait (`A02EA051`);
+  fixture `fixtures/runtime/citadel_talk_visual_v1.json` (manifest `citadel_talk_visual_v1`),
+  local `/mnt/data/opencode/talk-visual-verify/`. World `24C2` now uses the real ported
+  `1631:0006` path step/blocker with rebuilt 1DE9 window, fixed signed dx/dy thresholds,
+  mirrored `4024/4056`/`4014/4046` aliases of `4004/4036[8..23]`, and the corrected 051B
+  gate (`b9==0` draws NPC; `D1F9` aliases b9). Group 74 `selftest_citadel_talk` proves real
+  MAP1 slot4 expiry→16 Right→walk→arrival (`0C45/C014` → `0C66/C014`, `b8=0x27`, `b9=0x17`,
+  dest `0C11/C059`, aliases cleared). Live original 24C2 walk capture remains OPEN.

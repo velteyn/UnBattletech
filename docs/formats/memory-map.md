@@ -163,16 +163,16 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | Offset | Size | Name | Description |
 |--------|------|------|-------------|
 | `0x4000` | ? | `t4000` | Combat parameter |
-| `0x4004` | 48 | `a4004[24]` | **Unit X positions array** (ID * 2 offset → word) |
+| `0x4004` | 48 | `a4004[24]` | **Unit X positions array** (ID * 2 offset → word). Unified 24-word array: entries `8..15` alias `4014`, `16..23` alias `4024`; NPC world slots are `0x10..0x17` and 24C2 current X. |
 | `0x4020` | 2 | `t4020` | Unit position field |
 | `0x4022` | 2 | `t4022` | Unit position field |
-| `0x4024` | ? | `t4024` | Unit data |
+| `0x4024` | 16 | `a4024[8]` | `4004[0x10..0x17]` alias (saved-position X view; mirrors every 24C2/2DA8/104E/new-game store) |
 | `0x4034` | 2 | `t4034` | Unit position field |
-| `0x4036` | 48 | `a4036[24]` | **Unit Y positions array** (ID * 2 offset → word) |
+| `0x4036` | 48 | `a4036[24]` | **Unit Y positions array** (ID * 2 offset → word). Entries `8..15` alias `4046`, `16..23` alias `4056`. |
 | `0x403E` | ? | `t403E` | Unit data |
 | `0x4052` | 2 | `t4052` | Unit state field |
 | `0x4054` | 2 | `t4054` | Unit state field |
-| `0x4056` | ? | `t4056` | Unit data |
+| `0x4056` | 16 | `a4056[8]` | `4036[0x10..0x17]` alias (saved-position Y view) |
 | `0x4066` | 2 | `w4066` | Unit position / target field |
 | `0x4068` | 2 | `t4068` | Unit position field |
 | `0x406A` | 48 | `a406A[24]` | **Unit status array** (0=dead/inactive, ID * 2 offset → word) |
@@ -444,7 +444,7 @@ a separate staging segment/Reko pseudo-label, corrected 2026-12-22).
 | `0x0D33` / `D346` | star-map flag |
 | `0x0D5D` / `D370` | C-Bills u32 |
 | `0x0D61`–`0x0D6C` / `D374`,`D378`,`D37C` | holdings u32 ×3 (DefHes/NasDiv/BakPhar) |
-| `0x0D7D` / `D390` | 8×`0x1A` saved-position records (`BldPosRec`: +0 x, +2 y, +4 w4, +6 w6, +8 b8, +9 b9 mapped; row tails +0xA..+0x19 OPAQUE, includes `D40C..D44F`; row7 base D446 maps D446..D44F before `D450`) |
+| `0x0D7D` / `D390` | 8×`0x1A` saved-position records (`BldPosRec`: +0 x, +2 y, +4 w4, +6 w6, +8 b8, +9 b9 mapped; row tails +0xA..+0x19 OPAQUE, includes `D40C..D44F`; row7 base D446 maps D446..D44F before `D450`). 24C2 uses b8 as group/waypoint index, b9 as timer/activity (051B draws NPC only when b9==0; `D1F9` aliases that byte), and w4/w6 as walk destination; all position aliases 4004/4036/4014/4046/4024/4056/4024/pos_save mirror 24C2 writes. Case 0x0C talk state is `BldState.blocking_ui/talk_*` (host-continuation only). |
 | `0x0E3D` / `D450` | training flag; `0xE3E` also `D451` milestone byte (GAME5 `01 00`); `0x0E3F` / `D452` stored party |
 | `0x0E43` / `D456` | unit-id counter |
 | `0x0E44`/`0x0E84`/`0x0EC4`/`0x0F04` | marker arrays `D457`/`D497`/`D4D7`/`D517` (64 each) |
@@ -1162,7 +1162,9 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `wD55C` | — | uint16 | Text processing break flag |
 | `w3988` | — | uint16 | Tile/location graphics load state (0 normal = animation swap allowed; 1/2/3 load phases; live map 0) |
 | `w5800` | — | uint16 | Animation page counter (0→1→2→0 cycles) |
-| `0x57FE` | — | uint16 | Animation frame counter (wraps at 3) |
+| `0x57FE` | — | uint16 | Animation frame counter (wraps at 3); 24C2 called when prior value==2, then reset 0 |
+| `0x315A` | — | uint16 | Shared 1631:0006 / 24C2 step stall timer (initial `0x0064`; decrement on flag!=0, reload `0x1E` on expiry) |
+| `0x315C` | — | uint8 | Step parity toggled by bit8 on 0x315A expiry (`turn_tab` row select) |
 | `wArg06` | — | uint16 | Variable function parameter |
 | `wArg04` | — | uint16 | Variable function parameter |
 
@@ -1180,7 +1182,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `tD372` | `0xD372` | uint16 | Credits high word |
 | `wD390`/`wD392` | — | uint16[] | Stock value arrays (stride 0x1A = 26 bytes) |
 | `wD394`/`wD396` | — | uint16[] | Alternate stock fields |
-| `0x4024`/`0x4056` | — | uint16[] | Alternate stock value storage / saved positions |
+| `0x4024`/`0x4056` | — | uint16[] | Same memory as `4004/4036[0x10..0x17]` (saved positions/NPC current view); `4014/4046` = `4004/4036[8..15]` |
 | `0x4564`/`0x4572` | — | — | Stock value source tables |
 | `0x4596`/`0x45A4` | — | — | Stock value source tables |
 

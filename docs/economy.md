@@ -149,12 +149,16 @@ Machine-decoded gates (r2 disasm at image `0x329-0x37A`):
 
 Consumes the `0x2A`-saved bytes (`D398/D399`, see Case-code findings): on
 `aD399` countdown expiry, `(aD398 >> 4)` indexes the coordinate tables
-`[0x53CA]:0x4564` / `[0x53CC]:17814` → writes arrival `0x4024/0x4056[i]`
-(combat-map X/Y); then re-arms with `RNG & 0x1F` and shifts
-`aD398 = aD398 << 4 | [table3768]:[RNG&7] + 14184`. So **D398 high nibble =
-destination index, low nibble = direction/step; D399 = countdown**. The else
-branch does nibble-masked cursor rounding (`tA44B & 0x0F70`, `tA44D & 0xF070`
-via `fn0800_191B`). Directly relevant to scripted staging
+`[0x53CA]:0x4564` / `[0x53CC]:0x4596` → stores current position into the unified
+`pos_4004[0x10+i]`/`pos_4036[0x10+i]` and its aliases `pos_4014[8+i]`,
+`pos_4046[8+i]`, `pos_save_x/y[i]` (the old `0x4024/0x4056[i]` address is the same
+memory as `4004/4036[0x10+i]`); then re-arms with `RNG & 0x1F` and on arrival shifts
+`aD398 = (old << 4) | [table3768]:[old&7]`, destination `w4/w6` = entry `lookup[old&7]`
+of `4564/4596`. So **D398 high nibble = destination/waypoint index, low nibble =
+map-local cell index; D399 = countdown/activity (051B draws NPC only while b9==0)**.
+The else branch does cursor-window comparison and calls the ported `1631:0006` path
+step (`loop_world_move_0006`) with signed dx/dy thresholds and occupancy blockers;
+see `docs/world-map.md` §18 (2026-12-27f). Directly relevant to scripted staging
 (`docs/tools/staging-triggers.md`): this is the consumer that turns the
 scripted bytes into map movement.
 

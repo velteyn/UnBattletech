@@ -1569,7 +1569,7 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` â
   Impact_Small/Large, Locust/Commando wrecks (0x7C..0x81).
 - **`0800:051B` unit layers:** party records 0..7 gated `C614[i*0x11]!=FF && C620[i*0x11]>=8`
   drawn from compiled screen tables `DS:2AE/2BE` (unit0 at px `(0xD0,0x60)` = (208,96));
-  8 story/NPC records 0x10..0x17 gated `[D1F9+i*0x1A]!=0`; 4 story-gated fade descriptors;
+  8 story/NPC records 0x10..0x17 gated `pos_rec[slot].b9 == 0` (`[D1F9+slot*0x1A]` aliases `D399`; fixed 2026-12-27f, drawn only while b9==0); 4 story-gated fade descriptors;
   recompute party positions `400C/403E/4072` and story `4004/4036/406A` via `191B` with
   formation tables (file 0x3DBC6: party X `{0,0,0,1,-1,1,-1,1}`, Y `{0,-1,1,0,0,-1,1,1}`;
   story X `{0,0,3,-3}`, Y `{-2,4,1,1}`); `[398E]!=0` descriptor pass OPEN.
@@ -1703,8 +1703,9 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` â
   CLI map parity.
 - **HARNESS/OPEN:** fresh W3a frame differential CLOSED 2026-12-27 (live 11:55 planes +
   `map_mcp.png` fold, 64000/64000); marker cull borrow interpretation; `[398E]` pass
-  producer/coords/`[3C42]` treated as descriptor 0x92; D1F9 writer; `409A` slots beyond
-  12-slot BldState model treated 0; CGA `28EB` path; GAME5 marker pin.
+  producer/coords/`[3C42]` treated as descriptor 0x92; `409A` slots beyond
+  12-slot BldState model treated 0; CGA `28EB` path; GAME5 marker pin. (D1F9 writer
+  closed 2026-12-27f: it is the unified record b9 byte; group 49 gate expectation fixed.)
 
 ### M2.3c world animation: 1732 streams + 240B tile animation + 24C2 NPC wander â€” landed 2026-12-23 (`4e90ba0`, 50 OK)
 
@@ -1731,13 +1732,25 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` â
   over all 14 MTPs finds no composed prop equals an animated A400 id, though 240B rewrites
   A400 every spin. Walk-frame change needs an active story slot; fresh 4DC7 leaves all story
   byte0=FF, so fresh MAP1 party sprite does not walk-animate (exact behavior).
-- **HARNESS/OPEN:** `1631:0006` pathfinder host callback (NULL keeps position); D1F9 writer
-  unmapped; 240B/24C2 only on world-render path (original unconditional); 3988 guard passed
+- **2026-12-27f updates:** `24C2` world step now calls the verified `1631:0006` path step
+  ported in `loop.c` (`loop_world_move_0006`, `loop_world_blocker_16ab`) instead of the NULL
+  callback; the existing 1DE9 property window is rebuilt (`map_window_rebuild_1314`) and
+  synced before each 24C2 call, gate=`w0150`, cost/position tables from the live window.
+  `24C2` dx/dy normalization thresholds are signed16 `0xFF80/-128` (X) and `0xF080/-3968` /
+  `0x0F80/+3968` (Y), then `+0x1A`/`+0x0C` (old wrong thresholds fixed). `4024/4056` and
+  `4014/4046` aliases of unified `4004/4036` are mirrored at new-game, `2DA8`, `104E`,
+  combat `141A`, `bld_pos_4024_sync`, and every 24C2/arrival store. The 051B NPC gate is the
+  unified `b9` byte (draw only when `b9==0`), not the old inverted presence flag; `D1F9`
+  is an alias of that byte, so there is no unmapped D1F9 writer. C walk/arrival is tested
+  on real MAP1 state (`selftest_citadel_talk` group 74); live original 24C2 walk capture
+  remains OPEN.
+- **HARNESS/OPEN:** 240B/24C2 only on world-render path (original unconditional); 3988 guard passed
   0 (producer OPEN); non-EGA `207F:28A8` CGA/Tandy path not ported; party facing slots 0..3
   gated story byte0!=FF; 409A tail slots 0x10..0x17 read 0 in 051B; 0xFF bounded retry;
   4DC7 early D55E-by-story block not ported; 4DC7 initial stream
   pointer segment 0x27E8 raw runtime alias OPEN. Group 50 `selftest_world_anim`: 50 OK
-  data/no-data (86 skips no-data).
+  data/no-data (86 skips no-data). Group 74 `selftest_citadel_talk`: 74 OK covers the four
+  Citadel Talk original frames + 24C2 real MAP1 walk/arrival.
 
 ### M2.4 world traversal: passability, deep water, formation, scroll/wrap â€” landed 2026-12-23 (`1dcc5ba`, 51 OK)
 

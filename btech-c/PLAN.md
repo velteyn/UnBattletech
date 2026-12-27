@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **73 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **74 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -1126,3 +1126,29 @@ not fresh guesses.
   green. HARNESS/OPEN: entry clip 50-retrace pre-delay/frame waits collapsed to final shown
   frame; direct `--bld`/`loop_enter_bld_name/slot` does not route world-entry scene clip;
   endgame `135D:0004` room graphics/0AB6/D118/3248 identities remain partial OPEN.
+
+### Citadel Talk to others blocking flow + world NPC 24C2 walk — landed 2026-12-27f (74 OK)
+
+- **Interactive blocking talk:** F5 case 0x0C now stages nested key/menu waits when the real
+  loop has `wait_hold` (`BldState.blocking_ui`, `talk_wait` KEY/MENU14, `bld_talk_continue`);
+  loop bridge renders/drives the waits (`bld_bridge_enter_nested_talk`, menu 0x14 row/selection
+  sync) and resumes the interpreter past F5 on completion; legacy/headless synchronous path
+  and 26 BLD pins unchanged. Original captured frames (live Spice86 EGA adapter 3, 4-plane
+  A0000) match C byte-identical 64000/64000: Nobody + FB wait FNV `AAAB7A7E`/md5 `396769e5…`;
+  after-key menu8 row3 `AB41F65B`; NPC list with slot1 `b8=0x12,b9=5` `4DB27C0B`; selected
+  NPC row0 dialogue + wait `A02EA051`. Required fixture `fixtures/runtime/citadel_talk_visual_v1.json`
+  (manifest `citadel_talk_visual_v1`), local `/mnt/data/opencode/talk-visual-verify/`.
+- **World NPC 24C2/pathfinder:** `world_anim.c`/`bld.c`/`loop.c` port the real 1631:0006
+  step/blocker (`loop_world_move_0006`, `loop_world_blocker_16ab`) over the live 1DE9 window
+  rebuilt by `map_window_rebuild_1314`, with gate `w0150`, shared stall timer/parity
+  DS:0x315A/0x315C (0x64/0 initial), turn table, occupancy scans. Fixed signed dx/dy
+  thresholds (`0xFF80` X; `0xF080`/`0x0F80` Y) then `+0x1A`/`+0x0C`. Mirrored unified
+  `4024/4056` and `4014/4046` aliases of `4004/4036[8..23]` at new-game/2DA8/104E/combat
+  141A/4024 sync/all 24C2 stores. 051B now draws story/NPC slots only when unified `b9==0`
+  (`D1F9` aliases b9; old inverted gate and `d1f9` field removed).
+- **Tests:** group 74 `selftest_citadel_talk` checks four original frame hashes, blocking
+  key/menu state, selection retention, and real MAP1 walk: slot4 expiry to 0C45/C014, 16 Right
+  cursor to 0C55/C019, 24C2/1631:0006 walk/arrival t=104 at 0C66/C014 -> `b8=0x27`,
+  `b9=0x17`, dest 0C11/C059, aliases cleared. Groups 49/50/60/61 updated for alias/gate
+  corrections -> **74 OK data+no-data**. OPEN/HARNESS: live original 24C2 walk sequence not
+  captured; per-map waypoint/lookup tables beyond MAP1 staged only.

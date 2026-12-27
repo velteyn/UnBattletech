@@ -106,7 +106,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] or [0x0D] if D316; no dec; price u32 4F26[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 13DE(idx,4DDB[idx]); else silent (C slice D1) |
 | `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
 | `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4] (11 entries: 2,10,100,10,20,35,40,80,250,1500,1500; entry10 inferno DS:0x4F6C=0x05DC file 0x3F11C; entry11+ overlaps 4F6E OPEN); credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
-| `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9: map4602/D319 filter, D398/D399 flags, menu 0x14 rows count+1, special D339/last_g7/sel0 D33A/D399[0]; D310!=0 one raw RNG&7+4E5E bump; else 172D+4E32 activity+1761+selected bldg_name+k period (C heavy2) |
+| `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9: map4602/D319 filter, D398/D399 flags (last_g=last active slot), count==0→16DE+FB wait; 170E+names+1728, menu 0x14 rows count+1, wrapped selection; sel==count Done returns with caller selection retained; special D339/last_g7/sel0/flags0→D33A/D399[0]; else D33A=0, CLEAR, D310!=0 one raw RNG&7+4E5E bump+keywait; else 172D+4E32 activity+1761+selected bldg_name+k period+keywait. Interactive wait-hold path blocks on nested key/menu (group 74 frame parity); legacy sync unchanged (C heavy2) |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E; menu17_top=text_y, rows=D31A+1, sel[0x17]=0; occupied slots 0..7 print pilot name+newline into list; menu_cb(0x17); D31A=list[sel] (C slice D1) |
 | `0x0E` | COUNT_UNIT_SLOTS | `1CD3:0AF2`: count occupied unit slots 1..7; writes count to `D30C[0x0E]` (`state[0x0E]`) and `bD31A` |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: credits>=500 → -500, signed slot=D31A*0x11, unit +9++ (C61D), unit +0x10 OR 1 (C624), D31A=1, UI 1631:1FDF; else D31A=0 |
@@ -1319,8 +1319,10 @@ So the core early-game loop is:
   `D334`/`D33A`/`D335`/`D342`/`D343`/`D333/D330`.
 - **NPC schedules:** `24C2` record semantics `D399` countdown (slot 0 clamps to 0xFF when
   `D339!=0`), zero stages waypoint `[D398>>4]`, arrival rearms `D399=RNG&0x1F`, clears position,
-  remaps `D398=(old<<4)|lookup[old&7]`. Helpers wired into `world_anim_npc_24c2`; initial per-slot
-  values and high-nibble meaning remain OPEN.
+  remaps `D398=(old<<4)|lookup[old&7]`. Helpers wired into `world_anim_npc_24c2`; initial
+  new-game records come from 8 RNG draws `b8=(dir<<4)|tail[dir]`, `b9=1` in 2DA8. 2026-12-27f:
+  the real 1631:0006 world path step/blocker is ported, aliases 4024/4056/4014/4046 mirror
+  4004/4036, 051B draws NPCs only when `b9==0`, and real MAP1 walk/arrival is verified (group 74).
 - **Tests:** new group 58 `selftest_story_state` (in-code vectors + file-backed checks); **58 OK**
   data/no-data; all 57 prior groups/26 BLD pins/fresh pins unchanged. Replay helper compile lists
   updated to link `story.c` (no behavior change).

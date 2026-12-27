@@ -53,10 +53,14 @@ Acceptance gates recorded for Ring 5c (2026-12-16): clean `make clean && make` (
 **Working today:** builds and runs the SDL2 320×200 shell; runs the verified startup
 (INFOCOM → title/music → prompts → O15 → MAP1) and main-loop phases; replays the verified
 209-record combat corpus; implements the BLD interpreter library; `--selftest` now reports
-**72 OK groups** (data + no-data). **Fresh-start fix + page-transition tables + direction-label consumer + emulated visual parity (2026-12-27):** fresh new game shows
+**74 OK groups** (data + no-data). **Fresh-start fix + page-transition tables + direction-label consumer + emulated visual parity (2026-12-27):** fresh new game shows
 Jason on foot in the correct city/palace MAP1 frame with the live 2FE8:0 palette fold
 (see [`btech-c/README.md`](btech-c/README.md) Latest correction and
 [`docs/engine/viewport.md`](docs/engine/viewport.md) Fresh-start visual correction).
+  **Citadel Talk to others (2026-12-27f, 74 OK):** interactive blocking Nobody/NPC-list/
+  dialogue flow matches four live EGA original frames byte-identical 64000/64000 and the
+  real world NPC walk uses the ported `1631:0006` pathfinding (`docs/world-map.md` §18,
+  `fixtures/runtime/citadel_talk_visual_v1.json`).
 
 **Open items** are tracked in [`btech-c/README.md`](btech-c/README.md) (ring status + gates) and
 [`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Headline blockers: the Ring 4 BLD

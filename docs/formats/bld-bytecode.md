@@ -372,7 +372,7 @@ The argument `wArg04` selects the interaction type.
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] (word 0178) or menu_sel[0x0D] (0168) if D316!=0 (NO decrement); D317=0; price=u32 4F26[idx*4] (entry0 far-pointer 0x36DB48A6 OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:13DE(idx, (s8)4DDB[idx]); else silent. C slice D1 (13DE body OPEN). |
 | `0x0A` | SHOW_CREDITS | 1CD3:096F: `207F:3BD2` signed 32-bit decimal of `tD372:tD370` (credits); writes window fg word `2A0F:37FE` = 2, or 1 when `DS:4FBA` adapter == 0; prints digits via `03F5`, then `DS:4C18` bytes `06 0F 2E` (fg=0x0F then '.'). No game-state write; C emits WINDOW_FG + 2 PRINT events (slice B). |
 | `0x0B` | BUY_QUANTITY (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); if D318==6 sel=menu_sel[0x11]+6 (01A8); if D318==9 sel=menu_sel[0x12]+9 (01B8); idx=sel-1; D317=0; price=u32 4F44[idx*4] (11 entries: 2,10,100,10,20,35,40,80,250,1500,1500; entry10 inferno DS:0x4F6C=0x05DC file 0x3F11C; entry11+ overlaps 0x4F6E OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:15E6(idx+1); else silent. C slice D1. |
-| `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9 file 0xC979: i=first 0..7 map4602[i]==D319 (i=8 none); CLEAR; flags/count over D399[j]!=0 & group=(D398>>4)&7==i (last_g=group of last active slot); count==0→PRINT 16DE+keywait; PRINT 170E + flagged npc_name[j]+newline + 1728; menu14_rows=count+1, menu_cb(0x14), menu_sel[0x14]=sel; sel==count→return; special D339 && last_g==7 && sel==0 && flags[0]→D33A=1,D399[0]=0,return; D33A=0; CLEAR; D310!=0→one raw RNG draw &7 + PRINT bump[4E5E[(draw&7)*4]]+keywait; else PRINT 172D+activity[4E32[(s16)(s8)D319]]+1761 + selected bldg_name[D398[j]&7]+178F+keywait. C heavy2. |
+| `0x0C` | CLOSE_ACTION (building talk) | 1CD3:0AEA→0FDC:17B9 file 0xC979: i=first 0..7 map4602[i]==D319 (i=8 none); CLEAR; flags/count over D399[j]!=0 & group=(D398>>4)&7==i (last_g=group of last active slot); count==0→PRINT 16DE+FB keywait; PRINT 170E + flagged npc_name[j]+newline + 1728; menu14_rows=count+1, wrap initial selection, menu 0x14, menu_sel[0x14]=sel; sel==count→return (no clear/D33A write; returns to caller menu with selection retained); special D339 && last_g==7 && sel==0 && flags[0]→D33A=1,D399[0]=0,return; D33A=0; CLEAR; D310!=0→one raw RNG draw &7 + PRINT bump[4E5E[(draw&7)*4]]+FB keywait; else PRINT 172D+activity[4E32[(s16)(s8)D319]]+1761 + selected bldg_name[D398[j]&7]+178F+FB keywait. **Interactive blocking (2026-12-27f):** in real loop wait-hold mode (`BldState.blocking_ui` + resumable), the dispatcher returns wait and stages `BLD_TALK_WAIT_KEY`/`BLD_TALK_WAIT_MENU14`; loop renders/drives real nested key/menu waits and calls `bld_talk_continue` to advance stages. Legacy/headless synchronous path unchanged (26 BLD pins). C heavy2. |
 | `0x0D` | EQUIPMENT_MENU (unit picker) | 1CD3:0B26: call case 0x0E (D31A=count occupied 1..7); zero 8-byte list; menu17_top=text_y (374E), menu17_rows=D31A+1, menu_sel[0x17]=0; for slots 0..7 occupied print pilot name (DS:1CA) + newline 4FA0, list[n++]=slot; sel=menu_cb(0x17); D31A=list[sel] (zero-filled unused rows→0; sel out of 0..7 OPEN). C slice D1. |
 | `0x0E` | COUNT_INVENTORY | `1CD3:0AF2`: count occupied unit slots 1..7, write count into `D30C[0x0E]` (`state[0x0E]`) and `bD31A`. (M4.3a: this is the writer the BARRACK2/PARTY/MAYOR/JAIL `F7 0E` gates read; not a stored raid-phase flag.) |
 | `0x0F` | EQUIP_SLOT5 | 1CD3:0BFC: if credits >= 500 (unsigned 32-bit `D372!=0 || D370>=0x1F4`): credits-=500; signed `slot=(s8)bD31A*0x11`; unit +9 (`C61D`)++; unit +0x10 (`C624`) OR= 1; `bD31A=1`; UI 1631:1FDF. Else `bD31A=0`, no UI. C slice C. |
@@ -1117,3 +1117,24 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   blocks at prop 0x79; Training route is the verified BFS detour + Right. Page-transition
   queue drain + `world_map_apply_raw` runtime tables landed same day (group 71, 71 OK). See
   `docs/engine/viewport.md` Fresh-start visual correction / page-transition section.
+
+
+### Citadel Talk to others blocking flow + world NPC walk (2026-12-27f, 74 OK)
+
+- `1CD3:0004` case 0x0C now has an interactive blocking continuation: `BldState.blocking_ui`
+  is set by the loop's wait-hold switch and by `loop_stage_bld`; `bld_disp_talk` returns a wait
+  (BLD_YIELD_DISPATCH) and stages `talk_wait = KEY` (Nobody bump/dialogue) or `MENU14`
+  (`menu14_rows=count+1`, wrapped initial selection). The loop's BLD pause bridge renders and
+  drives the nested key/menu waits and calls `bld_talk_continue(result)` before resuming the
+  interpreter past F5. Nobody message, after-key menu8 row3, NPC list and NPC dialogue are
+  pinned to four original EGA 320x200 frames (FNV `AAAB7A7E`, `AB41F65B`, `4DB27C0B`,
+  `A02EA051`; C matches 64000/64000 each). Legacy synchronous callbacks/pins unchanged.
+- `0800:24C2` world NPC movement now uses the real ported `1631:0006` step/blocker
+  (`loop_world_move_0006`/`loop_world_blocker_16ab`) with the live 1DE9 window rebuilt by
+  `map_window_rebuild_1314` before each call; signed dx/dy thresholds fixed to `0xFF80` (X lower) and
+  `0xF080`/`0x0F80` (Y lower/upper), and `4024/4056`/`4014/4046` aliases of `4004/4036[8..23]` kept in step across
+  new-game/`2DA8`/`104E`/combat-`141A`/24C2 writes. 051B NPC gate reads the unified `b9` (`D399`)
+  byte: draw only when `b9==0` (old D1F9 presence model removed). Groups 49/50/60/61/74 updated
+  or added; group 74 `selftest_citadel_talk` also proves real MAP1 slot4 expiry/arrival
+  (`0C45/C014` → `0C66/C014`, `b8=0x27`, `b9=0x17`, dest `0C11/C059`). Fixture
+  `fixtures/runtime/citadel_talk_visual_v1.json`.

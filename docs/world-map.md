@@ -620,83 +620,92 @@ Generic background NPCs (the ones walking around the training center compound) a
 
 | Address | Size | Field | Description |
 |---------|------|-------|-------------|
-| `seg 0x538A : 0xD398[slot]` | 1 byte × 8 | Direction/state nibble | High nibble indexes waypoint tables (`D398>>4`); low nibble selects direction/stream entry (`old & 7`). Arrival remaps `D398 = (old << 4) \| lookup[old & 7]` (8-bit wrap). Old "high nibble = BLD index" label is not supported by `24C2` (M4.4a `ecf56a3`); initial per-slot values/high-nibble meaning remain OPEN |
-| `seg 0x538A : 0xD399[slot]` | 1 byte × 8 | Movement delay timer | Counts down each frame; 0 stages waypoint `[D398>>4]`; slot 0 clamps to `0xFF` when `D339!=0` (`story_npc_timer_tick`). Arrival rearms `D399 = RNG & 0x1F`. Initial per-slot values remain OPEN |
-| `0x4024[slot * 2]` | word × 8 | Destination X | Target X coordinate NPC is walking toward |
-| `0x4056[slot * 2]` | word × 8 | Destination Y | Target Y coordinate NPC is walking toward |
-| `0x4004[(slot+0x10) * 2]` | word × 8 | Current X | NPC's actual X position on the map |
-| `0x4036[(slot+0x10) * 2]` | word × 8 | Current Y | NPC's actual Y position on the map |
-| `seg 0x53CA : 0x4564[idx * 2]` | word × 8 | Waypoint X table | 8 destination X coordinates indexed by direction (0-7) |
-| `seg 0x53CC : 0x57D6[idx * 2]` | word × 8 | Waypoint Y table | 8 destination Y coordinates indexed by direction (0-7) |
+| `D390 + slot*0x1A` (`pos_rec`) | record × 8 | NPC record | `D390/D392` staged record x/y, `D394/D396` destination w4/w6, `D398` b8 group/waypoint byte, `D399` b9 countdown/activity byte. Record tails are opaque and overlap other globals (row7 tail reaches `D450`). |
+| `D398[slot]` (b8) | 1 byte × 8 | Group / waypoint index | High nibble = waypoint-table index (`(b8>>4)&7`, also the Talk group); low nibble = map-local cell/tail lookup index. 2DA8 new-game writes `b8=(dir<<4)|tail[dir]` from one RNG draw per slot; arrival remaps `b8=story_npc_remap(old, pos_cell_lookup)` = `(old<<4)|lookup[old&7]` (8-bit wrap). |
+| `D399[slot]` (b9) | 1 byte × 8 | Movement timer / activity | Nonzero counts down once per 24C2 call (slot 0 clamps to `0xFF` when `D339!=0`); reaching 0 stages the waypoint `pos_x_table[b8>>4]`/`pos_y_table[b8>>4]` into all position aliases. While b9!=0 the NPC has no current map position; arrival rearms `b9=RNG&0x1F` and clears position. 051B draws an NPC sprite only while `b9==0`. |
+| `0x4004[(slot+0x10)*2]` | word × 8 | Current X | NPC's current map X (unified 24-word array entries `0x10..0x17`). |
+| `0x4036[(slot+0x10)*2]` | word × 8 | Current Y | NPC's current map Y. |
+| `0x4024` / `0x4056` | word × 8 | Same as `4004/4036[0x10..0x17]` | Saved-position aliases; `4024=4004+0x20`, `4056=4036+0x20` (also `4014+0x10`/`4046+0x10`). C carries separate views and mirrors every writer. |
+| `0x4014` / `0x4046` | word × 8 | Same as `4004/4036[8..15]` | Party/alternate view used by 104E/combat staging; every writer keeps the unified alias arrays in step. |
+| `[53CA]:0x4564` (`pos_x_table`) | word × 256 | MTP building/waypoint X | Runtime block-0 X copied from the map's MTP (`0x185`); waypoint entries `0..7` are `0C2E,0C45,0C66,0C20,0C32,0C0F,0C11,0C11` on MAP1. |
+| `[53CC]:0x4596` (`pos_y_table`) | word × 256 | MTP building/waypoint Y | Runtime block-1 Y (`0x1A5`); MAP1 entries `0..7` = `C072,C014,C014,C02C,C07C,C06D,C00D,C059`. |
+| `[53DA]:0x3768` (`pos_cell_lookup`) | byte × 8 | Arrival low-nibble lookup | MAP1 `04 02 07 05 06 01 03 00`; selects the next waypoint index from `old & 7` at arrival. |
 
-### 18.3 Movement Algorithm (`fn0800_24C2`)
+### 18.3 Movement Algorithm (`fn0800_24C2` + `1631:0006`, verified 2026-12-27f)
+
+`0800:24C2` runs every third spin (`0800:0455` counter `57FE`: increment; when prior value == 2 reset 0 and call). The C loop rebuilds the 1DE9 property window with `map_window_rebuild_1314(cursor_x,cursor_y)` and syncs the exact segment before the call, matching the original's previous render pass. **All 24C2 position stores keep the unified aliases in step:** `pos_4004[0x10+slot]`, `pos_4036[0x10+slot]`, `pos_4014[8+slot]`, `pos_4046[8+slot]`, `pos_save_x[slot]`, `pos_save_y[slot]`.
 
 ```
-For each NPC slot (0..7):
-  1. Check if NPC is active (non-zero at slot offset `0x1A` in story state)
-  2. Decrement movement timer `bD399[slot]`
-  3. IF timer just reached 0:
-     a. Read direction nibble from `0xD398[slot] >> 4`
-     b. Use direction as index into waypoint tables:
-        Destination X = `0x4564[direction * 2]`
-        Destination Y = `0x57D6[direction * 2]`
-        
-  4. IF NPC active (slot's `~0x2C66` offset != 0):
-     a. Save current cursor (A44B/A44D)
-     b. Call `fn0800_191B` to adjust cursor toward destination
-     c. Compare adjusted cursor X with NPC's current X (from `0x4004[(slot+0x10)*2]`)
-     d. Try moving toward destination by adjusting cursor + calling `fn0800_191B`
-        in each axis (X first, then Y)
-     e. Call `fn1631_0006` (LoS tile-step pathfinding) to validate the move
-     f. Update position arrays:
-        `0x4004[(slot+0x10)*2]` = new X
-        `0x4036[(slot+0x10)*2]` = new Y
-     g. Update direction-relative sprite offset for rendering
-        
-  5. IF NPC reached destination (current X/Y == waypoint X/Y):
-     a. Generate new random direction: `RNG() & 0x1F`
-     b. Extract low 3 bits as new direction: `al_407 = random & 0x07`
-     c. Update `0xD398[slot]`: `D398 = (old << 4) | lookup[old & 7]`
-        (8-bit wrap; old low nibble rotates into high nibble, new low nibble is lookup result)
-     d. Look up new waypoint from tables at `0x4564[dir*2]` / `0x57D6[dir*2]`
-     e. Reset destination in story state at `54164[slot*0x1A]`/`54166[slot*0x1A]`
-     f. Clear current position to 0 (NPC vanishes until next step)
-        
-  6. Restore original cursor (A44B/A44D)
+For each NPC slot 0..7:
+  1. If b9 != 0:
+       decrement timer (slot0 clamps 0xFF when D339!=0);
+       if it just reached 0:
+         waypoint = (b8 >> 4) & 7
+         store pos_x_table[waypoint]/pos_y_table[waypoint] to all aliases
+       continue
+  2. Compute cursor window bounds from saved cursor (A44B/A44D):
+       xlo = step((saved_x & 0x0F70), -16); skip if ex <= xlo
+       xhi = step((saved_x | 0x000F), +16); skip if ex >= xhi
+       ylo = (saved_y & 0xF070);            skip if ey <= ylo
+       yhi = step((saved_y | 0x000F), +16); skip if ey >= yhi
+     (as unsigned words; off-window NPCs freeze until the cursor approaches)
+  3. Inside window: relative dx = ex - saved_x, dy = ey - saved_y normalized
+       as signed16: dx < -128 (0xFF80) -> +0x80; dx > +128 -> -0x80; then +0x1A
+                   dy < -3968 (0xF080) -> +0xF80; dy > +3968 (0xF80) -> -0xF80; then +0x0C
+     Call 1631:0006 world step with these relative deltas, the record destination
+     w4/w6 (D394/D396), and flag=1.
+  4. 1631:0006 (ported loop_world_move_0006/loop_world_blocker_16ab):
+       facing state in 3920[unit]; stall timer DS:0x315A/0x315C (init 0x0064/0,
+       decremented while flag!=0; reload 0x1E and toggle parity bit 8 on expiry);
+       dir8 to destination, turn toward it by one of 8 directions; try candidate
+       directions in the verified turn table order; candidate crossing bit7 adds
+       x/y carry (0x80 / 0xF80); property lookup from the live 1DE9 window + base
+       map_window_base_calc(cursor); reject prop >= gate (w0150) and for mech
+       slots also the side property; reject occupied candidate (paired 4..0xB /
+       16..23 exact matches; mech pairs 0..3 / 12..15 same Y and X ±1 packed step).
+       Success updates facing, current position and step timer state.
+  5. Update 4-plane overlay stream/facing animation for the unit.
+  6. If current x/y now equals record w4/w6 (D394/D396):
+       b9 = RNG & 0x1F
+       clear current position in all aliases (0/0)
+       old = b8; nd = pos_cell_lookup[old & 7]
+       b8 = (old << 4) | nd   (story_npc_remap, 8-bit wrap)
+       w4 = pos_x_table[nd]; w6 = pos_y_table[nd]
+       (x/y record words are not rewritten by arrival; the row's old values stay
+        until the next staged write)
+Restore saved cursor.
 ```
 
-### 18.4 Building Entry / NPC Detection
+Verified MAP1 walk (group 74): slot4 `b8=0x12`, initial `b9=1`; third render expires to `(0C45,C014)`; 16 Right keys move cursor to `(0C55,C019)` and expose it; subsequent 24C2 calls walk it to destination `(0C66,C014)` at t=104, where arrival yields `b8=0x27`, `b9=0x17`, destination `(0C11,C059)` and all position aliases cleared. The C path step now uses the same verified `1631:0006` tables/blocker as combat (`battle_step_0006`); the old host callback NULL/stall behavior is gone on the world path.
 
-When the player enters a building, code at `fn0FDC` (~line 1750) checks which NPCs are inside:
+### 18.4 Talk to others / building NPC selection (`1CD3:0006` case 0x0C → `0FDC:17B9`)
 
-1. For each NPC slot (0..7), checks `bD399[slot] != 0` as an activity flag
-2. (Old note: reads `0xD398[slot] >> 4 & 0x07` as a BLD index — conflicts with `24C2`'s waypoint-index use; exact entry-routine mapping is OPEN as of M4.4a)
-3. If BLD index matches the building being entered:
-   - Marks NPC as present in this building
-   - Counts total matching NPCs
-4. If any NPCs present:
-   - Loads NPC dialogue text from BLD strings
-   - If multiple NPCs, presents selection menu
-   - Renders dialogue via `fn1E56_03F5`
-5. Special cases:
-   - If `bD339 != 0 && current_dir == 7 && selection == 0 && some_flag != 0`:
-     Sets `bD33A = 1`, resets `bD399[slot] = 0` (story trigger)
-   - If `bD310 == 0` (invasion flag off; old "world map not active" label wrong): loads additional room-specific text
+`1CD3:0004` case 0x0C calls `0FDC:17B9` (file 0xC979). In real interactive loop mode (`wait_hold`, `BldState.blocking_ui` + resumable) the dispatcher returns a wait and stages nested waits instead of letting synchronous no-ops fall through; the legacy/headless synchronous path is preserved for BLD pins.
+
+1. Find `i = first 0..7 with map4602[i] == state[0x0D]` (else 8 = no group).
+2. CLEAR; for each active slot with `b9 != 0` and `((b8>>4)&7) == i`, set flag and count; `last_g = group of the last active slot` (even when not matching).
+3. If count == 0: PRINT `DS:0x16DE` "Nobody here seems interested in talking to you." → `FB` key wait (interactive: blocks until a key; original frame FNV `AAAB7A7E`).
+4. Else PRINT `DS:0x170E` "You look around and see:", each flagged `npc_name[j]` + newline, `DS:0x1728` "Done"; `menu14_rows = count+1`; menu 0x14 with row wrap against rows (selected row retained/reported in `menu_sel[0x14]`).
+5. On selection: `sel == count` (Done) returns without CLEAR/D33A write → script resumes to Citadel menu 8 with row 3 still selected. Special `state[0x2D] != 0 && last_g == 7 && sel == 0 && flags[0]` sets `state[0x2E]=1` and `pos_rec[0].b9=0`, return. Otherwise `state[0x2E]=0`, CLEAR:
+   - if `state[4] (D310) != 0`: one raw RNG draw `&7`, PRINT `4E5E[(rng&7)*4]` bump text, then FB/key wait.
+   - else PRINT `172D` + `4E32[(s16)(s8)state[0x0D]]` activity + `1761` + selected `bldg_name[b8&7]` + `178F`, then FB/key wait.
+6. Interactive blocking evidence: original live EGA frames Nobody + key (`396769e5…`), after-key main menu row3 (`1eeb55ea…`), NPC list with slot1 `b8=0x12,b9=5` (`46abddb0…`), selected Marcos Lyton dialogue + key (`b1966850…`). C selftest group 74 matches all four full 320x200 frames byte-identical 64000/64000; nested key waits/menu14 preserve IP and resume correctly.
 
 ### 18.5 Key Observations
 
-- **No follow-player AI**: NPCs do not track or follow the player. They wander between fixed waypoints.
-- **No A* pathfinding**: Movement uses `fn1631_0006` (LoS tile-step, 8-direction delta tables), which only checks immediate tile blocking. NPCs can get stuck on obstacles.
-- **Building warping**: When NPCs enter buildings (BLD index matches), their world-map position clears to 0 and they "appear" inside via the BLD dialogue system.
-- **Movement granularity**: Position coordinates use sub-tile precision (similar to cursor at `0xA44B`/`0xA44D` with sub-pixel flags). Movement step size is controlled by `fn0800_191B` which wraps coordinates in ranges.
-- **Timer granularity**: `bD399` counts game frames (every 3rd frame = ~5 FPS at 60fps). Different slots may have different initial timer values, causing desynchronized movement.
+- **No follow-player AI**: NPCs wander between fixed waypoints using the shared 1631:0006 step; they do not track the player.
+- **No global A* pathfinding**: 1631:0006 tries the 8 turn-table directions against the immediate 1DE9 property window, gate, and unit occupancy. Off-window NPCs are not stepped by 24C2 until the cursor approaches.
+- **Rendering gate:** `0800:051B` layer 2 (story/NPC slots `0x10..0x17`) reads the same record flag: it draws an NPC sprite only when `D399`/`b9 == 0` and skips it while `b9 != 0`. (`D1F9 + index*0x1A` aliases that b9 byte; the earlier C model had the gate inverted.) Group 49 was corrected accordingly.
+- **Building selection:** Talk uses `D398` high nibble as the building/group and `D399` as the activity/timer byte; arrival clears position until the NPC is re-staged at a destination.
+- **Coordinates:** positions carry high-nibble map-window flags (`0xC0xx` for MAP1 Y; `0x0Cxx` X) and are stepped via packed 191B coordinate arithmetic, not simple tile counters.
 
 ### 18.6 Known Gaps
 
-1. How NPC initial positions and BLD indices are assigned at game start
-2. Exact waypoint table contents (8 coordinate pairs × direction)
-3. How `fn0800_191B` cursor adjustment maps to grid-aligned NPC positions
-4. Interaction between NPC movement and combat initialization (`fn183B_000A`)
+1. Live original 24C2 walk/arrival frame sequence was not captured (original-frame parity is recorded for the four Citadel Talk states; the C 24C2 walk/arrival is verified on real MAP1 state and shares the verified 1631:0006 step).
+2. Per-map waypoint tables beyond MAP1 (0x4564/0x4596 entries 0..7) and `pos_cell_lookup` across all 14 MTPs are staged from the map file but only MAP1's values are pinned in docs/tests.
+3. Full visual animation streams for every NPC facing/phase (only the sprite step/arrival and the four Talk frames are pinned).
+4. Interaction between NPC schedules and mission state beyond the 2DA8 new-game staging and slot-0 D339 slot clamp.
+
 
 ---
 
