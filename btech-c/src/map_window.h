@@ -173,13 +173,22 @@ u8 map_window_prop(const u8 *seg, size_t seg_len, u16 idx);
  * decrement / 0x0F on an increment, Y page 0 / 0xF0). */
 int map_window_cursor_word_step(u16 *word, int delta, int is_y);
 
+/* One axis of 0800:218F (is_y=1 -> 207F:158C/163B, is_y=0 ->
+ * 207F:16E3/17C5).  Updates the cursor word, mirrors the cursor words into
+ * the segment, and on a page change shifts the 3x3 grid / rewrites 9F3
+ * refresh queue.  Returns 1 on page change, 0 on an in-page step, -1 when
+ * the border clamp leaves the word unchanged. */
+int map_window_scroll_step(u8 *seg, size_t seg_len, u16 *cx, u16 *cy,
+                           int is_y, int delta);
+
 /* 0800:218F movement core: exact 207F scroll semantics for (dx,dy).
  * Y is stepped first (207F:158C/163B), then X (207F:16E3/17C5), exactly
  * like the original call order.  On a page change the 3x3 block grid is
  * shifted and the three new cells rebuilt from the static tile-type table
  * (18D8 + 0BFB + 1886) and the 0x9F3 refresh queue is written.  Returns a
  * bitmask: 1 = X page changed, 2 = Y page changed (0 = no page change).
- * seg may be NULL for a coordinate-only step. */
+ * Callers that must drain the 0800:218F queue between the Y and X stages
+ * (exact world path) use map_window_scroll_step twice instead. */
 int map_window_cursor_step(u8 *seg, size_t seg_len, u16 *cx, u16 *cy,
                            int dx, int dy);
 

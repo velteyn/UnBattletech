@@ -918,36 +918,42 @@ static void mw_scroll(MapSeg *s, int dir)
     }
 }
 
+MW_LINK int map_window_scroll_step(u8 *seg, size_t seg_len, u16 *cx, u16 *cy,
+                                  int is_y, int delta)
+{
+    MapSeg s = map_seg(seg, seg_len);
+    u16 *word = is_y ? cy : cx;
+    int r;
+    if (word == NULL || delta == 0)
+        return 0;
+    r = map_window_cursor_word_step(word, delta, is_y);
+    if (r > 0 && s.data != NULL && cx != NULL) {
+        /* The original routines read/write the cursor words in the render
+         * segment; the C caller owns them, so mirror them before the grid
+         * shift reads w_arg. */
+        map_wr(&s, 0x0A44Bu, (u8)(*cx & 0xFF));
+        map_wr(&s, 0x0A44Cu, (u8)(*cx >> 8));
+        map_wr(&s, 0x0A44Du, (u8)(*cy & 0xFF));
+        map_wr(&s, 0x0A44Eu, (u8)(*cy >> 8));
+        mw_scroll(&s, is_y ? (delta < 0 ? 0 : 1) : (delta < 0 ? 2 : 3));
+    }
+    return r;
+}
+
 MW_LINK int map_window_cursor_step(u8 *seg, size_t seg_len, u16 *cx, u16 *cy,
                                   int dx, int dy)
 {
-    MapSeg s = map_seg(seg, seg_len);
     int changed = 0;
     int r;
     if (cy != NULL && dy != 0) {
-        r = map_window_cursor_word_step(cy, dy, 1);
-        if (r > 0 && s.data != NULL && cx != NULL) {
-            /* The original routines read/write the cursor words in the
-             * render segment; the C caller owns them, so mirror them
-             * before the grid shift reads w_arg. */
-            map_wr(&s, 0x0A44Bu, (u8)(*cx & 0xFF));
-            map_wr(&s, 0x0A44Cu, (u8)(*cx >> 8));
-            map_wr(&s, 0x0A44Du, (u8)(*cy & 0xFF));
-            map_wr(&s, 0x0A44Eu, (u8)(*cy >> 8));
-            mw_scroll(&s, dy < 0 ? 0 : 1);
+        r = map_window_scroll_step(seg, seg_len, cx, cy, 1, dy);
+        if (r > 0)
             changed |= 2;
-        }
     }
     if (cx != NULL && dx != 0) {
-        r = map_window_cursor_word_step(cx, dx, 0);
-        if (r > 0 && s.data != NULL) {
-            map_wr(&s, 0x0A44Bu, (u8)(*cx & 0xFF));
-            map_wr(&s, 0x0A44Cu, (u8)(*cx >> 8));
-            map_wr(&s, 0x0A44Du, (u8)(*cy & 0xFF));
-            map_wr(&s, 0x0A44Eu, (u8)(*cy >> 8));
-            mw_scroll(&s, dx < 0 ? 2 : 3);
+        r = map_window_scroll_step(seg, seg_len, cx, cy, 0, dx);
+        if (r > 0)
             changed |= 1;
-        }
     }
     return changed;
 }

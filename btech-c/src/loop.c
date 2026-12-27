@@ -1775,6 +1775,8 @@ static int s_world_render_ok;
 static int s_world_paint_w = -1;
 static u32 s_world_paint_frames;
 static void world_refresh_block_window(u16 w);
+static void world_process_refresh_queue(BldState *bs);
+static void world_sync_exact_from_paint(void);
 
 static void world_render_reset(void)
 {
@@ -2009,14 +2011,27 @@ static void loop_2da8_grid_ramp(void *ctx, int cell_index, int col_origin,
         n = raw_len;
         if (n > 0x1000u)
             n = 0x1000u;
+        /* Original has ONE 1DE9 segment: 2DA8 writes raw tiles into both
+         * the exact model page and the active paint page. */
         memcpy(s_world_exact_seg + 0x101D, raw_tiles, n);
+        memcpy(s_world_seg + 0x101D, raw_tiles, n);
     }
+    /* 2DA8 also refreshes the runtime MTP tables (246C:A461/A561,
+     * 3092:4564/4596/4602/3768, alt X/Y) from the map file it just read;
+     * the C WorldMap is the active runtime-table view used by triggers
+     * and building names, so keep it in sync too. */
+    if (raw_tiles == s_loop_mtp_raw + WORLD_MTP_HEADER &&
+        raw_len <= sizeof s_loop_mtp_raw - WORLD_MTP_HEADER)
+        (void)world_map_apply_raw(&s_world_map, s_loop_mtp_raw,
+                                  raw_len + WORLD_MTP_HEADER);
     if (cell_index < 0 || cell_index >= 9)
         return;
     dst = (u16)(0x564 + 0x40 * cell_index +
                 (u16)((row_origin << 3) + col_origin));
     (void)map_window_block_ramp(s_world_exact_seg,
                                 sizeof s_world_exact_seg, dst,
+                                (unsigned)rows, (unsigned)cols);
+    (void)map_window_block_ramp(s_world_seg, sizeof s_world_seg, dst,
                                 (unsigned)rows, (unsigned)cols);
 }
 
@@ -2251,9 +2266,23 @@ static LoopWorldStep world_traverse_exact(int dx, int dy)
         }
     }
 
-    (void)map_window_cursor_step(s_world_seg, sizeof s_world_seg,
-                                 &g.cursor_x, &g.cursor_y, dx, dy);
-    world_refresh_window();
+    {
+        /* Exact 0800:218F order: vertical scroll -> drain the three-cell
+         * queue (2DA8 per nonzero static-table map + 1DA8/1886) -> horizontal
+         * scroll -> drain again -> 1314/1DF8.  The queue is drained even
+         * when an axis does not scroll (clears stale 00/FF slots). */
+        if (dy != 0)
+            (void)map_window_scroll_step(s_world_seg, sizeof s_world_seg,
+                                         &g.cursor_x, &g.cursor_y, 1, dy);
+        world_process_refresh_queue(bs);
+        if (dx != 0)
+            (void)map_window_scroll_step(s_world_seg, sizeof s_world_seg,
+                                         &g.cursor_x, &g.cursor_y, 0, dx);
+        world_process_refresh_queue(bs);
+        world_refresh_window();
+        world_sync_exact_from_paint();
+        s_world_paint_w = (int)(((g.cursor_x | g.cursor_y) >> 8) & 0xFF);
+    }
     world_follow_formation(bs);
     return LOOP_WORLD_STEP_MOVED;
 
@@ -4689,6 +4718,60 @@ static void world_refresh_block_window(u16 w)
     }
     (void)any;
     map_window_1886(s_world_seg, sizeof s_world_seg);
+}
+
+/* Runtime 2DA8 RNG: the world-map queue/scroll path draws from the shared
+ * 3-byte game roller (207F:0BC0 over g), not a BldState private roller. */
+static u8 world_runtime_2da8_rng(void *ctx)
+{
+    (void)ctx;
+    return (u8)rng_draw();
+}
+
+/* 0800:218F queue drain: for each of the three exposed-cell queue slots
+ * (9F3..9F5 cell index, 9F6..9F8 static-table index) look up the map number
+ * in OV_CELL_TABLE; if nonzero call the full 0800:2DA8 body (MTP read,
+ * runtime table copies, grid ramp, 8 stock-row draws) and 207F:1DA8
+ * (1886 shadow), then clear the slot to FF. */
+static void world_process_refresh_queue(BldState *bs)
+{
+    int k;
+    for (k = 0; k < 3; k++) {
+        u8 cell = s_world_seg[MAP_WINDOW_QUEUE_OFF + k];
+        u8 mapnum;
+        if (cell == 0xFFu)
+            continue;
+        mapnum = OV_CELL_TABLE[s_world_seg[MAP_WINDOW_QUEUE_OFF + 3 + k]];
+        if (mapnum != 0u) {
+            BldState local;
+            BldState *st = bs;
+            BldLink *saved_link;
+            BldLink link;
+            if (st == NULL) {
+                bld_state_reset(&local);
+                st = &local;
+            }
+            saved_link = st->link;
+            memset(&link, 0, sizeof link);
+            link.rng_next = world_runtime_2da8_rng;
+            st->link = &link;
+            bld_invoke_0800_2da8_host(st, mapnum, cell,
+                                      &s_loop_2da8_host, NULL);
+            st->link = saved_link;
+            map_window_1886(s_world_seg, sizeof s_world_seg);
+        }
+        s_world_seg[MAP_WINDOW_QUEUE_OFF + k] = 0xFFu;
+    }
+}
+
+/* Keep the parallel exact 1DE9 page (block codes/props model) equal to the
+ * paint segment after cursor scrolling and 1314 updates. */
+static void world_sync_exact_from_paint(void)
+{
+    if (!s_world_exact_ready)
+        return;
+    memcpy(s_world_exact_seg + 0x272, s_world_seg + 0x272,
+           (size_t)(0xAFA - 0x272 + 1));
 }
 
 int loop_world_refresh_after_load(BldState *bs, GameState *gs)

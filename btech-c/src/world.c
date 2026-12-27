@@ -106,6 +106,57 @@ int world_map_parse(const u8 *data, size_t len, WorldMap *out)
         out->raw_tiles[i] = data[WORLD_MTP_HEADER + i];
         out->tiles[i] = (u8)((data[WORLD_MTP_HEADER + i] & 0x7Fu) >> 1);
     }
+    out->tile_cap = out->tile_count;
+    return 1;
+}
+
+int world_map_apply_raw(WorldMap *m, const u8 *data, size_t len)
+{
+    size_t count, i;
+    u8 *nraw = NULL, *ntiles = NULL;
+    int grow;
+    if (!m || !data || len < WORLD_MTP_HEADER)
+        return 0;
+    if (data[3] == 0 || data[4] == 0)
+        return 0;
+    count = (size_t)data[3] * (size_t)data[4];
+    if (len < WORLD_MTP_HEADER + count)
+        return 0;
+    grow = count > m->tile_cap;
+    if (grow) {
+        nraw = (u8 *)malloc(count);
+        ntiles = (u8 *)malloc(count);
+        if (!nraw || !ntiles) {
+            free(nraw);
+            free(ntiles);
+            return 0;
+        }
+    }
+    memcpy(m->header, data, 3);
+    m->width = data[3];
+    m->height = data[4];
+    memcpy(m->npc_names, data + 0x05, 0x80);
+    memcpy(m->building_names, data + 0x85, 0x100);
+    for (i = 0; i < 16; i++) {
+        m->building_x[i] = rd16(data + 0x185 + i * 2);
+        m->building_y[i] = rd16(data + 0x1A5 + i * 2);
+        m->alt_x[i] = rd16(data + 0x1C5 + i * 2);
+        m->alt_y[i] = rd16(data + 0x1E5 + i * 2);
+    }
+    memcpy(m->slot_map, data + 0x205, WORLD_SLOT_MAP_BYTES);
+    memcpy(m->tail8, data + 0x215, 8);
+    if (grow) {
+        free(m->raw_tiles);
+        free(m->tiles);
+        m->raw_tiles = nraw;
+        m->tiles = ntiles;
+        m->tile_cap = count;
+    }
+    for (i = 0; i < count; i++) {
+        m->raw_tiles[i] = data[WORLD_MTP_HEADER + i];
+        m->tiles[i] = (u8)((data[WORLD_MTP_HEADER + i] & 0x7Fu) >> 1);
+    }
+    m->tile_count = count;
     return 1;
 }
 

@@ -53,7 +53,8 @@ typedef struct {
                             * 246C:101D (kept: 13D9 reads them back as A400
                             * tile indices; 0FDC/135D mutate that buffer) */
     u8 *tiles;              /* file 0x21D..: decoded (raw & 0x7F) >> 1 */
-    size_t tile_count;      /* width * height */
+    size_t tile_count;      /* width * height (current map piece) */
+    size_t tile_cap;        /* allocated capacity of raw_tiles/tiles */
 } WorldMap;
 
 /* Parse an in-memory .MTP image into out (tiles are malloc'd). out must
@@ -61,6 +62,11 @@ typedef struct {
  * Returns 1 on success; 0 for NULL/zero dimensions/truncated input
  * (len < 0x21D + width*height). world_map_free releases the tiles. */
 int world_map_parse(const u8 *data, size_t len, WorldMap *out);
+/* Apply a loaded MAP<n>.MTP image to an existing WorldMap in place, like
+ * 0800:2DA8's table/tile copies (header, NPC/building names, X/Y/alt
+ * tables, slot map, tail8, raw+decoded tile bytes, width/height). Reuses
+ * the existing tile buffers when possible; returns 1 on success. */
+int world_map_apply_raw(WorldMap *m, const u8 *data, size_t len);
 void world_map_free(WorldMap *m);
 
 /* Read + parse a repo-relative .MTP ("original/mtp/MAP1.MTP"). 1 on

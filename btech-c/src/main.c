@@ -142,6 +142,7 @@ static int selftest_action_allocate_inspect(void); /* HARNESS: defined below sel
 static int selftest_action_overhead_map(void); /* HARNESS: defined below selftest */
 static int selftest_bld_2da8_full(void); /* HARNESS: defined below selftest (M4.4b1) */
 static int selftest_fresh_start(void); /* HARNESS: defined below selftest (fresh start fix) */
+static int selftest_world_page_tables(void); /* HARNESS: defined below selftest (page transition tables) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -462,6 +463,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M4.4b1 full 0800:2DA8 refresh + 1DE9 block-grid/codes + 32B3 load refresh green)\n");
     if (selftest_fresh_start() != 0) return 1;
     printf("selftest: OK (phaseC: fresh start 0800:051B party slot 409E/D562 + 104E->2DA8->1886->1314 exact map + live fresh frame green)\n");
+    if (selftest_world_page_tables() != 0) return 1;
+    printf("selftest: OK (phaseC: world page transition 0800:218F queue -> 2DA8 tables/ramp/MAP5 + GAME5 refresh green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -31845,6 +31848,258 @@ static int selftest_fresh_start(void)
                      "fresh golden: live map_mcp mapped full 3C775705");
         bad |= check(fs_region_fnv(mapped, 104) == 0x20C3C435u,
                      "fresh golden: live map_mcp mapped map 20C3C435");
+    }
+    loop_world_unload();
+    return bad;
+}
+
+
+/* --- World page-transition runtime table refresh (2026-12-27) ----------
+ * Normal movement across a low-byte page wrap runs 207F scroll + the
+ * 0800:218F queue drain: 9F3 cell index / 9F6 static-table index ->
+ * OV_CELL_TABLE map number -> full 0800:2DA8 (MTP read, runtime tables,
+ * grid ramp, 8 stock-row shared-RNG draws) + 1DA8, then 1314/1DF8.
+ * The C WorldMap is the runtime table view; it must track loaded MAPn
+ * pieces, and GAME5's saved cursor (w=C2) must refresh MAP5 via 32B3. */
+static int selftest_world_page_tables(void)
+{
+    static u8 map1raw[0x1400], map3raw[0x800], map5raw[0x800];
+    static WorldMap m;
+    size_t len1 = 0, len3 = 0, len5 = 0;
+    WorldMap *wm;
+    const BldState *bs;
+    GameState expect;
+    int i, slot = -1, bad = 0;
+
+    if (!world_read_file("original/mtp/MAP1.MTP", map1raw, sizeof map1raw,
+                         &len1) ||
+        !world_read_file("original/mtp/MAP3.MTP", map3raw, sizeof map3raw,
+                         &len3) ||
+        !world_read_file("original/mtp/MAP5.MTP", map5raw, sizeof map5raw,
+                         &len5)) {
+        selftest_skip("world page table transition",
+                      "original/mtp/MAP1.MTP+MAP3.MTP+MAP5.MTP");
+        return 0;
+    }
+    (void)len3;
+    /* (1) world_map_apply_raw = 2DA8's runtime MTP-table/tile copy/realloc. */
+    if (check(world_map_parse(map1raw, len1, &m), "page: parse MAP1")) return 1;
+    bad |= check(m.width == 64 && m.height == 64 && m.tile_count == 4096 &&
+                 m.tile_cap == 4096 && m.building_x[0] == 0x0C2E &&
+                 strcmp(world_building_name(&m, 0), "Training Center") == 0,
+                 "page: apply_raw MAP1 baseline");
+    bad |= check(world_map_apply_raw(&m, map5raw, len5) &&
+                 m.width == 32 && m.height == 32 && m.tile_count == 1024 &&
+                 m.tile_cap == 4096 && m.slot_map[0] == 5 &&
+                 m.building_x[0] == 0x022C &&
+                 m.building_y[0] == 0xC008 &&
+                 strcmp(world_building_name(&m, 0), "Mechit-Lube") == 0 &&
+                 memcmp(m.npc_names, map5raw + 0x05, 0x80) == 0 &&
+                 memcmp(m.building_names, map5raw + 0x85, 0x100) == 0 &&
+                 memcmp(m.raw_tiles, map5raw + WORLD_MTP_HEADER, 1024) == 0 &&
+                 m.tiles[0] == (u8)((map5raw[WORLD_MTP_HEADER] & 0x7Fu) >> 1),
+                 "page: apply_raw MAP5 tables/tiles in place");
+    bad |= check(world_map_apply_raw(&m, map1raw, len1) &&
+                 m.width == 64 && m.height == 64 && m.tile_count == 4096 &&
+                 m.slot_map[0] == 0 && m.building_x[0] == 0x0C2E,
+                 "page: apply_raw MAP1 back");
+    bad |= check(!world_map_apply_raw(&m, map5raw, len5 - 1) &&
+                 m.width == 64 && m.height == 64 && m.tile_count == 4096,
+                 "page: apply_raw truncated preserves current map");
+    world_map_free(&m);
+
+    /* (2) Real movement page wrap C4->C3 queues static-table entry C2 ->
+     * MAP5 cell3 + 8 shared-RNG stock draws; WorldMap/BldState/exact page
+     * all update and stay stable through paint. */
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    if (!loop_new_game()) {
+        selftest_skip("world page transition movement", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    if (!loop_world_render_init()) {
+        selftest_skip("world page transition render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    bad |= check(loop_world_paint(), "page: initial paint");
+    loop_world_set_cursor(0x0400, 0xC000);   /* w=C4 (empty static block) */
+    bad |= check(loop_world_paint(), "page: C4 paint");
+    memset(loop_world_segment_mut() + MAP_WINDOW_CODES_OFF, 0x06, 9);
+    expect = *loop_game_state();
+    for (i = 0; i < 8; i++)
+        (void)rng_draw_from(&expect);
+    loop_dispatch_key(KEY_LEFT);             /* low 0 -> 7F, X page 4->3 */
+    bs = loop_new_game_bld();
+    wm = (WorldMap *)loop_world_map();
+    bad |= check(!loop_world_prompt_pending() &&
+                 g.cursor_x == 0x037F && g.cursor_y == 0xC000,
+                 "page: C4->C3 wrap cursor");
+    bad |= check(wm != NULL && wm->width == 32 && wm->height == 32 &&
+                 wm->tile_count == 1024 && wm->slot_map[0] == 5 &&
+                 wm->building_x[0] == 0x022C &&
+                 wm->building_y[0] == 0xC008 &&
+                 strcmp(world_building_name(wm, 0), "Mechit-Lube") == 0 &&
+                 memcmp(wm->raw_tiles, map5raw + WORLD_MTP_HEADER, 1024) == 0,
+                 "page: movement loads MAP5 runtime WorldMap");
+    bad |= check(world_check_building_trigger_exact(wm, 0x022C, 0xC008,
+                                                    &slot) && slot == 0,
+                 "page: MAP5 trigger table active after move");
+    bad |= check(bs != NULL && bs->map2da8_calls == 1 &&
+                 bs->map2da8_rng_draws == 8 &&
+                 bs->map2da8_last_map == 5 && bs->map2da8_last_cell == 3 &&
+                 strcmp(bs->map2da8_file, "MAP5.MTP") == 0 &&
+                 bs->w0150 == 0x55 && bs->state[0x3A] == 0,
+                 "page: queue drain calls 2DA8 MAP5 cell3 + 8 draws");
+    bad |= check(bs != NULL && bs->map4602[0] == 5 &&
+                 bs->pos_x_table[0] == 0x022C &&
+                 bs->pos_y_table[0] == 0xC008 &&
+                 memcmp(bs->npc_name, map5raw + 0x05, 0x80) == 0 &&
+                 memcmp(bs->bldg_name, map5raw + 0x85, 0x100) == 0 &&
+                 memcmp(bs->map4602, map5raw + 0x205, 16) == 0,
+                 "page: BldState runtime tables match MAP5");
+    bad |= check(g.rng_s0 == expect.rng_s0 &&
+                 g.rng_s1 == expect.rng_s1 &&
+                 g.rng_s2 == expect.rng_s2,
+                 "page: shared RNG advanced exactly 8 draws");
+    bad |= check(memcmp(loop_world_block_codes(),
+                        loop_world_segment_mut() + MAP_WINDOW_CODES_OFF,
+                        9) == 0,
+                 "page: exact 1DE9 codes synced after scroll");
+    {
+        u8 codes_before[9];
+        memcpy(codes_before, loop_world_segment_mut() + MAP_WINDOW_CODES_OFF, 9);
+        bad |= check(loop_world_paint() && wm->width == 32 &&
+                     wm->slot_map[0] == 5 &&
+                     memcmp(codes_before, loop_world_segment_mut() +
+                            MAP_WINDOW_CODES_OFF, 9) == 0,
+                     "page: paint keeps MAP5/codes stable");
+    }
+
+    /* (3) Page wrap into an empty static-table window (CC->CD): no 2DA8,
+     * no RNG draw, MAP1 tables stay, codes sync. */
+    loop_world_unload();
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    if (!loop_new_game()) {
+        selftest_skip("world page transition empty", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    if (!loop_world_render_init()) {
+        selftest_skip("world page transition empty render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    bad |= check(loop_world_paint(), "page: empty initial paint");
+    loop_world_set_cursor(0x0C7F, 0xC019);
+    bad |= check(loop_world_paint(), "page: CC boundary paint");
+    memset(loop_world_segment_mut() + MAP_WINDOW_CODES_OFF, 0x06, 9);
+    expect = *loop_game_state();
+    loop_dispatch_key(KEY_RIGHT);            /* CC -> CD, empty table */
+    bs = loop_new_game_bld();
+    wm = (WorldMap *)loop_world_map();
+    bad |= check(!loop_world_prompt_pending() &&
+                 g.cursor_x == 0x0D00 && g.cursor_y == 0xC019,
+                 "page: CC->CD wrap cursor");
+    bad |= check(wm != NULL && wm->width == 64 && wm->height == 64 &&
+                 wm->slot_map[0] == 0 && bs != NULL &&
+                 bs->map2da8_calls == 0 &&
+                 g.rng_s0 == expect.rng_s0 &&
+                 g.rng_s1 == expect.rng_s1 &&
+                 g.rng_s2 == expect.rng_s2 &&
+                 memcmp(loop_world_block_codes(),
+                        loop_world_segment_mut() + MAP_WINDOW_CODES_OFF,
+                        9) == 0,
+                 "page: empty window no 2DA8/RNG, MAP1 stays");
+
+    /* (3b) Diagonal down+right (both axes page-change) exercises the exact
+     * 0800:218F interleaving: vertical scroll w=0x7B -> static 0x8A = MAP2
+     * cell6, drain (1 call/8 draws), horizontal scroll w=0x7C -> 0x7D =
+     * MAP3 cell5, drain (2nd call/8 draws), final MAP3.  A combined scroll
+     * that overwrote the queue would only issue one 2DA8 (MAP3, 8 draws). */
+    loop_world_unload();
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    if (!loop_new_game()) {
+        selftest_skip("world page transition diagonal", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    if (!loop_world_render_init()) {
+        selftest_skip("world page transition diagonal render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    bad |= check(loop_world_paint(), "page: diagonal initial paint");
+    loop_world_set_cursor(0x0B7F, 0x607F);   /* xpage B->C, ypage 6->7 */
+    bad |= check(loop_world_paint(), "page: diagonal origin paint");
+    memset(loop_world_segment_mut() + MAP_WINDOW_CODES_OFF, 0x06, 9);
+    memset(loop_world_exact_segment_mut() + MAP_WINDOW_CODES_OFF, 0x06, 9);
+    expect = *loop_game_state();
+    for (i = 0; i < 16; i++)
+        (void)rng_draw_from(&expect);
+    bad |= check(loop_world_step(1, 1) == LOOP_WORLD_STEP_MOVED &&
+                 !loop_world_prompt_pending() &&
+                 g.cursor_x == 0x0C00 && g.cursor_y == 0x7000,
+                 "page: diagonal down+right cursor");
+    bs = loop_new_game_bld();
+    wm = (WorldMap *)loop_world_map();
+    bad |= check(bs != NULL && bs->map2da8_calls == 2 &&
+                 bs->map2da8_rng_draws == 16 &&
+                 bs->map2da8_last_map == 3 && bs->map2da8_last_cell == 5 &&
+                 strcmp(bs->map2da8_file, "MAP3.MTP") == 0,
+                 "page: diagonal drains vertical MAP2 then horizontal MAP3");
+    bad |= check(wm != NULL && wm->width == 32 && wm->height == 32 &&
+                 wm->tile_count == 1024 && wm->slot_map[0] == 5 &&
+                 wm->building_x[0] == 0x0D36 && wm->building_x[0] ==
+                 (u16)(map3raw[0x185] | ((u16)map3raw[0x186] << 8)) &&
+                 wm->building_y[0] == 0x7038 &&
+                 strcmp(world_building_name(wm, 0), "Mechit-Lube") == 0 &&
+                 memcmp(wm->npc_names, map3raw + 0x05, 0x80) == 0 &&
+                 memcmp(wm->building_names, map3raw + 0x85, 0x100) == 0 &&
+                 memcmp(wm->raw_tiles, map3raw + WORLD_MTP_HEADER, 1024) == 0,
+                 "page: diagonal WorldMap holds MAP3 tables/tiles");
+    bad |= check(g.rng_s0 == expect.rng_s0 &&
+                 g.rng_s1 == expect.rng_s1 &&
+                 g.rng_s2 == expect.rng_s2,
+                 "page: diagonal shared RNG advanced 16 draws");
+    bad |= check(memcmp(loop_world_block_codes(),
+                        loop_world_segment_mut() + MAP_WINDOW_CODES_OFF,
+                        9) == 0,
+                 "page: diagonal exact codes synced after scroll");
+
+    /* (4) GAME5 saved cursor w=C2 through 32B3 refresh now promotes the
+     * runtime WorldMap to MAP5 (same 2DA8 host table copy). */
+    if (world_read_file("original/saves/GAME5", map1raw, sizeof map1raw,
+                        &len1)) {
+        static GameState sg;
+        static BldState sb;
+        loop_world_unload();
+        saveload_session_reset();
+        memset(&sg, 0, sizeof sg);
+        sg.w4FBA = 2;
+        sg.w014A = 1;
+        bld_state_reset(&sb);
+        if (saveload_load_path("original/saves/GAME5", &sg, &sb)) {
+            bad |= check(loop_world_load("MAP1") &&
+                         loop_world_refresh_after_load(&sb, &sg) &&
+                         loop_world_map() != NULL &&
+                         loop_world_map()->width == 32 &&
+                         loop_world_map()->height == 32 &&
+                         loop_world_map()->slot_map[0] == 5 &&
+                         loop_world_map()->building_x[0] == 0x022C &&
+                         sb.map4602[0] == 5 &&
+                         strcmp(world_building_name(loop_world_map(), 0),
+                                "Mechit-Lube") == 0,
+                         "page: GAME5 32B3 refresh updates WorldMap MAP5");
+        } else {
+            selftest_skip("page GAME5 refresh", "original/saves/GAME5");
+        }
+        saveload_session_reset();
+    } else {
+        selftest_skip("page GAME5 refresh", "original/saves/GAME5");
     }
     loop_world_unload();
     return bad;
