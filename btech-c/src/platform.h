@@ -28,6 +28,7 @@ void plat_set_palette(const u8 map[16]);
 typedef struct {
     u16 hz;
     u16 ms;
+    u32 us;   /* exact duration in microseconds; 0 falls back to ms*1000 */
 } PlatTone;
 
 bool plat_audio_init(void);

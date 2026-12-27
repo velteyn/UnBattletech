@@ -136,8 +136,11 @@ static void audio_set_tone(int index)
     }
     {
         u16 hz = s_audio_tones[index].hz;
+        u32 us = s_audio_tones[index].us;
         u32 ms = s_audio_tones[index].ms;
-        s_audio_left = (u32)(((unsigned long long)s_audio_rate * ms) / 1000ull);
+        if (us == 0u)
+            us = ms * 1000u;
+        s_audio_left = (u32)(((unsigned long long)s_audio_rate * us) / 1000000ull);
         s_audio_period = hz ? (u32)(s_audio_rate / hz) : 0u;
         if (hz && s_audio_period < 2u)
             s_audio_period = 2u;

@@ -15677,6 +15677,7 @@ static void startup_music_play_cb(void *user, const StartupTone *tones,
     for (i = 0; i < count; i++) {
         s_plat_tones[i].hz = tones[i].hz;
         s_plat_tones[i].ms = tones[i].ms;
+        s_plat_tones[i].us = tones[i].us;
     }
     plat_audio_play(s_plat_tones, count);
 }
@@ -15727,6 +15728,7 @@ static void game_cue_play_cb(void *user, const AudioTone *tones, int count)
     for (i = 0; i < count; i++) {
         s_cue_tones[i].hz = tones[i].hz;
         s_cue_tones[i].ms = tones[i].ms;
+        s_cue_tones[i].us = (u32)tones[i].ms * 1000u;
     }
     plat_audio_play(s_cue_tones, count);
 }
@@ -20319,12 +20321,15 @@ static int selftest_startup_title(void)
             bad |= check(ev[0] == 0x80 && ev[3] == 0x4C,
                          "startup: SIF first events");
             bad |= check(startup_note_hz(0x80) == 0 &&
-                         startup_note_hz(0x4C) == 1318,
-                         "startup: SIF note Hz (204B:0121 table)");
+                         startup_note_hz(0x4C) == 1319,
+                         "startup: SIF note Hz (204B:0121/0139 PIT divisor)");
             bad |= check(startup_sif_tones(ev, 16, tones, 16) == 16 &&
-                         tones[0].hz == 0 && tones[3].hz == 1318 &&
-                         tones[3].ms == 220,
-                         "startup: SIF tone expansion (4 IRQ ticks)");
+                         tones[0].hz == 0 && tones[3].hz == 1319 &&
+                         tones[3].ms == 14 && tones[3].us == 13728 &&
+                         tones[0].us == 13728 &&
+                         STARTUP_TIMER_DIVISOR == 0x0FFFu &&
+                         STARTUP_EVENT_US == 13728u,
+                         "startup: SIF tone expansion (4 PIT 0x0FFF ticks = 13728 us)");
         }
         memset(&music, 0, sizeof music);
         t44_start(&s, &ga, &ba, &smap);
@@ -20333,10 +20338,15 @@ static int selftest_startup_title(void)
         bad |= check(s.sif_events == 4352 && music.starts == 1 &&
                      music.last_count == 4352,
                      "startup: music starts with 4352 tones");
-        startup_tick(&s, 1000000);
-        bad |= check(s.attract_count == 1 && music.stops == 1 &&
+        startup_tick(&s, 4187);
+        bad |= check(s.music_event == 4351 && music.stops == 0 &&
+                     startup_phase(&s) == STARTUP_PHASE_MUSIC_WAIT,
+                     "startup: 4187 retraces keep last SIF event");
+        startup_tick(&s, 1);
+        bad |= check(s.music_event == 4352 && s.attract_count == 1 &&
+                     music.stops == 1 &&
                      startup_phase(&s) == STARTUP_PHASE_ATTRACT,
-                     "startup: music end -> attract (DEMOFILE HARNESS)");
+                     "startup: music end after 59.74s -> attract (DEMOFILE HARNESS)");
         startup_tick(&s, 1);
         bad |= check(startup_phase(&s) == STARTUP_PHASE_MUSIC_WAIT &&
                      music.starts == 2,

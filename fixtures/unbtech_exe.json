@@ -702,6 +702,15 @@
       "size": 3156,
       "description": "Live Spice86 fresh-MAP1 w5800 timing capture (26 transitions, mean 0.1938 s) plus static 0800:0000 idle-counter decode (initial 0, reload 0x0A, 11 vertical retraces per map animation/render spin or immediate on key); C group 75 selftest_world_timing mirrors it",
       "doc": "docs/engine/main-loop.md Idle retrace gating / map-animation cadence (2026-12-27g)"
+    },
+    {
+      "id": "title_music_timing_v1",
+      "local_path": "fixtures/runtime/title_music_timing_v1.json",
+      "required": true,
+      "sha256": "71771d5a12e27080270241325f00c638daf7732cbe49a0db23d10ab96e98a4f0",
+      "size": 3364,
+      "description": "Static decode of title music timing: 204B:0048 reprograms PIT ch0 divisor 0x0FFF (291.375 Hz), 204B:0298 advances one WWOODBT.SIF byte every 4 ticks = 13.728 ms (~72.845 events/s, 59.744 s for 4352 bytes); note/rest mapping + corrects old 956 s/219.7 ms model; C group 44 checks",
+      "doc": "docs/engine/main-loop.md Boot/title music timing (2026-12-27h)"
     }
   ]
 }

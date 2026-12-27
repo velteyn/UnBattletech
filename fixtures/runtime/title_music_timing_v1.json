@@ -1,0 +1,33 @@
+{
+ "fixture_id": "title_music_timing_v1",
+ "schema": 1,
+ "captured": "2026-12-27",
+ "source": "Static decode of original/exe/UNBTECH.exe (sha256 e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306) 204B module (file base 0x1B8B0) + original/other/WWOODBT.SIF",
+ "sif_file": {
+  "path": "original/other/WWOODBT.SIF",
+  "size": 4352,
+  "sha256": "89f947792eb7c3a9f06e71eb71e19f2bbcb7cedf96a568a94f029b1b7e17fa51",
+  "md5": "5da382e6de096208def26ab43576fa9b",
+  "fnv1a32": "0xBF4A0E9F",
+  "events": 4352,
+  "event_fnv1a32": "0xBF4A0E9F"
+ },
+ "decoded_pc_path": {
+  "module": "204B:0000 at file 0x1B8B0 (204B:0048=0x1B8F8, 204B:0298=0x1BB48, 204B:0306=0x1BBB6)",
+  "hook_init": "204B:0048 saves old INT8, hooks INT8 to 204B:0020, programs PIT ch0 mode 0x36 divisor 0x0FFF (out 0x43=0x36; out 0x40=0xFF then 0x0F)",
+  "timer_clock": "PIT input 1,193,182 Hz / 4095 = 291.3753 Hz; tick period = 4095/1193182 s = 3431.999 us (~3432 us)",
+  "irq_handler": "204B:0020 calls far [cs:0016] every INT8 tick; separate cs:0010=0x10 / cs:000E counter chains old INT8 every 17 ticks; EOI direct otherwise",
+  "pc_start": "0800:476D -> 204B:0306(0) sets [cs:0016]=0x0186 (retf disabled/no-op, speaker off); 204B:0306(1, off=0x244B, seg=0x246C, reload=4) calls 204B:0233 -> cs:[0205]=off, cs:[0207]=seg, cs:[020A]=4, cs:[0209]=1; then cs:[0016]=0x0298 (204B:0298 tick)",
+  "pc_tick": "204B:0298: dec byte [cs:0209]; if zero reload [cs:0209]=[cs:020A]=4 and read one SIF byte (lodsb; if 0 read next byte; 00 00 = end -> 204B:0179 stop); bit7 set -> program PIT ch2 divisor 0x000E (rest ~85 kHz inaudible); bit7 clear -> 204B:0139 note-to-divisor then out 0x42 low/high",
+  "event_period": "4 timer ticks = 4*4095/1193182 s = 0.013727998 s = 13.728 ms = 72.845 events/s; 4352 bytes = 59.744247 s",
+  "note_mapping": "byte bit7 clear: octave=byte/12, semitone=byte%12; base table ds/cs:0x121 words {4186,4435,4699,4978,5274,5588,5920,6272,6645,7040,7459,7902} Hz; period=1193182/base (integer); divisor=period<<(8-octave); output freq=1193182/divisor (e.g. byte 0x4C -> base 5274, period 226, shift 2 -> divisor 904 -> 1319 Hz); bit7 set rest divisor 0x000E",
+  "stream_end": "00 00 terminator (4 zero bytes appended after file read by 0800:47A4..47D6); 204B:0179 sets cs:[0016]=0x0186, calls 204B:00C6 speaker gate off; 0800:4881 204B:033C detects w0016==0x0186 -> music end -> attract/key branch; 204B:0091 restores old INT8 and PIT ch0 divisor 0xFFFF",
+  "tandy_path_note": "w4FBA==1 uses 204B:02E4/024F: 4 SIF bytes per event (bytes fed to SN76489 port 0xC0 voices 0/1/2 + PC note byte), arg4=0x14 => 20 ticks/event: 1088 events * 20*4095/1193182 = 74.67 s; Tandy hardware output NOT ported (HARNESS/OPEN)"
+ },
+ "c_verification": {
+  "selftest_group": 44,
+  "checks": "SIF events 4352 FNV BF4A0E9F; startup_note_hz(0x4C)=1319; StartupTone ms=14 us=13728; STARTUP_TIMER_DIVISOR=0x0FFF; STARTUP_EVENT_US=13728; music_event 4351 after 4187 retraces (still MUSIC_WAIT) and 4352 after 4188 (ATTRACT); platform PlatTone.us exact duration for SDL square-wave",
+  "old_wrong": "previous C used STARTUP_IRQ_US=54925 (default 18.2065 Hz PIT0) => 219.7 ms/event, 956.14 s total (16x too slow); fixed 2026-12-27h"
+ },
+ "evidence_rule": "All timings come from decoded original code bytes; no fitting. 204B code bytes disassembled from original/exe/UNBTECH.exe file base 0x1B8B0."
+}

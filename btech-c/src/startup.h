@@ -42,14 +42,18 @@
 #define STARTUP_LOAD_MENU_ID  0x28
 #define STARTUP_LOAD_ROWS     7
 
-/* WWOODBT.SIF is 4352 bytes and every byte is one PC-speaker event; the PC
- * tick path (204B:0298) advances one event per 4 IRQ ticks. */
+/* WWOODBT.SIF is 4352 bytes and every byte is one PC-speaker event.  The PC
+ * path 204B:0048 reprograms PIT channel 0 to divisor 0x0FFF (1193182/4095 =
+ * 291.375 Hz, 3432 us/tick); the IRQ handler calls [cs:16] every tick and
+ * 204B:0298 advances one stream byte every 4 ticks (arg4=4 at 204B:0306):
+ * 13728 us/event (~72.845 events/s), total 4352*13728 us = 59.744 s. */
 #define STARTUP_SIF_MAX_EVENTS 4352
 #define STARTUP_MAX_TONES     STARTUP_SIF_MAX_EVENTS
+#define STARTUP_PIT_HZ       1193182u
+#define STARTUP_TIMER_DIVISOR 0x0FFFu
 #define STARTUP_TICKS_PER_EVENT 4
-/* IRQ0 period 54925 us (18.2065 Hz), retrace 14268 us (70.086 Hz): the event
- * clock is the original IRQ tick, approximated in integer microseconds. */
-#define STARTUP_IRQ_US   54925u
+#define STARTUP_IRQ_US   3432u   /* 4095 * 1e6 / 1193182 = 3431.999 us */
+#define STARTUP_EVENT_US (STARTUP_TICKS_PER_EVENT * STARTUP_IRQ_US)
 #define STARTUP_RETRACE_US 14268u
 
 typedef enum {
@@ -66,8 +70,9 @@ typedef enum {
 } StartupPhase;
 
 typedef struct {
-    u16 hz;   /* 0 = rest */
-    u16 ms;
+    u16 hz;   /* 0 = rest (original PIT divisor 0x000E ~85 kHz inaudible) */
+    u16 ms;   /* rounded milliseconds (14 for SIF; 13.728 ms exact) */
+    u32 us;   /* exact duration in microseconds (STARTUP_EVENT_US for SIF) */
 } StartupTone;
 
 /* Load menu slot callback (M1.4 will provide the live save loader). slot is
@@ -221,15 +226,18 @@ int startup_info_com_wait(int *remaining, int retraces, int key);
  * Returns the number of events (<= cap). */
 int startup_sif_parse(const u8 *data, size_t len, u8 *events, int cap);
 
-/* Note byte -> Hz, exact 204B:0134..015A arithmetic with the 12-word table
- * at 204B:0121 = {4186,4435,4699,4978,5274,5588,5920,6272,6645,7040,7459,
- * 7902} Hz (octave 8 base) shifted right by (8 - note/12). 0 for rests
- * (bit 7) or octave > 8 (the original shifts modulo 32). */
+/* Note byte -> Hz, exact 204B:0139 note conversion: note byte bit7 clear ->
+ * octave=note/12, semitone=note%12, base=204B:0121 table {4186,4435,4699,
+ * 4978,5274,5588,5920,6272,6645,7040,7459,7902} Hz; PIT divisor =
+ * (1193182 / base) << (8 - octave); returned Hz = 1193182 / divisor
+ * (0 for rests bit7 set or octave > 8; original rest writes PIT divisor
+ * 0x000E, ~85 kHz inaudible). */
 int startup_note_hz(u8 note);
 
-/* Expand SIF events to tones: each event is 4 IRQ ticks = 219700 us, the
- * tone's ms is rounded to the nearest millisecond (approximate by policy).
- * Returns the tone count. */
+/* Expand SIF events to tones: each event is STARTUP_TICKS_PER_EVENT (4)
+ * timer ticks at PIT divisor 0x0FFF -> STARTUP_EVENT_US = 13728 us exact
+ * (13.728 ms, ~72.845 events/s; 4352 bytes = 59.744 s). us and rounded ms
+ * are both filled. Returns the tone count. */
 int startup_sif_tones(const u8 *events, int count, StartupTone *tones, int cap);
 
 #endif /* BTECH_STARTUP_H */

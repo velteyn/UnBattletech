@@ -14,8 +14,9 @@
  *  - MECHSHAP pixel extraction (1F3D:070A/0931) is implemented in
  *    world_overlay.c (M2.3b); the 17 descriptor ranges (id spans, cols,
  *    rows) are kept here as metadata;
- *  - SIF playback timing is the original IRQ tick clock approximated on the
- *    retrace clock; Tandy/SN76489 and exact PIT waveform are HARNESS.
+ *  - SIF PC playback timing is exact (204B:0048 PIT0 divisor 0x0FFF, 4 ticks
+ *    per byte = 13728 us/event, 59.744 s total); Tandy/SN76489 path and exact
+ *    PIT waveform/IRQ scheduling are HARNESS.
  */
 #include "startup.h"
 
@@ -234,15 +235,22 @@ static void startup_set_palette(Startup *s, u16 offset)
 
 int startup_note_hz(u8 note)
 {
-    int octave, semi, hz;
+    unsigned octave, semi, base, period, divisor, hz;
     if (note & 0x80u)
-        return 0;                    /* rest */
-    octave = note / 12;
-    semi = note % 12;
-    if (octave > 8)
-        return 0;                    /* original shl wraps; out of scope */
-    hz = (int)NOTE_HZ[semi] >> (8 - octave);
-    return hz;
+        return 0;                    /* rest (original PIT divisor 0x000E) */
+    octave = (unsigned)note / 12u;
+    semi = (unsigned)note % 12u;
+    if (octave > 8u)
+        return 0;                    /* original shift wraps modulo 32 */
+    base = NOTE_HZ[semi];
+    period = STARTUP_PIT_HZ / base;  /* 204B:00CF: 1193182 / base freq */
+    if (period == 0u)
+        return 0;
+    divisor = period << (8u - octave); /* 204B:0139 shl dx,(8-octave) */
+    if (divisor == 0u)
+        return 0;
+    hz = STARTUP_PIT_HZ / divisor;
+    return hz > 0xFFFFu ? 0xFFFF : (int)hz;
 }
 
 int startup_sif_parse(const u8 *data, size_t len, u8 *events, int cap)
@@ -268,14 +276,14 @@ int startup_sif_parse(const u8 *data, size_t len, u8 *events, int cap)
 int startup_sif_tones(const u8 *events, int count, StartupTone *tones, int cap)
 {
     int i, n = 0;
-    unsigned long long us = (unsigned long long)STARTUP_TICKS_PER_EVENT *
-                            STARTUP_IRQ_US;
-    unsigned ms = (unsigned)((us + 500ull) / 1000ull);
+    unsigned long long us = (unsigned long long)STARTUP_EVENT_US;
+    unsigned ms = (unsigned)((us + 500ull) / 1000ull); /* 13.728 -> 14 ms */
     if (!events || !tones)
         return 0;
     for (i = 0; i < count && n < cap; i++) {
         tones[n].hz = (u16)startup_note_hz(events[i]);
         tones[n].ms = (u16)ms;
+        tones[n].us = (u32)us;
         n++;
     }
     return n;
@@ -767,7 +775,7 @@ void startup_tick(Startup *s, int retraces)
         return;
     case STARTUP_PHASE_MUSIC_WAIT: {
         unsigned long long step =
-            (unsigned long long)STARTUP_TICKS_PER_EVENT * STARTUP_IRQ_US;
+            (unsigned long long)STARTUP_EVENT_US;
         if (s->sif_events <= 0)
             return;             /* missing SIF: wait for a key (safe) */
         s->music_acc_us += (unsigned long long)retraces * STARTUP_RETRACE_US;
