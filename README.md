@@ -56,7 +56,8 @@ check` needs the Unicorn venv.
 fresh-start/Right/PgDn and Citadel/Talk original-frame parity; interactive BLD scripts, world
 entry, building services, missions, combat, action menus, settings, save/load menus, and
 GAME1–6 save parsing/writing; ported real world NPC walk/arrival and blocking “Talk to others”
-flow (`docs/world-map.md` §18); `--selftest` reports **75 OK groups** (data + no-data).
+flow (`docs/world-map.md` §18), with live-verified viewport visibility (`-0x73` cull bound +
+`409A`/`40AA` alias descriptors `0x10E`/`0x112`); `--selftest` reports **75 OK groups** (data + no-data).
 Fresh new game shows Jason on foot in the correct city/palace MAP1 frame with the live
 `2FE8:0` palette fold (see [`btech-c/README.md`](btech-c/README.md) Latest correction and
 [`docs/engine/viewport.md`](docs/engine/viewport.md) Fresh-start visual correction).
@@ -65,7 +66,7 @@ Fresh new game shows Jason on foot in the correct city/palace MAP1 frame with th
 [`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Remaining headline areas:
 full campaign end-to-end validation, residual delegated BLD/UI sub-bodies and endgame `135D:0004`
 graphics/identities, non-EGA CGA/Tandy rendering paths, live-original captures beyond the current
-world/Citadel/Talk matrix (including the 24C2 walk sequence and per-map NPC schedule rows),
+world/Citadel/Talk matrix (including a natural full 24C2 walk frame sequence and per-map NPC schedule rows),
 remaining save/other-map matrices, and exact sound timing/cue coverage.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
@@ -84,7 +85,7 @@ behaviour as the spec.
 | BLD format, cipher, opcodes | 🟢 solid | [`docs/formats/bld-bytecode.md`](docs/formats/bld-bytecode.md) |
 | Story text (all 26 BLD) | 🟢 extracted | [`docs/story/STORY_TEXT.txt`](docs/story/STORY_TEXT.txt) |
 | Memory map (addresses, segments) | 🟢 solid | [`docs/formats/memory-map.md`](docs/formats/memory-map.md) |
-| World map / local maps, water + deep-water block rule, NPC 24C2 walk/Talk | 🟢 solid (verified live/frames) | [`docs/world-map.md`](docs/world-map.md) |
+| World map / local maps, water + deep-water block rule, NPC 24C2 walk/Talk + visibility | 🟢 solid (verified live/frames) | [`docs/world-map.md`](docs/world-map.md) |
 | Combat model (to-hit, damage transfer, crits, Path A infantry, kick) | 🟢 corpus-backed core + loop integration; residual items in WIP | [`docs/combat-system.md`](docs/combat-system.md) |
 | Economy / shops / stock / repair UIs | 🟡 mapped + implemented/tested; long-run questions open | [`docs/economy.md`](docs/economy.md), [`docs/story/story-system.md`](docs/story/story-system.md) |
 | ANM animation format | 🟢 documented | [`docs/formats/anm-format.md`](docs/formats/anm-format.md) |
@@ -102,7 +103,7 @@ behaviour as the spec.
    identities, non-EGA/CGA-Tandy rendering paths, and other per-area residuals.
 2. **End-to-end differential validation.** Combat/AI/full-loop/ledger/live-shot gates and BLD
    building scenarios are green; full campaign playthrough plus live captures for remaining areas
-   (e.g. original 24C2 walk frames, per-map NPC schedule rows, more selectors/combat UI) remain.
+   (e.g. a natural full original 24C2 walk frame sequence, per-map NPC schedule rows, more selectors/combat UI) remain.
 3. **Viewport model.** EGA core verified (4-plane pages A000/A400/A800/AC00; 245C/24D7 commit; 18EF
    composition; left panel 104 px / map 216 px; window/menu UI, scene clips, Talk frames and fresh
    visual parity green). Remaining: CGA/Tandy paths and listed micro-identities — see

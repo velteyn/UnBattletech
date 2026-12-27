@@ -529,8 +529,9 @@ runtime mapping, `1C83` plane/bit format.
 `2A93` loops 64 map entries (`[bp-0Ah]` 0→`0x40`). Per entry it reads tile index +
 coords from the map table at seg `[0x538A]` + `0xD457`/`0xD497`/`0xD4D7`/`0xD517`,
 looks up tile paint words in the table at seg `[0x539E]` + `0x39FA` (index `*4`),
-viewport-culls with bounds tests (`0x0D/0x27`, `0x8D/0xA7`, `0xF080/0xF98`, `0x18`,
-cursor-relative `+0x1A/+0x0C`), then paints:
+viewport-culls with bounds tests (`relX -0x73..+0xA7` — `0800:0848` is `83 7E E8 8D`,
+sign-extending imm8 `8Dh` to `0xFF8D`; `relY 0xF080..+0x0F98`; same-page `relX 0x0D..0x27`
+and `relY 0..0x18`, cursor-relative `+0x1A/+0x0C`), then paints:
 - `w4FBA==2` → `207F:0377` (text-mode tile painter, AC00-style args) and loops;
 - else → `207F:28EB(x*8, y*8, propA, propB, dst 246C:244B)` (full painter with
   `tB78E`–`tB79C` blitter context; skips on CGA `tB764==0` via the `2A1E` early path).
@@ -831,8 +832,9 @@ between VRAM pages (write mode 1 latch copy for adapter 2).
   (case 0x23 additionally requires D497==0x8A); new-game `0800:4F8F` clears
   D497/D4D7/D517 and D557=0 but **not D457** (quirk: ids remain).
   `2A93` computes `relX = X − A44B + 0x1A`, `relY = Y − A44D + 0x0C`, applies
-  two unsigned window tests (`relX` in 0x8D..0xA7, `relY` in 0xF080..0x0F98)
-  and off-screen tests when high nibbles match cursor high byte; then masks X/Y
+  signed window tests (`relX` in **-0x73..+0xA7** — `0800:2BC5` is `83 7E FA 8D`,
+  sign-extending imm8 `8Dh` to `0xFF8D`; `relY` in 0xF080..0x0F98) and same-page
+  off-screen tests when high nibbles match cursor high byte; then masks X/Y
   to 0x7F and paints via descriptor `[0x539E]+0x39FA + id*4` (offset word +
   segment word; reader selector live 0x2A0F; writer `1F3D:070A` stores to
   `[0x56FC]+0x39FA` and allocates the sprite via `1F3D:05BC`→heap INT21 48h).
@@ -1563,15 +1565,22 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
   A000,0x0D,0,0x1B,200)` commits only cols 13..39). Left panel cols 0..12 is orthogonal.
 - **Marker overlay `0800:2A93`:** walks 64 arrays `D457/D497/D4D7/D517` (id/high bits/X/Y):
   `X=D4D7|((D497&0x0F)<<8)`, `Y=D517|((D497&0xF0)<<8)`, cursor-relative cull window
-  (`relX 0x8D..0xA7`, `relY 0xF080..0xF98`, plus borrow checks 0x80/0xF80 partially OPEN),
-  `x<<=3,y<<=3`, descriptor `[539E]+39FA+id*4`, paint `0377` dst `AC00`; animated ids
+  (`relX -0x73..+0xA7` via sign-extended imm8 `8Dh`, `relY 0xF080..0x0F98`, plus
+  borrow checks 0x80/0xF80 partially OPEN), `x<<=3,y<<=3`, descriptor `[539E]+39FA+id*4`,
+  paint `0377` dst `AC00`; animated ids
   `(id&0x7E)==0x7C` toggle bit0 each call — only `0x7C↔0x7D` (M3.3b correction: 0x7E/0x7F
   do not match the mask). Writer `183B:27C9`
   appends ids/coords/counter (`D557` wraps 0x3F→0). Marker identities: Fire_Large/Small,
   Impact_Small/Large, Locust/Commando wrecks (0x7C..0x81).
 - **`0800:051B` unit layers:** party records 0..7 gated `C614[i*0x11]!=FF && C620[i*0x11]>=8`
   drawn from compiled screen tables `DS:2AE/2BE` (unit0 at px `(0xD0,0x60)` = (208,96));
-  8 story/NPC records 0x10..0x17 gated `pos_rec[slot].b9 == 0` (`[D1F9+slot*0x1A]` aliases `D399`; fixed 2026-12-27f, drawn only while b9==0); 4 story-gated fade descriptors;
+  8 story/NPC records 0x10..0x17 gated `pos_rec[slot].b9 == 0` (`[D1F9+slot*0x1A]` aliases
+  `D399`; drawn only while b9==0); each uses `relX=X−cursor+0x1A`, `relY=Y−cursor+0x0C`,
+  same-page 13×13 tests (`relX 0x0D..0x27`, `relY 0..0x18`), shared signed cull
+  (`relX -0x73..+0xA7`, `relY 0xF080..0x0F98`, fixed 2026-12-27i), then
+  `(relX&0x7F)<<3`/`(relY&0x7F)<<3` at descriptor `409A[slot]+D55E[slot]` (D55E=0xFE;
+  `409A[16..23]` aliases `40AA`/`40A6[4..11]`=0x10 → 0x10E; 24C2 stream may advance it e.g.
+  0x14 → 0x112); 4 story-gated fade descriptors;
   recompute party positions `400C/403E/4072` and story `4004/4036/406A` via `191B` with
   formation tables (file 0x3DBC6: party X `{0,0,0,1,-1,1,-1,1}`, Y `{0,-1,1,0,0,-1,1,1}`;
   story X `{0,0,3,-3}`, Y `{-2,4,1,1}`); `[398E]!=0` descriptor pass OPEN.
@@ -1603,7 +1612,12 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
   party uses `409E[i]=409A[4+i]` + `D562[i]=D55E[4+i]` (i=0..7); story/fade slots use
   `409A[i]+D55E[i]` (i=0..3); NPC slots 0x10..0x17 use `409A[slot]+D55E[slot]` with D55E=0xFE.
   Fresh 4DC7 sets 409A[4..11]=0x10, D55E[4]=0x96, random fills D55E[0..3]/[0xC..0xF], NPC
-  0xFE → party descriptor 0xA6. Tile animation `0800:240B`: guard `3988!=0`;
+  0xFE → party descriptor 0xA6. **409A aliases (2026-12-27i):** `409A[12..23] == 40A6[0..11]`
+  and `409A[16..23] == 40AA[0..7]` (one 24-byte region `409A..40B1`). 4DC7 `505F` writes
+  `40A6[4..11]=0x10` → `409A[16..23]=0x10` → NPC descriptor `0x10E` (8×8); `2DA8`/`141A`
+  rewrite `40AA[0..7]=0x10` through the same alias; `24C2` advances `1732` streams into
+  `409A[16+slot]` (live MAP1 slot4 reaches 0x14 → descriptor `0x112`). Tile animation
+  `0800:240B`: guard `3988!=0`;
   w5800=(w5800+1)%3; 10 tiles `{57,58,59,5A,5B,69,6A,6B,6F,71}` (DS:4B0 file 0x3A660) each
   3×128B frames stride 0x180 at `0x2892:D582`; **source identity CLOSED:** Reko prints
   segment immediates +0x800 high; raw 0800:320B is `mov dx,0x2892`; ANIMATE.ICN → 049D
@@ -1611,7 +1625,7 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
   `0x2892:D582`; phase0 via 0A9F on BTTLTECH A400 reproduces 11:55 live A400 **0 diffs**
   in all 4 planes (0x1F40 each). NPC wander `0800:24C2`: 8 slots,
   D399 timer, D398 hi=npc/lo=facing, waypoint tables 4564/4596, movement 191B, stream
-  advance 1732, RNG&0x1F arrival. `2C50` action menu is map-region window1/menu1 (rows7/8),
+  advance 1732 into 409A[16+slot], RNG&0x1F arrival. `2C50` action menu is map-region window1/menu1 (rows7/8),
   not traversal; optional M2.4b.
 - **Capture reality:** 11:55 coherent planes reproduce raw chunky `fa1baa06`, map `3622a872`,
   left `a50bcf3d`, AC strip `97f0ee3e`, A400 `65552d71`, AC00 strip==A000 21600/21600.
@@ -1743,12 +1757,15 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
   `4014/4046` aliases of unified `4004/4036` are mirrored at new-game, `2DA8`, `104E`,
   combat `141A`, `bld_pos_4024_sync`, and every 24C2/arrival store. The 051B NPC gate is the
   unified `b9` byte (draw only when `b9==0`), not the old inverted presence flag; `D1F9`
-  is an alias of that byte, so there is no unmapped D1F9 writer. C walk/arrival is tested
-  on real MAP1 state (`selftest_citadel_talk` group 74); live original 24C2 walk capture
-  remains OPEN.
+  is an alias of that byte, so there is no unmapped D1F9 writer. **2026-12-27i:** 051B relX
+  lower bound is the sign-extended imm8 `-0x73` (not `+0x8D`), and `409A[16..23]` aliases
+  `40AA`/`40A6[4..11]` (0x10 → descriptor `0x10E`, 24C2 stream id → `0x112`); live
+  forced-state render at `(104,96)` and live settled slot4 state (`0C5F/C017`, `409A[20]=0x14`)
+  are pinned by `world_npc_visible_v1.json`. C walk/arrival is tested on real MAP1 state
+  (`selftest_citadel_talk` group 74); natural full 24C2 walk frame sequence from boot OPEN.
 - **HARNESS/OPEN:** 240B/24C2 only on world-render path (original unconditional); 3988 guard passed
   0 (producer OPEN); non-EGA `207F:28A8` CGA/Tandy path not ported; party facing slots 0..3
-  gated story byte0!=FF; 409A tail slots 0x10..0x17 read 0 in 051B; 0xFF bounded retry;
+  gated story byte0!=FF; 0xFF bounded retry;
   4DC7 early D55E-by-story block not ported; 4DC7 initial stream
   pointer segment 0x27E8 raw runtime alias OPEN. Group 50 `selftest_world_anim`: 50 OK
   data/no-data (86 skips no-data). Group 74 `selftest_citadel_talk`: 74 OK covers the four
@@ -1765,6 +1782,36 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
   menu/mission service at per-retrace cadence. Live Spice86 fresh-MAP1 w5800 capture
   mean 0.1938 s (`fixtures/runtime/world_anim_timing_v1.json`); group 75
   `selftest_world_timing`. See `docs/engine/main-loop.md` for the full rule.
+
+### 2026-12-27i NPC world visibility correction (cull -0x73 + 409A aliases)
+
+- **Root causes:** (1) `0800:0848` `cmp word [bp-0x18], 8Dh` is `83 7E E8 8D`: x86
+  sign-extends imm8 `8Dh` to `0xFF8D` = **-0x73**, not `+0x8D`. C's `overlay_window_cull`
+  used `+0x8D` and culled every NPC near the cursor (2A93 uses the same bound at
+  `0800:2BC5` `83 7E FA 8D`). Upper bound remains `0x00A7` (`81 7E E8 A7 00`), Y
+  `0xF080..0x0F98`, borrow flags sum 0. (2) `409A[16..23]` aliases `40AA[0..7]` and
+  `40A6[4..11]` in the single 24-byte region `409A..40B1`; C kept `pos_409a`,
+  `pos_40a6`, `pos_40aa` as separate arrays. 4DC7/2DA8 therefore left
+  `pos_409a[16..23]=0`, giving descriptor `0xFE` instead of the original
+  `0x10+0xFE=0x10E`; 24C2's stream id in 409A[16+slot] was also not mirrored to
+  `pos_40aa`/`pos_40a6`.
+- **Fix:** `overlay_window_cull` lower bound `-0x73`; `bld_pos_409a_aliases()` syncs
+  `pos_40a6=pos_409a[12..23]` and `pos_40aa=pos_409a[16..23]` at 4DC7, 2DA8, combat
+  `141A`/`bld_return`, and `world_anim_sync_party`; combat `141A`'s `40AA=0x10` now
+  correctly overwrites `409A[16..23]` (group 60 mirror expectation corrected for
+  slots 16..23).
+- **Live evidence (fixture `fixtures/runtime/world_npc_visible_v1.json`, anchor
+  `WORLD_NPC_CULL_0800_0848`):** forced Spice86 state (cursor `0C45/C019`, slot16
+  `b9=0`, X/Y `0BB8/C019`, `409A[16]=0x10`, `D55E[16]=0xFE`) drew descriptor `0x10E`
+  8×8 at `(104,96)`, matching the 8×8 pixel pattern (25 changed map pixels). Natural
+  fresh MAP1: C step4 spawns slot4 at `0C45/C014` (`b9=0`, descriptor 0x10E at
+  `(208,56)`, frame FNV `A639913F`), walks right until same-page cull at x=0C53
+  (step52, `relX=0x28`), settles at `0C5F/C017` (step88, `409A[20]=0x14` → id 0x112),
+  matching live Spice86 memory (`4004[20]=0C5F/C017`, `409A[20]=0x14`, record4
+  `b8=0x12,b9=0`). `world_visual_parity_v1` fresh/right/right_pgdn frames were
+  captured in that settled state; group 72 pre-rolls 90 phase_render spins and group
+  50 runs 88 steps before comparing. Live `world_visual_parity` all 9 frames remain
+  64000/64000.
 
 ### M2.4 world traversal: passability, deep water, formation, scroll/wrap — landed 2026-12-23 (`1dcc5ba`, 51 OK)
 

@@ -1324,6 +1324,10 @@ So the core early-game loop is:
   new-game records come from 8 RNG draws `b8=(dir<<4)|tail[dir]`, `b9=1` in 2DA8. 2026-12-27f:
   the real 1631:0006 world path step/blocker is ported, aliases 4024/4056/4014/4046 mirror
   4004/4036, 051B draws NPCs only when `b9==0`, and real MAP1 walk/arrival is verified (group 74).
+  2026-12-27i: 051B relX lower bound is sign-extended imm8 `-0x73` (not `+0x8D`); `409A[16..23]`
+  aliases `40AA`/`40A6[4..11]` = 0x10 → descriptor `0x10E` (8×8), with 24C2 stream ids (live
+  slot4 0x14 → `0x112`); live forced-state render + settled slot4 state `0C5F/C017` pinned in
+  `docs/world-map.md` §18 and `fixtures/runtime/world_npc_visible_v1.json`.
 - **Tests:** new group 58 `selftest_story_state` (in-code vectors + file-backed checks); **58 OK**
   data/no-data; all 57 prior groups/26 BLD pins/fresh pins unchanged. Replay helper compile lists
   updated to link `story.c` (no behavior change).
@@ -1333,7 +1337,8 @@ So the core early-game loop is:
   (full-screen repaint after O15 presentation OPEN).
 - **OPEN:** reader of `[53D0]:0xFC/+0x64` none in EXE (aliasing caveat); full `2DA8` graphics
   body/3×3 map-number block/`[014C]` gate; `DS:2E38` source, `4586`/`E484` consumers, slot>7 OOB;
-  per-map NPC schedule rows beyond MAP1 and live-original 24C2 walk capture (`D398` high nibble =
+  per-map NPC schedule rows beyond MAP1 and natural live-original 24C2 walk frame sequence
+  (forced render + settled state captured 2026-12-27i; `D398` high nibble =
   waypoint/Talk group, low nibble = cell/tail; new-game records are 8 RNG draws in 2DA8, closed
   2026-12-27f); `D311` reader identity; `D333` reader branches
   (traitor state machine); MAP11 tile-data diff beyond header fields; `D390` row meaning.

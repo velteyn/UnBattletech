@@ -523,10 +523,10 @@ world: tiles, panels, sprites and animated movement.
   findings. All building scripts now have real-BLD branch coverage; remaining story
   transition MAP1→MAP11 resolved M4.4a `59275a0` (write-only byte; explicit `2DA8(0x0B,4)` +
   MAP11 MTP). Remaining M4.4b: `2DA8` graphics body/3×3 map block/`[014C]`, `DS:2E38` source/
-  4586/E484 consumers, per-map NPC schedules/live original 24C2 walk capture (initial 2DA8
-  records/high-nibble meaning closed 2026-12-27f), `D311` reader, `D333` reader
+  4586/E484 consumers, per-map NPC schedules/natural live 24C2 walk frames (forced render+settled
+  state captured 2026-12-27i; initial 2DA8 records/high-nibble meaning closed 2026-12-27f), `D311` reader, `D333` reader
   branches, MAP11 tile-data diff, `D390` row meaning, `D346`/`D118/3248` identities, tile
-  writers/NPC schedules (24C2 walk/buttons closed 2026-12-27f; per-map/live capture remain);
+  writers/NPC schedules (24C2 walk/buttons closed 2026-12-27f; per-map rows/natural walk frames remain);
   tracked U-R8/U-B9/U-B10/U-E1.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
@@ -539,7 +539,7 @@ world: tiles, panels, sprites and animated movement.
 - **M4.4 Story-state unknown closure:** remaining `D30C` byte semantics/writers,
   `393C/3954/D457/D497/D517` marker arrays, `D333/D343/D335/D342/D334/D33A/
   D33F/D340` roles, `b0055/56/57/58`/`wE484` event mapping, tile-property
-  writers, NPC schedules (24C2 walk/gates closed 2026-12-27f, per-map rows/live capture
+  writers, NPC schedules (24C2 walk/gates closed 2026-12-27f, per-map rows/natural walk frames
   remain), map-transition writers; live watchpoint probes and
   scripted differentials. **M4.4a landed `59275a0` (group 58):** map transition resolved
   (write-only `[53D0]:0xFC/[5604]:0xFC`; explicit `2DA8(0x0B,4)`/MAP11 MTP; DESTRUCT.ICN
@@ -1153,8 +1153,9 @@ not fresh guesses.
   key/menu state, selection retention, and real MAP1 walk: slot4 expiry to 0C45/C014, 16 Right
   cursor to 0C55/C019, 24C2/1631:0006 walk/arrival t=104 at 0C66/C014 -> `b8=0x27`,
   `b9=0x17`, dest 0C11/C059, aliases cleared. Groups 49/50/60/61 updated for alias/gate
-  corrections -> **74 OK data+no-data**. OPEN/HARNESS: live original 24C2 walk sequence not
-  captured; per-map waypoint/lookup tables beyond MAP1 staged only.
+  corrections -> **74 OK data+no-data**. OPEN/HARNESS: natural full live 24C2 walk frame
+  sequence not captured (forced-state render + settled state captured 2026-12-27i); per-map
+  waypoint/lookup tables beyond MAP1 staged only.
 
 ### Map-animation cadence / original idle-retrace gate — landed 2026-12-27g (75 OK)
 
@@ -1199,3 +1200,24 @@ not fresh guesses.
   (manifest `title_music_timing_v1`, sha `71771d5a…`, 3364 B); **75 OK data+no-data**.
   OPEN/HARNESS: Tandy SN76489 path/cue PIT timing approximate; square-wave backend not
   cycle-exact.
+
+### NPC world visibility (sign-extended cull + 409A alias) — fixed 2026-12-27i (75 OK)
+
+- **Causes/fix:** `0800:0848` `83 7E E8 8D` sign-extends imm8 `8Dh` to `-0x73` (not
+  `+0x8D`; same bound at `2A93` `0800:2BC5` `83 7E FA 8D`); `overlay_window_cull` lower
+  bound fixed to `-0x73`. `409A[16..23]` aliases `40AA[0..7]`/`40A6[4..11]`; new
+  `bld_pos_409a_aliases()` mirrors `pos_40a6`/`pos_40aa` at 4DC7, 2DA8, combat
+  `141A`/`bld_return`, `world_anim_sync_party`. Fresh NPC descriptor is `0x10+0xFE=0x10E`
+  (24C2 stream `0x14` → `0x112`), not `0xFE`; combat 141A's `40AA=0x10` overwrites
+  `409A[16..23]` (group 60 corrected).
+- **Evidence/tests:** required fixture `fixtures/runtime/world_npc_visible_v1.json`
+  (sha `7cb3bb5a…`, 5583 B; manifest `world_npc_visible_v1`; anchor
+  `WORLD_NPC_CULL_0800_0848` file `0x3c48` len `0x3a`) records live forced-state render
+  descriptor `0x10E` 8×8 at `(104,96)` (25 map pixels changed) and live settled state
+  `slot4 b8=0x12,b9=0, 4004[20]=0C5F/C017, 409A[20]=0x14` → id `0x112`. Group 50 checks
+  fresh step4 visible NPC `0C45/C014` id `0x10E` at `(208,56)` frame `A639913F`, then
+  step88 settled live state/pins; group 72 pre-rolls 90 phase_render spins to settled
+  state then 9/9 live frames 64000/64000; group 60 adds `-0x73`/`-0x74` cull and `0x10E`
+  pixel checks. **75 OK data+no-data**; all gates green.
+- **OPEN/HARNESS:** natural full 24C2 walk frame sequence from boot not captured frame-by-
+  frame; off-window NPCs freeze until cursor approaches; per-map schedule rows beyond MAP1.

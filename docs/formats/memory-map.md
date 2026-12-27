@@ -154,7 +154,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x0D451` | 1 | `bD451` | **Milestone marker flag** |
 | `0x0D452` | 1 | `bD452` | State byte |
 | `0x0D456` | 1 | `bD456` | State byte |
-| `0x0D55E` | 24 | `aD55E[24]` | **Per-slot sprite context base** (24 bytes; story slots use D55E[i], party layer 051B uses D562[i]=D55E[4+i] combined with 409A[4+i]; fresh 4DC7: D55E[4]=0x96, D55E[0x10..0x17]=0xFE, random fill D55E[0..3]/[0xC..0xF]=0/0x92) |
+| `0x0D55E` | 24 | `aD55E[24]` | **Per-slot sprite context base** (24 bytes; story slots use D55E[i], party layer 051B uses D562[i]=D55E[4+i] combined with 409A[4+i]; NPC layer 051B uses D55E[16+slot] (0xFE) + 409A[16+slot] (0x10/stream id); fresh 4DC7: D55E[4]=0x96, D55E[0x10..0x17]=0xFE, random fill D55E[0..3]/[0xC..0xF]=0/0x92) |
 | `0x0D56C` | 1 | `bD56C` | State byte |
 | `0x0D56D` | 1 | `tD56D` | State byte |
 
@@ -178,7 +178,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x406A` | 48 | `a406A[24]` | **Unit status array** (0=dead/inactive, ID * 2 offset → word) |
 | `0x4086` | 2 | `w4086` | Unit word |
 | `0x4088` | 2 | `t4088` | Unit word |
-| `0x409A` | 24 | `a409A[24]` | **Per-slot display/animation byte**; 409E = 409A+4 is the party base read by 0800:051B:068F together with D562=D55E+4 (fresh: 409A[4]=0x10 + D55E[4]=0x96 = descriptor 0xA6, 8×8 on-foot) |
+| `0x409A` | 24 | `a409A[24]` | **Per-slot display/animation byte**; 409E = 409A+4 is the party base read by 0800:051B:068F together with D562=D55E+4 (fresh: 409A[4]=0x10 + D55E[4]=0x96 = descriptor 0xA6, 8×8 on-foot). **Aliases:** `409A[12..23] == 40A6[0..11]` (`0x40A6`), `409A[16..23] == 40AA[0..7]` (`0x40AA`). 4DC7 sets 409A[0..3]=0, 409A[4..11]=0x10, 409A[12..15]=0, 409A[16..23]=0x10 (via 40A6[4..11]); 2DA8/141A write 40AA=0x10 → 409A[16..23]=0x10; 24C2 stream ids update 409A[16+slot] (live slot4 0x14) and mirror 40AA/40A6. 051B NPC descriptor = 409A[16+slot]+D55E[16+slot] (D55E=0xFE → 0x10E fresh, 0x112 after stream id 0x14); cull lower relX bound is sign-extended imm8 `-0x73` (`0800:0848` `83 7E E8 8D`) |
 | `0x40A8` | 1 | `b40A8` | Combat byte |
 | `0x40A9` | 1 | `t40A9` | Combat byte |
 | `0x40B4` | 576 | `PathSteps[24×24]` | **Per-unit movement path-step array** (24 slot rows × 24 bytes, row stride 0x18; each row = twelve signed `(dx,dy)` pairs; `0x02`=empty sentinel; init 0x02 in `183B:000A`, NOT fog) |

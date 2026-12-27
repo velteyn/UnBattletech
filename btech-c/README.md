@@ -637,8 +637,25 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing (2026-12-27, **75 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility (2026-12-27, **75 OK groups**)
 
+- **NPC world visibility fix (2026-12-27i):** two defects hid all nearby NPCs. (1) `0800:0848`
+  is `83 7E E8 8D`: x86 sign-extends imm8 `8Dh` to `0xFF8D` = **-0x73**, not `+0x8D`; C's
+  `overlay_window_cull` used `+0x8D` (same bound in 2A93 at `0800:2BC5`). Fixed lower bound
+  `-0x73` (upper `+0xA7`, y `0xF080..0x0F98`). (2) `409A[16..23]` aliases `40AA[0..7]` and
+  `40A6[4..11]` in one 24-byte region `409A..40B1`; C kept separate arrays, so fresh
+  `pos_409a[16..23]` stayed 0 (descriptor `0xFE` instead of `0x10+0xFE=0x10E`) and 24C2's
+  1732 stream id was not mirrored. Added `bld_pos_409a_aliases()` used at 4DC7/2DA8/combat
+  `141A`/`bld_return`/`world_anim_sync_party`; group 60's post-141A expectation now reflects
+  `40AA=0x10` overwriting slots 16..23. New fixture
+  `fixtures/runtime/world_npc_visible_v1.json` (sha `7cb3bb5a…`, 5583 B; anchor
+  `WORLD_NPC_CULL_0800_0848` file `0x3c48` len `0x3a`) records the live forced-state render
+  (descriptor `0x10E` at `(104,96)`, 25 changed map pixels) and live settled state
+  (`slot4 b8=0x12,b9=0, 4004[20]=0C5F/C017, 409A[20]=0x14 → id 0x112`). Group 50 checks
+  step4 `0C45/C014` visible NPC `0x10E` at `(208,56)` frame `A639913F`, then step88
+  `0C5F/C017` + live phase pins; group 72 pre-rolls 90 spins to that settled state and
+  matches all 9 live frames; group 60 checks `-0x73`/`-0x74` cull boundary + `0x10E` pixels.
+  **75 OK data+no-data**.
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
   Locust from `409A[0]+D55E[0]`). Map staging now uses exact `104E(w)→2DA8(4,1) ramp→1886→1314`
@@ -729,7 +746,8 @@ Every ported function carries a two-line header comment:
   mirrored `4024/4056`/`4014/4046` aliases of `4004/4036[8..23]`, and the corrected 051B
   gate (`b9==0` draws NPC; `D1F9` aliases b9). Group 74 `selftest_citadel_talk` proves real
   MAP1 slot4 expiry→16 Right→walk→arrival (`0C45/C014` → `0C66/C014`, `b8=0x27`, `b9=0x17`,
-  dest `0C11/C059`, aliases cleared). Live original 24C2 walk capture remains OPEN.
+  dest `0C11/C059`, aliases cleared). Natural full live 24C2 walk frame sequence remains OPEN
+  (live forced render + settled state captured 2026-12-27i; see above).
 
 - **Map-animation cadence mirror (75 OK):** original `0800:0000` idle gate decoded:
   `[bp-0x1A]` init 0, reload `0x0A` at `l0800_044A`; each no-key iteration calls
