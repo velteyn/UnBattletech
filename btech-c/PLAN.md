@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **76 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **77 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -1246,6 +1246,28 @@ not fresh guesses.
   (panel 35→25 vs stale account 35) -> `9,9,Escape,4`=4 BakPhar (25→21) -> Sell default
   NasDiv row1, 3 sold (21→24). All gates green (make/CMake 0 warnings, ASan/UBSan/LSan,
   combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141,
-  fixture/BLD tools, diff-check). Open/HARNESS: non-stock F5 0x2C ammo qty still headless
-  callback; 1543:0CDE raw selector identities inferred; no original-frame FNV for ComStar
-  screens yet.
+  fixture/BLD tools, diff-check). Open/HARNESS: non-stock F5 0x2C ammo qty was fixed
+  2026-12-27k group 77 (blocking REPAIR ammo path); 1543:0CDE raw selector identities
+  inferred; no original-frame FNV for ComStar screens yet.
+
+
+### REPAIR/Mechit-Lube ammo purchase blocking F5 0x2C — fixed 2026-12-27k (77 OK)
+
+- **Second 1543:0CDE caller:** `11B8:1762` (REPAIR.BLD menu row3 "Buy 'Mech ammunition")
+  uses the numeric editor for ammo rounds per ammo-using weapon; Dr. Tellhim/HUT has no
+  numeric input. Previously the real world path still used `bld_number_headless`, so ammo
+  quantity was always 0.
+- **Fix:** `bld_disp_1762_blocking` + `BldState.ammo_wait/stage/i/raw/damaged/found[10]/
+  diff/price/num_len/num_buf[8]`, public `bld_ammo_wait_kind/continue_menu/number_key/
+  key_dismiss`; loop pause kinds `LOOP_BLD_PAUSE_AMMO_MENU/NUMBER/KEY` drive 1467:0B98
+  party menu 0x17 (candidate story-name lines), 0CDE prompt/render, and full/carry/money/
+  no-ammo/damaged key waits. Exact per-round price table `0A 0F 19 1E 1E 3C 50` (raw 0x18
+  constant 2), signed capacity clamp, credits/ammo byte update, 1FDF per round + final.
+  Legacy sync path/26 BLD pins unchanged.
+- **Tests:** new group 77 `selftest_repair_ammo_interactive` (two-mech party menu, WASP
+  LRM10 qty12->clamp8 = 120cr, LOCUST LRM5 qty5 with 25cr buys2 and blocks out-of-money
+  residual, full magazine, no-ammo, damaged-only, Leave credit sync) => **77 OK data+no-data**
+  (no-data 123 skips); gates green (make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff
+  209/209, ai_diff OK, full_loop 0/10, ledger 0/4, live_shots 141/141, fixture/BLD tools,
+  diff-check). Open: ammo screens not yet original-frame FNV pinned; D324 party-menu
+  pilot formatter print subset remains OPEN; raw 0CDE selectors inferred.

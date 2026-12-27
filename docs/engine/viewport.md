@@ -956,7 +956,8 @@ id6 `(14,1,25×23)`; id2 is not the default.
   2 (adapter0 1) -> 0x0F, dry/no source returns 0 without blocking; `BldNumberCb` stays
   host override; M4.2a `2a8b323` adds per-pass buffer print + `1F3D:01FB` erase geometry.
   Blocking ComStar stock path (`bld_stock_number_key` + `LOOP_BLD_PAUSE_STOCK_NUMBER`,
-  group 76) implements the full key loop, render and erase; SDL maps Backspace/Escape/numpad.
+  group 76) and REPAIR ammo purchase (`bld_ammo_number_key` + `LOOP_BLD_PAUSE_AMMO_NUMBER`,
+  group 77) implement the full key loop, render and erase; SDL maps Backspace/Escape/numpad.
 
 **SPACE-menu row resolution:** fresh/no-party = 7 rows (Return, Change, Inspect, Heal, Load,
 Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 row count

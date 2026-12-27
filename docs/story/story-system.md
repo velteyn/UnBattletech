@@ -138,7 +138,7 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x29` | COMBAT_HEAL (equip/HP clamp) | 1CD3:140D: D31A!=0→loop i=0..n 15E6 swap (draws=n); else CLEAR+4D8A+weapon+4DA4+yesno(1) Yes→C61F=0x0D; heal loop occupied one raw RNG, cap=(s16)(s8)C615*((draw&1)+6), if hp>cap C623=(u8)cap (downward 8-bit clamp; C heavy1) |
 | `0x2A` | SAVE_POSITIONS | 1CD3:1515: 8× saves cursor_x/y to pos_save_x/y (4024/4056) and pos_rec[i].x/y (D390/D392), b9=i, b8=0x77; single cursor_y++ after loop. C slice C |
 | `0x2B` | RESTORE_POSITIONS | 1CD3:157E entry0: x/y/w4/w6 from [56CA]/[56CC] source words -> pos_save_x/y[0]+pos_rec[0], b8=0x70, b9=0xFF; source table identities OPEN. C slice C |
-| `0x2C` | DISPATCH_11B8_1762 | Ammo-purchase screen via `fn11B8_1762` (M4.2a): party menu `1467:0B98`, story `+0x33..+0x55` ids `0x10..0x20`, process `0x18`/`>=0x1A`, capacity `C78F-C74B`, qty `1543:0CDE`, price `DS:0x2046+id` (effective `0x2060`: `0A 0F 19 1E 1E 3C 50`), no RNG |
+| `0x2C` | DISPATCH_11B8_1762 | Ammo-purchase screen via `fn11B8_1762` (M4.2a): clears/prints "Buy ammo for:", 1467:0B98 party menu (candidate story names + menu 0x17), story `+0x33..+0x55` ids `0x10..0x20`, process `0x18`/`>=0x1A`, capacity `C78F-C74B`, qty `1543:0CDE`, per-round price `DS:0x2046+id` (effective `0x2060`: `0A 0F 19 1E 1E 3C 50`), full/over-capacity/out-of-money/damaged key waits, UI 1FDF per round; no RNG. Blocking interactive path 2026-12-27k (group 77): menu17/quantity/key-wait stages resumed by loop; legacy sync path unchanged. |
 | `0x2D` | COMBAT_ENCOUNTER (renderer transition) | 1CD3:15DD: w4fbc 0 then 1 around UI request BLD_UI_1CD3_2D arg0 (renderer/sound/wait chain OPEN); 0 RNG/no story-unit writes (C heavy2) |
 | `0x2E` | RESTORE_SLOTS | Restore 4 story slots from temporary backup, update `bD55E`, call `fn1467_0002` |
 | `0x2F` | DECREMENT_STATE | If `bC623 > 5`, decrement by 4 |
@@ -737,6 +737,14 @@ mirror `text_x/text_y`/geometry/`draw_col`). F5 0x06 holding values therefore us
 `text_y`; stock account label draws at live window left X; `BLD_UI_1631_1FDF` refreshes the
 left panel C-Bills field; `world_bld_return` syncs credits/holdings/state on exit. SDL maps
 Backspace=0x08/Escape=0x1B/numpad digits. Real Xvfb/SDL flow + C group 76 verified.
+**Second 0CDE use — REPAIR/Mechit-Lube ammo purchase (2026-12-27k, group 77):** F5 0x2C
+(`11B8:1762`) stages `BLD_AMMO_WAIT_MENU17` (party menu 0x17 with printed story-name lines),
+then `BLD_AMMO_WAIT_NUMBER` per ammo-using weapon, and `BLD_AMMO_WAIT_KEY` for full-bay,
+over-capacity warning, out-of-money residual, no-ammo and damaged messages. Loop pauses
+`LOOP_BLD_PAUSE_AMMO_MENU`/`NUMBER`/`KEY`, drives menu17 and the same 0CDE render helper
+(`ammo_num_buf`), calls `bld_ammo_continue_menu`/`bld_ammo_number_key`/`bld_ammo_key_dismiss`;
+purchases charge per-round price and emit 1FDF per round + final 1FDF. Legacy blocking_ui==0
+path unchanged.
 
 #### Price Sources by Case
 
@@ -882,7 +890,12 @@ price list (all deduct from `D370/D372`, quote via `fn1631_1FDF`):
 - **Ammo bins: per-bin refill at per-type price** (`fn11B8_1762`: `INC C74B+bin`,
   deduct `[BP-0x0E]`; price table read `DS:[type+0x2046]`, default 2cr if type
   `==0x18`; quantity via `1543:0CDE` numeric input; *"too heavy to carry"* is BLD
-  flavor — the code gates on credits/quantity and requires owning a mech).
+  flavor — the code gates on credits/quantity and requires owning a mech). C blocking
+  interactive path 2026-12-27k (group 77) drives the party menu 0x17 ("Buy ammo for:" +
+  candidate names), the 0CDE prompt ("Your <weapon> could use some ammunition. You've
+  expended N rounds. Reloads cost P C-bills each. How many do you want to buy?"), and
+  all key waits (full bay, carry clamp warning before buying, out-of-money residual,
+  no-ammo, damaged) on real keys.
 - **Unrepairable (walkthrough's "certain repairs"):** story bytes `+0x75/+0x76/+0x77`
   nonzero → *"Our facility doesn't have the equipment to fix your damaged
   [engine|gyro|sensors]"* (`DS:0x17F7` + far-ptr name table `DS:0x1B3E+idx·4`,

@@ -404,7 +404,7 @@ The argument `wArg04` selects the interaction type.
 | `0x29` | COMBAT_HEAL (equip/HP clamp) | 1CD3:140D: D31A (byte zero-test then cbw) !=0 → loop i=0..n call 0FDC:15E6(arg 0x0D, or 0x0D-(RNG&1) for i>0; draws=n), 15E6 ≤1 occupied sets C61F else interactive chain swap via menu_cb(4) duplicate DS:16C2+delay+keywait; D31A==0 → CLEAR+PRINT 4D8A+weapon name 2ED8+0x11*C61F+4DA4+yesno(1) (Yes→C61F=0x0D LaserRifle); heal loop occupied slots: one raw RNG draw, cap=(s16)(s8)C615*((draw&1)+6), hp=(s16)(s8)C623, if hp>cap C623=(u8)cap (signed compare, downward clamp/truncating). C heavy1. |
 | `0x2A` | SAVE_POSITIONS | 1CD3:1515: for i<8: cursor_x -> pos_save_x[i] (4024) + pos_rec[i].x (D390); cursor_y -> pos_save_y[i] (4056) + pos_rec[i].y (D392); `pos_rec[i].b9=i` (D399), `b8=0x77` (D398). After loop exactly ONE `cursor_y++`. C slice C (pos staging). |
 | `0x2B` | RESTORE_POSITIONS | 1CD3:157E: entry 0 only: source words x [56CA]:4572 -> pos_save_x[0] + pos_rec[0].x; y [56CC]:45A4 -> pos_save_y[0] + pos_rec[0].y; w4=[56CA]:4564 (D394), w6=[56CC]:4596 (D396); b9=0xFF (D399), b8=0x70 (D398); no cursor increment/RNG. Source table identities OPEN (staging). C slice C. |
-| `0x2C` | DRAW_INTERIOR5 | 1CD3:0CE0→`11B8:1762` **ammo-purchase screen** (M4.2a): party menu `1467:0B98`, scan story `+0x33..+0x55` for ids `0x10..0x20`, process `0x18` and `>=0x1A`, capacity `(u8)C78F-(u8)C74B`, quantity `1543:0CDE`, per-round price `DS:0x2046+id` (effective `DS:0x2060` `0A 0F 19 1E 1E 3C 50`; `0x18` constant 2 skips table read), no RNG. |
+| `0x2C` | DRAW_INTERIOR5 | 1CD3:0CE0→`11B8:1762` **ammo-purchase screen** (M4.2a): party menu `1467:0B98` (menu 0x17, candidate story name lines printed), scan story `+0x33..+0x55` for ids `0x10..0x20`, process `0x18` and `>=0x1A`, capacity `(u8)C78F-(u8)C74B`, quantity `1543:0CDE`, per-round price `DS:0x2046+id` (effective `DS:0x2060` `0A 0F 19 1E 1E 3C 50`; `0x18` constant 2 skips table read), full/carry/money/no-ammo/damaged key waits, 1FDF per round, no RNG. **Blocking loop mode (2026-12-27k, group 77):** stages menu17/number/key waits; legacy sync path unchanged. |
 | `0x2D` | COMBAT_ENCOUNTER (renderer transition) | 1CD3:15DD: renderer/sound/wait only; writes w4fbc (4FBC) 0 then 1 around emitted UI request BLD_UI_1CD3_2D (arg 0); loads ENDMECH.CMP/STARLEAG.ICN, palette/blit/0086/086A/0259/1FBE/0800:4CAC(1)/1E56:0388 body OPEN/delegated; 0 RNG; no story/unit writes. C heavy2. |
 | `0x2E` | RESET_ROOM | 1CD3:0E2C: for i<4 story slot i byte0 = D452 stored[i]; then 0x1B tail (d55e reset/0x92 + UI `1467:0002(0)`). C slice C. |
 | `0x2F` | DECREMENT_COUNTER | If `bC623 > 0x05`, subtract 0x04. Timer/counter decrement. |
@@ -1183,3 +1183,48 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   digits/Backspace/Escape and live panel credit changes (35→25→21→24). Gates: make/CMake 0
   warnings, 76 OK data+no-data, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop
   strict 0/10, round_ledger 0/4, live_shots 141/141, verify_fixture/bld_tools, diff-check.
+
+
+### REPAIR/Mechit-Lube ammo purchase blocking F5 0x2C (2026-12-27k, 77 OK)
+
+- **Second 1543:0CDE caller:** the only other numeric editor caller besides ComStar
+  stock is `11B8:1762` (F5 case 0x2C, used by `REPAIR.BLD` menu option 3 "Buy 'Mech
+  ammunition"). It prints "Buy ammo for:", runs `1467:0B98` party-mech menu 0x17
+  (candidate story-name lines + newline, menu17 rows/top texture), scans
+  story[cur][0x33..0x55] for up to ten weapon ids 0x10..0x20, and for each ammo-using
+  entry (raw 0x18 or signed raw >= 0x1A) clears the window, prints "Your <weapon>",
+  checks max capacity; if full prints " has maximum ammunition right now." + wait-key,
+  else prints " could use some ammunition. You've expended <diff> rounds.\r\rReloads
+  cost <price> C-bills each.  How many do you want to buy? " and reads 1543:0CDE.
+  qty 0 skips to next; qty > signed capacity prints carry warning + wait-key then buys
+  capacity; buy loop deducts per-round price (DS:0x2046+id effective DS:0x2060 table
+  `0A 0F 19 1E 1E 3C 50`, raw 0x18 constant 2), increments story[+0x27+i] and emits
+  1631:1FDF per round; leftover prints out-of-money + wait-key; final 1FDF; after all
+  weapons a bit-7-damaged entry prints the damaged warning + wait-key; no ammo-using
+  entries print the no-ammo line and (unless damaged) wait-key. No RNG.
+- **Blocking implementation (bld.c/.h, loop.c/.h):** `bld_disp_1762_blocking` replaces
+  the synchronous path when `blocking_ui && resumable_active`. New
+  `BldState.ammo_wait/stage/i/raw/damaged/found[10]/diff/price/num_len/num_buf[8]`;
+  APIs `bld_ammo_wait_kind`, `bld_ammo_continue_menu`, `bld_ammo_number_key`,
+  `bld_ammo_key_dismiss`. Stages `BLD_AMMO_WAIT_MENU17`, `..._NUMBER`, `..._KEY` are
+  driven by loop pause kinds `LOOP_BLD_PAUSE_AMMO_MENU`/`NUMBER`/`KEY`; menu 0x17 uses
+  text_menu_begin/step and calls continue_menu on confirm; numeric entry reuses the
+  blocking 0CDE render band (`ammo_num_buf`, text_03f5_len + text_fill_rect_1fb);
+  key waits block until real keys (WAIT_KEY_AUTO only when wait_hold off) and call
+  key_dismiss to advance the current weapon stage. Legacy `bld_disp_1762` synchronous
+  path, 26 BLD pins and groups 1-76 unchanged.
+- **Tests:** new group 77 `selftest_repair_ammo_interactive` enters shipped REPAIR.BLD
+  via `loop_world_enter_name` with wait_hold=1, stages two mechs (LOCUST/WASP) with
+  D324 stored candidates and credits, navigates menu 0x15 row3 "Buy 'Mech
+  ammunition", and exercises: party menu 0x17 with two candidate lines and row1
+  selection; LRM10 prompt (diff 8, price 15); digits "12" over-capacity carry warning
+  blocks before buying then buys 8 rounds=120cr with per-round/final 1FDF; second
+  visit LRM5 (price 10) with 25cr asking 5 buys 2 rounds and blocks on out-of-money
+  residual 3; third visit full magazine max message block; fourth/fifth no-ammo and
+  damaged-only messages; Leave menu row5 FF world return credit sync (5cr). **77 OK
+  data+no-data** (no-data 123 skips); make/CMake 0 warnings, ASan/UBSan/LSan,
+  combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots
+  141/141, verify_fixture/bld_tools, diff-check all green. Real SDL/C render uses the
+  same loop paths; UI hook capture verifies the exact prompt/message text. OPEN: this
+  path's frame pixels are not yet original-emulator FNV pinned; ammo button sparse
+  party-menu pilot formatter (D324 branch) remains the existing OPEN print subset.

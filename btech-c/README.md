@@ -637,8 +637,20 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility + ComStar blocking stock flow (2026-12-27, **76 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility + ComStar blocking stock flow + REPAIR ammo blocking (2026-12-27, **77 OK groups**)
 
+- **REPAIR/Mechit-Lube ammo purchase blocking F5 0x2C (2026-12-27k, 77 OK):** the second
+  `1543:0CDE` caller (`11B8:1762`, REPAIR.BLD menu row3 "Buy 'Mech ammunition"). Added
+  `bld_disp_1762_blocking` + `BldState.ammo_wait/stage/i/raw/damaged/found[10]/diff/price/
+  num_len/num_buf[8]` and APIs `bld_ammo_wait_kind/continue_menu/number_key/key_dismiss`;
+  loop pauses `LOOP_BLD_PAUSE_AMMO_MENU/NUMBER/KEY` drive party menu 0x17 with candidate
+  story names, the 0CDE quantity prompt ("Your <weapon> could use some ammunition... How
+  many do you want to buy?"), and full-bay/over-capacity/out-of-money/no-ammo/damaged
+  key waits; exact per-round pricing (`0A 0F 19 1E 1E 3C 50`, raw 0x18 constant 2), credits/
+  ammo increment and 1FDF per round + final. Legacy sync path/26 BLD pins unchanged. New
+  group 77 `selftest_repair_ammo_interactive` covers two-mech menu, LRM10 clamp 12->8 =
+  120cr, LRM5 partial 5->2 rounds then out-of-money wait at 5cr, full magazine, no-ammo,
+  damaged-only and Leave sync. **77 OK data+no-data** (no-data 123 skips); all gates green.
 - **ComStar blocking stock picker + quantity input (2026-12-27j, 76 OK):** F5 0x07/0x08
   previously called synchronous `menu_cb(7)`/`number_cb` inside dispatch (`menu_cb` returned
   the fixed current row, `bld_number_headless` returned 0); real stock picker could not move
