@@ -241,7 +241,8 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
   anatomy quiz `1467:08A8` (3 dedup'd `RNG%10` questions, menu `0x25`); in this cracked
   working EXE (`0x104DE=0xEB`) any answer passes, while the C default models the pristine
   original (`--quiz-cracked` selects the patched semantics); pristine wrong answers set
-  `D320=0xFF` (≈3.6 s cooldown, 255 retraces) and abort entry; re-entry during the
+  `D320=0xFF` (255 active-spin cooldown; idle active spin = 11 vertical retraces ≈ 40 s,
+corrected 2026-12-27g from the old 3.6 s/255-retrace figure) and abort entry; re-entry during the
   cooldown shows *"We haven't prepared the training course…"*. Then `TRAINING.BLD` starts
   at `_ip=0` with window 6 greeting.
 - 8 training missions via dialogue choices and combat encounters:

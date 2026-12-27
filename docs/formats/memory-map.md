@@ -1161,8 +1161,8 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `wE484` | — | uint16 | Story action complete flag (set by property 0x20 when cap reached) |
 | `wD55C` | — | uint16 | Text processing break flag |
 | `w3988` | — | uint16 | Tile/location graphics load state (0 normal = animation swap allowed; 1/2/3 load phases; live map 0) |
-| `w5800` | — | uint16 | Animation page counter (0→1→2→0 cycles) |
-| `0x57FE` | — | uint16 | Animation frame counter (wraps at 3); 24C2 called when prior value==2, then reset 0 |
+| `w5800` | — | uint16 | Animation page counter (0→1→2→0 cycles), advanced by 0800:240B once per active render spin; idle spins gated by main-loop `[bp-0x1A]` reload 0x0A with 11 no-key retraces (~157 ms min; key immediate) |
+| `0x57FE` | — | uint16 | Animation frame counter (wraps at 3); 24C2 called when prior value==2, then reset 0; same active-spin cadence as 240B (24C2 every 3rd spin) |
 | `0x315A` | — | uint16 | Shared 1631:0006 / 24C2 step stall timer (initial `0x0064`; decrement on flag!=0, reload `0x1E` on expiry) |
 | `0x315C` | — | uint8 | Step parity toggled by bit8 on 0x315A expiry (`turn_tab` row select) |
 | `wArg06` | — | uint16 | Variable function parameter |

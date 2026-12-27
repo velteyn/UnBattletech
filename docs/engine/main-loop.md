@@ -17,8 +17,14 @@ fn0800_0000(wArg04):
     fn0800_48B7(0x0F, 0)      // play_anm(15, 0): ANM player + scene staging (entry draws 207F:0BC0)
     while (w0152 == 0):
         // PHASE 1: INPUT
-        if (fn1F3D_002F() == 0): fn1F3D_0006(1); continue;   // timer decrement, no key
-        else: fn1F3D_0259()                                   // read scancode → wLoc28
+        [bp-0x12] = 0                                         // activity flag each iteration
+        if (fn1F3D_002F() == 0):                              // no key and [3938]==0
+            fn1F3D_0006(1)                                    // one vertical retrace (207F:0B40)
+            if (--[bp-0x1A] >= 0) continue                    // JNS 020A: skip phases 2-6
+            [bp-0x12] = 1                                     // idle counter expired -> active spin
+        else:
+            [bp-0x12] = 1                                     // key/[3938] forces active spin
+            fn1F3D_0259()                                     // read scancode → wLoc28
         // PHASE 2: KEY DISPATCH
         fn0800_2A2B(); fn1E56_0D1D(scancode); fn1E56_0281(4)
         for (i=0; i<0x015A; i++):
@@ -37,7 +43,8 @@ fn0800_0000(wArg04):
         // PHASE 4: ECONOMY  (when bD323 wraps 0→0xFF)
         if (bD310 == 0): fn0800_29F5(); fn1631_1FDF()   // +15 credits display
         //   + format 3 stock tickers (owned → actual value, else default 110)
-        // PHASE 5: ANIMATION + RENDER + BORDER
+        // PHASE 5: ANIMATION + RENDER + BORDER (only on active spins)
+        [bp-0x1A] = 0x0A                         // l0800_044A reload idle counter
         fn0800_240B()                            // tile animation page swap (w5800 0→1→2)
         if (0x57FE wraps): fn0800_24C2()         // NPC animation frame (8 slots)
         if (w014A != 0):
@@ -196,16 +203,38 @@ Default no-arg SDL startup starts this new game; `phase_render` remains heartbea
 yet drawn; suppressed while a world prompt/quiz/BLD owns `g_fb` so it cannot corrupt UI).
 **Slice 1B (`737b084`)** adds the Training written quiz (`1467:08A8`) + TRAINING.BLD
 opening through `F5 01`, persistent new-game `BldState` carried into staged BLD sessions
-and synced back. **Retrace pacing (`cecc79e`):** the SDL loop now waits one vertical
-retrace (`plat_wait_retrace`, 14 ms ≈ 70 Hz) per iteration like `1F3D:0006(1)`, so
-per-iteration timers (`D320`, 255 retraces ≈ 3.6 s cooldown) and the per-iteration
-encounter RNG roll do not race at uncapped CPU speed. With W2/W3 world rendering OPEN,
+and synced back. **Retrace pacing (`cecc79e`, corrected 2026-12-27g):** the SDL loop
+waits one vertical retrace (`plat_wait_retrace`, 14 ms ≈ 70 Hz) per no-key loop iteration
+like `1F3D:0006(1)`; the original also gates timer/economy/render behind the 11-retrace
+idle counter above, so `D320=0xFF` is 255 active spins ≈ 40 s idle (not 3.6 s). The
+per-active-spin encounter RNG roll and timers now follow the original cadence. With W2/W3 world rendering OPEN,
 the world screen is cleared to black (map placeholder) on prompt answers/quiz-fail/BLD
 return so stale UI does not overlap. Verified through real Xvfb/SDL user play: walk/prompt
 → quiz intro (50-retrace delay) → 3 questions/silhouettes → pristine fail/abort/D320
 cooldown and `We haven't prepared...` re-entry branch, `--quiz-cracked` pass → greeting
 Yes/No → briefing (`F2` 50 retraces + `FB`) → mech menu → Wasp `F5 01` → mission fail text
 → back to map; No branch decline text.
+
+**Idle retrace gating / map-animation cadence (verified 2026-12-27g):**
+`fn0800_0000` does not run animation/render on every loop iteration. `[bp-0x1A]`
+starts at 0 (`0800:000E`); `l0800_044A` reloads `0x0A` after each active spin. With no
+key (and `[3938]==0`) the loop calls `fn1F3D_0006(1)` → `207F:0B40([56EE]:32AC)` for one
+vertical retrace, then `DEC [bp-0x1A]` and `JNS 0800:020A` skips phases 2-6 while the
+decremented value is non-negative. The 11th no-key retrace makes it `-1` and releases the
+spin; any key press or `[3938]` input forces an active spin immediately without waiting.
+So idle `240B`/`24C2`/map render run every **11 vertical retraces** (~157 ms minimum at
+70.086 Hz, ~6.37 spins/s), and `24C2` every 3rd active spin (~33 retraces, ~471 ms min).
+Live Spice86 fresh-MAP1 capture (`fixtures/runtime/world_anim_timing_v1.json`): 26 `w5800`
+transitions over 5 s, mean interval `0.1938 s` (min `0.1806`, max `0.2068`; includes
+emulator render time and HTTP poll pause overhead), consistent with the static loop rule.
+C `loop_run` now mirrors this: normal world mode uses `loop_idle_spin_step` with
+`LOOP_MAINLOOP_IDLE_RELOAD 0x0A`, skipping timer/encounter/economy/animation/render on the
+10 idle retraces (and the releasing/active spin gates them together), while modal
+synchronous callees (BLD/quiz/prompt/menu/mission) retain per-retrace C service cadence;
+group 75 `selftest_world_timing` checks the helper (initial 0 renders on first retrace,
+reload 10 => 10 skips + 11th active, key immediate). **Related correction:** `D320`
+decrements on active spins, not raw retraces, so `D320=0xFF` is 255 spins ≈ 40 s idle
+(`11` retraces each), not 3.6 s.
 
 ## What each phase is verified to do (live, 2026-12)
 

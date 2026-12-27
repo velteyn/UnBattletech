@@ -631,7 +631,7 @@ The game drives autonomous NPC movement through `fn0800_24C2` (segment `0800:24C
 
 ### 18.3 Movement Algorithm (`fn0800_24C2` + `1631:0006`, verified 2026-12-27f)
 
-`0800:24C2` runs every third spin (`0800:0455` counter `57FE`: increment; when prior value == 2 reset 0 and call). The C loop rebuilds the 1DE9 property window with `map_window_rebuild_1314(cursor_x,cursor_y)` and syncs the exact segment before the call, matching the original's previous render pass. **All 24C2 position stores keep the unified aliases in step:** `pos_4004[0x10+slot]`, `pos_4036[0x10+slot]`, `pos_4014[8+slot]`, `pos_4046[8+slot]`, `pos_save_x[slot]`, `pos_save_y[slot]`.
+`0800:24C2` runs every third active render spin (`0800:0455` counter `57FE`: increment; when prior value == 2 reset 0 and call). One active render spin = 11 no-key vertical retraces after the main-loop idle counter expires (~157 ms min; key press can trigger an extra spin immediately; see `docs/engine/main-loop.md` 2026-12-27g), so idle `24C2` calls are ~33 retraces (~471 ms min) apart. The C loop rebuilds the 1DE9 property window with `map_window_rebuild_1314(cursor_x,cursor_y)` and syncs the exact segment before the call, matching the original's previous render pass. **All 24C2 position stores keep the unified aliases in step:** `pos_4004[0x10+slot]`, `pos_4036[0x10+slot]`, `pos_4014[8+slot]`, `pos_4046[8+slot]`, `pos_save_x[slot]`, `pos_save_y[slot]`.
 
 ```
 For each NPC slot 0..7:

@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **74 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **75 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -1155,3 +1155,28 @@ not fresh guesses.
   `b9=0x17`, dest 0C11/C059, aliases cleared. Groups 49/50/60/61 updated for alias/gate
   corrections -> **74 OK data+no-data**. OPEN/HARNESS: live original 24C2 walk sequence not
   captured; per-map waypoint/lookup tables beyond MAP1 staged only.
+
+### Map-animation cadence / original idle-retrace gate — landed 2026-12-27g (75 OK)
+
+- **Original decode:** `fn0800_0000` clears `[bp-0x12]` each iteration; when
+  `fn1F3D_002F()==0` (no key, `[3938]==0`) it calls `fn1F3D_0006(1)` -> `207F:0B40`
+  one vertical retrace, decrements `[bp-0x1A]`, and `JNS 0800:020A` skips phases 2-6
+  (timer/encounter/economy/`240B`/`24C2`/`1314/18EF/051B/06C3`/BLD) while the result
+  is non-negative. `l0800_044A` reloads `[bp-0x1A]=0x0A` before `240B`; initial value is
+  0. So active map render/animation spins happen every **11 vertical retraces**
+  (~157 ms min at 70.086 Hz; ~6.37 Hz), or immediately on key input; `24C2` every 3rd
+  spin (~33 retraces, ~471 ms min). Live Spice86 fresh-MAP1 `w5800` capture: 26
+  transitions/5 s, mean 0.1938 s (min 0.1806, max 0.2068), required fixture
+  `fixtures/runtime/world_anim_timing_v1.json` (manifest `world_anim_timing_v1`,
+  sha `9c4438e9…`, 3156 B).
+- **C fix:** `loop.c` adds `loop_idle_spin_step` / `LOOP_MAINLOOP_IDLE_RELOAD 0x0A`;
+  normal-world `loop_run` waits one retrace per no-key iteration and skips active
+  phases until release (then reloads 0x0A before `phase_render`); key input forces an
+  immediate active spin; modal owners (BLD/quiz/prompt/menu/mission) keep per-retrace
+  service cadence. `D320=0xFF` cooldown corrected to 255 active spins ≈ 40 s idle.
+- **Tests:** group 75 `selftest_world_timing` (initial zero active, reload 10 => ten
+  skips + 11th active, key immediate, NULL guard); C probe 300 iterations = 4.215 s /
+  phase 1 (~28 active spins); real Xvfb/SDL Citadel/Talk frames unchanged. **75 OK
+  data+no-data**; prior 74 groups/26 BLD pins/fresh/HUD/save/action/Talk pins unchanged.
+  OPEN/HARNESS: no wall-clock render-cost modelling beyond vertical retraces; live
+  cadence includes emulator render/poll overhead.

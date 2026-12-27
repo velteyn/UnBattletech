@@ -4651,8 +4651,9 @@ binary has it neutered with a **one-byte patch**.
   not set by quiz pass (mission grading sets it later).
 - **Fail path (dead in the cracked working EXE, live in the pristine original and in C
   default):** *"That was miserable. Study up before coming back here again."*
-  (`0x2886`), `D320=0xFF` (entry cooldown — the main loop decrements it once per
-  vertical retrace back to 0, 255 retraces ≈ 3.6 s at 70 Hz, re-arming the quiz), return
+  (`0x2886`), `D320=0xFF` (entry cooldown — the main loop decrements it once per active
+  spin; an idle spin is 11 vertical retraces via the `[bp-0x1A]` counter, so 255 spins
+  ≈ 40 s idle, not 3.6 s; key presses force extra active spins, re-arming the quiz), return
   nonzero → entry denied and the world trigger re-arms. Re-entering TRAINING while
   `D320!=0` skips the quiz and TRAINING.BLD takes the state `14` branch: *"Greetings, cadet
   Youngblood.\rWe haven't prepared the training course for your next mission yet.  Come

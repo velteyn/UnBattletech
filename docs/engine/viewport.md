@@ -1556,7 +1556,9 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
 `0800:48B7`.
 
 - **Per-spin world order (EGA, `w014A!=0`):** `1314 → 18EF → 051B → 06C3`, then `240B`
-  every spin, `24C2` every 3rd spin, `1CD3:17C6`. Base terrain is `18EF` only; `051B`/`2A93`
+  every active render spin, `24C2` every 3rd spin, `1CD3:17C6`. Active spins are gated by
+  the main-loop idle counter: `[bp-0x1A]=0x0A` reload + 11 no-key retraces per spin
+  (~157 ms min; key immediate; see main-loop.md 2026-12-27g). Base terrain is `18EF` only; `051B`/`2A93`
   paint overlays into the same `AC00` composition page before `06C3` (`245C(0,AC00,0,
   A000,0x0D,0,0x1B,200)` commits only cols 13..39). Left panel cols 0..12 is orthogonal.
 - **Marker overlay `0800:2A93`:** walks 64 arrays `D457/D497/D4D7/D517` (id/high bits/X/Y):
@@ -1751,6 +1753,18 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` �
   pointer segment 0x27E8 raw runtime alias OPEN. Group 50 `selftest_world_anim`: 50 OK
   data/no-data (86 skips no-data). Group 74 `selftest_citadel_talk`: 74 OK covers the four
   Citadel Talk original frames + 24C2 real MAP1 walk/arrival.
+
+### 2026-12-27g map-animation cadence correction
+
+- Original `0800:0000` gates `240B`/`24C2`/render/timer/economy behind idle counter
+  `[bp-0x1A]` (`0` init, reload `0x0A` at `l0800_044A`, no-key `1F3D:0006(1)` one
+  retrace + `DEC`/`JNS` skip): 11 vertical retraces per active render spin (~157 ms min,
+  key immediate). C `loop_run` previously called `phase_render` every 14 ms iteration
+  (70 Hz, 11x fast); now mirrors the idle gate via `loop_idle_spin_step` /
+  `LOOP_MAINLOOP_IDLE_RELOAD 0x0A` in normal world mode, keeping modal BLD/quiz/prompt/
+  menu/mission service at per-retrace cadence. Live Spice86 fresh-MAP1 w5800 capture
+  mean 0.1938 s (`fixtures/runtime/world_anim_timing_v1.json`); group 75
+  `selftest_world_timing`. See `docs/engine/main-loop.md` for the full rule.
 
 ### M2.4 world traversal: passability, deep water, formation, scroll/wrap — landed 2026-12-23 (`1dcc5ba`, 51 OK)
 

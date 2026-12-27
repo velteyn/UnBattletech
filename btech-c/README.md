@@ -637,7 +637,7 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk (2026-12-27, **74 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing (2026-12-27, **75 OK groups**)
 
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
@@ -730,3 +730,18 @@ Every ported function carries a two-line header comment:
   gate (`b9==0` draws NPC; `D1F9` aliases b9). Group 74 `selftest_citadel_talk` proves real
   MAP1 slot4 expiry→16 Right→walk→arrival (`0C45/C014` → `0C66/C014`, `b8=0x27`, `b9=0x17`,
   dest `0C11/C059`, aliases cleared). Live original 24C2 walk capture remains OPEN.
+
+- **Map-animation cadence mirror (75 OK):** original `0800:0000` idle gate decoded:
+  `[bp-0x1A]` init 0, reload `0x0A` at `l0800_044A`; each no-key iteration calls
+  `1F3D:0006(1)` (one vertical retrace via `207F:0B40`), then `DEC`/`JNS 0800:020A` skips
+  timer/encounter/economy/`240B`/`24C2`/render until the counter goes negative. Thus idle
+  map animation advances every **11 vertical retraces** (~157 ms min, 6.37 Hz; `24C2`
+  every 3rd spin ~33 retraces), and any key forces an immediate spin. C `loop_run` now
+  mirrors this via `loop_idle_spin_step` / `LOOP_MAINLOOP_IDLE_RELOAD 0x0A`, keeping
+  modal BLD/quiz/prompt/menu/mission service per retrace. Live Spice86 fresh-MAP1 `w5800`
+  capture (26 transitions/5 s, mean 0.1938 s) is stored in required fixture
+  `fixtures/runtime/world_anim_timing_v1.json` (manifest `world_anim_timing_v1`,
+  sha `9c4438e9…`, 3156 B); new group 75 `selftest_world_timing` -> **75 OK data+no-data**.
+  C probe: 300 loop iterations = 4.215 s, ~28 active spins (phase=1), not 300. Real
+  Xvfb/SDL Citadel prompt/menu/Talk frame hashes unchanged. Related fix: `D320=0xFF`
+  cooldown is 255 active spins ≈ 40 s idle, not 3.6 s/255 raw retraces.
