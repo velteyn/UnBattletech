@@ -174,7 +174,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `4CAC/4AA6/4BC1/1FDF` (BDC/pilot rows/bars/C-Bills), persistent O15 window4, full
   map+panel `world_paint_full`/`--render-world`; FNV gates a50bcf3d/76b828f9/fa254ea7
   matched; full map+overlay+panel pin 96CB3402 (earlier map+panel C2029B6C superseded); real SDL prompt+O15+panel+MAP1 and GAME5 load
-  verified; walk1 direction label OPEN.
+  verified; walk1 direction label matched AF82112F (landed 2026-12-27c).
   **M2.3b sprites/overlay (`160141e`, group 49):** `world_overlay.c/.h` MECHSHAP 376
   sprite extraction (070A expanded 0572 staging), 0377 AC00 blit, 27C9/2A93 markers,
   051B party/story/fade + 191B formation; overlay between 18EF and 06C3 commit;
@@ -1065,3 +1065,19 @@ not fresh guesses.
   cell5 (calls=2/rng_draws=16/last_map=3/last_cell=5; final WorldMap MAP3 0x0D36,0x7038;
   RNG +16; codes sync); CC→CD empty no map/RNG; GAME5 refresh MAP5. **71 OK data+no-data**;
   70 prior/26 BLD/fresh/HUD/save pins green. OPEN direct harness paint-only jumps/full save matrix.
+
+### Direction-label consumer + 8-way normalized world movement — landed 2026-12-27c (71 OK)
+
+- `world_dispatch_key` canonical+`0D1D` normalizes input and dispatches all 8 `DS:0x160`
+  directions (arrows + PgUp/Home/End/PgDn diagonals + W/A/S/D/numpad aliases), calls
+  `world_facing_key(dir)`, `loop_world_repeat_key(dx,dy)` (exact) or `loop_world_step`
+  (legacy), then if `D55C` clear (deep/trigger latches 0, not BLD/prompt) prints the matched
+  `world_direction_label` into window 4 via new `world_panel_print_direction` (1E56:03F5
+  CR/end-flush/07CB scroll; persistent `WorldPanel.win4_cx/cy`, reset by clear).
+- Added `KEY_PGUP/KEY_HOME/KEY_END` (+ SDL PageUp/Home/End). `walk1` GAME5+"South" panel
+  gate now matches **AF82112F** (all data checks green, zero skips). Group 71 checks C4→C3
+  label "West" and diagonal `KEY_PGDN` label "Southeast" with MAP2→MAP3 split drain.
+  Real Xvfb/SDL `--new-game --frames 90` + xdotool Right: panel-other unchanged, window4
+  85 white-on-black pixels around (8,16); map scrolls. **71 OK data+no-data**; gates green.
+  OPEN: direct harness paint-only jumps/full save matrix; other window4 writers beyond
+  O15/direction label.

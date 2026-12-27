@@ -1550,9 +1550,8 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   repaints (world path only writes cols 13..39). Verified FNV-1a left-panel gates:
   `map_mcp.png` (Jason,35cr) `a50bcf3d` = 11:55 A000 planes 20800/20800; `game5_loaded`
   (Jason/Rex/Russ,57cr) `76b828f9`; `title_key` (fresh 20cr+O15) `fa254ea7`; `walk1`
-  (after one Down, "South") `af82112f`. All data/strings/fonts shipped; implementable now;
-  capture only needed to gate. Direction-label "South" consumer OPEN (not 218F/051B/2A93/
-  2C50; breakpoint on 1F3D:00D5).
+  (after one Down, "South") `af82112f`. All data/strings/fonts shipped. Direction-label
+  consumer landed 2026-12-27c (0800:00B3..00E3 into window4 via 1E56:03F5; see landed section).
 - **Sprites/animation:** `MECHSHAP.CMP` exact format 0x02 `2368`; `1F3D:070A` extracts
   376 ids ranges into `[56FC]:39FA`; 0x92..0x9D = 12 sprites of 24×24 at staging
   `(24*i,48)`. Pixel extraction not yet implemented (not actually blocked; `startup_decode_cmp`
@@ -1590,11 +1589,10 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   code 0x0F + DS:4A0/tables), cursor/formation update `191B/17BB/186F`, `[015A]` repeat,
   scroll/wrap, 2DA8/1DA8 refresh, building entry/return; optional `2C50`/direction label.
   **M2.4 landed below (`1dcc5ba`, 51 OK):** exact traversal/passability/deep-water/
-  formation/wrap, `[015A]` repeat, trigger-loop split; `2C50` action menu and
-  direction-label print wiring remain OPEN.
-- **OPEN:** marker cull borrow interpretation; 070A extraction/walk frame roles; direction
-  label consumer (now pinned to `0800:00B3..00E3` printing DS:0x1AA strings; UI print wiring
-  still OPEN); anim source CLOSED (ANIMATE/0572/0A76); `[398E]` descriptor pass; cursor bracket (none
+  formation/wrap, `[015A]` repeat, trigger-loop split; `2C50` action menu landed M5.3a;
+  direction-label print wiring landed 2026-12-27c.
+- **OPEN:** marker cull borrow interpretation; 070A extraction/walk frame roles; anim source
+  CLOSED (ANIMATE/0572/0A76); `[398E]` descriptor pass; cursor bracket (none
   found); palette DAC; party-marker bounds/`[53D0]:0x30+si` (closed M4.4b1); 400C/403E overlap semantics;
   409A stream sharing across slots; fresh W3a capture.
 
@@ -1619,7 +1617,7 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **FNV-1a 104×200 gates:** `map_mcp` (fresh 35cr) `a50bcf3d` matched; `game5_loaded`
   (Jason/Rex/Russ 57cr) `76b828f9` matched; `title_key` (fresh 20cr + O15 frame3;
   0/7744 differing pixels under fold) `fa254ea7` matched; `walk1` (GAME5 + "South")
-  `af82112f` **SKIP** — direction-label consumer OPEN, not faked.
+  `af82112f` matched after direction-label wiring landed 2026-12-27c.
 - **Pins:** corrected map-only pin `DE4150AE`; full map+overlay+panel pin `96CB3402`;
   `--render-world` output equals it (PPM md5 `c0067d44…`); left-panel fresh pin `7DF2D70B`.
   Earlier map+panel-only `C2029B6C` is superseded by the 2026-12-27 exact-map/overlay fix.
@@ -1628,7 +1626,8 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   tick) matches real layout; GAME5 load shows loaded party/credits.
 - **HARNESS/OPEN:** periodic panel repaint from state (original event-driven); local
   descriptor table; pilot ids >10; CGA colour branch implemented per ASM not live-tested;
-  wounded-unit damage overlay no capture; direction label/open window4 writers.
+  wounded-unit damage overlay no capture; direction label consumer closed 2026-12-27c
+  (remaining open window4 writers beyond O15/direction label unchanged).
 
 ### M2.3b MECHSHAP 376 sprites + 0377 blit + 051B/2A93 overlay — landed 2026-12-23 (`160141e`, 49 OK)
 
@@ -1686,7 +1685,7 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
 - **Verified bytes:** `1732` at file 0x4B32; facing table 16×8 B file 0x2B4F0; DS:0x25A
   offsets `0x270+8d` slots 0..3 (and init 0xC..0xF), DS:0x27A `0x2B0+8d` slots 4..0xB; 4DC7
   pointer init `0x270/0x27E8` (not 0x2FE8); direction-label consumer `fn0800_0000`
-  `0800:00B3..00E3` printing DS:0x1AA strings (UI wiring OPEN). DS:0x160 key words verified.
+  `0800:00B3..00E3` printing DS:0x1AA strings (landed 2026-12-27c). DS:0x160 key words verified.
 - **Pins:** corrected fresh pins (`DE4150AE` map-only, `89554320` overlay, `96CB3402` full,
   `7DF2D70B` panel) because `240B/24C2` run in `phase_render` not paint. Group 50 checks
   fresh D55E bases (0/0x96/0x92 etc), 240B phase cadence 1→2→0 on real A400, 57FE every-third-
@@ -1751,8 +1750,8 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   Show Overhead Map `3D40`/`3FAE` later wired M5.3d `d92a227` (see above).
 - **HARNESS/OPEN:** `2DA8` full body landed M4.4b1 `743530c` in parallel exact 1DE9 model
   (`2DA8` cell ramp/codes/MAP/ICN/host/drive-select); legacy paint page retains inverted
-  staging and `1DA8`/`18EF/06C3` paint stays on existing path; direction-label print not
-  wired; `2C50` action menu later wired M5.3a `b467e49` (Save/Load menus; other rows stub);
+  staging and `1DA8`/`18EF/06C3` paint stays on existing path; direction-label print landed
+  2026-12-27c; `2C50` action menu later wired M5.3a `b467e49` (Save/Load menus; other rows stub);
   per-scene `t0150` writes from `135D` not
   wired (accessor only); exact-mode prompt uses deferred Yes/No model; `[D55C]` transient
   deep latch separate from `WorldTrigger` prompt latch; interactive GAME5 load not re-run in
@@ -1853,6 +1852,34 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   cell6 + 8 draws, horizontal `w=0x7C` → `0x7D` MAP3 cell5 + 8 draws): `calls=2/rng_draws=16/
   last_map=3/last_cell=5/file=MAP3.MTP`, final `WorldMap` MAP3 tables/tiles (`0x0D36,0x7038`,
   same `slot0=5`), shared RNG +16 draws, exact codes == paint. New group 71
-  `selftest_world_page_tables`, **71 OK data+no-data** (1 existing walk1 skip).
+  `selftest_world_page_tables`, **71 OK data+no-data** (no skipped data checks; walk1 now green).
 - **OPEN:** direct harness cursor jumps/paint-only `world_stage_mtp_cell` refresh remain
   render-only (no 2DA8 tables/RNG); other-map save acceptance remains M5.1/full-save matrix.
+
+### Direction-label consumer + 8-way normalized world movement — landed 2026-12-27c (71 OK)
+
+- **Key dispatch:** `world_dispatch_key` now normalizes the input through
+  `text_key_normalize(text_key_canonical(key))` and maps the eight DS:0x160 words
+  (`0xFFB8/FFB7/FFB3/FFAF/FFB0/FFB1/FFB5/FFB9` = N/NE/E/SE/S/SW/W/NW) to `(dx,dy,dir)`,
+  including PgUp/Home/End/PgDn diagonals and 0D1D W/A/S/D/numpad aliases; calls
+  `world_facing_key(dir)` then `loop_world_repeat_key(dx,dy)` (exact) or `loop_world_step`
+  (legacy).  `types.h` adds `KEY_END/KEY_PGUP/KEY_HOME` (PGDN already 0xAF) and SDL maps
+  PageUp/Home/End.
+- **Label print:** if the transient latch is clear (`!s_world_deep_latch &&
+  s_world_trig.latch_d55c == 0` and not BLD/prompt), the matching `world_direction_label`
+  string (`"\rNorth"`..`"\rNorthwest"`) is printed into persistent window 4
+  `(1,1,11x11)` at fg 0x0F via new `world_panel_print_direction` (0800:00B3..00E3 ->
+  1E56:03F5).  `WorldPanel` gains persistent `win4_cx/win4_cy` cursor state and the 88x88
+  window-4 buffer is updated with the exact CR newline / end-flush / 07CB 8-px scroll
+  behavior; `world_panel_clear_win4` resets the cursor (0388).
+- **Evidence/tests:** `walk1` GAME5 panel + `"South"` now matches **AF82112F** (was the only
+  remaining file-dependent selftest SKIP); in-code checks cover CR+word row placement,
+  cursor advance (South (5,1), next East (4,2)), 12-label scroll wrap cursor (9,10),
+  clear reset, NULL guards; group 71 checks real C4→C3 movement prints `"West"`
+  (`win4_cx=4,cy=1`) and diagonal `KEY_PGDN` 0xB7F/0x607F→0xC00/0x7000 prints `"Southeast"`
+  (`win4_cx=9,cy=1`) while draining MAP2→MAP3.  Real Xvfb/SDL `--new-game` with xdotool
+  `Right` at ~0.6 s (`--frames 90`) leaves panel-other pixels unchanged and paints 85
+  white-on-black pixels in window4 around (8,16) (baseline window4 all black); map region
+  scrolls.  **71 OK data + no-data**, no data SKIP remaining; gates green (make/CMake 0
+  warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop strict 0/10,
+  ledger 0/4, live_shots 141/141, fixture/BLD tools).

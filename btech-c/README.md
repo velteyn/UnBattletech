@@ -668,3 +668,13 @@ Every ported function carries a two-line header comment:
   last_cell=5, final Map3 0x0D36,0x7038, RNG +16), CC→CD empty keeps MAP1/no RNG, and GAME5
   refresh promotes WorldMap to MAP5. Group 71 `selftest_world_page_tables`; **71 OK data+no-data**.
   OPEN: direct harness paint-only jumps, full save/other-map matrix.
+- **Direction-label consumer + 8-way movement (71 OK):** `world_dispatch_key` normalizes via
+  canonical+0D1D and dispatches all eight DS:0x160 directions (arrows + PgUp/Home/End/PgDn
+  diagonals + W/A/S/D/numpad aliases) through `world_facing_key` and exact repeat/legacy
+  step; when D55C is clear it prints `world_direction_label` into window4 at fg 0x0F via new
+  `world_panel_print_direction` (1E56:03F5 CR/flush/07CB scroll; persistent
+  `WorldPanel.win4_cx/cy`). Added KEY_PGUP/KEY_HOME/KEY_END + SDL mappings. `walk1` GAME5+
+  "South" gate now matches `AF82112F` (zero data skips); in-code tests row/cursor/scroll/
+  clear; group 71 checks real C4→C3 "West" and diagonal KEY_PGDN "Southeast" + MAP2→MAP3.
+  Real Xvfb/SDL Right paints 85 window4 pixels at (8,16), panel-other unchanged. 71 OK
+  data+no-data; OPEN direct paint-only jumps/full save matrix/other window4 writers.

@@ -317,7 +317,7 @@ form_dx+dx+0x1A`, `y = form_dy+dy+0x0C`, row `((y&~1)>>1)*0x18` from `DS:0x48C`,
 `sar(x-0xD,1)`, parity `+1/+0x18`, added to `[09ED]` lands the cursor window cell for even
 cursor words), `world_step_blocked`, `world_formation_delta` (file `0x3DBC6` party/story
 tables, slot0 `(0,0)`), `world_direction_label` (`DS:0x160` → `DS:0x1AA` `"\rNorth"`..`"\rNorthwest"`,
-segment `0x36DB`; print wiring OPEN), `world_check_building_trigger_exact` (party loop X/Y exact;
+segment `0x36DB`; printed into window4 by 0800:00B3..00E3 landed 2026-12-27c), `world_check_building_trigger_exact` (party loop X/Y exact;
 the older `world_check_building_trigger` is the story/NPC ±1 helper). `map_window.c/.h` adds
 `map_window_prop`, `map_window_cursor_word_step/step` (exact `207F` wrap/page change/3×3
 shift/3-cell rebuild/`1886`/queue; later split into per-axis `map_window_scroll_step` for the
@@ -868,7 +868,10 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
   `2FE8:0`; live 11:55 planes raw `FA1BAA06`/map `3622A872`/left `A50BCF3D` and `map_mcp.png`
   mapped `3C775705`/map `20C3C435` match 64000/64000. Pins `DE4150AE/89554320/96CB3402`,
   panel `7DF2D70B`. Straight 23L+89D now blocks at tile prop 0x79; Training route is the
-  verified detour (group 70/51). Page-transition follow-up (group 71, 71 OK): exact 0800:218F
+  verified detour (group 70/51). Direction label consumer (0800:00B3..00E3 → window4) and
+  normalized 8-way movement (including PgUp/PgDn/Home/End diagonals/0D1D aliases) landed
+  2026-12-27c (71 OK; `walk1` `AF82112F` matched; real SDL Right paints window4 label).
+  Page-transition follow-up (group 71, 71 OK): exact 0800:218F
   order (vertical scroll→drain→horizontal→drain→1314/1DF8 via `map_window_scroll_step`) runs
   full 2DA8 + shared RNG and `world_map_apply_raw` updates runtime WorldMap trigger/name/tile
   tables (C4→C3 loads MAP5; diagonal 0B7F/607F→0C00/7000 drains MAP2 then MAP3; GAME5 refresh

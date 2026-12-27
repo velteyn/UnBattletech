@@ -14,6 +14,10 @@ The **arrow keys are primary**. Correction 2026-12-17: `1E56:0D1D` also normaliz
 aliases to the same navigation codes — `W/w/8` Up, `X/x/2/`` ` `` Down, `A/a/4` Left, `D/d/6/0x0C`
 Right, `Q/q/7/\` Home, `Z/z/1` End, `E/e/9` PgUp, `C/c/3` PgDn (`S` is not mapped). The old
 "WASD was not used" note was true only for the raw arrow scan; the normalizer accepts them.
+C `world_dispatch_key` (2026-12-27c) applies canonical+0D1D normalization and dispatches all
+eight DS:0x160 directions (arrows + Home/End/PgUp/PgDn diagonals); when the D55C latch is clear
+it prints the matching DS:0x1AA label (`"\rNorth"`..`"\rNorthwest"`) into window 4 at fg 0x0F
+via the 1E56:03F5 path (`world_panel_print_direction`, persistent window4 cursor/88x88 buffer).
 In the MCP harness use `bt.py`'s `up/down/left/right`.
 
 ## Building entry = stepped unit-vs-table match (decoded 2026-12-13)

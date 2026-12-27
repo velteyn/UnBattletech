@@ -1779,7 +1779,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   corrected route reaches 0C2D/C072 + Right triggers Training Center slot 0. M3.2a v60 forced
   fresh encounter spawns mask `00A40000`/91 draws/6 rejects but 28DB scan does not engage
   (rounds/shots 0). M3.3a/3b real-map battle view pin `CC4C1847`.
-- **Selftest:** new group 70 `selftest_fresh_start`; 71 OK data+no-data (1 file skip walk1).
+- **Selftest:** new group 70 `selftest_fresh_start`; 71 OK data+no-data (no data skip after
+  2026-12-27c direction-label wiring; `walk1` `AF82112F` matched).
   `world_map_apply_raw` + 0800:218F queue drain landed 2026-12-27 (§Fresh page transition);
   direct harness paint-only jumps remain render-only; prompt text clearing unchanged;
   animation phase differs by capture instant.
