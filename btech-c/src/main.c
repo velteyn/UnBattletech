@@ -20804,7 +20804,7 @@ static int selftest_save_live(void)
  *   map_mcp       fresh game, 35cr             A50BCF3D
  *   game5_loaded  GAME5 (Jason/Rex/Russ) 57cr   76B828F9
  *   title_key     fresh 20cr + O15 frame 3     FA254EA7
- *   walk1         GAME5 + "South" label         AF82112F -> SKIP (OPEN)
+ *   walk1         GAME5 + "South" label         AF82112F -> PASS (direction label)
  * The constants are capture-derived (read-only PNGs under /mnt/data/
  * opencode, cross-checked with the exact fold); the C side rebuilds each
  * state from original data (MAP1.MTP / O15.ANM / GAME5), so no PNG decoder
@@ -20960,6 +20960,40 @@ static int selftest_world_panel(void)
                      "wpanel: window 4/3 frames drawn");
     }
 
+    /* --- 0800:00B3 direction-label consumer (1E56:03F5 window 4) ------- */
+    {
+        static WorldPanel dp;
+        int nz_row1 = 0, nz_row2 = 0;
+        world_panel_init(&dp);
+        bad |= check(world_panel_print_direction(NULL, "\rSouth") == 0 &&
+                     world_panel_print_direction(&dp, NULL) == 0,
+                     "wpanel: direction NULL guards");
+        bad |= check(world_panel_print_direction(&dp, "\rSouth") == 1 &&
+                     dp.win4_cx == 5 && dp.win4_cy == 1 && dp.win4_valid,
+                     "wpanel: direction South cursor (5,1)");
+        for (x = 0; x < 40; x++)
+            if (dp.win4[8 * 88 + x] != 0)
+                nz_row1++;
+        for (x = 0; x < 40; x++)
+            if (dp.win4[0 * 88 + x] != 0)
+                nz_row2++;
+        bad |= check(nz_row1 > 0 && nz_row2 == 0,
+                     "wpanel: direction CR+word draws row 1 only");
+        bad |= check(world_panel_print_direction(&dp, "\rEast") == 1 &&
+                     dp.win4_cx == 4 && dp.win4_cy == 2,
+                     "wpanel: second direction accumulates next row");
+        /* Eleven more labels drive the 07CB scroll path and keep cursor in
+         * the window (cur_y settles back to height-1 with non-empty line). */
+        for (i = 0; i < 12; i++)
+            (void)world_panel_print_direction(&dp, "\rNorthwest");
+        bad |= check(dp.win4_cx == 9 && dp.win4_cy == 10,
+                     "wpanel: direction window scroll cursor state");
+        world_panel_clear_win4(&dp);
+        bad |= check(dp.win4_cx == 0 && dp.win4_cy == 0 &&
+                     dp.win4[8 * 88] == 0,
+                     "wpanel: clear_win4 resets direction cursor/interior");
+    }
+
     /* --- 1F3D:031C / 01FB primitive shape and clamps ------------------- */
     memset(fb, 0, sizeof fb);
     world_panel_outline_rect(fb, SCREEN_W, SCREEN_H, -5, 10, -5, 10, 0x0E);
@@ -21097,12 +21131,6 @@ static int selftest_world_panel(void)
                     bad |= check(wp_left_panel_fnv(g_fb) == 0xFA254EA7u,
                                  "wpanel: title_key gate FA254EA7");
                 }
-                /* walk1 = GAME5 state + the direction label "South"; the
-                 * label consumer is OPEN (not faked). */
-                fprintf(stderr, "selftest: SKIP wpanel walk1 gate "
-                        "(GAME5 + \"South\" direction label): consumer "
-                        "OPEN, not faked\n");
-                g_selftest_skipped++;
                 loop_world_unload();
             }
             g.w014A = 1;
@@ -21129,6 +21157,21 @@ static int selftest_world_panel(void)
                                  "wpanel: GAME5 draw");
                     bad |= check(wp_left_panel_fnv(g_fb) == 0x76B828F9u,
                                  "wpanel: game5_loaded gate 76B828F9");
+                    /* walk1 = GAME5 state + the direction label "South" in
+                     * window 4 (0800:00B3..00E3 consumer, 1E56:03F5). */
+                    {
+                        const char *lbl = world_direction_label(0xFFB0);
+                        bad |= check(lbl != NULL &&
+                                     strcmp(lbl, "\rSouth") == 0 &&
+                                     world_panel_print_direction(&p5, lbl) == 1 &&
+                                     p5.win4_cx == 5 && p5.win4_cy == 1,
+                                     "wpanel: walk1 direction label South");
+                        memset(g_fb, 0, sizeof g_fb);
+                        bad |= check(world_panel_draw(&p5, &gs, &bs5, 1),
+                                     "wpanel: walk1 draw");
+                        bad |= check(wp_left_panel_fnv(g_fb) == 0xAF82112Fu,
+                                     "wpanel: walk1 gate AF82112F");
+                    }
                 }
             }
 
@@ -31936,6 +31979,10 @@ static int selftest_world_page_tables(void)
     bad |= check(!loop_world_prompt_pending() &&
                  g.cursor_x == 0x037F && g.cursor_y == 0xC000,
                  "page: C4->C3 wrap cursor");
+    bad |= check(loop_world_panel()->win4_valid &&
+                 loop_world_panel()->win4_cx == 4 &&
+                 loop_world_panel()->win4_cy == 1,
+                 "page: C4->C3 prints West direction label");
     bad |= check(wm != NULL && wm->width == 32 && wm->height == 32 &&
                  wm->tile_count == 1024 && wm->slot_map[0] == 5 &&
                  wm->building_x[0] == 0x022C &&
@@ -32040,10 +32087,14 @@ static int selftest_world_page_tables(void)
     expect = *loop_game_state();
     for (i = 0; i < 16; i++)
         (void)rng_draw_from(&expect);
-    bad |= check(loop_world_step(1, 1) == LOOP_WORLD_STEP_MOVED &&
-                 !loop_world_prompt_pending() &&
-                 g.cursor_x == 0x0C00 && g.cursor_y == 0x7000,
+    loop_dispatch_key(KEY_PGDN);             /* diagonal SouthEast */
+    bad |= check(g.cursor_x == 0x0C00 && g.cursor_y == 0x7000 &&
+                 !loop_world_prompt_pending(),
                  "page: diagonal down+right cursor");
+    bad |= check(loop_world_panel()->win4_valid &&
+                 loop_world_panel()->win4_cx == 9 &&
+                 loop_world_panel()->win4_cy == 1,
+                 "page: diagonal prints Southeast direction label");
     bs = loop_new_game_bld();
     wm = (WorldMap *)loop_world_map();
     bad |= check(bs != NULL && bs->map2da8_calls == 2 &&

@@ -42,6 +42,9 @@ static GameKey map_key(SDL_Keycode k)
     case SDLK_KP_ENTER: return KEY_ENTER;
     case SDLK_SPACE: return KEY_SPACE;
     case SDLK_PAGEDOWN: return KEY_PGDN;
+    case SDLK_PAGEUP: return KEY_PGUP;
+    case SDLK_HOME: return KEY_HOME;
+    case SDLK_END: return KEY_END;
     default: break;
     }
     /* The original key codes are ASCII for printable keys (e.g. Y 0x59,

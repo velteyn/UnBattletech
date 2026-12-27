@@ -38,7 +38,10 @@ typedef enum {
     KEY_RIGHT = 0xB3,
     KEY_ENTER = 0x0D,
     KEY_SPACE = 0x20,
-    KEY_PGDN  = 0xAF,
+    KEY_PGDN  = 0xAF,   /* End/PgDn-class normalized: SouthEast move */
+    KEY_END   = 0xB1,   /* End: SouthWest move */
+    KEY_PGUP  = 0xB7,   /* PgUp: NorthEast move */
+    KEY_HOME  = 0xB9,   /* Home: NorthWest move */
     KEY_DELAY = 0x48,   /* delay marker, not a real key */
     KEY_YES   = 'Y',
     KEY_NO    = 'N',

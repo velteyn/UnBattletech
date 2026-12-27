@@ -19,7 +19,7 @@
  *
  * Window 4 is NOT cleared by 4CAC: 0800:4DC7 clears it once after the first
  * panel draw, the 0800:48B7 O15 tail clears it again (mode 0), and the
- * direction label later reuses it (consumer OPEN).  WorldPanel keeps its
+ * direction label later reuses it (0800:00B3..00E3 consumer).  WorldPanel keeps its
  * interior as persistent state so a panel repaint never erases it.
  */
 #ifndef BTECH_WORLD_PANEL_H
@@ -53,10 +53,12 @@
 /* Persistent window-4 interior (88x88 expanded EGA colour indices) plus the
  * validity latch: 0 models the 1E56:0388 clears (0800:4DC7 after the first
  * panel draw and the 0800:48B7 O15 tail), 1 holds the last ANM frame (or any
- * other staged content, e.g. the OPEN direction label). */
+ * other staged content, e.g. the direction label). */
 typedef struct {
     u8 win4[ANM_FRAME_W * ANM_FRAME_H];
     u8 win4_valid;
+    u16 win4_cx;    /* persistent 1E56:03F5 cursor X (0..width-1) */
+    u16 win4_cy;    /* persistent 1E56:03F5 cursor Y (0..height-1/height) */
 } WorldPanel;
 
 void world_panel_init(WorldPanel *p);
@@ -66,8 +68,14 @@ void world_panel_init(WorldPanel *p);
 void world_panel_set_o15_frame(WorldPanel *p, const u8 frame[ANM_FRAME_BYTES]);
 void world_panel_set_win4_pixels(WorldPanel *p,
                                  const u8 px[ANM_FRAME_W * ANM_FRAME_H]);
-/* 1E56:0388 on window 4: interior back to black. */
+/* 1E56:0388 on window 4: interior back to black + cursor reset (0,0). */
 void world_panel_clear_win4(WorldPanel *p);
+
+/* 0800:00B3..00E3 direction label consumer: print one DS:0x1AA string
+ * ("\rNorth" .. "\rNorthwest") into window 4 (1,1,11x11, fg 0x0F, bg 0)
+ * through the 1E56:03F5 newline/linefeed path, updating the persistent
+ * 88x88 window-4 interior and its cursor.  Returns 1 on success. */
+int world_panel_print_direction(WorldPanel *p, const char *label);
 
 /* 1F3D:01FB filled-rectangle model on a chunky index framebuffer.
  * Endpoints are inclusive. y2 < y1 draws nothing (original early exit).

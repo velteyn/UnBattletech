@@ -56,6 +56,145 @@ void world_panel_clear_win4(WorldPanel *p)
         return;
     memset(p->win4, 0, sizeof p->win4);
     p->win4_valid = 0;
+    p->win4_cx = 0;
+    p->win4_cy = 0;
+}
+
+/* --- window-4 direction label (0800:00B3..00E3 / 1E56:03F5) ------------ */
+#define WP_WIN4_W 11
+#define WP_WIN4_H 11
+#define WP_WIN4_PXW (WP_WIN4_W * 8)
+#define WP_WIN4_PXH (WP_WIN4_H * 8)
+
+static void wp_win4_cell(WorldPanel *p, int col, int row, u8 ch,
+                         u8 fg, u8 bg)
+{
+    u16 off;
+    int gy, gx;
+    if (!p || col < 0 || row < 0 || col >= WP_WIN4_W || row >= WP_WIN4_H)
+        return;
+    off = font_glyph_off(ch);
+    for (gy = 0; gy < 8; gy++) {
+        u8 bits = font_table[off + (u16)gy];
+        int py = (row * 8 + gy) * WP_WIN4_PXW + col * 8;
+        for (gx = 0; gx < 8; gx++) {
+            u8 bit = (u8)(bits & 0x80u);
+            bits = (u8)(bits << 1);
+            p->win4[(size_t)py + (size_t)gx] = bit ? fg : bg;
+        }
+    }
+}
+
+static void wp_win4_scroll_up(WorldPanel *p)
+{
+    size_t row = WP_WIN4_PXW;
+    size_t keep = (size_t)(WP_WIN4_PXH - 8) * row;
+    memmove(p->win4, p->win4 + 8u * row, keep);
+    memset(p->win4 + keep, 0, 8u * row);
+}
+
+/* 1E56:07CB non-scroll/scroll line draw inside the 88x88 window-4 cell. */
+static void wp_win4_line(WorldPanel *p, const char *line, size_t len,
+                         int linefeed)
+{
+    u8 fg = 0x0F, bg = 0x00;
+    if (p->win4_cy < WP_WIN4_H) {
+        size_t i;
+        for (i = 0; i < len && (int)p->win4_cx + (int)i < WP_WIN4_W; i++)
+            wp_win4_cell(p, (int)p->win4_cx + (int)i, (int)p->win4_cy,
+                         (u8)line[i], fg, bg);
+        if (linefeed) {
+            p->win4_cx = 0;
+            p->win4_cy++;
+        } else {
+            p->win4_cx = (u16)(p->win4_cx + len);
+            if (p->win4_cx >= WP_WIN4_W) {
+                p->win4_cx = 0;
+                p->win4_cy++;
+            }
+        }
+    } else {
+        char pad[WP_WIN4_W];
+        size_t i;
+        for (i = 0; i < WP_WIN4_W; i++)
+            pad[i] = (i < len) ? line[i] : ' ';
+        wp_win4_scroll_up(p);
+        for (i = 0; i < WP_WIN4_W; i++)
+            wp_win4_cell(p, (int)i, WP_WIN4_H - 1, (u8)pad[i], fg, bg);
+        if (linefeed) {
+            p->win4_cx = 0;
+            p->win4_cy++;
+        } else {
+            p->win4_cx = (u16)(p->win4_cx + len);
+            p->win4_cy = WP_WIN4_H - 1;
+            if (p->win4_cx >= WP_WIN4_W) {
+                p->win4_cx = 0;
+                p->win4_cy++;
+            }
+        }
+    }
+}
+
+int world_panel_print_direction(WorldPanel *p, const char *label)
+{
+    char chunk[32], line[64];
+    size_t clen = 0, llen = 0, pos = 0;
+    u16 line_col;
+    if (!p || !label)
+        return 0;
+    if (!p->win4_valid) {
+        memset(p->win4, 0, sizeof p->win4);
+        p->win4_cx = 0;
+        p->win4_cy = 0;
+        p->win4_valid = 1;
+    }
+    chunk[0] = '\0';
+    line[0] = '\0';
+    line_col = p->win4_cx;
+    while (label[pos] != '\0') {
+        u8 c = (u8)label[pos++];
+        if (c == 0x0Du) {
+            if (line_col + clen <= WP_WIN4_W) {
+                if (llen + clen >= sizeof line)
+                    return 0;
+                memcpy(line + llen, chunk, clen);
+                llen += clen;
+                line[llen] = '\0';
+                wp_win4_line(p, line, llen, 1);
+                llen = 0;
+                line[0] = '\0';
+            } else {
+                wp_win4_line(p, line, llen, 1);
+                llen = 0;
+                line[0] = '\0';
+                wp_win4_line(p, chunk, clen, 1);
+            }
+            clen = 0;
+            chunk[0] = '\0';
+            line_col = 0;
+            continue;
+        }
+        if (clen + 1 >= sizeof chunk)
+            return 0;
+        chunk[clen++] = (char)c;
+        chunk[clen] = '\0';
+    }
+    if (clen != 0 || llen != 0) {
+        if (line_col + clen <= WP_WIN4_W) {
+            if (llen + clen >= sizeof line)
+                return 0;
+            memcpy(line + llen, chunk, clen);
+            llen += clen;
+            line[llen] = '\0';
+            wp_win4_line(p, line, llen, 0);
+        } else {
+            wp_win4_line(p, line, llen, 1);
+            wp_win4_line(p, chunk, clen, 0);
+            line_col = 0;
+        }
+    }
+    (void)line_col;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */

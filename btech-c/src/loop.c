@@ -71,8 +71,10 @@ void phase_input(void)
         g.quit = true;
 }
 
-/* Route the latched key: arrows scroll + move cursor, SPACE opens the menu.
- * Original: fn0800_2A2B, fn1E56_0D1D/0281, fn0800_218F, fn0800_051B,
+/* Route the latched key: normalized 8-way directions (arrows + Home/End/
+ * PgUp/PgDn + 0D1D ASCII/numpad aliases) scroll + move cursor and print the
+ * DS:0x1AA direction label into window 4 (0800:00B3..00E3), SPACE opens the
+ * menu.  Original: fn0800_2A2B, fn1E56_0D1D/0281, fn0800_218F, fn0800_051B,
  * fn0800_231D; SPACE (0x20) -> fn0800_2C50 action menu.
  * F4 HARNESS: an active BLD session owns the keyboard (queued into the
  * interactive bridge), then a staged world session (arrows / Yes-No prompt).
@@ -6234,37 +6236,46 @@ static int world_dispatch_key(int key)
             (void)loop_world_prompt_answer(s_world_yesno.returned);
         return 1;
     }
-    switch (key) {
-    case KEY_UP:
-        world_facing_key(0);
+    {
+        /* 1E56:0D1D normalizes ASCII/numpad aliases and arrows to the
+         * sign-extended direction words DS:0x160 compares (0xFFB8 etc).
+         * 0800:218F maps the eight keys to dx/dy: Up/Down/Left/Right and
+         * the four Diagonals Home/PgUp/End/PgDn. */
+        static const struct {
+            u16 norm;
+            int dx, dy, dir;
+        } DIRS[8] = {
+            { 0xFFB8u,  0, -1, 0 }, /* Up    North     */
+            { 0xFFB7u,  1, -1, 1 }, /* PgUp  Northeast */
+            { 0xFFB3u,  1,  0, 2 }, /* Right East      */
+            { 0xFFAFu,  1,  1, 3 }, /* PgDn  Southeast */
+            { 0xFFB0u,  0,  1, 4 }, /* Down  South     */
+            { 0xFFB1u, -1,  1, 5 }, /* End   Southwest */
+            { 0xFFB5u, -1,  0, 6 }, /* Left  West      */
+            { 0xFFB9u, -1, -1, 7 }  /* Home  Northwest */
+        };
+        int nk = text_key_normalize(text_key_canonical(key));
+        const char *label = world_direction_label((u16)nk);
+        int idx;
+        for (idx = 0; idx < 8; idx++)
+            if ((u16)nk == DIRS[idx].norm)
+                break;
+        if (idx >= 8)
+            return 0;
+        world_facing_key(DIRS[idx].dir);
         if (s_world_cursor_exact)
-            (void)loop_world_repeat_key(0, -1);
+            (void)loop_world_repeat_key(DIRS[idx].dx, DIRS[idx].dy);
         else
-            (void)loop_world_step(0, -1);
+            (void)loop_world_step(DIRS[idx].dx, DIRS[idx].dy);
+        /* 0800:00A2..00E3: if the transient latch D55C is clear (no trigger
+         * prompt and no deep-water block), print the matching DS:0x1AA label
+         * into window 4 at fg 0x0F.  C keeps the deep and trigger latches
+         * separate; either one suppresses the label like original D55C. */
+        if (label != NULL && !s_world_deep_latch &&
+            s_world_trig.latch_d55c == 0 && !s_world_bld && !s_world_prompt) {
+            (void)world_panel_print_direction(loop_world_panel_mut(), label);
+        }
         return 1;
-    case KEY_DOWN:
-        world_facing_key(4);
-        if (s_world_cursor_exact)
-            (void)loop_world_repeat_key(0, 1);
-        else
-            (void)loop_world_step(0, 1);
-        return 1;
-    case KEY_LEFT:
-        world_facing_key(6);
-        if (s_world_cursor_exact)
-            (void)loop_world_repeat_key(-1, 0);
-        else
-            (void)loop_world_step(-1, 0);
-        return 1;
-    case KEY_RIGHT:
-        world_facing_key(2);
-        if (s_world_cursor_exact)
-            (void)loop_world_repeat_key(1, 0);
-        else
-            (void)loop_world_step(1, 0);
-        return 1;
-    default:
-        return 0;
     }
 }
 
