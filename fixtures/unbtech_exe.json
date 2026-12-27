@@ -30,7 +30,7 @@
       "length": 768,
       "bytes_hex": "0002000302010204000301080504050301021120150a081112090a15081c30000310321540100f28253733200a13200000040800103038423620093700062403000731033d504836104006274133150200062301204624111311002146020306001618161a24081519000f18305020000017181123151000022026324838300000201a0107000400210630484a3e0600000f3e300224310100120f40462604010002000104193c3f343a261f0f0f03040012080e18283d120616181620060802000f3720062010220418100f213f20030512350f09163528200f1a082030280000130420030f100a0f2101300f05040002000000000000000000000000000000000000000000000000000000000000000000404104424340414243120f0c404106184041070f1e0e0d4243020f1f0f1f1f084041070f1f0b09424340031f0d404341414240071943414043020a0940424143031f0f1f1f0f1f0943131f0f0f0f0d424041071f1f0b194341061f0f1d42414340070f0b0d40434142030940030842434041424341434041414340424340434242020e0c404341064143070941160e0f42060d43060f0f0f42131f0e0f1f0f0f4043031b0f0b0f1f410043420540071f4342020a0940030f4141424043424313030f0f0f0f1f1f0f40070f1f0f1f0f0f021f0f0f0f1f0f0f43130f1f1f0f0f1f4142070f0f0f0f0f4340030b0f0b0f1f414342400141130f42414341424043034043414240404341424143434143424043424143424140434241424042434142404342414142434043104142434041424043161e0c420443060e1f0f0f0e0f1c030f0f1f1f0f1b0940171f0f0f094243160f0f0b1d434142131f1d400540434140071f1e0d424042061f0f0f1f1c4341170f1f0f1f0d4240070f0f1f0f1f0e0c43414240434241064240434142404307434240414342161f4043414240060f0f414242120a0f0f1f4341004341031f0f400443160c40070f060f1e1f0f0e1f0f031f1f0f1f0f1f0f42070f0f1f0f0f0f020b1f0f0f0f1f0f4143030f0f1f0f0f420441031f0f0f1f43014240070f",
       "sha256": "119e256ad9d1a48b94fd13fb7f32ebe5c310a1bacf5647442eee0b83f5b152a0",
-      "description": "1DE9:B0B static tile-type/region map (768 B, 703 nonzero; byte-identical to tracked runtime map segments; geometry OPEN — old 24x24 label inconsistent); source for 207F:104E/0BFB block-grid segmentation",
+      "description": "1DE9:B0B static tile-type/region map (768 B, 703 nonzero; byte-identical to tracked runtime map segments; geometry OPEN \u2014 old 24x24 label inconsistent); source for 207F:104E/0BFB block-grid segmentation",
       "aliases": {
         "runtime_seg_off": "1DE9:0B0B"
       },
@@ -82,7 +82,7 @@
       "aliases": {
         "reko_label": "19FC:0BC0"
       },
-      "doc": "docs/techniques.md §1/§6"
+      "doc": "docs/techniques.md \u00a71/\u00a76"
     },
     {
       "id": "keywait_173D_0259",
@@ -95,7 +95,7 @@
         "runtime_seg_off": "18BA:0259",
         "link_or_reko_label": "173D:0259"
       },
-      "doc": "docs/techniques.md §1; docs/engine/input-navigation.md"
+      "doc": "docs/techniques.md \u00a71; docs/engine/input-navigation.md"
     },
     {
       "id": "fn1F3D_06C3",
@@ -108,7 +108,7 @@
         "reko_label": "1F3D:06C3",
         "live_linear": "0x19263"
       },
-      "doc": "docs/techniques.md §1; docs/engine/viewport.md"
+      "doc": "docs/techniques.md \u00a71; docs/engine/viewport.md"
     },
     {
       "id": "fn1F3D_00D5",
@@ -121,7 +121,7 @@
         "reko_label": "1F3D:00D5",
         "live_linear": "0x18C75"
       },
-      "doc": "docs/techniques.md §1; memory address-mapping-scheme"
+      "doc": "docs/techniques.md \u00a71; memory address-mapping-scheme"
     },
     {
       "id": "TABLE_0971_DIR16",
@@ -133,7 +133,7 @@
         "DS:246C:0240 (link) / live 0x1DE9:0x0240"
       ],
       "description": "207F:0971 direction table (16 signed bytes): ff 06 02 ff 04 05 03 ff 00 07 01 ff ff ff ff ff; index = comparison-code byte built from packed coord deltas; returns direction 0..7 or -1 (same/none).",
-      "doc": "docs/combat-system.md §3.8 / §3.12"
+      "doc": "docs/combat-system.md \u00a73.8 / \u00a73.12"
     },
     {
       "id": "FACING_STREAMS_16x8",
@@ -143,7 +143,7 @@
       "sha256": "92ce3a05c1bcbe5bfe62c41cae9613cf75b261e19777515cdf9933aa82f4e8e8",
       "description": "1AE8 facing animation streams (16x8 bytes; 1732 control ops FD val / FE N / FF; frames returned to 409A; FD writes 396C)",
       "aliases": "{\"runtime\": \"seg 0x2965 offsets 0x270..0x2EF; table 0x3858:0x25A\"}",
-      "doc": "docs/combat-system.md §3.10/§3.12"
+      "doc": "docs/combat-system.md \u00a73.10/\u00a73.12"
     },
     {
       "id": "TABLE_2ED1_STEPDIR",
@@ -153,7 +153,7 @@
       "sha256": "1d25344c26c3f07207c313735a0049d15331a2a075fe2bcfd2d7591d64584eab",
       "description": "1AE8 accepted-step direction table at 0x3858:2ED1 centered index dy*4+dx (-5..+5); 8 dirs N=0..NW=7",
       "aliases": "{\"runtime\": \"DS:0x3858:0x2ED1 (base is center; 11 bytes from 0x2ECC)\"}",
-      "doc": "docs/combat-system.md §3.6/§3.12"
+      "doc": "docs/combat-system.md \u00a73.6/\u00a73.12"
     },
     {
       "id": "TABLE_WINDOW_DESCRIPTORS",
@@ -178,7 +178,7 @@
         "reko_label": "0DAB:0D3D",
         "runtime_seg_off": "0728:0D3D"
       },
-      "doc": "docs/combat-system.md §20.1 population audit"
+      "doc": "docs/combat-system.md \u00a720.1 population audit"
     },
     {
       "id": "MECH_TEMPLATES_27E8",
@@ -190,7 +190,7 @@
       "aliases": {
         "runtime_seg_off": "2965:02F0"
       },
-      "doc": "docs/combat-system.md §20.1; docs/story/story-system.md"
+      "doc": "docs/combat-system.md \u00a720.1; docs/story/story-system.md"
     }
   ],
   "data_fixtures": [
@@ -202,7 +202,7 @@
       "bytes_hex": "00000001ff01ff0100ff010000ff0101000003fdfe040101",
       "sha256": "11edf0468e5ef8f5f99d76174a2e16f3f267e99421a6552d7a73737d6424e386",
       "description": "Combat formation deltas (signed bytes): party dx DS:3A16 (0,0,0,1,-1,1,-1,1), party dy DS:3A1E (0,-1,1,0,0,-1,1,1), enemy dx DS:3A26 (0,0,3,-3), enemy dy DS:3A2A (-2,4,1,1)",
-      "doc": "docs/combat-system.md §20.3b; btech-c/src/loop.c combat_stage_positions"
+      "doc": "docs/combat-system.md \u00a720.3b; btech-c/src/loop.c combat_stage_positions"
     },
     {
       "id": "DS_A38_xOff",
@@ -352,7 +352,7 @@
       "bytes_hex": "00000001010202030303040404",
       "sha256": "27f09a3f6b92627ef47943bdb64c336e665e50671c0cdb6fbbe8a2392116ee68",
       "description": "Combat target-movement TN table indexed by target accepted-step count 0..12 (NOT terrain)",
-      "doc": "docs/combat-system.md §6.2"
+      "doc": "docs/combat-system.md \u00a76.2"
     },
     {
       "id": "DS_3B06_path_glyphs",
@@ -382,7 +382,7 @@
       "bytes_hex": "07fa05fc03fe0100f906fb04fd02ff00",
       "sha256": "42da2f1ae609f2ab2930387a4830d650b46a857f84bd98bad52dc6ecf2a557c6",
       "description": "0006 turn-offset table (16 signed bytes): parity0 +7,-6,+5,-4,+3,-2,+1,0; parity8 -7,+6,-5,+4,-3,+2,-1,0 (cumulative scan = d, d+1, d-1, d+2, d-2, d+3, d-3, d+4; parity8 reverses)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_311A_0006_dx",
@@ -392,7 +392,7 @@
       "bytes_hex": "00000100010001000000ffffffffffff",
       "sha256": "b829d92687b7ab07e3d91ebe5db905b2fb5fbc0360d02ca59bb629435d71d3c0",
       "description": "0006 direction X deltas (8 int16: 0,1,1,1,0,-1,-1,-1)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_312A_0006_dy",
@@ -402,7 +402,7 @@
       "bytes_hex": "ffffffff00000100010001000000ffff",
       "sha256": "969207e215e3b0aa02df1d9b70ceaf51d2df4a789b4afa60e6424557b87ff853",
       "description": "0006 direction Y deltas (8 int16: -1,-1,0,1,1,1,0,-1)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_313A_0006_xcarry",
@@ -412,7 +412,7 @@
       "bytes_hex": "0000800080008000000080ff80ff80ff",
       "sha256": "076c889bc05cfd4ebfc2031f017df6353bcaab8e4c8200d69a5c366f68793a30",
       "description": "0006 X packed carry fixes (8 words: 0,128,128,128,0,-128,-128,-128)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_314A_0006_ycarry",
@@ -422,7 +422,7 @@
       "bytes_hex": "80f080f00000800f800f800f000080f0",
       "sha256": "8ac265f2824ba3d677a57928b0c53de20d70e80970c1c8a736a44c91bbeef473",
       "description": "0006 Y packed carry fixes (8 words: -3968,-3968,0,3968,3968,3968,0,-3968)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_328A_1BFE_dx",
@@ -432,7 +432,7 @@
       "bytes_hex": "00000100010001000000ffffffffffff",
       "sha256": "b829d92687b7ab07e3d91ebe5db905b2fb5fbc0360d02ca59bb629435d71d3c0",
       "description": "1BFE LoS direction X deltas (same bytes as 311A)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_329A_1BFE_dy",
@@ -442,7 +442,7 @@
       "bytes_hex": "ffffffff00000100010001000000ffff",
       "sha256": "969207e215e3b0aa02df1d9b70ceaf51d2df4a789b4afa60e6424557b87ff853",
       "description": "1BFE LoS direction Y deltas (same bytes as 312A)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_32AA_1BFE_xcarry",
@@ -452,7 +452,7 @@
       "bytes_hex": "0000800080008000000080ff80ff80ff",
       "sha256": "076c889bc05cfd4ebfc2031f017df6353bcaab8e4c8200d69a5c366f68793a30",
       "description": "1BFE LoS X carry fixes (same bytes as 313A)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_32BA_1BFE_ycarry",
@@ -462,7 +462,7 @@
       "bytes_hex": "80f080f00000800f800f800f000080f0",
       "sha256": "8ac265f2824ba3d677a57928b0c53de20d70e80970c1c8a736a44c91bbeef473",
       "description": "1BFE LoS Y carry fixes (same bytes as 314A)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_32CA_1BFE_rowstep",
@@ -472,7 +472,7 @@
       "bytes_hex": "e8ffe8ff00001800180018000000e8ff",
       "sha256": "7671f41812f6a16837652ef87fc41dc5d0e664e2e616a088c88a01e60f16c085",
       "description": "1BFE LoS Y-parity tile-row index delta (8 words: -24,-24,0,24,24,24,0,-24)",
-      "doc": "docs/combat-system.md §3.8"
+      "doc": "docs/combat-system.md \u00a73.8"
     },
     {
       "id": "DS_2DF8_enemy_template_ptrs",
@@ -485,7 +485,7 @@
       "aliases": {
         "reko_label": "DS:0x2DF8"
       },
-      "doc": "docs/combat-system.md §20.1"
+      "doc": "docs/combat-system.md \u00a720.1"
     },
     {
       "id": "DS_2CF4_equip_index",
@@ -498,7 +498,7 @@
       "aliases": {
         "reko_label": "DS:0x2CF4"
       },
-      "doc": "docs/combat-system.md §20.1"
+      "doc": "docs/combat-system.md \u00a720.1"
     },
     {
       "id": "DS_0150_terrain_gate",
@@ -511,7 +511,7 @@
       "aliases": {
         "reko_label": "DS:0x0150"
       },
-      "doc": "docs/combat-system.md §20.1"
+      "doc": "docs/combat-system.md \u00a720.1"
     },
     {
       "id": "RNG_SEED_4FC0",
@@ -593,7 +593,7 @@
       "sha256": "8e7a5a7afac6117f136d7dbfb91050c00ab238c84f979ca9ec3a3e414bbe3835",
       "size": 33826,
       "description": "Live Spice86 GAME5 battle capture: 03AB plan + 1AE8:000C round execution pre/post state (orders, targets, paths, unit X/Y/status, RNG; rounds 1-2)",
-      "doc": "docs/combat-system.md §3.10"
+      "doc": "docs/combat-system.md \u00a73.10"
     },
     {
       "id": "ai_round_game5_v2",
@@ -602,7 +602,7 @@
       "sha256": "04d9c51f6262e27df1e00fd02970aa352a439971db3328b1567479ff8bc664c4",
       "size": 52989,
       "description": "Live Spice86 GAME5 battle vs 4 humans: base/plan/round tables, full 1DE9 map segment (1314/13D9 source) + map base trace, 1BFE/193B/03AB/1AE8 breakpoints, RNG 690d0b->788596; ai_diff plan+round+negative control exact (facing 3920/396C stream also matches)",
-      "doc": "docs/combat-system.md §3.10 capture v2 / §3.12"
+      "doc": "docs/combat-system.md \u00a73.10 capture v2 / \u00a73.12"
     },
     {
       "id": "full_loop_game5_v1",
@@ -611,7 +611,7 @@
       "sha256": "4bccfb903126f42d12d95bab461b6e1ac6a01b7be5c870f7a685921ecd265f0e",
       "size": 127085,
       "description": "Live Spice86 GAME5 full-loop capture (plan + 4 rounds 1AE8/EXECRET + wrap 0728/WRAPRET, 196 events, raw 32AE/3750/45B6/45CE/4554/3920/396C); full_loop_diff strict exact on plan+4 rounds+wrap incl 0800:0E4B render caches 32AE/3750/45CE/4554 and map_base at every checkpoint (0 known-open notes, 10 negative controls; 4554_hex from live4 ev*_4554.bin)",
-      "doc": "docs/combat-system.md §3.10 / docs/t3-differential.md"
+      "doc": "docs/combat-system.md \u00a73.10 / docs/t3-differential.md"
     },
     {
       "id": "fresh_map1_frame_v1",
@@ -684,6 +684,15 @@
       "size": 3032,
       "description": "Live Spice86 emulated-original 320x200 EGA-index frames for Citadel entry (DS:0x141A[1]=17 -> O17.ANM frame 0 on retained world panel + BLD window6) and Request to see Katrina (FB wait-key): full-frame FNV 0xF7B1CBB7 / 0x93D5B540, O17 crop 0xAF24C68A; C group 73 matches byte-identical 64000/64000",
       "doc": "docs/engine/viewport.md 0FDC entry scene clip / Citadel original-frame parity (2026-12-27e)"
+    },
+    {
+      "id": "citadel_talk_visual_v1",
+      "local_path": "fixtures/runtime/citadel_talk_visual_v1.json",
+      "required": true,
+      "sha256": "67770a4b8e8e250318e689b1de7647a3d4e994fd29da8e5769bce56349ff9e62",
+      "size": 4653,
+      "description": "Live Spice86 emulated-original 320x200 EGA-index frames for Citadel Talk to others: Nobody+FB wait (FNV AAAB7A7E), after-key menu8 row3 (AB41F65B), NPC list menu14 with slot1 group1/b9=5 (4DB27C0B), NPC row0 dialogue+FB wait (A02EA051); C group 74 matches all four byte-identical 64000/64000 plus 24C2 walk/arrival",
+      "doc": "docs/engine/viewport.md Citadel Talk to others blocking flow / world-map.md 24C2 NPC walk (2026-12-27f)"
     }
   ]
 }

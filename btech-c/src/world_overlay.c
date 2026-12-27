@@ -570,7 +570,7 @@ WorldOverlayCounts world_overlay_units(u8 ac00[4][RENDER_PLANE_BYTES],
         s16 relx, rely;
         u8 prop;
         int frame, bx = 0, by = 0;
-        if (st->d1f9[i - 0x10u] == 0)
+        if (bs->pos_rec[i - 0x10u].b9 != 0u)
             continue;
         xw = bs->pos_4004[i];
         yw = bs->pos_4036[i];

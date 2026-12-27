@@ -72,9 +72,9 @@ const MechshapDesc *mechshap_desc(unsigned id);
 /* Runtime-only overlay bytes that live in the original game-state segment
  * but are not part of the save-visible BldState model. */
 typedef struct {
-    /* [D1F9 + i*0x1A] story/NPC presence gate, slots 0x10..0x17.  The only
-     * EXE reference is the 051B read; no writer is mapped (OPEN). */
-    u8 d1f9[8];
+    /* The 051B story/NPC presence gate is the unified record b9 byte
+     * (BldState.pos_rec[slot-0x10].b9, D399; old D1F9 view removed:
+     * index*0x1A resolves to the same byte).  No separate runtime array. */
     /* [32B2 + i] per-party frame trim recorded by 051B. */
     u8 frame_32b2[8];
     /* [32AE + i] per-fade frame trim recorded by 051B. */

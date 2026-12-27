@@ -103,6 +103,8 @@ void world_anim_reset(WorldAnimState *st)
     if (!st)
         return;
     memset(st, 0, sizeof *st);
+    st->step_anim_timer = 0x0064u;  /* DS:0x315A image */
+    st->step_anim_parity = 0u;      /* DS:0x315C image */
     for (i = 0; i < WORLD_ANIM_SLOTS; i++) {
         int stream = (i >= 4 && i <= 0x0B) ? 12 : 0;
         world_anim_stream_init(&st->stream[i],
@@ -271,6 +273,23 @@ int world_anim_tile_240b(WorldAnimState *st, const u8 *src, size_t src_len,
     return world_anim_tile_apply(src, src_len, (int)st->w5800, a400);
 }
 
+/* Original addresses 4024/4056 are the same memory as 4004/4036 entries
+ * 0x10..0x17 (4004 word array, 0x20 bytes past the base).  The C model
+ * carries both the unified arrays and the 4014/4024 staged views; every
+ * 24C2 write to the NPC slots keeps all aliases in step. */
+static void world_npc_pos_store(BldState *bs, int slot, u16 x, u16 y)
+{
+    int unit = slot + 0x10;
+    if (!bs || slot < 0 || slot >= 8)
+        return;
+    bs->pos_4004[unit] = x;
+    bs->pos_4036[unit] = y;
+    bs->pos_4014[8 + slot] = x;
+    bs->pos_4046[8 + slot] = y;
+    bs->pos_save_x[slot] = x;
+    bs->pos_save_y[slot] = y;
+}
+
 /* 0800:24C2.  All comparisons reproduce the unsigned/signed branches of the
  * ASM exactly; see world_anim.h for the field map. */
 void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
@@ -291,8 +310,8 @@ void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
             if (story_npc_timer_tick(&r->b9,
                                     slot == 0 && bs->state[0x2D] != 0)) {
                 unsigned npc = story_npc_hi_nibble(r->b8);
-                bs->pos_save_x[slot] = bs->pos_x_table[npc];
-                bs->pos_save_y[slot] = bs->pos_y_table[npc];
+                world_npc_pos_store(bs, slot, bs->pos_x_table[npc],
+                                    bs->pos_y_table[npc]);
             }
             continue;
         }
@@ -320,12 +339,12 @@ void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
             u16 ey = bs->pos_4036[unit];
             u16 dx = (u16)(ex - saved_x);
             u16 dy = (u16)(ey - saved_y);
-            if ((s16)dx < 0x80)
+            if ((s16)dx < (s16)0xFF80)
                 dx = (u16)(dx + 0x80);
             if ((s16)dx > 0x80)
                 dx = (u16)(dx - 0x80);
             dx = (u16)(dx + 0x1A);
-            if ((s16)dy < (s16)0xF80)
+            if ((s16)dy < (s16)0xF080)
                 dy = (u16)(dy + 0xF80);
             if ((s16)dy > (s16)0xF80)
                 dy = (u16)(dy - 0xF80);
@@ -333,8 +352,7 @@ void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
             if (move)
                 (void)move(move_ctx, unit, r->w4, r->w6, (s16)dx, (s16)dy,
                            1u, &ex, &ey);
-            bs->pos_4004[unit] = ex;
-            bs->pos_4036[unit] = ey;
+            world_npc_pos_store(bs, slot, ex, ey);
         }
         {
             unsigned face = st->facing_3920[unit];
@@ -353,8 +371,7 @@ void world_anim_npc_24c2(BldState *bs, GameState *gs, WorldAnimState *st,
             continue;
         /* Arrival: timer = RNG & 0x1F, clear position, remap facing. */
         r->b9 = (u8)((rng ? rng(rng_ctx) : 0u) & 0x1Fu);
-        bs->pos_4004[unit] = 0;
-        bs->pos_4036[unit] = 0;
+        world_npc_pos_store(bs, slot, 0u, 0u);
         {
             u8 old = r->b8;
             u8 nd = bs->pos_cell_lookup[old & 7u];

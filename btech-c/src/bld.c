@@ -653,9 +653,15 @@ void bld_pos_4024_sync(BldState *st, int to_4014)
         if (to_4014) {
             BLD_POS_4024_X(st, i) = st->pos_save_x[i];
             BLD_POS_4056_Y(st, i) = st->pos_save_y[i];
+            st->pos_4004[0x10u + i] = st->pos_save_x[i];
+            st->pos_4036[0x10u + i] = st->pos_save_y[i];
         } else {
-            st->pos_save_x[i] = BLD_POS_4024_X(st, i);
-            st->pos_save_y[i] = BLD_POS_4056_Y(st, i);
+            u16 x = BLD_POS_4024_X(st, i);
+            u16 y = BLD_POS_4056_Y(st, i);
+            st->pos_save_x[i] = x;
+            st->pos_save_y[i] = y;
+            st->pos_4004[0x10u + i] = x;
+            st->pos_4036[0x10u + i] = y;
         }
     }
 }
@@ -2227,12 +2233,11 @@ static size_t bld_name_len(const char *s)
  * for the full verified contract. The runtime tables [5460]:4602,
  * 246C:A461/A561 and the far-pointer tables [54A2]/[54A4] are staged by
  * the host (identities OPEN). */
-static void bld_disp_talk(BldState *st)
+static void bld_talk_fill_records(BldState *st, u16 *out_i, u16 *out_count,
+                                  s16 *out_last_g)
 {
-    u8 flags[BLD_ACTIVE_UNITS];   /* [bp-8..bp-1]: 8 active unit slots */
     unsigned i, j, count = 0;
-    s16 last_g = 0;            /* [bp-0Eh]: group of the LAST active slot */
-    int sel;                   /* [bp-10h] */
+    s16 last_g = 0;
     u8 d319 = st->state[0x0Du];
 
     i = BLD_ACTIVE_UNITS;      /* 8 = no group matched */
@@ -2244,7 +2249,7 @@ static void bld_disp_talk(BldState *st)
     }
     emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
     for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
-        flags[j] = 0u;
+        st->talk_flags[j] = 0u;
         if (st->pos_rec[j].b9 == 0u)   /* D399 activity flag */
             continue;
         /* mov al,D398; sub ah,ah; sar ax,4; and ax,7: the store happens
@@ -2252,42 +2257,39 @@ static void bld_disp_talk(BldState *st)
         last_g = (s16)((st->pos_rec[j].b8 >> 4) & 7u);
         if (last_g != (s16)i)
             continue;
-        flags[j] = 1u;
+        st->talk_flags[j] = 1u;
         count++;
     }
-    if (count == 0u) {
-        bld_disp_print(st, BLD_PRINT_NOBODY_INTERESTED, 0u,
-                       s_nobody_interested,
-                       sizeof s_nobody_interested - 1u);
-        bld_disp_keywait(st);  /* 1F3D:0259 */
-        return;
-    }
-    bld_disp_print(st, BLD_PRINT_LOOK_AROUND, 0u, s_look_around,
-                   sizeof s_look_around - 1u);
-    for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
-        if (!flags[j])
-            continue;
-        bld_disp_print(st, BLD_PRINT_NPC_NAME, (u16)j,
-                       (const u8 *)st->npc_name[j],
-                       bld_name_len(st->npc_name[j]));
-        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
-                       sizeof s_newline - 1u);  /* 1CD3:181E */
-    }
-    bld_disp_print(st, BLD_PRINT_DONE, 0u, s_done, sizeof s_done - 1u);
-    st->menu14_rows = (u16)(count + 1u);  /* [54A0]:01D6 */
-    sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x14u) : 0;
-    /* 1E56:0B9B/0BBA wraps the initial selection against the row count
-     * before reading keys (>= rows -> 0, negative -> rows-1). */
+    st->talk_i = *out_i = (u16)i;
+    st->talk_count = *out_count = (u16)count;
+    st->talk_last_g = *out_last_g = last_g;
+}
+
+static void bld_talk_finish_selection(BldState *st, int sel, int async)
+{
+    u16 i = st->talk_i;
+    u16 count = st->talk_count;
+    s16 last_g = st->talk_last_g;
+    unsigned j;
+    u8 d319 = st->state[0x0Du];
+    (void)i;
+
     if (sel < 0)
         sel = (int)count;
     else if (sel > (int)count)
         sel = 0;
     st->menu_sel[0x14] = (u16)sel;        /* 0B5E stores the row at +8 */
-    if (sel == (int)count)
+    if (sel == (int)count) {
+        if (async)
+            st->talk_wait = BLD_TALK_WAIT_NONE;
         return;                  /* jmp 19DB: no clear, no D33A write */
-    if (st->state[0x2Du] != 0u && last_g == 7 && sel == 0 && flags[0]) {
+    }
+    if (st->state[0x2Du] != 0u && last_g == 7 && sel == 0 &&
+        st->talk_flags[0]) {
         st->state[0x2Eu] = 1u;    /* D33A = 1 */
         st->pos_rec[0].b9 = 0u;   /* D399[0] = 0 */
+        if (async)
+            st->talk_wait = BLD_TALK_WAIT_NONE;
         return;                  /* jmp 19DB: no clear */
     }
     st->state[0x2Eu] = 0u;        /* D33A = 0 */
@@ -2296,6 +2298,10 @@ static void bld_disp_talk(BldState *st)
         u8 r = (u8)(bld_rng_draw(st) & 7u);  /* 19B2: ONE 207F:0BC0 draw */
         bld_disp_print(st, BLD_PRINT_BUMP, r, (const u8 *)s_bump[r],
                        strlen(s_bump[r]));
+        if (async) {
+            st->talk_wait = BLD_TALK_WAIT_KEY;
+            return;
+        }
         bld_disp_keywait(st);
         return;
     }
@@ -2316,7 +2322,7 @@ static void bld_disp_talk(BldState *st)
                    sizeof s_after_here - 1u);
     for (j = 0; j < BLD_ACTIVE_UNITS; j++) {
         unsigned k;
-        if (!flags[j])
+        if (!st->talk_flags[j])
             continue;
         sel--;                   /* dec word [bp-10h] */
         if (sel >= 0)            /* jns */
@@ -2327,9 +2333,102 @@ static void bld_disp_talk(BldState *st)
                        bld_name_len(st->bldg_name[k]));
         bld_disp_print(st, BLD_PRINT_PERIOD, 0u, s_period,
                        sizeof s_period - 1u);
+        if (async) {
+            st->talk_wait = BLD_TALK_WAIT_KEY;
+            return;
+        }
         bld_disp_keywait(st);
         break;
     }
+}
+
+int bld_talk_wait_kind(const BldState *st)
+{
+    return st ? (int)st->talk_wait : 0;
+}
+
+void bld_talk_continue(BldState *st, int result)
+{
+    if (!st)
+        return;
+    if (st->talk_wait == BLD_TALK_WAIT_KEY) {
+        st->talk_wait = BLD_TALK_WAIT_NONE;
+        return;
+    }
+    if (st->talk_wait == BLD_TALK_WAIT_MENU14) {
+        bld_talk_finish_selection(st, result, 1);
+        return;
+    }
+}
+
+static int bld_disp_talk(BldState *st)
+{
+    u16 i, count;
+    s16 last_g;
+    int sel;
+
+    bld_talk_fill_records(st, &i, &count, &last_g);
+    if (st->blocking_ui && st->resumable_active) {
+        /* Real interactive loop: stage the waits for the host instead of
+         * letting the synchronous menu/keywait no-ops return immediately. */
+        if (count == 0u) {
+            bld_disp_print(st, BLD_PRINT_NOBODY_INTERESTED, 0u,
+                           s_nobody_interested,
+                           sizeof s_nobody_interested - 1u);
+            st->talk_wait = BLD_TALK_WAIT_KEY;
+            return 1;
+        }
+        bld_disp_print(st, BLD_PRINT_LOOK_AROUND, 0u, s_look_around,
+                       sizeof s_look_around - 1u);
+        for (unsigned j = 0; j < BLD_ACTIVE_UNITS; j++) {
+            if (!st->talk_flags[j])
+                continue;
+            bld_disp_print(st, BLD_PRINT_NPC_NAME, (u16)j,
+                           (const u8 *)st->npc_name[j],
+                           bld_name_len(st->npc_name[j]));
+            bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                           sizeof s_newline - 1u);  /* 1CD3:181E */
+        }
+        bld_disp_print(st, BLD_PRINT_DONE, 0u, s_done,
+                       sizeof s_done - 1u);
+        st->menu14_rows = (u16)(count + 1u);  /* [54A0]:01D6 */
+        sel = (int)st->menu_sel[0x14];
+        if (sel < 0)
+            sel = (int)count;
+        else if (sel > (int)count)
+            sel = 0;
+        st->menu_sel[0x14] = (u16)sel;
+        st->talk_sel = (u16)sel;
+        st->talk_wait = BLD_TALK_WAIT_MENU14;
+        return 1;
+    }
+
+    /* Legacy/headless synchronous model (pins unchanged). */
+    if (count == 0u) {
+        bld_disp_print(st, BLD_PRINT_NOBODY_INTERESTED, 0u,
+                       s_nobody_interested,
+                       sizeof s_nobody_interested - 1u);
+        bld_disp_keywait(st);  /* 1F3D:0259 */
+        return 0;
+    }
+    bld_disp_print(st, BLD_PRINT_LOOK_AROUND, 0u, s_look_around,
+                   sizeof s_look_around - 1u);
+    for (unsigned j = 0; j < BLD_ACTIVE_UNITS; j++) {
+        if (!st->talk_flags[j])
+            continue;
+        bld_disp_print(st, BLD_PRINT_NPC_NAME, (u16)j,
+                       (const u8 *)st->npc_name[j],
+                       bld_name_len(st->npc_name[j]));
+        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                       sizeof s_newline - 1u);  /* 1CD3:181E */
+    }
+    bld_disp_print(st, BLD_PRINT_DONE, 0u, s_done, sizeof s_done - 1u);
+    st->menu14_rows = (u16)(count + 1u);  /* [54A0]:01D6 */
+    sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x14u) : 0;
+    /* 1E56:0B9B/0BBA wraps the initial selection against the row count
+     * before reading keys (>= rows -> 0, negative -> rows-1). */
+    bld_talk_finish_selection(st, sel, 0);
+    return 0;
 }
 
 /* One write to the [54EC] arena graphics staging buffer (identity OPEN:
@@ -2593,14 +2692,22 @@ static void bld_disp_0800_2da8(BldState *st, u16 vraw, u16 cellraw,
             st->pos_rec[i].w6 = y;
             st->pos_rec[i].x = x;
             st->pos_save_x[i] = x;
-            st->pos_rec[i].y = y;
             st->pos_save_y[i] = y;
+            st->pos_4004[0x10u + (unsigned)i] = x;
+            st->pos_4036[0x10u + (unsigned)i] = y;
+            st->pos_4014[8u + (unsigned)i] = x;
+            st->pos_4046[8u + (unsigned)i] = y;
+            st->pos_rec[i].y = y;
             st->pos_397c[i] = 0xFFu;
             st->pos_40aa[i] = 0x10u;
             if (sv > 0x0A) {
                 st->pos_rec[i].b9 = 0u;
                 st->pos_save_y[i] = 0u;
                 st->pos_save_x[i] = 0u;
+                st->pos_4004[0x10u + (unsigned)i] = 0u;
+                st->pos_4036[0x10u + (unsigned)i] = 0u;
+                st->pos_4014[8u + (unsigned)i] = 0u;
+                st->pos_4046[8u + (unsigned)i] = 0u;
             }
         }
     }
@@ -2869,6 +2976,14 @@ static int bld_disp_104e(BldState *st)
         st->pos_406a[i] = 0u;
         st->pos_4036[i] = 0xFFFFu;
         st->pos_4004[i] = 0xFFFFu;
+        if (i < 16u) {
+            st->pos_4046[i] = 0xFFFFu;
+            st->pos_4014[i] = 0xFFFFu;
+        }
+        if (i < BLD_POS_RECS) {
+            st->pos_save_x[i] = 0xFFFFu;
+            st->pos_save_y[i] = 0xFFFFu;
+        }
     }
     st->pos_4074 = 1u;
     st->pos_406a[4] = 1u; /* 4072 entry 0 */
@@ -2894,6 +3009,15 @@ static int bld_disp_104e(BldState *st)
         st->pos_407a[i] = 1u;
         st->pos_4014[i] = (u16)((s16)(s8)s_ds1e7a[i] + (s16)xbase);
         st->pos_4046[i] = (u16)((s16)(s8)s_ds1e82[i] + (s16)ybase);
+        /* 4014/4046 are 4004/4036 entries 8+i (and 4024/4056 for i>=8). */
+        if (i < 16u) {
+            st->pos_4004[8u + (unsigned)i] = st->pos_4014[i];
+            st->pos_4036[8u + (unsigned)i] = st->pos_4046[i];
+        }
+        if (i >= 8u && i < 16u) {
+            st->pos_save_x[i - 8u] = st->pos_4014[i];
+            st->pos_save_y[i - 8u] = st->pos_4046[i];
+        }
         for (j = 0; j < 6u; j++)             /* C618..C61D */
             st->units[o + 0x04u + j] = (u8)(bld_rng_draw(st) & 1u);
         sum = (u16)(bld_disp_d6(st) + bld_disp_d6(st)); /* 0800:19DD */
@@ -3495,8 +3619,7 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
     }
     case 0x0Cu: /* 1CD3:0AEA (file 0x18C1A): lcall 0FDC:17B9; jmp 17C0.
                  * Building talk / NPC list (only caller). */
-        bld_disp_talk(st);
-        break;
+        return bld_disp_talk(st);
     case 0x0Du: { /* 1CD3:0B26 (file 0x18C56): unit-slot picker. */
         u8 list[BLD_ACTIVE_UNITS];
         unsigned n = 0;

@@ -127,6 +127,10 @@ typedef struct {
     u8 npc_visible[8];                 /* [53B2]:42F6 24C2 visibility flag */
     u16 w5800;                        /* 240B frame phase */
     u8 spin_57fe;                     /* 24C2 every-third-spin counter */
+    /* Main-DS globals 0x315A/0x315C shared by 1631:0006 path stepping
+     * (world NPC movement and combat). Initial image: 0x0064 / 0. */
+    u16 step_anim_timer;
+    u8 step_anim_parity;
 } WorldAnimState;
 
 /* Initial pointer state from the EXE DS image: slots 0..3 and 0xC..0xF at

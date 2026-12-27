@@ -436,6 +436,12 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
             r->y = m->building_y[tail];
             bs->pos_save_x[i] = m->building_x[tail];
             bs->pos_save_y[i] = m->building_y[tail];
+            /* 4024/4056 are 4004/4036 entries 0x10..0x17 (and the 4014
+             * view's 8..15 words). Keep the unified aliases in step. */
+            bs->pos_4004[0x10u + (unsigned)i] = m->building_x[tail];
+            bs->pos_4036[0x10u + (unsigned)i] = m->building_y[tail];
+            bs->pos_4014[8u + (unsigned)i] = m->building_x[tail];
+            bs->pos_4046[8u + (unsigned)i] = m->building_y[tail];
             bs->pos_397c[i] = 0xFF;
             bs->pos_40aa[i] = 0x10;
         }
@@ -891,6 +897,12 @@ static void bld_bridge_input_reset(void)
  * visible to the menu engine before it reads the record. */
 static void bld_menu_cells_in(u16 menu_id)
 {
+    if (menu_id == 0x14u) {
+        (void)text_menu_set_rows(&s_bld_table, 0x14u,
+                                 s_bld_state.menu14_rows);
+        (void)text_menu_set_selection(&s_bld_table, 0x14u,
+                                      s_bld_state.menu_sel[0x14u]);
+    }
     if (menu_id == 0x17u) {
         (void)text_menu_set_top(&s_bld_table, 0x17u,
                                 s_bld_state.menu17_top);
@@ -1170,6 +1182,7 @@ int loop_stage_bld(const u8 *decrypted_img, size_t len, int step_cap)
                            * A pre-stage loop_bld_set_interactive(1) does
                            * not survive into the new session. */
     bld_state_reset(&s_bld_state);
+    s_bld_state.blocking_ui = (u8)(s_bld_wait_hold ? 1u : 0u);
     bld_bridge_reset();
     /* Menu 0x17's row count is live memory shared with 1E56:0B5E; a fresh
      * session starts from the static record value (BLD cases 0x0D/0x22
@@ -2181,6 +2194,165 @@ static u16 world_anim_rng(void *ctx)
     return rng_draw();
 }
 
+/* 1631:0006 / 1631:16AB world path step for the NPC slots 0x10..0x17.
+ * The tables and branches are the verified ones shared with combat.c's
+ * battle_step_0006; positions/occupancy come from the unified 4004/4036
+ * arrays and map properties from the live 1DE9 window. */
+typedef struct {
+    BldState *bs;
+    WorldAnimState *st;
+    GameState *gs;
+    const u8 *seg;
+    size_t seg_len;
+    u16 gate;
+} LoopWorldMoveCtx;
+
+static int loop_world_blocker_16ab(const BldState *bs, int slot,
+                                   u16 cand_x, u16 cand_y)
+{
+    int i, k;
+    if (!bs)
+        return 0;
+    /* 1631:16D2 infantry branch (slot 4..0xB or >=0x10): exact-position
+     * occupancy across the paired 4..0xB / 16..23 arrays, self skipped. */
+    for (i = 4; i < 0xC; i++) {
+        if (i != slot && bs->pos_4004[i] == cand_x &&
+            bs->pos_4036[i] == cand_y)
+            return 1;
+        if (i + 0xC != slot && bs->pos_4004[i + 0xC] == cand_x &&
+            bs->pos_4036[i + 0xC] == cand_y)
+            return 1;
+    }
+    /* 1631:1786..184B second scan: paired mech slots 0..3 / 12..15 with
+     * the same Y and X one packed 191B step either side of their position. */
+    for (i = 0; i < 4; i++) {
+        for (k = 0; k < 2; k++) {
+            int j = i + k * 0xC;
+            u16 x, y;
+            if (bs->pos_4036[j] != cand_y)
+                continue;
+            x = bs->pos_4004[j];
+            y = bs->pos_4036[j];
+            battle_coord_step(&x, &y, -1, 0);
+            if (x == cand_x)
+                return 1;
+            battle_coord_step(&x, &y, 2, 0);
+            if (x == cand_x)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static int loop_world_move_0006(void *vctx, int unit, u16 dest_x,
+                                u16 dest_y, s16 dx, s16 dy, u16 flag,
+                                u16 *out_x, u16 *out_y)
+{
+    static const s16 dx_tab[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+    static const s16 dy_tab[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+    static const s16 xcarry[8] = { 0, 128, 128, 128, 0, -128, -128, -128 };
+    static const s16 ycarry[8] = { -3968, -3968, 0, 3968, 3968, 3968, 0,
+                                   -3968 };
+    static const s8 turn_tab[16] = {
+        7, -6, 5, -4, 3, -2, 1, 0, -7, 6, -5, 4, -3, 2, -1, 0
+    };
+    LoopWorldMoveCtx *ctx = (LoopWorldMoveCtx *)vctx;
+    BldState *bs;
+    WorldAnimState *st;
+    GameState *gs;
+    u16 cur_x, cur_y, base;
+    int dir, nd, k, mech;
+    int table_slot = unit & 0x7F;
+
+    if (!ctx || !ctx->bs || !ctx->st || !ctx->gs || !ctx->seg)
+        return 0;
+    bs = ctx->bs;
+    st = ctx->st;
+    gs = ctx->gs;
+    if (unit < 0 || (unsigned)unit >= BLD_SPAWN_N)
+        return 0;
+    cur_x = bs->pos_4004[unit];
+    cur_y = bs->pos_4036[unit];
+    if (out_x)
+        *out_x = cur_x;
+    if (out_y)
+        *out_y = cur_y;
+    if (table_slot >= WORLD_ANIM_SLOTS)
+        return 0;
+
+    if (flag != 0u) {
+        if (--st->step_anim_timer == 0u) {
+            st->step_anim_timer = 0x001Eu;
+            st->step_anim_parity ^= 8u;
+        }
+    } else {
+        st->step_anim_parity = 0u;
+    }
+    dir = (s8)st->facing_3920[table_slot];
+    mech = (table_slot < 4) ||
+           (table_slot >= 0x0C && table_slot < 0x10);
+    nd = battle_dir8(cur_x, cur_y, dest_x, dest_y);
+    if (nd < 0)
+        return 0;
+    {
+        int diff = nd - dir;
+        if (diff) {
+            diff &= 7;
+            if (diff < 5)
+                dir = (dir + 1) & 7;
+            else
+                dir = (dir - 1) & 7;
+        }
+    }
+    base = map_window_base_calc(gs->cursor_x, gs->cursor_y).base;
+    for (k = 7; k >= 0; k--) {
+        int d = (dir + turn_tab[(st->step_anim_parity & 8u) + k]) & 7;
+        u16 cand_x = (u16)(cur_x + (u16)dx_tab[d]);
+        u16 cand_y = (u16)(cur_y + (u16)dy_tab[d]);
+        u16 trace_x = (u16)((u16)dx + (u16)dx_tab[d]);
+        u16 trace_y = (u16)((u16)dy + (u16)dy_tab[d]);
+        int idx, accepted = 1;
+        u8 prop;
+
+        if (((u8)cand_x) & 0x80)
+            cand_x = (u16)(cand_x + (u16)xcarry[d]);
+        if (((u8)cand_y) & 0x80)
+            cand_y = (u16)(cand_y + (u16)ycarry[d]);
+        idx = (int)(((s16)trace_y >> 1) * 0x18) +
+              (((int)(s16)trace_x - 0x0D) >> 1);
+        if (!(trace_x & 1u) && (gs->cursor_x & 1u))
+            idx++;
+        if ((trace_y & 1u) && (gs->cursor_y & 1u))
+            idx += 0x18;
+        prop = map_window_prop(ctx->seg, ctx->seg_len, (u16)(base + idx));
+        if ((int)ctx->gate <= (int)prop) {
+            dir = d;
+            continue;   /* prop >= gate: blocked, try next direction */
+        }
+        if (mech) {
+            int idx2 = (((trace_x ^ gs->cursor_x) & 1u) != 0u)
+                           ? idx - 1 : idx + 1;
+            u8 prop2 = map_window_prop(ctx->seg, ctx->seg_len,
+                                       (u16)(base + idx2));
+            if ((int)ctx->gate <= (int)prop2)
+                accepted = 0;
+        }
+        if (accepted &&
+            loop_world_blocker_16ab(bs, unit, cand_x, cand_y))
+            accepted = 0;
+        if (accepted) {
+            st->facing_3920[table_slot] = (u8)d;
+            if (out_x)
+                *out_x = cand_x;
+            if (out_y)
+                *out_y = cand_y;
+            return 1;
+        }
+        dir = d;
+    }
+    return 0;
+}
+
 static void loop_world_anim_step(void)
 {
     BldState *bs;
@@ -2192,9 +2364,32 @@ static void loop_world_anim_step(void)
                                   0, (int)g.w4FBA);
     /* 0800:0455: al = [57FE]; inc [57FE]; if al == 2 -> 24C2, [57FE] = 0. */
     if (s_world_anim.spin_57fe == 2) {
+        LoopWorldMoveCtx mctx;
+        int i;
         bs = loop_new_game_active() ? loop_new_game_bld_mut() : NULL;
-        world_anim_npc_24c2(bs, &g, &s_world_anim, NULL, NULL,
-                            world_anim_rng, NULL);
+        if (bs) {
+            for (i = 0; i < (int)BLD_RESTART_SLOTS; i++)
+                s_world_anim.marker_396c[i] = bs->pos_396c[i];
+            for (i = 0; i < (int)BLD_SPAWN_N; i++)
+                s_world_anim.sprite_409a[i] = bs->pos_409a[i];
+        }
+        /* Keep the 1DE9 property window anchored to the current cursor
+         * (207F:1314) so 1631:0006 sees the same bytes the original's
+         * previous render pass rebuilt. */
+        map_window_rebuild_1314(s_world_seg, sizeof s_world_seg,
+                                g.cursor_x, g.cursor_y);
+        world_sync_exact_from_paint();
+        memset(&mctx, 0, sizeof mctx);
+        mctx.bs = bs;
+        mctx.st = &s_world_anim;
+        mctx.gs = &g;
+        mctx.seg = s_world_seg;
+        mctx.seg_len = sizeof s_world_seg;
+        mctx.gate = bs != NULL ? bs->w0150 : s_world_gate;
+        world_anim_npc_24c2(bs, &g, &s_world_anim, loop_world_move_0006,
+                            &mctx, world_anim_rng, NULL);
+        if (bs)
+            world_anim_sync_party(&s_world_anim, bs);
         s_world_anim.spin_57fe = 0;
     } else {
         s_world_anim.spin_57fe++;
@@ -6655,6 +6850,7 @@ static int bld_bridge_enter_pause(void);
 static int bld_bridge_process_pause(void);
 static void bld_bridge_after_status(void);
 static int s_bld_run_outer_dispatch(void);
+static int bld_bridge_enter_nested_talk(void);
 
 void loop_bld_set_interactive(int on)
 {
@@ -6686,6 +6882,8 @@ int loop_bld_interactive(void)
 void loop_bld_set_wait_hold(int on)
 {
     s_bld_wait_hold = on ? 1 : 0;
+    if (s_bld_active)
+        s_bld_state.blocking_ui = (u8)(s_bld_wait_hold ? 1 : 0);
 }
 
 int loop_bld_wait_hold(void)
@@ -6843,6 +7041,39 @@ static int bld_bridge_enter_pause(void)
     return 0;
 }
 
+/* Enter the host pause for a nested F5 0x0C talk continuation (wait_hold
+ * interactive mode). Returns 1 when a pause is active. */
+static int bld_bridge_enter_nested_talk(void)
+{
+    int kind = bld_talk_wait_kind(&s_bld_state);
+    if (kind == 0)
+        return 0;
+    if (kind == (int)BLD_TALK_WAIT_KEY) {
+        s_bld_pause = LOOP_BLD_PAUSE_WAIT_KEY;
+        bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY);
+        return 1;
+    }
+    if (kind == (int)BLD_TALK_WAIT_MENU14) {
+        u16 id = 0x14u;
+        s_bld_last_menu_id = (int)id;
+        s_bld_menu_selection = (int)s_bld_state.menu_sel[0x14];
+        s_bld_menu_returned = -1;
+        bld_menu_cells_in(id);
+        if (text_menu_begin(&s_bld_table, &s_bld_window, id,
+                            &s_bld_menu) == 1) {
+            s_bld_pause = LOOP_BLD_PAUSE_MENU;
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_OPEN);
+            return 1;
+        }
+        /* Safety for a record outside the static menu table: answer the
+         * current selection through the continuation without pausing. */
+        bld_talk_continue(&s_bld_state, (int)s_bld_state.menu_sel[0x14]);
+        return bld_bridge_enter_nested_talk();
+    }
+    return 0;
+}
+
 /* Consume queued keys for the active pause. Returns 1 when the callback
  * answer is ready (pause cleared), 0 while still waiting for keys. */
 static int bld_bridge_process_pause(void)
@@ -6956,7 +7187,14 @@ static void bld_bridge_after_status(void)
         return;
     }
     if (s_bld_status == BLD_YIELD_DISPATCH) {
-        /* F5 dispatcher asked to wait. Faithful default: the next
+        /* F5 dispatcher asked to wait. A blocking talk continuation
+         * (case 0x0C, wait_hold mode) owns the next key/menu wait. */
+        if (s_bld_interactive && bld_talk_wait_kind(&s_bld_state) != 0 &&
+            !s_mission_active) {
+            (void)bld_bridge_enter_nested_talk();
+            return;
+        }
+        /* Faithful default: the next
          * phase_bld call resumes after the F5 (the original F5 is a plain
          * synchronous far call that ignores AX, 0FDC:01C0 0x355-0x363).
          * Opt-in strict pause: record the pending case and wait for
@@ -7116,8 +7354,19 @@ void phase_bld(void)
     s_bld_state.w4fbc = w4fbc;
     s_bld_state.adapter = g.w4FBA;
     if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
+        int nested_kind = bld_talk_wait_kind(&s_bld_state);
         if (!bld_bridge_process_pause())
             return;   /* still waiting for keys; callback/ip untouched */
+        if (nested_kind != 0) {
+            int ans = 0;
+            if (nested_kind == (int)BLD_TALK_WAIT_MENU14)
+                ans = s_bld_cb.menu_ready ? s_bld_cb.menu_answer
+                                          : s_bld_menu_returned;
+            s_bld_cb.menu_ready = 0;
+            bld_talk_continue(&s_bld_state, ans);
+            if (bld_bridge_enter_nested_talk())
+                return;   /* next nested wait staged; keep IP parked */
+        }
         s_bld_status = bld_resume(s_bld_img, s_bld_len, &s_bld_state,
                                   s_bld_step_cap);
         bld_bridge_after_status();
@@ -7815,6 +8064,10 @@ static void combat_restore_141a(BldState *bs)
     for (i = 0; i < 8; i++) {
         bs->pos_save_x[i] = bs->pos_rec[i].x;
         bs->pos_save_y[i] = bs->pos_rec[i].y;
+        bs->pos_4004[16 + i] = bs->pos_rec[i].x;
+        bs->pos_4036[16 + i] = bs->pos_rec[i].y;
+        bs->pos_4014[8 + i] = bs->pos_rec[i].x;
+        bs->pos_4046[8 + i] = bs->pos_rec[i].y;
         bs->pos_397c[i] = 0xFF;
         bs->pos_396c[i] = 0xFF;
         bs->pos_40aa[i] = 0x10;

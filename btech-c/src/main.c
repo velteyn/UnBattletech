@@ -145,6 +145,7 @@ static int selftest_fresh_start(void); /* HARNESS: defined below selftest (fresh
 static int selftest_world_page_tables(void); /* HARNESS: defined below selftest (page transition tables) */
 static int selftest_world_visual_parity(void); /* HARNESS: defined below selftest (emulated original visual parity) */
 static int selftest_citadel_scene(void); /* HARNESS: defined below selftest (0FDC entry scene) */
+static int selftest_citadel_talk(void); /* HARNESS: defined below selftest (Citadel talk + NPC arrival) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -471,6 +472,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: emulated-original world visual parity fresh/right/right+pgdn 3-phase full-frame green)\n");
     if (selftest_citadel_scene() != 0) return 1;
     printf("selftest: OK (phaseC: 0FDC:008E BLD entry scene O17 Citadel/Request Katrina original-frame parity green)\n");
+    if (selftest_citadel_talk() != 0) return 1;
+    printf("selftest: OK (phaseC: Citadel Talk to others blocking Nobody/NPC menu/dialogue original-frame parity + 24C2 walk/arrival green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -11362,10 +11365,19 @@ static int selftest_bld_104e(void)
          st.room.story[7][0] == 0xFFu;
     for (i = BLD_ACTIVE_UNITS + 2u; i < BLD_UNIT_CAP; i++) /* 8/9 spawn */
         ok = ok && st.units[i * BLD_UNIT_STRIDE] == 0xFFu;
-    for (i = 0; i < BLD_SPAWN_N; i++)
+    for (i = 0; i < BLD_SPAWN_N; i++) {
+        /* 4014/4046 aliases 4004/4036 entries 8+i in the original; the
+         * two generated slots (i=8,9) overwrite entries 16,17 = 4024/4056. */
+        if (i == 16u || i == 17u)
+            ok = ok && st.pos_4004[i] ==
+                           (u16)(i == 16u ? 0xA72u : 0xA73u) &&
+                 st.pos_4036[i] == 0x805Fu;
+        else
+            ok = ok && st.pos_4004[i] == 0xFFFFu &&
+                 st.pos_4036[i] == 0xFFFFu;
         ok = ok && st.pos_393c[i] == 0u &&
-             st.pos_406a[i] == (i == 4u ? 1u : 0u) && /* 4072 entry 0 = 1 */
-             st.pos_4036[i] == 0xFFFFu && st.pos_4004[i] == 0xFFFFu;
+             st.pos_406a[i] == (i == 4u ? 1u : 0u); /* 4072 entry 0 = 1 */
+    }
     ok = ok && st.pos_4074 == 1u && st.pos_406a[4] == 1u &&
          st.pos_3999 == 0u && st.pos_3998 == 0u;
     if (check(ok, "bld 104E: 24-slot clears")) return 1;
@@ -18151,9 +18163,19 @@ static int selftest_combat_integration(void)
     nb = loop_natural_bld();
     if (check(nr->ran && nr->spawn && nb && last, "v60 A ran")) return 1;
     for (i = 0; i < BATTLE_UNITS; i++) {
-        if (check(nb->pos_4004[i] == (u16)last->units[i].x &&
-                  nb->pos_4036[i] == (u16)last->units[i].y,
-                  "v60 A 4004/4036 <- units")) return 1;
+        if (i < 16) {
+            if (check(nb->pos_4004[i] == (u16)last->units[i].x &&
+                      nb->pos_4036[i] == (u16)last->units[i].y,
+                      "v60 A 4004/4036 <- units")) return 1;
+        } else {
+            /* 4024/4056 are entries 16..23; 183B:141A restores them from
+             * the D390/D392 (pos_rec) save rows. */
+            if (check(nb->pos_4004[i] == nb->pos_rec[i - 16].x &&
+                      nb->pos_4036[i] == nb->pos_rec[i - 16].y &&
+                      nb->pos_save_x[i - 16] == nb->pos_rec[i - 16].x &&
+                      nb->pos_save_y[i - 16] == nb->pos_rec[i - 16].y,
+                      "v60 A 4024/4056 <- pos_rec restore")) return 1;
+        }
         if (check(nb->pos_409a[i] == last->units[i].display_409a,
                   "v60 A 409A 24-slot mirror")) return 1;
         if (check(nb->d55e[i] == last->units[i].d55e,
@@ -21900,8 +21922,11 @@ static int selftest_world_overlay(void)
                      "wo: 051B C620<8 gate");
         bld_state_reset(&bs);
         world_overlay_state_reset(&st);
+        /* 051B slot gate: the original reads [D1F9 + slot*0x1A], which is
+         * D399 (b9) of slot-0x10; draw only when the timer/activity byte is
+         * 0 (NPC walking on the map), skip when it is nonzero (inside). */
         bs.room.story[0][0] = 0x4C;
-        st.d1f9[0] = 1;
+        bs.pos_rec[0].b9 = 0;
         bs.pos_4004[0x10] = 0x170;
         bs.pos_4036[0x10] = 0x0080;
         cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
@@ -21909,10 +21934,10 @@ static int selftest_world_overlay(void)
         bad |= check(cnt.fade == 1, "wo: 051B fade descriptor drawn");
         bad |= check(bs.pos_4004[0] == 0x0F0 && bs.pos_4036[0] == 0x007E,
                      "wo: 051B formation tail rewrites story0");
-        st.d1f9[0] = 0;
+        bs.pos_rec[0].b9 = 1;
         cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
         bad |= check(cnt.story == 0 && cnt.fade == 1,
-                     "wo: 051B D1F9 gate");
+                     "wo: 051B D399/D1F9 gate");
         /* D346 suppresses the 2A93 marker layer inside 051B. */
         bs.d457[0] = 0x7C;
         bs.d497[0] = 0x01;
@@ -22356,7 +22381,10 @@ static int selftest_world_anim(void)
         bad |= check(rec.calls == 1 && rec.unit == 0x10 &&
                      rec.dest_x == 0x100 && rec.dest_y == 0x108 &&
                      rec.flag == 1, "wa: 24C2 1631 call unit/dest/flag");
-        bad |= check(rec.dx == 0x9A && rec.dy == 0x14,
+        /* cmp dx,0x80 is a sign-extended imm8 compare (-128): in-range dx
+         * passes through unchanged, then +0x1A. dy threshold is -0xF080
+         * (also sign check) / +0x0F80, then +0x0C. */
+        bad |= check(rec.dx == 0x1A && rec.dy == 0x14,
                      "wa: 24C2 1631 dx/dy wrap + 0x1A/0x0C");
         bad |= check(rng_calls == 1 && bs.pos_rec[0].b9 == 0x15,
                      "wa: 24C2 arrival RNG&0x1F timer");
@@ -32388,6 +32416,279 @@ static int selftest_citadel_scene(void)
         bad |= check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
                      s_fnv(g_fb, SCREEN_N) == 0x93D5B540u,
                      "scene: wait-key blocks under wait-hold");
+    }
+    loop_world_unload();
+    loop_bld_set_wait_hold(0);
+    return bad;
+}
+
+/* --- Citadel Talk to others blocking flow + original frame parity --------
+ * Original captured frames (EGA adapter 3, Spice86, 4-plane A0000):
+ *   Nobody message + FB wait     FNV 0xAAAB7A7E / md5 396769e5...
+ *   after key -> main menu sel3  FNV 0xAB41F65B / md5 1eeb55ea...
+ *   NPC list (slot1 b8=12 b9=5)  FNV 0x4DB27C0B / md5 46abddb0...
+ *   NPC dialogue row0 + key wait FNV 0xA02EA051 / md5 b1966850...
+ * Fixture: fixtures/runtime/citadel_talk_visual_v1.json.
+ * Also exercises the real 24C2 -> 1631:0006 path step and arrival timer
+ * (slot4 walks from 0C45/0C014 to 0C66/0C014 and becomes available in
+ * group 2 with b8=0x27, b9=0x17, position cleared). */
+static int selftest_citadel_talk(void)
+{
+    static u8 fontbuf[FONT_TABLE_SIZE];
+    FILE *ff;
+    BldState *bs;
+    const BldState *cs;
+    int i, guard, bad = 0;
+
+    ff = open_repo_file("btech-c/testdata/font_live.bin");
+    if (!ff) {
+        selftest_skip("talk font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    if (fread(fontbuf, 1, sizeof fontbuf, ff) != sizeof fontbuf) {
+        fclose(ff);
+        selftest_skip("talk font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    fclose(ff);
+    font_table_set(fontbuf);
+
+    loop_world_unload();
+    memset(&g, 0, sizeof g);
+    render_clear(0);
+    loop_bld_set_wait_hold(0);
+    loop_mission_set_enabled(0);
+    if (!loop_new_game()) {
+        selftest_skip("talk map", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    g.w4FBA = 2;
+    g.w014A = 1;
+    g.credits = 35;
+    if (!loop_world_render_init()) {
+        selftest_skip("talk render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    loop_bld_set_wait_hold(1);
+    phase_render();
+    for (i = 0; i < 5; i++) {
+        loop_dispatch_key(KEY_UP);
+        if (loop_world_prompt_pending())
+            break;
+        phase_render();
+    }
+    if (!loop_world_prompt_pending() || loop_world_prompt_slot() != 1) {
+        bad |= check(0, "talk: reaches Citadel prompt");
+        loop_world_unload();
+        loop_bld_set_wait_hold(0);
+        return bad;
+    }
+    loop_dispatch_key(KEY_ENTER);
+    for (guard = 0; guard < 50; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            break;
+    }
+    if (check(guard < 50 && loop_bld_last_menu_id() == 8 &&
+              loop_bld_current_selection() == 0 &&
+              loop_bld_wait_hold() && loop_bld_interactive() &&
+              loop_bld_state()->blocking_ui == 1u,
+              "talk: Citadel menu ready in blocking mode")) {
+        loop_world_unload();
+        loop_bld_set_wait_hold(0);
+        return 1;
+    }
+    /* Down x3 -> Talk to others (row 3), then Enter dispatches F5 0x0C. */
+    for (i = 0; i < 3; i++) {
+        loop_dispatch_key(KEY_DOWN);
+        phase_render();
+        phase_bld();
+    }
+    bad |= check(loop_bld_current_selection() == 3,
+                 "talk: main menu selects Talk to others row3");
+    loop_dispatch_key(KEY_ENTER);
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY)
+            break;
+    }
+    bs = loop_bld_state_mut();
+    bad |= check(guard < 20 && bs != NULL &&
+                 loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+                 loop_bld_status() == BLD_YIELD_DISPATCH &&
+                 bld_talk_wait_kind(bs) == (int)BLD_TALK_WAIT_KEY &&
+                 bs->state[0x0D] == 1u && bs->talk_count == 0u,
+                 "talk: Nobody branch blocks on key wait");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0xAAAB7A7Eu,
+                 "talk: Nobody frame FNV AAAB7A7E (original)");
+    /* wait_hold=1 keeps the message until a real key arrives. */
+    phase_bld();
+    bad |= check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+                 s_fnv(g_fb, SCREEN_N) == 0xAAAB7A7Eu,
+                 "talk: Nobody wait holds frame/key");
+    loop_dispatch_key(KEY_ENTER);
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            break;
+    }
+    bad |= check(guard < 20 &&
+                 loop_bld_last_menu_id() == 8 &&
+                 loop_bld_current_selection() == 3 &&
+                 bld_talk_wait_kind(loop_bld_state()) == 0,
+                 "talk: key dismiss returns to menu8 row3");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0xAB41F65Bu,
+                 "talk: post-key menu frame FNV AB41F65B (original)");
+
+    /* Stage one Citadel NPC (slot1 b8=0x12 group1, b9=5) in the active
+     * staged session, matching the patched live original capture. */
+    bs = loop_bld_state_mut();
+    for (i = 0; i < 8; i++)
+        bs->pos_rec[i].b9 = 0;
+    bs->pos_rec[1].b8 = 0x12u;
+    bs->pos_rec[1].b9 = 5u;
+    /* Main menu row3 is still selected. */
+    loop_dispatch_key(KEY_ENTER);
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            break;
+    }
+    bs = loop_bld_state_mut();
+    bad |= check(guard < 20 &&
+                 loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                 loop_bld_last_menu_id() == 0x14 &&
+                 loop_bld_current_selection() == 0 &&
+                 bld_talk_wait_kind(bs) == (int)BLD_TALK_WAIT_MENU14 &&
+                 bs->menu14_rows == 2u && bs->talk_count == 1u &&
+                 bs->talk_flags[1] == 1u,
+                 "talk: NPC list menu14 rows2 blocks");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0x4DB27C0Bu,
+                 "talk: NPC list frame FNV 4DB27C0B (original)");
+    loop_dispatch_key(KEY_ENTER);  /* select row 0 (Marcos Lyton) */
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY)
+            break;
+    }
+    bs = loop_bld_state_mut();
+    bad |= check(guard < 20 &&
+                 loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+                 bld_talk_wait_kind(bs) == (int)BLD_TALK_WAIT_KEY &&
+                 bs->state[0x2E] == 0u,
+                 "talk: NPC row0 dialogue blocks on key wait");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0xA02EA051u,
+                 "talk: NPC dialogue frame FNV A02EA051 (original)");
+    phase_bld();
+    bad |= check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+                 s_fnv(g_fb, SCREEN_N) == 0xA02EA051u,
+                 "talk: dialogue wait holds frame/key");
+    loop_dispatch_key(KEY_ENTER);  /* dismiss dialogue -> main menu */
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            break;
+    }
+    bad |= check(guard < 20 && loop_bld_last_menu_id() == 8 &&
+                 loop_bld_current_selection() == 3 &&
+                 bld_talk_wait_kind(loop_bld_state()) == 0,
+                 "talk: dialogue dismiss returns to menu8 row3");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0xAB41F65Bu,
+                 "talk: post-dialogue menu frame AB41F65B");
+    /* Open list again; Down selects Done (row 1) and returns to menu8. */
+    loop_dispatch_key(KEY_ENTER);
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            break;
+    }
+    bad |= check(guard < 20 && loop_bld_last_menu_id() == 0x14 &&
+                 loop_bld_current_selection() == 0,
+                 "talk: second list starts at row0");
+    loop_dispatch_key(KEY_DOWN);
+    phase_render();
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 1 &&
+                 loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU,
+                 "talk: Down selects Done row1");
+    loop_dispatch_key(KEY_ENTER);
+    for (guard = 0; guard < 20; guard++) {
+        phase_render();
+        phase_bld();
+        if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+            break;
+    }
+    bad |= check(guard < 20 && loop_bld_last_menu_id() == 8 &&
+                 loop_bld_current_selection() == 3 &&
+                 bld_talk_wait_kind(loop_bld_state()) == 0,
+                 "talk: Done returns to menu8 row3");
+
+    /* --- Real 24C2 NPC walk + arrival on fresh MAP1 ------------------- */
+    loop_world_unload();
+    loop_bld_set_wait_hold(0);
+    memset(&g, 0, sizeof g);
+    render_clear(0);
+    if (!loop_new_game()) {
+        selftest_skip("talk world NPC map", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    g.w4FBA = 2;
+    g.w014A = 1;
+    g.credits = 35;
+    if (!loop_world_render_init()) {
+        selftest_skip("talk world NPC render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    /* Let the first 24C2 expiry set each NPC's current position from the
+     * waypoint table (slot4: b8=0x12 -> start 0C45/0C014, dest 0C66/0C014). */
+    for (i = 0; i < 3; i++)
+        phase_render();
+    cs = loop_new_game_bld();
+    bad |= check(cs != NULL && cs->pos_rec[4].b9 == 0u &&
+                 cs->pos_rec[4].b8 == 0x12u &&
+                 cs->pos_4004[20] == 0x0C45u &&
+                 cs->pos_4036[20] == 0xC014u &&
+                 cs->pos_save_x[4] == 0x0C45u &&
+                 cs->pos_4014[12] == 0x0C45u,
+                 "talk: 24C2 expiry stages slot4 aliases at 0C45/C014");
+    for (i = 0; i < 16; i++) {
+        loop_dispatch_key(KEY_RIGHT);
+        if (loop_world_prompt_pending())
+            (void)loop_world_prompt_answer(0);
+    }
+    bad |= check(g.cursor_x == 0x0C55u && g.cursor_y == 0xC019u,
+                 "talk: cursor moved to 0C55/C019 for NPC view");
+    {
+        int arrived = 0, t;
+        for (t = 0; t < 600; t++) {
+            phase_render();
+            cs = loop_new_game_bld();
+            if (cs->pos_rec[4].b9 != 0u) {
+                arrived = 1;
+                break;
+            }
+        }
+        bad |= check(arrived && t == 104,
+                     "talk: slot4 walks/arrives in 24C2 (t=104)");
+        bad |= check(cs->pos_rec[4].b8 == 0x27u &&
+                     cs->pos_rec[4].b9 == 0x17u &&
+                     cs->pos_rec[4].w4 == 0x0C11u &&
+                     cs->pos_rec[4].w6 == 0xC059u,
+                     "talk: arrival remap b8=27 b9=17 dest=0C11/C059");
+        bad |= check(cs->pos_4004[20] == 0u && cs->pos_4036[20] == 0u &&
+                     cs->pos_save_x[4] == 0u && cs->pos_save_y[4] == 0u &&
+                     cs->pos_4014[12] == 0u && cs->pos_4046[12] == 0u &&
+                     ((cs->pos_rec[4].b8 >> 4) & 7u) == 2u,
+                     "talk: arrived NPC cleared+aliases, active group2 talkable");
     }
     loop_world_unload();
     loop_bld_set_wait_hold(0);

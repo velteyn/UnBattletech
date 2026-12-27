@@ -1,0 +1,88 @@
+{
+ "fixture_id": "citadel_talk_visual_v1",
+ "schema": 1,
+ "captured": "2026-12-27",
+ "source": "Live Spice86 emulation of original/exe/UNBTECH.exe (sha256 e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306), EGA adapter key 3 / hard disk C: key 3 boot, title/startup, first-time prompt Yes -> O15 -> fresh MAP1 main loop; captured via paused GC[4]-selected A0000 4-plane dump -> 320x200 EGA-index frame",
+ "method": "Fresh MAP1 cursor 0C45/C019, 35 credits. Five Up keys reach the Citadel prompt (window 7); Enter answers Yes and enters CITADEL.BLD index 1 (O17.ANM frame 0 at window 4 (8,8) over retained world panel + BLD window 6). Down x3 + Enter selects menu 8 row 3 (Talk to others -> SET_STATE_VALUE[13]=1 then F5 0x0C -> 0FDC:17B9). First capture is the no-NPC branch (count 0 -> DS:0x16DE + FB key wait); key press dismisses to main menu with row 3 retained. For the NPC-list/dialogue frames the paused live game-state segment 0x2A0F was patched byte-wise at record slot 1: 2A0F:D398+1*0x1A=0x12 (group 1) and 2A0F:D399+1*0x1A=5 (active countdown), all other records already b9=0; no other state changed. Menu 0x14 row 0 confirmed renders the NPC dialogue and waits on FB. All frames are raw EGA 4-plane-index 0..15 in the same layout as C g_fb.",
+ "binary_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+ "scenarios": {
+  "talk_nobody": {
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "fnv1a32": "0xAAAB7A7E",
+   "md5": "396769e5db4684b1c756ae90a95fc492",
+   "sha256": "757558c5c3b60bb4b2fbb0792225b4052b1da5cc0cdd890df568a0cc1d9f301a",
+   "description": "Citadel Talk to others with no active group-1 NPC in D390/D394 records: CLEAR, print DS:0x16DE \"Nobody here seems interested in talking to you.\", FB wait-key (1F3D:0259) blocks.",
+   "inputs": [
+    "Up",
+    "Up",
+    "Up",
+    "Up",
+    "Up",
+    "Enter",
+    "Down",
+    "Down",
+    "Down",
+    "Enter"
+   ]
+  },
+  "talk_after_key": {
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "fnv1a32": "0xAB41F65B",
+   "md5": "1eeb55ea1ecb32427600490f4de0ea7a",
+   "sha256": "2244a7b8781035d90677bea958f7d51a4e47001587d341147dc20bce037e4dfb",
+   "description": "After any key dismisses the Nobody wait: script F8 00 00 re-enters the Citadel main menu; menu 8 selection retained at row 3 (Talk to others, yellow bar) and right window shows intro.",
+   "inputs": [
+    "talk_nobody",
+    "Enter"
+   ]
+  },
+  "talk_list_npc": {
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "fnv1a32": "0x4DB27C0B",
+   "md5": "46abddb0f69a38b983a67a13cf8c6ca1",
+   "sha256": "082bdb36c5d086247498b74cbe5e2ae9be0ad9548499580fd00f764f7b72723a",
+   "description": "Same entry with live game-state record slot 1 patched at 2A0F:D398+1*0x1A=0x12, D399+1*0x1A=5 (group=(0x12>>4)&7=1): CLEAR, print 0x170E \"You look around and see:\", npc_name[1]=\"Marcos Lyton\"+newline, 0x1728 \"Done\"; menu 0x14 rows=2, initial selection 0 with yellow bar over Marcos Lyton; menu blocks for keys.",
+   "inputs": [
+    "patch slot1 b8=0x12 b9=5",
+    "Enter"
+   ]
+  },
+  "talk_dialogue_npc0": {
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "fnv1a32": "0xA02EA051",
+   "md5": "b1966850bd0659253bc6a4ce8974fb9e",
+   "sha256": "2ef7ee04def640d90bd8aab6b5709718d91e065dffed9b1d4999153904514056",
+   "description": "Menu 0x14 row 0 (Marcos Lyton) confirmed: D33A=0, CLEAR, print 0x172D \"Hi, Jason, how are you?\r\" + DS:0x4E32[1] activity + DS:0x1761 \" After I'm done here, I'm going over to the \" + bldg_name[D398&7=2] \"ComStar Station\" + DS:0x178F \".\" + key wait.",
+   "inputs": [
+    "talk_list_npc",
+    "Enter"
+   ]
+  }
+ },
+ "c_verification": {
+  "selftest_group": 74,
+  "function": "selftest_citadel_talk",
+  "result": "Full 320x200 C frames byte-identical 64000/64000 to all four emulated-original frames (talk_nobody, talk_after_key, talk_list_npc, talk_dialogue_npc0); nested F5 0x0C blocks on real keys under wait_hold, menu 0x14 rows=2 selection 0, Done/after-key menu selection 3 retained, natural 24C2 NPC path/arrival verified separately",
+  "local_artifacts": "/mnt/data/opencode/talk-visual-verify/"
+ }
+}

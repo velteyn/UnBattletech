@@ -1187,6 +1187,19 @@ struct BldState {
                              * host-staged instead of resolved; default 0. */
     u16 stock_count;        /* [56AE]:E482 nonzero-holding counter (0x06,
                              * read by 0x08) */
+    /* Interactive nested-dispatch blocking state (real loop wait_hold
+     * mode). blocking_ui is set by the loop's wait_hold switch; when set,
+     * F5 case 0x0C stages its key/menu waits for the host instead of
+     * using the synchronous menu_cb/keywait no-ops. */
+    u8 blocking_ui;
+    u8 talk_wait;           /* BLD_TALK_WAIT_* */
+    u8 talk_stage;          /* internal continuation stage */
+    u16 talk_i;             /* resolved group index 0..7 / 8 */
+    u16 talk_count;         /* flagged NPC count */
+    s16 talk_last_g;        /* group of the last active slot */
+    u16 talk_sel;           /* current menu selection */
+    u8 talk_flags[BLD_ACTIVE_UNITS];
+    /* set after the loop input ack completes; see bld_dispatch_state */
     char fmt[16];           /* scratch for the verified 207F:3BB6/3BD2
                              * formatter; event strings point here and are
                              * borrowed for the synchronous callback only. */
@@ -1809,6 +1822,19 @@ BldStatus bld_resume(const u8 *img, size_t len, BldState *st, int step_cap);
  * stored records are guarded (the original accesses adjacent memory
  * unchecked: OPEN). Returns 0 (immediate) always. */
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
+
+/* Blocking nested F5 case 0x0C (talk) handoff for the interactive loop.
+ * When st->blocking_ui is set and the walk is resumable, the dispatcher
+ * returns wait to the interpreter; the loop reads talk_wait (0 none,
+ * 1 key wait, 2 menu 0x14), renders/drives that wait with real keys, and
+ * calls bld_talk_continue(result) (result = confirmed menu row, or 0 for
+ * a dismissed key wait). bld_talk_continue may stage another wait or
+ * complete the talk; the interpreter then resumes past the F5. */
+#define BLD_TALK_WAIT_NONE   0u
+#define BLD_TALK_WAIT_KEY    1u
+#define BLD_TALK_WAIT_MENU14 2u
+int bld_talk_wait_kind(const BldState *st);
+void bld_talk_continue(BldState *st, int result);
 
 /* Stage the four [56CA]/[56CC] source words read by dispatcher case 0x2B
  * (only entry 0 is read: x [56CA]:4572, y [56CC]:45A4, w4 [56CA]:4564,
