@@ -1774,6 +1774,7 @@ static int s_world_render_inited;
 static int s_world_render_ok;
 static int s_world_paint_w = -1;
 static u32 s_world_paint_frames;
+static void world_refresh_block_window(u16 w);
 
 static void world_render_reset(void)
 {
@@ -1813,13 +1814,26 @@ static void world_stage_render_segment(void)
     if (s_world_runtime.rng_draws != 0)
         map_window_stage_dither(s_world_seg, sizeof s_world_seg,
                                 s_world_runtime.dither);
-    /* 0800:2DA8 block ramp into DS:0x170[arg6]; world arg6=4 -> 0x664.
-     * rows/cols = map height/8, width/8 (verified 2DA8 loop bounds). */
-    if (s_world_map.width != 0 && s_world_map.height != 0)
+    /* Exact 0800:4DC7/2DA8/32B3 order (M4.4b1): 104E(cursor block window)
+     * FIRST, then the 2DA8(4,1) block ramp into the centre cell, then
+     * 1DA8/1886.  The old staging ran the ramp before 104E, which
+     * regenerated cell 4 from B0B and wiped the ramp (corrupting the
+     * freshly composed map). */
+    {
+        u16 w = (u16)((g.cursor_x | g.cursor_y) >> 8);
+        map_window_104e(s_world_seg, sizeof s_world_seg, w);
+        s_world_paint_w = (int)w;
+    }
+    /* 0800:2DA8 block ramp into DS:0x170[arg6]; world arg6=4 -> 0x664 +
+     * (header[2]<<3)+header[1].  rows/cols = height/8, width/8. */
+    if (s_world_map.width != 0 && s_world_map.height != 0) {
+        int off = ((int)s_world_map.header[2] << 3) +
+                  (int)s_world_map.header[1];
         (void)map_window_block_ramp(s_world_seg, sizeof s_world_seg,
-                                   MAP_WINDOW_GRID2_OFF,
+                                   (u16)(MAP_WINDOW_GRID2_OFF + off),
                                    (unsigned)(s_world_map.height / 8u),
                                    (unsigned)(s_world_map.width / 8u));
+    }
     map_window_1886(s_world_seg, sizeof s_world_seg);
 }
 
@@ -1859,7 +1873,8 @@ int loop_world_render_init(void)
     }
     world_overlay_state_reset(&s_world_overlay);
     w = (u16)((g.cursor_x | g.cursor_y) >> 8);
-    map_window_104e(s_world_seg, sizeof s_world_seg, w);
+    /* world_stage_render_segment already ran 104E(w) before the 2DA8 ramp
+     * (exact 4DC7 order); do NOT re-run 104E here or it wipes cell 4. */
     s_world_paint_w = (int)w;
     s_world_render_ok = 1;
     return 1;
@@ -2044,9 +2059,9 @@ static int world_paint_common(BldState *overlay_bs)
         return 0;
     w = (int)((g.cursor_x | g.cursor_y) >> 8);
     if (w != s_world_paint_w) {
-        /* 207F:104E re-derives the 3x3 block window when the cursor block
-         * window changes (0800:32B3 calls it after every move). */
-        map_window_104e(s_world_seg, sizeof s_world_seg, (u16)w);
+        /* Exact 0800:32B3/3D40 refresh order: 104E(w), then 2DA8 for each
+         * nonzero static cell-table entry of the 3x3 window, then 1DA8. */
+        world_refresh_block_window((u16)w);
         s_world_paint_w = w;
     }
     if (overlay_bs != NULL)
@@ -2711,6 +2726,11 @@ void loop_world_set_cursor(u16 cursor_x, u16 cursor_y)
     s_world_unit.y = cursor_y;
     s_world_unit.active = 1;
     s_world_cursor_exact = 1;
+    /* 0800:191B/17BB keep the party/story formation anchored to the cursor;
+     * sync the persistent BldState so a following trigger check uses the
+     * new cursor rather than a stale position. */
+    if (loop_new_game_active())
+        world_follow_formation(loop_new_game_bld_mut());
     if (s_world_render_inited)
         world_refresh_window();
 }
@@ -4610,6 +4630,67 @@ static const u8 OV_CELL_TABLE[256] = {
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
 };
+
+/* Stage one MTP cell into the 64K paint segment like 0800:2DA8's host read:
+ * copy the file's raw tile bytes to 1DE9:101D and write the 0x90++ ramp into
+ * block-grid cell cell_idx at 0x564+0x40*cell_idx+(header[2]<<3)+header[1].
+ * Returns 1 when the MAP<map_num>.MTP file was read. */
+static int world_stage_mtp_cell(u8 *seg, size_t seg_len, u8 map_num,
+                                u8 cell_idx)
+{
+    static u8 raw[0x2000];
+    char name[64];
+    size_t n = 0;
+    int sv = (int)(s8)map_num;
+    int off, rows, cols;
+    size_t copy;
+    snprintf(name, sizeof name, "original/mtp/MAP%d.MTP", sv);
+    if (!seg || !world_read_file(name, raw, sizeof raw, &n) ||
+        n < WORLD_MTP_HEADER)
+        return 0;
+    copy = n - WORLD_MTP_HEADER;
+    if (copy > 0x1000u)
+        copy = 0x1000u;
+    memcpy(seg + 0x101D, raw + WORLD_MTP_HEADER, copy);
+    off = ((int)raw[2] << 3) + (int)raw[1];
+    rows = (int)raw[4] >> 3;
+    cols = (int)raw[3] >> 3;
+    if (rows > 0 && cols > 0 && cell_idx < 9u) {
+        (void)map_window_block_ramp(seg, seg_len,
+                                    (u16)(MAP_WINDOW_CELLS_OFF +
+                                          0x40u * (u16)cell_idx + (u16)off),
+                                    (unsigned)rows, (unsigned)cols);
+    }
+    return 1;
+}
+
+/* Exact 0800:32B3/3D40 3x3 refresh on the paint segment.  The static cell
+ * table 2965:30 / OV_CELL_TABLE maps page offsets to MAP<n>.MTP numbers;
+ * fresh w=0xCC selects map 1 at centre cell 4 (matching 4DC7 2DA8(4,1)),
+ * and GAME5's w=0xC2 selects map 5. */
+static void world_refresh_block_window(u16 w)
+{
+    int row, col;
+    int any = 0;
+    map_window_104e(s_world_seg, sizeof s_world_seg, w);
+    for (row = 0; row < 3; row++) {
+        for (col = 0; col < 3; col++) {
+            s16 si = (s16)(u16)((u16)(w - 0x11u) +
+                                (u16)(row * 0x10) + (u16)col);
+            u8 v;
+            if (si < 0 || si >= 0x100)
+                continue;
+            v = OV_CELL_TABLE[(u16)si & 0xFFu];
+            if (v != 0u) {
+                any |= world_stage_mtp_cell(s_world_seg, sizeof s_world_seg,
+                                            v, (u8)(3 * row + col));
+            }
+        }
+    }
+    (void)any;
+    map_window_1886(s_world_seg, sizeof s_world_seg);
+}
+
 int loop_world_refresh_after_load(BldState *bs, GameState *gs)
 {
     BldState tmp;
@@ -5338,6 +5419,11 @@ static void ov_exit(int exit_kind)
                     if (bs != NULL)
                         s_menu_audit.overhead_w014c_during_2da8 =
                             (int)bs->w014c;
+                    /* Original has ONE 1DE9 segment: mirror 2DA8's MTP
+                     * raw-tile + ramp effect on the paint segment too. */
+                    (void)world_stage_mtp_cell(s_world_seg,
+                                               sizeof s_world_seg, v,
+                                               (u8)(3 * row + col));
                     if (bs != NULL)
                         bld_invoke_0800_2da8_host(bs, v,
                                                   (u8)(3 * row + col),

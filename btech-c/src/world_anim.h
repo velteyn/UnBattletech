@@ -69,8 +69,9 @@
  *
  * Context bases (0800:4DC7 verified): D55E[0..3] = 0 or 0x92 by story
  * byte; D55E[4..0xF] = 0x92 by RNG&1 over 8 draws; D55E[0x10..0x17] =
- * 0xFE; D55E[4] = 0x96 after the fill.  Fresh MAP1: D55E[0] = 0,
- * D55E[0xD] = D55E[0xF] = 0x92.
+ * 0xFE; D55E[4] = 0x96 after the fill.  Fresh MAP1: D55E[0]=0,
+ * D55E[0xD]=D55E[0xF]=0x92; 051B party layer uses 409E[i]=409A[4+i] +
+ * D562[i]=D55E[4+i] (=0x10+0x96=0xA6 fresh), NOT D55E[0].
  */
 #ifndef BTECH_WORLD_ANIM_H
 #define BTECH_WORLD_ANIM_H

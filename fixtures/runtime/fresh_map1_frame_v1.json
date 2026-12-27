@@ -1,0 +1,94 @@
+{
+ "fixture_id": "fresh_map1_frame_v1",
+ "schema": 1,
+ "captured": "2026-12-27",
+ "source": "Live Spice86 fresh-new-game capture /mnt/data/opencode/viewport-live (11:55 map_plane0..3.bin + map_mcp.png), re-verified 2026-12-27 against C --new-game --frames 4",
+ "binary_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+ "state": {
+  "cursor_a44b_a44d": "0x0C45/0xC019",
+  "map": "MAP1.MTP",
+  "credits": 35,
+  "credits_note": "20 after 4DC7 + one allowance tick (+15) at frame 1",
+  "dither_seed": "04 03 02 (256 raw draws)",
+  "block_codes_hex": "9394959b9c9da3a4a5",
+  "party_slot0": {
+   "409E[0]=409A[4]": "0x10",
+   "D562[0]=D55E[4]": "0x96",
+   "descriptor_id": "0xA6",
+   "dims": [
+    8,
+    8
+   ],
+   "screen_xy": [
+    208,
+    96
+   ],
+   "overlay_diff_pixels": 32
+  },
+  "palette_attr_2FE8_0": "00 00 02 03 04 09 06 07 08 01 0A 0B 0C 0D 0E 0F",
+  "palette_map": [
+   0,
+   0,
+   2,
+   3,
+   4,
+   9,
+   6,
+   7,
+   8,
+   1,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15
+  ]
+ },
+ "live_evidence": {
+  "viewport_live_map_plane0_bin": {
+   "local_path": "/mnt/data/opencode/viewport-live/map_plane0.bin",
+   "size": 65536,
+   "sha256": "667aedb5298030a4f1bdb6377e8672867e5a4c1d1af4b7da7eedfd255620cec1"
+  },
+  "viewport_live_map_plane1_bin": {
+   "local_path": "/mnt/data/opencode/viewport-live/map_plane1.bin",
+   "size": 65536,
+   "sha256": "28243ff2abf596cde5ab06468e22e86e57fa0d2d353812ad0963dacfd02d1ace"
+  },
+  "viewport_live_map_plane2_bin": {
+   "local_path": "/mnt/data/opencode/viewport-live/map_plane2.bin",
+   "size": 65536,
+   "sha256": "27210ca1643a0e482bdd87ad6bf40fde95121404e9c369e990c0c23e429e5afb"
+  },
+  "viewport_live_map_plane3_bin": {
+   "local_path": "/mnt/data/opencode/viewport-live/map_plane3.bin",
+   "size": 65536,
+   "sha256": "c3c0823bba6d7ae85b7d49d9917dbbc424276f8f2b7c5f47857b9f2ca5719b91"
+  },
+  "viewport_live_map_mcp_png": {
+   "local_path": "/mnt/data/opencode/viewport-live/map_mcp.png",
+   "size": 10059,
+   "sha256": "1d3fce22829c7ac034bd10b5b0ce238b91aaec4cd1d3934f5af1c516411b81de"
+  },
+  "plane_to_png_mapped_diff_pixels": 0,
+  "c_frames4_raw_vs_planes_diff_pixels": 0,
+  "c_frames4_mapped_vs_png_diff_pixels": 0
+ },
+ "hashes": {
+  "static_map_only_fnv": "0xDE4150AE",
+  "static_overlay_fnv": "0x89554320",
+  "static_full_fnv": "0x96CB3402",
+  "static_left_panel_fnv": "0x7DF2D70B",
+  "frames4_raw_full_fnv": "0xFA1BAA06",
+  "frames4_raw_map_region_fnv": "0x3622A872",
+  "frames4_raw_left_panel_fnv": "0xA50BCF3D",
+  "frames4_mapped_full_fnv": "0x3C775705",
+  "frames4_mapped_map_region_fnv": "0x20C3C435",
+  "frames4_mapped_left_panel_fnv": "0xA50BCF3D",
+  "render_world_ppm_md5": "c0067d448630bb05953802f108af1551",
+  "combat_real_map_battle_view_fnv": "0xCC4C1847"
+ },
+ "route_note": "Corrected city passability blocks straight 23L+89D at tile prop 0x79; Training Center route is BFS 167 steps + Right; see docs/engine/viewport.md",
+ "doc": "docs/engine/viewport.md Fresh-start visual correction"
+}

@@ -87,6 +87,8 @@ No fixture anchor covers `0x104DE`.
 | `/mnt/data/opencode/viewport-live/mode13_palette.json` (optional) | mode-13h DAC palette proof, 64000/64000 recombination |
 | `/mnt/data/opencode/viewport-live/mode13_shot2.png` (optional) | live mode-13h world-map screenshot reference |
 | `fixtures/runtime/ai_round_game5_v1.json` (tracked, required) | live GAME5 battle: 03AB plan + round 1/2 pre/post tables, unit coords, RNG, breakpoint trace |
+| `/mnt/data/opencode/viewport-live/map_plane0..3.bin` + `map_mcp.png` (optional) | Live fresh new-game frame; 11:55 planes raw `FA1BAA06`/map `3622A872`/left `A50BCF3D` match C 4-frame render 64000/64000; after the resident 2FE8:0 fold they match `map_mcp.png` 64000/64000 |
+| `fixtures/runtime/fresh_map1_frame_v1.json` (tracked, required) | Fresh start state/palette/pins/live hash manifest (party descriptor 0xA6 8×8, block codes `93 94 95 9B 9C 9D A3 A4 A5`, pins `DE4150AE/89554320/96CB3402/7DF2D70B`, mapped `3C775705/20C3C435`, HUD `CC4C1847`); `selftest_fresh_start` group 70 |
 | `fixtures/runtime/ai_round_game5_v2.json` (tracked, required) | live GAME5 4-humans battle: base/plan/round state, map props + 1DF8 [09ED] base trace (`1C49`), round LoS bases, RNG 690d0b->788596; gate `tools/playtest/ai_diff.py` (full 1DE9 segment; 1314/13D9 map window; plan paths 576/576 + round facing/396C + negative control; 0 known-open notes) |
 
 New golden runtime captures should be listed here and in the manifest, with the

@@ -553,7 +553,12 @@ WorldOverlayCounts world_overlay_units(u8 ac00[4][RENDER_PLANE_BYTES],
         prop = overlay_prop(seg, seg_len, idx);
         frame = overlay_frame_trim(gs, mask, prop);
         st->frame_32b2[i] = (u8)frame;
-        if (overlay_draw_id(ac00, (unsigned)(overlay_slot_409a(bs, i) + bs->d55e[i]),
+        /* 0800:068F: party layer reads the 409E array = 409A+4 at
+         * index i and the D562 array = D55E+4 at index i (slots 4..11),
+         * NOT 409A[i]/D55E[i] (those are the story/fade slots). */
+        if (overlay_draw_id(ac00,
+                            (unsigned)(overlay_slot_409a(bs, i + 4u) +
+                                       bs->d55e[i + 4u]),
                             OV_DISP_X[n], OV_DISP_Y[n], frame))
             cnt.party++;
         n++;

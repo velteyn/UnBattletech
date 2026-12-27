@@ -141,6 +141,7 @@ static int selftest_action_settings_heal(void); /* HARNESS: defined below selfte
 static int selftest_action_allocate_inspect(void); /* HARNESS: defined below selftest */
 static int selftest_action_overhead_map(void); /* HARNESS: defined below selftest */
 static int selftest_bld_2da8_full(void); /* HARNESS: defined below selftest (M4.4b1) */
+static int selftest_fresh_start(void); /* HARNESS: defined below selftest (fresh start fix) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -459,6 +460,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: M5.3d Show Overhead Map 3D40/3FAE render + 3x3 2DA8/1DA8 exit green)\n");
     if (selftest_bld_2da8_full() != 0) return 1;
     printf("selftest: OK (phaseC: M4.4b1 full 0800:2DA8 refresh + 1DE9 block-grid/codes + 32B3 load refresh green)\n");
+    if (selftest_fresh_start() != 0) return 1;
+    printf("selftest: OK (phaseC: fresh start 0800:051B party slot 409E/D562 + 104E->2DA8->1886->1314 exact map + live fresh frame green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -14846,7 +14849,7 @@ static int selftest_world_paint(void)
     h1 = s_fnv(g_fb, SCREEN_N);
     /* HARNESS regression pin (fresh MAP1, seed-04-03-02 dither, cursor
      * C45/C019).  A capture-first W3a differential is still OPEN. */
-    if (check(h1 == 0x85A1485Eu, "wp: fresh MAP1 frame pinned fnv"))
+    if (check(h1 == 0xDE4150AEu, "wp: fresh MAP1 frame pinned fnv"))
         return 1;
     if (check(loop_world_paint(), "wp: paint twice")) return 1;
     h2 = s_fnv(g_fb, SCREEN_N);
@@ -15758,6 +15761,18 @@ static void stage_encounter_cli(void)
     }
 }
 
+/* 2FE8:0xC0 palette attribute map used by 1F3D:0525.  The original keeps
+ * this EGA palette resident after boot: world/map presentation uses the
+ * mapped colours (1->0, 5->9, 9->1, ...), not the identity EGA table. */
+static void install_game_palette(void)
+{
+    u8 attrs[16], map[16];
+    if (!startup_palette_source(0, attrs))
+        return;
+    startup_palette_map(attrs, map);
+    plat_set_palette(map);
+}
+
 static int run_startup_driver(u32 frames, const char *dump, int mute)
 {
     static Startup st;
@@ -15807,7 +15822,7 @@ static int run_startup_driver(u32 frames, const char *dump, int mute)
     }
     if (startup_phase(&st) == STARTUP_PHASE_DONE) {
         (void)loop_new_game_stage_unit(startup_runtime(&st));
-        plat_set_palette(NULL);
+        install_game_palette();
         audio_attach_game_cues();
         if (!frames || presented < frames) {
             g.max_frames = frames ? frames - presented : 0;
@@ -15969,6 +15984,7 @@ int main(int argc, char **argv)
     if (!mute)
         (void)plat_audio_init();   /* direct --world/--new-game: no title init */
     g.max_frames = frames;
+    install_game_palette();
     audio_attach_game_cues();
     stage_encounter_cli();
     loop_set_battle_shot_path(s_cli_battle_shot);
@@ -16243,6 +16259,26 @@ static int t42_bld_opening(void)
     return bad;
 }
 
+/* Correct MAP1 passability (after the exact 104E->2DA8->1886 staging) has
+ * a building/wall (tile prop 0x79) on tile (23,20), so the old straight
+ * 23L+89D line is blocked.  This BFS-derived in-map route reaches the free
+ * tile left of the Training Center trigger (0C2D/C072); one more Right
+ * tentatively reaches the exact slot-0 trigger coordinate (0C2E/C072). */
+static const char *const T42_TRAINING_ROUTE =
+    "DDLLLLLLLLLLLLLLLDDLLLLDDDDDDDDDDLLLLLLDDDDDDDDDDLLLLLLLLLLDDDDDDDDDD"
+    "LLLLLLDDDDDDDDLLLLLLDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+    "RRRRRRRRRRRRRRRRRRRRRUURRUU";
+
+static void t42_walk_training_route(void)
+{
+    const char *p;
+    for (p = T42_TRAINING_ROUTE; *p; p++) {
+        GameKey k = *p == 'U' ? KEY_UP : *p == 'D' ? KEY_DOWN :
+                    *p == 'L' ? KEY_LEFT : KEY_RIGHT;
+        loop_dispatch_key(k);
+    }
+}
+
 /* Part B: real new-game path from MAP1 to the TRAINING opening and back. */
 static int t42_quiz_playthrough(void)
 {
@@ -16272,19 +16308,17 @@ static int t42_quiz_playthrough(void)
         return 0;
     }
 
-    /* 23 Left + 89 Down packed-word steps from C45/C019: the 89th Down
-     * tentatively reaches Y C072 and fires the slot-0 prompt (the unit is
+    /* Walk the corrected-map route to 0C2D/C072, then Right tentatively
+     * reaches the exact slot-0 trigger coordinate 0C2E/C072 (the unit is
      * not committed on the prompt step). */
-    for (i = 0; i < 23; i++)
-        loop_dispatch_key(KEY_LEFT);
-    for (i = 0; i < 89; i++)
-        loop_dispatch_key(KEY_DOWN);
+    t42_walk_training_route();
+    loop_dispatch_key(KEY_RIGHT);
     bad |= check(loop_world_prompt_pending() &&
                  loop_world_prompt_slot() == 0,
-                 "training: 112 arrow steps reach the Training prompt");
-    bad |= check(loop_world_unit().x == 0xC2E &&
-                 loop_world_unit().y == 0xC071,
-                 "training: unit one word short of the trigger");
+                 "training: route + Right reaches the Training prompt");
+    bad |= check(loop_world_unit().x == 0xC2D &&
+                 loop_world_unit().y == 0xC072,
+                 "training: unit one step left of the trigger");
 
     loop_dispatch_key(KEY_YES);
     bad |= check(loop_quiz_active() && !loop_bld_active(),
@@ -16363,7 +16397,7 @@ static int t42_quiz_playthrough(void)
                  "training: world restored after No");
 
     /* Re-enter: D320 is still 0, so the quiz runs again. */
-    loop_dispatch_key(KEY_DOWN);
+    loop_dispatch_key(KEY_RIGHT);
     bad |= check(loop_world_prompt_pending(),
                  "training: re-entry prompt");
     loop_dispatch_key(KEY_YES);
@@ -18241,14 +18275,20 @@ static int selftest_combat_integration(void)
         phase_combat();
         nr = loop_natural_result();
         last = loop_combat_last();
-        if (check(nr->ran && nr->spawn && nr->engaged &&
-                  nr->active_mask != 0, "v60 C live world places/enemy"))
+        /* Exact fresh MAP1 staging is the real city/palace map (verified
+         * 64000/64000 against the live capture).  The forced synthetic
+         * encounter still spawns the same RNG draws/rejections/active mask,
+         * but the corrected city walls block 28DB's 30-step scan from the
+         * spawn origin, so no round runs here (the old 12/39 pin was on the
+         * inverted green/wilderness map). */
+        if (check(nr->ran && nr->spawn && !nr->engaged &&
+                  nr->active_mask != 0, "v60 C live city places enemies, scan not engaged"))
             return 1;
         if (check(nr->active_mask == 0x00A40000u &&
                   nr->spawn_draws == 91 && nr->spawn_rejections == 6,
                   "v60 C live world spawner pin")) return 1;
-        if (check(nr->rounds == 12 && nr->shots == 39,
-                  "v60 C live world battle pin")) return 1;
+        if (check(nr->rounds == 0 && nr->shots == 0,
+                  "v60 C live city no engagement rounds/shots")) return 1;
         if (check(g.cursor_x == 0xC45 && g.cursor_y == 0xC019,
                   "v60 C cursor preserved")) return 1;
         /* The battle keeps the 1DE9 static image: its block grids and
@@ -21097,15 +21137,15 @@ static int selftest_world_panel(void)
             } else {
                 g.w4FBA = 2;
                 bad |= check(loop_world_paint(), "wpanel: map paint");
-                bad |= check(s_fnv(g_fb, SCREEN_N) == 0x85A1485Eu,
-                             "wpanel: map-only frame pin 85A1485E");
+                bad |= check(s_fnv(g_fb, SCREEN_N) == 0xDE4150AEu,
+                             "wpanel: map-only frame pin DE4150AE");
                 bad |= check(loop_world_paint_full(), "wpanel: full paint");
                 bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
                              "wpanel: loop full left panel == fresh");
                 h1 = s_fnv(g_fb, SCREEN_N);
                 /* M2.3b: the full frame now includes the 051B/2A93 overlay
-                 * (map-only pin 85A1485E stays in selftest_world_paint). */
-                bad |= check(h1 == 0x2D44F422u,
+                 * (map-only pin DE4150AE stays in selftest_world_paint). */
+                bad |= check(h1 == 0x96CB3402u,
                              "wpanel: full map+overlay+panel frame pin");
                 if (have_o15) {
                     static u8 o15px[ANM_FRAME_W * ANM_FRAME_H];
@@ -21889,8 +21929,8 @@ static int selftest_world_overlay(void)
             bad |= check(loop_world_paint(), "wo: base paint");
             memcpy(basefb, g_fb, sizeof basefb);
             hbase = s_fnv(g_fb, SCREEN_N);
-            bad |= check(hbase == 0x85A1485Eu,
-                         "wo: base frame pin unchanged 85A1485E");
+            bad |= check(hbase == 0xDE4150AEu,
+                         "wo: base frame pin unchanged DE4150AE");
             bad |= check(loop_world_paint_overlay(loop_new_game_bld_mut()),
                          "wo: overlay paint");
             hov = s_fnv(g_fb, SCREEN_N);
@@ -21906,12 +21946,12 @@ static int selftest_world_overlay(void)
                     if (i / SCREEN_W < miny) miny = i / SCREEN_W;
                     if (i / SCREEN_W > maxy) maxy = i / SCREEN_W;
                 }
-                bad |= check(ndiff > 0 && minx >= 208 && maxx <= 231 &&
-                             miny >= 96 && maxy <= 119,
-                             "wo: fresh overlay diff inside 24x24 at (208,96)");
+                bad |= check(ndiff == 32 && minx >= 208 && maxx <= 215 &&
+                             miny >= 96 && maxy <= 103,
+                             "wo: fresh overlay diff = 32 px of 8x8 id 0xA6 at (208,96)");
             }
             /* Exact reconstruction: base frame -> planes -> one 0377 blit of
-             * descriptor 0x92 at (208,96) -> commit -> chunky must equal the
+             * descriptor 0xA6 at (208,96) -> commit -> chunky must equal the
              * overlay frame byte for byte (proves it is the ONLY sprite and
              * that no frame trim applies in the fresh state). */
             {
@@ -21929,14 +21969,19 @@ static int selftest_world_overlay(void)
                                     (u8)(0x80u >> (xx & 7));
                     }
                 }
-                /* The fresh 4DC7 vector leaves D55E[0] = 0 (the roller's
-                 * first post-dither draw is even), so 051B draws descriptor
-                 * 0 (409A[0] + D55E[0]); id 0x92 needs D55E[0] = 0x92 (e.g.
-                 * the BLD 0x1B tail).  The audit's "id 0x92" is corrected
-                 * here - never fit. */
-                unsigned id0 = (unsigned)(loop_new_game_bld()->pos_409a[0] +
-                                          loop_new_game_bld()->d55e[0]);
-                bad |= check(id0 == 0u, "wo: fresh party sprite id 0");
+                /* 0800:068F party layer reads es:[i+409E] (= 409A[4+i])
+                 * and es:[i+D562] (= D55E[4+i]): 4DC7 sets 409A[4]=0x10
+                 * and D562=0x96, so the fresh on-foot party descriptor is
+                 * 0xA6 (8x8), matching the live fresh capture.  D55E[0]/409A[0]
+                 * are the story slots and stay 0/FF-gated here. */
+                unsigned id0 = (unsigned)(
+                    loop_new_game_bld()->pos_409a[4] +
+                    loop_new_game_bld()->d55e[4]);
+                bad |= check(id0 == 0xA6u, "wo: fresh party sprite id 0xA6");
+                bad |= check(mechshap_desc(id0) != NULL &&
+                             mechshap_desc(id0)->cols == 1 &&
+                             mechshap_desc(id0)->rows == 8,
+                             "wo: fresh party descriptor is 8x8");
                 memcpy(ac2, b0, sizeof ac2);
                 world_overlay_blit(ac2, mechshap_desc(id0), 208, 96, 0);
                 render_world_commit(b0, ac2);
@@ -21948,12 +21993,12 @@ static int selftest_world_overlay(void)
                          "wo: overlay paint twice");
             bad |= check(s_fnv(g_fb, SCREEN_N) == hov,
                          "wo: overlay deterministic");
-            bad |= check(hov == 0x6508C370u,
-                         "wo: overlay frame pin 6508C370");
+            bad |= check(hov == 0x89554320u,
+                         "wo: overlay frame pin 89554320");
             bad |= check(loop_world_paint_full(), "wo: full paint");
             hfull = s_fnv(g_fb, SCREEN_N);
-            bad |= check(hfull == 0x2D44F422u,
-                         "wo: full map+overlay+panel pin 2D44F422");
+            bad |= check(hfull == 0x96CB3402u,
+                         "wo: full map+overlay+panel pin 96CB3402");
             bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
                          "wo: panel pin unchanged 7DF2D70B");
             fprintf(stderr, "selftest: wo base %08X overlay %08X full %08X\n",
@@ -22412,20 +22457,21 @@ static int selftest_world_anim(void)
             selftest_skip("wa fresh MAP1 pins", "original/mtp/MAP1.MTP");
         } else {
             bad |= check(loop_world_paint(), "wa: base paint");
-            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x85A1485Eu,
+            bad |= check(s_fnv(g_fb, SCREEN_N) == 0xDE4150AEu,
                          "wa: fresh map-only pin unchanged");
             bad |= check(loop_world_paint_overlay(loop_new_game_bld_mut()),
                          "wa: overlay paint");
-            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x6508C370u,
+            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x89554320u,
                          "wa: fresh overlay pin unchanged");
             bad |= check(loop_world_paint_full(), "wa: full paint");
-            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x2D44F422u,
+            bad |= check(s_fnv(g_fb, SCREEN_N) == 0x96CB3402u,
                          "wa: fresh full pin unchanged");
             bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
                          "wa: fresh panel pin unchanged");
-            /* D55E context bases after the 4DC7 vector: party slot0 is the
-             * port's 0 (M2.3b pin), D55E+4 = D562 = 0x96, and the random
-             * fill leaves 0xD/0xF at 0x92 (verified live). */
+            /* D55E context bases after the 4DC7 vector: 409A[4]=0x10 and
+             * D562=D55E+4=0x96 combine to the 0xA6 on-foot party sprite
+             * (D55E[0] is a story slot, unused by fresh party layer); the
+             * random fill leaves 0xD/0xF at 0x92 (verified live). */
             bad |= check(loop_new_game_bld()->d55e[0] == 0 &&
                          loop_new_game_bld()->d55e[4] == 0x96 &&
                          loop_new_game_bld()->d55e[0xD] == 0x92 &&
@@ -22452,7 +22498,7 @@ static int selftest_world_anim(void)
                          loop_new_game_bld()->pos_396c[0] == 4,
                          "wa: Down updates party facing/sprite id");
             bad |= check(loop_world_paint_full(), "wa: walk repaint");
-            bad |= check(s_fnv(g_fb, SCREEN_N) != 0x2D44F422u,
+            bad |= check(s_fnv(g_fb, SCREEN_N) != 0x96CB3402u,
                          "wa: walk repaint differs");
             /* phase_render runs 240B every spin and 24C2 every third: the
              * A400 animated tile must change with the phase and the 57FE
@@ -22823,19 +22869,32 @@ static int selftest_world_traverse(void)
                  "wt: exact prompt Yes stages the Citadel");
     loop_world_unload();
 
-    /* (L) 23 Left + 89 Down from a fresh start reaches the Training Center
-     * prompt (slot 0) with X 0xC2E and Y 0xC071. */
+    /* (L) The corrected MAP1 map blocks the old straight 23L+89D line at
+     * prop 0x79; the verified in-map route reaches (0C2D/C072) and one
+     * Right triggers the Training Center prompt (slot 0) from one step
+     * left without committing that step. */
     bad |= check(loop_new_game(), "wt: fresh MAP1 reload");
-    for (i = 0; i < 23; i++)
-        loop_dispatch_key(KEY_LEFT);
-    bad |= check(!loop_world_prompt_pending() && g.cursor_x == 0x0C2E,
-                 "wt: 23 Left cursor");
-    for (i = 0; i < 89; i++)
-        loop_dispatch_key(KEY_DOWN);
+    bad |= check(loop_world_render_init(), "wt: L render init");
+    {
+        u8 prop = 0;
+        loop_world_set_cursor(0x0C2E, 0xC027);
+        bad |= check(world_step_blocked(loop_world_segment_mut(),
+                                        MAP_WINDOW_SEG_BYTES, 0x0C2E, 0xC027,
+                                        0, 0, 0, 1, WORLD_GATE_DEFAULT,
+                                        &prop) &&
+                     prop == 0x79,
+                     "wt: corrected MAP1 wall blocks old straight line");
+    }
+    bad |= check(loop_new_game(), "wt: fresh MAP1 route reload");
+    t42_walk_training_route();
+    bad |= check(!loop_world_prompt_pending() &&
+                 g.cursor_x == 0x0C2D && g.cursor_y == 0xC072,
+                 "wt: route reaches one step left of trigger");
+    loop_dispatch_key(KEY_RIGHT);
     bad |= check(loop_world_prompt_pending() && loop_world_prompt_slot() == 0,
-                 "wt: 89 Down Training Center prompt");
-    bad |= check(g.cursor_x == 0x0C2E && g.cursor_y == 0xC071,
-                 "wt: 23L+89D cursor one unit short");
+                 "wt: Right triggers Training Center prompt");
+    bad |= check(g.cursor_x == 0x0C2D && g.cursor_y == 0xC072,
+                 "wt: prompt step stays at 0C2D/C072");
     loop_dispatch_key(KEY_NO);
 
     /* (M) deep-water live recipe: cursor 0x034F/0xC044, live 3x3 block table,
@@ -26579,7 +26638,7 @@ static void s62_make_battle(BattleState *b)
 #define S62_PANEL_FNV 0x19FE7E9Eu
 /* Captured full-frame pin for the real-MAP1 battle view (data run only);
  * refreshed with the same M3.3b HUD replacement. */
-#define S62_REAL_FNV 0x55A6723Bu
+#define S62_REAL_FNV 0xCC4C1847u
 
 static int s62_view(void)
 {
@@ -27156,7 +27215,7 @@ static int s63_pure(void)
  * section runs after it, so the pin is identical in both modes). */
 #define S63_PANEL_FNV 0x19FE7E9Eu
 /* Captured full-frame pin for the real-MAP1 battle HUD (data run only). */
-#define S63_REAL_FNV 0x55A6723Bu
+#define S63_REAL_FNV 0xCC4C1847u
 
 static int s63_hud_view(void)
 {
@@ -31648,5 +31707,145 @@ static int selftest_bld_2da8_full(void)
     loop_menu_reset();
     g.w0152 = 0;
     (void)a1; (void)a2;
+    return bad;
+}
+
+
+/* --- Fresh-new-game start regression (2026-12-27) ---------------------
+ * Corrects two fresh-start defects found against the live captures:
+ *  (1) 0800:068F/051B party layer reads es:[i+409Eh] (= 409A[4+i]) and
+ *      es:[i+D562h] (= D55E[4+i]), so fresh slot0 = 0x10 + 0x96 = 0xA6
+ *      (8x8 on-foot figure), not 409A[0]+D55E[0] = descriptor 0 (Locust).
+ *  (2) 4DC7 order is 104E -> 2DA8(4,1) ramp -> 1DA8/1886 -> 1314; running
+ *      the ramp before 104E let 0BFB regenerate cell 4 and wiped the ramp,
+ *      corrupting the map (green wilderness instead of the city/palace).
+ * Golden live frame: after 4 main-loop steps (allowance 20->35 + 240B
+ * phase), raw chunky FNV is 0xFA1BAA06 / map-region 0x3622A872 / panel
+ * 0xA50BCF3D, matching the 11:55 live 4-plane capture 64000/64000; mapped
+ * through the resident 2FE8:0 palette fold it is 0x3C775705 full /
+ * 0x20C3C435 map / 0xA50BCF3D panel, matching map_mcp.png 64000/64000. */
+static u32 fs_region_fnv(const u8 *fb, int x0)
+{
+    static u8 buf[SCREEN_H * (SCREEN_W - 104)];
+    size_t n = 0;
+    int y, x;
+    for (y = 0; y < SCREEN_H; y++)
+        for (x = x0; x < SCREEN_W; x++)
+            buf[n++] = fb[(size_t)y * SCREEN_W + (size_t)x];
+    return s_fnv(buf, n);
+}
+
+static int selftest_fresh_start(void)
+{
+    static u8 basefb[SCREEN_N];
+    static u8 mapped[SCREEN_N];
+    static const u8 FRESH_CODES[9] = {
+        0x93, 0x94, 0x95, 0x9B, 0x9C, 0x9D, 0xA3, 0xA4, 0xA5
+    };
+    static const u8 PAL_MAP[16] = {
+        0, 0, 2, 3, 4, 9, 6, 7, 8, 1, 10, 11, 12, 13, 14, 15
+    };
+    static u8 fontbuf[2048];
+    const BldState *b;
+    const MechshapDesc *d;
+    size_t flen = 0;
+    int have_font, i, minx, miny, maxx, maxy, ndiff, bad = 0;
+
+    if (!loop_world_load("MAP1")) {
+        selftest_skip("fresh start MAP1 frame", "original/mtp/MAP1.MTP");
+        return 0;
+    }
+    /* Panel text/full-frame pins use the live 8x8 glyph table, as in the
+     * SDL app; load it before any paint pin check. */
+    have_font = world_read_file("btech-c/testdata/font_live.bin", fontbuf,
+                                sizeof fontbuf, &flen) &&
+                flen == sizeof fontbuf;
+    if (have_font)
+        font_table_set(fontbuf);
+    memset(&g, 0, sizeof g);
+    g.w014A = 1;
+    g.w4FBA = 2;
+    if (check(loop_new_game(), "fresh: loop_new_game")) return 1;
+    b = loop_new_game_bld();
+    bad |= check(b != NULL && b->pos_409a[4] == 0x10 &&
+                 b->d55e[4] == 0x96 && b->pos_409a[0] == 0 &&
+                 b->d55e[0] == 0 &&
+                 (unsigned)(b->pos_409a[4] + b->d55e[4]) == 0xA6u,
+                 "fresh: party layer source 409E[0]+D562[0] = 0xA6");
+    d = mechshap_desc(0xA6u);
+    bad |= check(d != NULL && d->cols == 1 && d->rows == 8,
+                 "fresh: sprite 0xA6 is 8x8 on-foot descriptor");
+    bad |= check(loop_world_block_codes() != NULL &&
+                 memcmp(loop_world_block_codes(), FRESH_CODES, 9) == 0,
+                 "fresh: exact block codes 93 94 95 9B 9C 9D A3 A4 A5");
+
+    bad |= check(loop_world_paint(), "fresh: base paint");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0xDE4150AEu,
+                 "fresh: base map pin DE4150AE");
+    memcpy(basefb, g_fb, sizeof basefb);
+    bad |= check(loop_world_paint_overlay(loop_new_game_bld_mut()),
+                 "fresh: overlay paint");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0x89554320u,
+                 "fresh: overlay map pin 89554320");
+    minx = SCREEN_W; miny = SCREEN_H; maxx = -1; maxy = -1; ndiff = 0;
+    for (i = 0; i < SCREEN_N; i++) {
+        int x, y;
+        if (g_fb[i] == basefb[i]) continue;
+        ndiff++;
+        x = i % SCREEN_W; y = i / SCREEN_W;
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+    }
+    bad |= check(ndiff == 32 && minx >= 208 && maxx <= 215 &&
+                 miny >= 96 && maxy <= 103,
+                 "fresh: party blit 32 px inside 8x8 at (208,96)");
+    bad |= check(loop_world_paint_full(), "fresh: full paint");
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0x96CB3402u,
+                 "fresh: full map+overlay+panel pin 96CB3402");
+    bad |= check(wp_left_panel_fnv(g_fb) == 0x7DF2D70Bu,
+                 "fresh: left panel pin 7DF2D70B unchanged");
+    {
+        u8 attrs[16], map[16];
+        bad |= check(startup_palette_source(0, attrs), "fresh: palette src");
+        startup_palette_map(attrs, map);
+        bad |= check(memcmp(map, PAL_MAP, 16) == 0 &&
+                     map[1] == 0 && map[5] == 9 && map[9] == 1,
+                     "fresh: 2FE8:0 fold 1->0 5->9 9->1");
+    }
+
+    /* Live golden frame: advance the real main-loop phases 4 times. */
+    if (!have_font) {
+        selftest_skip("fresh start live golden frame",
+                      "btech-c/testdata/font_live.bin");
+    } else {
+        memset(&g, 0, sizeof g);
+        g.w014A = 1;
+        g.w4FBA = 2;
+        bad |= check(loop_new_game(), "fresh golden: loop_new_game");
+        loop_mission_set_enabled(1);
+        loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL);
+        for (i = 0; i < 4; i++) {
+            phase_timer();
+            phase_combat();
+            phase_economy();
+            phase_render();
+        }
+        for (i = 0; i < SCREEN_N; i++)
+            mapped[i] = PAL_MAP[g_fb[i] & 0x0F];
+        bad |= check(g.credits == 35u, "fresh golden: allowance 35");
+        bad |= check(s_fnv(g_fb, SCREEN_N) == 0xFA1BAA06u,
+                     "fresh golden: live chunky raw FA1BAA06");
+        bad |= check(fs_region_fnv(g_fb, 104) == 0x3622A872u,
+                     "fresh golden: live map region raw 3622A872");
+        bad |= check(wp_left_panel_fnv(g_fb) == 0xA50BCF3Du,
+                     "fresh golden: live panel A50BCF3D");
+        bad |= check(s_fnv(mapped, SCREEN_N) == 0x3C775705u,
+                     "fresh golden: live map_mcp mapped full 3C775705");
+        bad |= check(fs_region_fnv(mapped, 104) == 0x20C3C435u,
+                     "fresh golden: live map_mcp mapped map 20C3C435");
+    }
+    loop_world_unload();
     return bad;
 }

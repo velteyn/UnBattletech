@@ -567,10 +567,11 @@ const char *loop_world_message(void);
 u8 *loop_world_segment_mut(void);
 
 /* --- M4.4b1 exact 0800:2DA8 map-cell model (HARNESS accessors) --------
- * The pinned world-paint 1DE9 page (loop_world_segment_mut) keeps its
- * historical staging order (fresh frame pins 85A1485E/... unchanged).  The
- * exact 0800:2DA8/DATA/U-104E/1DA8/1314 model is kept in a parallel 1DE9
- * page (static EXE base + 50C8 dither + raw MTP tiles + 104E cells + the
+ * The world-paint 1DE9 page (loop_world_segment_mut) now uses the exact
+ * 0800:4DC7/32B3/3D40 staging order (104E -> 2DA8 ramp -> 1886 -> 1314;
+ * corrected 2026-12-27; fresh pins DE4150AE/89554320/96CB3402).  The exact
+ * 0800:2DA8/DATA/U-104E/1DA8/1314 model is kept in a parallel 1DE9 page
+ * (static EXE base + 50C8 dither + raw MTP tiles + 104E cells + the
  * DS:0x170 cell ramps + 1886 shadow + 1314 prop window/codes).  Its
  * 0x7A4..0x7AC block codes are the ones loop_world_block_codes returns and
  * the 0800:4D57 Allocate gate reads.  loop_world_invoke_2da8 runs the full
@@ -589,12 +590,12 @@ int loop_world_refresh_after_load(BldState *bs, GameState *gs);
 /* --- M2.2 world paint (HARNESS wiring of the verified render chain) ---
  * loop_world_render_init stages one 64K 1DE9 MapWindow for the loaded map:
  * static EXE image when original/exe/UNBTECH.exe is readable, raw MTP tile
- * bytes at 0x101D, the 0800:50C8 dither from the new-game runtime, the
- * 0800:2DA8 ramp at 0x664 and the 1886 shadow; it also loads
+ * bytes at 0x101D, the 0800:50C8 dither from the new-game runtime, 104E(w),
+ * the 2DA8 ramp at 0x664 (+header origin) and the 1886 shadow; it also loads
  * BTTLTECH.ICN into the A400 atlas.  Returns 1 when ready.
  * loop_world_paint runs 1314 -> 18EF -> 06C3/245C/24D7 -> chunky into g_fb
- * (re-running 104E when the cursor block window changes) and returns 1 when
- * it painted.  loop_world_paint_overlay inserts the 0800:051B/2A93 sprite
+ * (re-running the exact 32B3/3D40 104E+2DA8+1886 block refresh when the
+ * cursor block window changes) and returns 1 when it painted.  loop_world_paint_overlay inserts the 0800:051B/2A93 sprite
  * overlay (M2.3b) before the commit; the left EGA panel is M2.3a and the
  * palette loader remains OPEN. */
 int loop_world_render_init(void);
@@ -634,8 +635,8 @@ u8 loop_world_anim_spin(void);
  * fresh-new-game vector (seed 04 03 02 dither, party/credits, cursor
  * 0xC45/0xC019), paint the MAP1 frame (with the 051B/2A93 overlay) and the
  * left EGA panel, and write it.  The output is the same frame as
- * loop_world_paint_full after loop_new_game(): full-frame FNV 2D44F422
- * (M2.3b; was C2029B6C map+panel only), left panel 7DF2D70B. */
+ * loop_world_paint_full after loop_new_game(): full-frame FNV 96CB3402
+ * (map-only DE4150AE, overlay 89554320), left panel 7DF2D70B. */
 int loop_render_world_cli(const char *map_name, const char *out_path);
 
 /* Drive one key through phase_dispatch exactly like phase_input would
