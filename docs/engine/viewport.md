@@ -685,18 +685,51 @@ calls `24D7`.
 **Correction 2026-12-17:** there is **no** `DISP`/`LOAD`/`INIT`/`CLEAR` dispatch table at
 `fn135D_0004+0/+0x10/+0x20/+0x30`; the segment contains ordinary functions
 (`0004`, `01E9`, `0288`, `02A8`, `02D2`, `0327`, `03AA`, `04AB`, `055A`, `079C`, `0913`,
-`0980`, `0AB6`). `fn135D_0004` is the building/location entry helper: copies/clears
-party story slots (`0xC724..`), loads location graphics (through `207F:0260`→`A400`,
-sets `w3988` 2/3), loads room data, and drives the left-panel location/window drawing
-for BLD interiors. Called from `fn0FDC_0008` and `0800:32B3`. Exact role split of the
-remaining helpers is open.
+`0980`, `0AB6`). **`fn135D_0004` is not the general building-entry image/helper (corrected
+2026-12-27e):** its sole caller `0FDC:018C..01B7` runs it only after the outer epilogue when
+BLD argument `[bp+6] == 0x14` (ENTRANCE.BLD) **and** `D342 != 0`. It reveals the Star League
+cache room: copies story `0..3` byte0 to saved `3248+` and clears story byte0 to FF, zeros
+`C620[0..7]`, sets cursor `A44B/A44D = 0x0C06/0x0C7E`, calls `207F:00D1(0x1B0, 0x2FE8)`,
+`0800:28CC(2)`, fills `1DE9:564..7A3` with `D0`, calls `0800:2DA8(4,0x0E)`, clears
+`1DE9:9F3..9F5` to FF, sets `w4FBC=1`, loads/decodes `STARLEAG.ICN` (DS:0x2068) through
+`1F3D:063B`/`049D` and `207F:0260` into `A400`, sets `w3988=2`, then runs
+`1DA8`/`1314`/`18EF`/`1F3D:06C3`, waits `0x3C` retraces, calls
+`135D:0AB6(0x0C03,0x097D,0xFFFF)`, sets `C620[0..7]=8`, recursively runs
+`0FDC:0008(0x17)` (INSTRUCT.BLD) and then loops `135D:0AB6(i,0,0)` for each nonzero
+`D34F[i]` (`i < 0x0B`). `0AB6`/the D118/3248 tail remain partially OPEN. `0800:32B3`
+(load path) also calls `135D:0004` for this endgame reveal, not for ordinary shops.
 
-### Building-interior render
+### Building entry — scene clip, prompt and BLD window text
 
-1. `fn0FDC_0008` loads BLD data by index from segment `3000:CC30` filename list
-2. `fn0FDC_01C0` bytecode interpreter runs (room description)
-3. Tile map renders into the right 240px panel via `fn0800_13F4()` / segment 0FDC
-4. Left panel shows building image (segment 135D) + action menu
+1. `fn0FDC_0008` receives the resolved BLD index (`[bp+6]`; inputs `<0x12`/`<0x16` map through
+   `DS:0x4602` slot remap), calls `1D30` to load/decrypt the BLD file.
+2. **Entry scene clip (`0FDC:008E..00AC`):** `bx = bld_index`; if `DS:0x141A[bx] != 0`, calls
+   `0800:48B7(scene_index, 1)` before the script. The 26-byte table (file `0x3B5CA`, fixture
+   `DS_141A_bld_scene_anm`) is indexed in `world_bld_name` order:
+   `0,17,0,21,21,18,0,0,18,0,20,19,0,0,0,21,0,0,0,0,0,0,0,0,0,0`.
+   Thus CITADEL→O17, REPAIR/GARAGE→O18, PARTY→O19, ARENA→O20,
+   WEAPON/ARMOR/WEAPON2→O21 (all single-frame scene clips; training and most shops = 0 no
+   call/draw). `0800:48B7` builds `"O<decimal>.ANM"`, always consumes one raw `207F:0BC0`
+   draw, applies the `0800:4900..494D` gate with `DS:0xAC4[D35B]` masks
+   (`3/0xF/0x3F`), forces play for index `>7` (all table values 17..21), plays frame 0
+   (and only frame while header delay byte nonzero), waits 50 retraces (none for index 8)
+   and leaves the final frame at window 4 **(8,8)** over the retained world panel.
+   Scene clip waits are HARNESS-collapsed to the final frame in C; decoded pixels and the
+   one RNG draw are exact.
+3. `0FDC:01C0` bytecode interpreter runs; in the Citadel it selects/clears window 6
+   `(14,1,25x23; pixels 112,8..312,192)` and prints the action menu/text there. There is
+   **no 135D tile-map interior for ordinary buildings**; the left panel keeps the world
+   panel with the scene clip pasted into window 4.
+4. **World prompt (`0800:1C12:1E02`):** before `0FDC:0008`, the trigger path calls
+   `1CD3:17C6` (select window **7** `(14,10,25x5)`, clear, draw 9-patch frame **0**),
+   prints `DS:0x430 "Will you enter the\r"` + building name + `DS:0x444 "?"`, then
+   `0800:1A13(1)` Yes/No. The prompt therefore touches only the right-side window-7 box
+   (x112..311,y80..120 + frame3 border margin); it never clears the world panel/map. On
+   Yes `0FDC:0008` loads the BLD and may overwrite the right side via window-6 clear; on No
+   the next main-loop world repaint overwrites window 7 in the map region.
+5. **Outer epilogue (`0FDC:015D..0172`):** after terminal `FF`, selects window 4 and clears
+   it (`1E56:0388`, erasing the entry scene clip), selects window 3, runs `0800:4CAC(1)` to
+   restore the BLD status panel; only then, for arg 0x14/D342, runs `135D:0004`.
 
 ### World-map render
 
@@ -1516,8 +1549,11 @@ disjoint and from different game states:
 
 ### M2.3/M2.4 remaining visual audit — map overlay, left panel, sprites/animation (read-only, 2026-12-23)
 
-**Naming correction:** `1CD3:17C6` is the BLD dispatcher entry called after the render
-phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191B`.
+**Naming correction (refined 2026-12-27e):** `1CD3:17C6` is the window-7 helper
+(`1E56:0281(7)` + `0388` clear + `1E56:0004(0)` 9-patch frame 0), **not** a world-map or BLD
+renderer/dispatcher; the main loop calls it for the world entry prompt and failure prompts.
+World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` →
+`0800:48B7`.
 
 - **Per-spin world order (EGA, `w014A!=0`):** `1314 → 18EF → 051B → 06C3`, then `240B`
   every spin, `24C2` every 3rd spin, `1CD3:17C6`. Base terrain is `18EF` only; `051B`/`2A93`
@@ -1822,7 +1858,7 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   keeps the runtime `WorldMap` trigger/name/tile view in sync, exact 1DE9 codes sync from the
   paint segment, and GAME5 save refresh promotes WorldMap to MAP5. Remaining: direct harness
   `world_stage_mtp_cell`/paint-only jumps stay render-only; animation phase varies per instant;
-  prompt clearing/text overlay presentation unchanged.
+  building prompt/entry scene clip cleared 2026-12-27e below (window7 prompt/O17 original-frame parity).
 
 ### World page-transition runtime table refresh — landed 2026-12-27 (71 OK)
 
@@ -1911,3 +1947,36 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   (`fresh_side_by_side.png`, `right_side_by_side.png`, `right_pgdn_side_by_side.png`)
   are byte-identical originals/C copies. 0 pixel differences across all 9 frames; gates:
   make/CMake 0 warnings, ASan/UBSan/LSan, all Python diffs/fixture tools green.
+
+### BLD entry scene clip + Citadel/Request-Katrina original-frame parity — landed 2026-12-27e (73 OK)
+
+- **Root cause of missing left panel picture:** `0FDC:008E..00AC` gates on
+  `DS:0x141A[bld_index]` and calls `0800:48B7(scene,1)` before the BLD script. For Citadel
+  (BLD index 1) the byte is 17 → `O17.ANM` frame 0, drawn at window 4 `(8,8)` over the
+  retained world panel. C previously skipped the entry clip, and the world prompt used
+  window 0/full-screen clear (`render_clear(0)`), wiping the entire panel before entry.
+  `135D:0004` was also mislabeled as the general building interior; it is the endgame
+  `ENTRANCE` arg-0x14/D342 room reveal only (see above).
+- **Fix:** `loop.c` adds `s_bld_scene_anm[26]` (`DS:0x141A` anchor), `world_entry_scene()`
+  (one raw `207F:0BC0` draw, `anm_play_gate(scene,1,draw,mask)`, `anm_load_index`/
+  `anm_stream_next`/`anm_play_frames`, `world_panel_set_o15_frame` to store pixels and
+  `anm_draw_frame` at `(8,8)`), public `loop_world_bld_scene_index`/`loop_world_scene_plays`/
+  `loop_world_scene_last`; called from `loop_world_enter_name()` after staging the BLD.
+  `world_prompt_begin()` now performs `1CD3:17C6` exactly (select window 7, clear, frame 0)
+  before printing the prompt; `loop_world_prompt_answer()` no longer full-screen-clears.
+  Outer epilogue clear now also clears persistent `WorldPanel.win4` (`world_panel_clear_win4`)
+  to erase the scene clip before `4CAC(1)`.
+- **Fixture/evidence:** live Spice86 captured 4-plane EGA-index frames for fresh→5 Up→Enter
+  Citadel (`citadel_entry`: full 64000 B FNV `F7B1CBB7`, md5 `169a875d…`, SHA-256 `7d944e14…`)
+  and Enter on menu 8 selection 0 Request Katrina (`request_katrina`: FNV `93D5B540`, md5
+  `d544c566…`, SHA-256 `702c3b70…`), plus O17 crop 88×88 at `(8,8)` FNV `AF24C68A` (SHA-256
+  `19574b44…`). C reproduces both full 320×200 frames **byte-identical 64000/64000** (0 pixels
+  differ); world panel left of window 4 and O17 panel bytes match exactly. New required
+  fixture `fixtures/runtime/citadel_scene_visual_v1.json` (manifest `citadel_scene_visual_v1`);
+  local original/C frames under `/mnt/data/opencode/citadel-visual-verify/`.
+- **Test:** group 73 `selftest_citadel_scene` checks the 26-byte table (and EXE bytes when
+  present), O17 panel/screen crops, exactly one entry RNG draw, Citadel entry FNV `F7B1CBB7`
+  and Request-Katrina FNV `93D5B540`, and wait-hold blocking. **73 OK data+no-data**; all 72
+  prior groups, 26 BLD pins, combat corpus/AI/full-loop/ledger gates green. HARNESS: entry
+  clip 50-retrace pre-delay and per-frame waits collapsed to final shown frame; BLD direct
+  `loop_enter_bld_name/slot` CLI harness does not route the world-entry scene call.

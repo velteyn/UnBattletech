@@ -4,7 +4,7 @@
 
 22 files: O0.ANM through O21.ANM in `original/anm/`. 88×88 pixel EGA animations
 using XOR-delta RLE compression. O0–O15 are the table-driven clips, O16 is the combat
-firing clip, and O17–O21 are scene-table cutscene clips. O15 has a fixed call site:
+firing clip, and O17–O21 are BLD entry scene-table clips (`DS:0x141A[bld_index]`, see below). O15 has a fixed call site:
 `0800:0023` in `0800:0000` entry calls `0800:48B7(0x0F)` (the title/new-game door-opening
 animation in window 4 at pixel (8,8); 6 frames shown; corrected 2026-12-22). **Frame counts
 corrected 2026-12-22:** header 0x00–0x1F bytes are the per-frame delay-code bytes; the
@@ -48,8 +48,24 @@ frames until exhausted. (Earlier counts in `AGENTS.md` were unverified guesses.)
 | 14 | O14.ANM | 9 | Active (spacecraft / starfield) |
 | 15 | O15.ANM | 6 | Door opens to fist/lance emblem — played by `0800:0000` entry (`0800:0023` → `0800:48B7(0x0F)`) AFTER the first-time/load prompt; 6 frames 0..5 shown (header stops at first 0 byte), 88×88 at (8,8) window 4, ~146 retraces, not key-skippable; consumes 1 RNG draw |
 | 16 | O16.ANM | 7 | **Combat firing clip** (mech firing twin beams; post-fire `play_anm(0x10)`) |
-| 17-20 | O17-O20.ANM | 1 each | **Scene cutscene clips** (O17→scene 1, O18→scenes 5/8, O19→scene 11, O20→scene 10; via `DS:0x141A` table, file `0x3B5CA`) |
-| 21 | O21.ANM | 1 | **Scene cutscene clip** (scenes 3/4/15). Genuine 3328-byte 1988 file (md5 `ec8f73f3…`, restored 2026-10-13 — the old "corrupted" note described a bad 259-byte copy) |
+| 17-20 | O17-O20.ANM | 1 each | **BLD entry scene clips** via `DS:0x141A[bld_index]` (26-byte byte-per-BLD-index table at file `0x3B5CA`; `0FDC:008E..00AC` calls `0800:48B7(scene,1)` before the BLD script; see table/list below) |
+| 21 | O21.ANM | 1 | **BLD entry scene clip** for BLD indices 3/4/15 (WEAPON/ARMOR/WEAPON2), file `0x3B5CA` byte 21. Genuine 3328-byte 1988 file (md5 `ec8f73f3…`, restored 2026-10-13 — the old "corrupted" note described a bad 259-byte copy) |
+
+**Verified scene mapping (2026-12-27e):** `DS:0x141A` is indexed by **BLD file index** in
+`world_bld_name` order (0..25), not by an abstract scene id:
+`0,17,0,21,21,18,0,0,18,0,20,19,0,0,0,21,0,0,0,0,0,0,0,0,0,0`
+(anchor `DS_141A_bld_scene_anm`, file `0x3B5CA`, len 26, sha256 `710b0d54…`). Nonzero entries
+play before the BLD script: CITADEL(1)→O17, REPAIR(5)/GARAGE(8)→O18, PARTY(11)→O19,
+ARENA(10)→O20, WEAPON(3)/ARMOR(4)/WEAPON2(15)→O21. Every nonzero entry is a single-frame
+static scene clip (frame 0, delay byte `B`/0), drawn at window 4 pixel `(8,8)` over the
+retained world panel. `0800:48B7(scene,1)` always consumes one raw `207F:0BC0` RNG draw; its
+gate is forced true for index `>7`, so every table scene plays regardless of `D35B` mask.
+Zero entries (TRAINING and the remaining buildings) make no `48B7` call and consume no RNG.
+Citadel → Request Katrina original-frame parity: full 320×200 EGA-index frames
+`citadel_entry` FNV `F7B1CBB7` / `request_katrina` FNV `93D5B540`, O17 crop FNV `AF24C68A`
+(fixture `fixtures/runtime/citadel_scene_visual_v1.json`, C selftest group 73); see
+[`../engine/viewport.md`](../engine/viewport.md) "Building entry — scene clip, prompt and
+BLD window text".
 
 > **Rebuild bug (recorded 2026-10-13, not fixed):** `RleDecompressor.DecompressAnimation` uses a
 > **little-endian** extended count and refuses flag-`0x00` files — the original is **big-endian**

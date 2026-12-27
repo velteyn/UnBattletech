@@ -49,6 +49,15 @@ fn0800_0000(wArg04):
             fn0800_1A13(1); if (continue) fn0800_4DC7(); else w0152 = 1
 ```
 
+**Building entry scene clip and prompt windows (verified 2026-12-27e):** the world
+trigger prompt `0800:1C12:1E02` calls `1CD3:17C6` (select window 7 `(14,10,25x5)`, clear,
+9-patch frame 0), prints `DS:0x430` + building name + `DS:0x444`, then `0800:1A13(1)`; it
+never clears the left panel or world map. On Yes, `0FDC:0008` loads the BLD and, when
+`DS:0x141A[bld_index] != 0`, calls `0800:48B7(scene,1)` (one raw RNG draw; CITADEL index 1 →
+O17 `O17.ANM` frame 0 at window 4 `(8,8)`) **before** `0FDC:01C0`; the script's window-6
+clear repaints only the right side. Outer epilogue `0FDC:015D` clears window 4 after FF.
+`135D:0004` is only the ENTRANCE arg `0x14`/D342 endgame room reveal, not ordinary interiors.
+See [`viewport.md`](viewport.md) "Building entry — scene clip, prompt and BLD window text".
 **C startup platform policy (decided 2026-12-22, binding for the C port):** skip the 1988
 boot hardware/disk questions — no adapter prompt (fix EGA/VGA 320×200 16-color, `w4FBA=2`),
 no floppy/HDD/disk-drive prompt or disk-swap messages; read assets directly from the
@@ -118,7 +127,7 @@ stub: no callback leaves menu open (no fake load); `Cancel` row6 → `35AD` → 
 **live save loading is M1.4**. The `2FE8:0` EGA attribute palette map (1→0, 5→9, 9→1, …)
 stays resident in-game; SDL presents through that fold (fixed 2026-12-27; direct `--new-game`/
 `--world` install it too). Attract `DEMOFILE` replay (`51F9`) currently redraws title/
-restarts music (HARNESS/OPEN). MAP1 left-panel/world background at prompt is cleared black
+restarts music (HARNESS/OPEN). MAP1 left-panel/world background at prompt is retained (prompt now uses window 7 via 1CD3:17C6; corrected 2026-12-27e; old "cleared black until M2" note stale)
 placeholder until M2; real Xvfb/SDL play verified INFOCOM (key skip) → BTTITLE title →
 key → window6 exact prompt (`Yes` yellow default) → No → load question (2 scrolls) → load
 menu (One..Six/Cancel) → Cancel → O15 frames → MAP1; corrected-map Training route from

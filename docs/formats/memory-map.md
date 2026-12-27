@@ -686,7 +686,7 @@ plays them on demand via a **single generic player**. Full detail: [`../combat-s
 | `DS:0x53C2` | segment of the **ANM decode workspace**; `+0x64`/`+0x66` = ANM source far pointer |
 | `DS:0x53C4` | segment; `+0xE48A` = frame-loop stop flag |
 | `DS:0x545C`,`0x545E`,`0x5462` | scene/state segment pointers used by the scene handler `fcn.00007dc8` |
-| `DS:0x141A` | **scene→ANM index table** (byte per scene id; e.g. scene `0x12`/`0x13`/`0x14` at `+0x12C…`) |
+| `DS:0x141A` | **BLD entry scene→ANM index table** (26 bytes in `world_bld_name` order, file `0x3B5CA`, anchor `DS_141A_bld_scene_anm`): `0FDC:008E..00AC` calls `0800:48B7(byte,1)` when nonzero. Values `0,17,0,21,21,18,0,0,18,0,20,19,0,0,0,21,0,0,0,0,0,0,0,0,0,0` → CITADEL O17, REPAIR/GARAGE O18, PARTY O19, ARENA O20, WEAPON/ARMOR/WEAPON2 O21 |
 | `0x1DDC:0x42F6` | ANM stream buffer (the loaded `O*.ANM`) |
 
 ### Combat Sprite System (MECHSHAP) — WIP C11
@@ -729,7 +729,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 ## Still Unknown / Gaps
 
 1. ~~**SoundBlaster/PC Speaker data** — Segment 204B handles interrupt 0x08/0x1C, but format of sound/music data is unknown~~ **WONT_DO**: Irrelevant for reconstruction, replaceable with modern audio
-2. ~~**ANM animation file mapping**~~ **MOSTLY DECODED (2026-09-29)** — a single player `0000:48B7 play_anm(index)` builds `"O<index>.ANM"`; combat calls it with `O16`/`O5`/`O2`/`O0`, rooms with `O0`, and a scene→ANM table at `DS:0x141A` + a cutscene byte-script drive the rest. See the "ANM Animation Playback" table above and [`../combat-system.md`](../combat-system.md) §28.1a. *(Open: the full scene table + cutscene script.)*
+2. ~~**ANM animation file mapping**~~ **DECODED (2026-09-29; BLD entry table 2026-12-27e)** — a single player `0000:48B7 play_anm(index, mode)` builds `"O<index>.ANM"`; combat calls it with `O16`/`O5`/`O2`/`O0`, startup uses `O15`, and **BLD entry scene clips** use the 26-byte `DS:0x141A[bld_index]` table (file `0x3B5CA`, fixture `DS_141A_bld_scene_anm`; `0FDC:008E..00AC` → `48B7(scene,1)`; CITADEL O17, REPAIR/GARAGE O18, PARTY O19, ARENA O20, WEAPON/ARMOR/WEAPON2 O21). See the "ANM Animation Playback" table above, [`anm-format.md`](anm-format.md) and [`../combat-system.md`](../combat-system.md) §28.1a. *(Remaining OPEN: other direct `48B7(cond,action)` callsite mapping outside BLD entry/startup/combat/arena.)*
 3. **Exact tile dimensions and animation frame mapping** in segment 0x3092 tile buffer
 4. ~~**Complete BLD index translation table** at `0x4602`~~ **DECODED (2026-09-28)** — building slot→index, see [`../formats/map-bld-triggers.md`](../formats/map-bld-triggers.md)
 5. **`w3988` tile/location graphics load state** — resolved 2026-12-17: 0 = animation page swap allowed; nonzero suppresses `0800:240B`; 1/2/3 set during map/building tile-page loads (see §Game state/Graphics memory notes).
@@ -767,7 +767,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 
 | Segment | Description |
 |---------|-------------|
-| `0FDC:0008` | fn0FDC_0008 — BLD entry point, loads data by index |
+| `0FDC:0008` | fn0FDC_0008 — BLD entry point: maps slot index (`DS:4602` for <0x12/<0x16), `1D30` load, **`DS:141A[bld]`→`0800:48B7(scene,1)` entry clip**, `01C0` interpreter, outer epilogue window4 clear/window3/`4CAC(1)`, conditional arg0x14&D342→`135D:0004` |
 | `0FDC:01C0` | fn0FDC_01C0 — Bytecode interpreter (opcodes 0xE4-0xFF) |
 | `0FDC:05F7` | fn0FDC_05F7 — Reads 16-bit LE absolute jump offset |
 | `0FDC:1D30` | fn0FDC_1D30 — Prepares buffer for BLD data |
@@ -777,7 +777,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `0FDC:1C9B` | fn0FDC_1C9B — Dispatch target |
 | `0FDC:1A26` | fn0FDC_1A26 — Dispatch target |
 | `1CD3:0004` | fn1CD3_0004 — Room/building interaction dispatcher (47-case switch, 0x01-0x2F) |
-| `1CD3:17C6` | fn1CD3_17C6 — BLD processing (building text) |
+| `1CD3:17C6` | fn1CD3_17C6 — window **7** helper: `1E56:0281(7)`, `1E56:0388` clear, `1E56:0004(0)` 9-patch frame 0. Used before building prompt (`0800:1C12:1E02`) and failure/cleanup prompts; not a renderer/dispatcher |
 | `1E56:03F5` | fn1E56_03F5 — Control-code text interpreter (0x0D newline; 0x02 flush+next bg; 0x06 flush+next fg; 0x09 flush+next cursorX; 0x13 pad-to-column; 0x20 wrap; bit7 mask+terminate; 44-byte line/word buffers) |
 | `1E56:0388` | fn1E56_0388 — Window clear/fill bg via `1F3D:01FB` then cursorX/cursorY=0 |
 | `1E56:0281` | fn1E56_0281 — Load window descriptor from `[56DE]:id*16` (saves live fg/bg/cursor to prior descriptor if [4FA2]!=0) |
@@ -819,7 +819,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `0800:2DA8` | fn0800_2DA8 — Encounter-unit refresh/setup (unit-table text redraws + conditional 8-slot spawn; mode `param_2`: `0xB` one-shot gfx, `0xE` combat flag). NOT a tile renderer (corrected 2026-10-13) |
 | `0800:231D` | fn0800_231D — Key dispatch |
 | `0800:2A2B` | fn0800_2A2B — Wait-for-key loop |
-| `0800:48B7` | fn0800_48B7 — State machine init |
+| `0800:48B7` | fn0800_48B7 — `play_anm(index, mode)`: builds `"O<decimal>.ANM"`, consumes one raw RNG draw, gate with `DS:0xAC4[D35B]` masks (forced for index 0/2/6/>7, mode2), plays frames to window4 (8,8); BLD entry calls with mode 1 |
 | `0800:1B8E` | fn0800_1B8E — Sub-dispatch |
 | `0800:1A13` | fn0800_1A13 — State check |
 | `0800:17BB` | fn0800_17BB — Movement dispatch high-level |
@@ -851,7 +851,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `1467:0002` | fn1467_0002 — Trigger action / rebuild mode |
 | `1431:0091` | fn1431_0091 — Map tile render |
 | `1431:000A` | fn1431_000A — Star map (SPACE menu option 3) |
-| `135D:0004` | fn135D_0004 — Location/building entry helper: loads location graphics via 0260→A400, sets w3988 2/3, room data load; 12 more funcs in segment (01E9/0288/02A8/02D2/0327/03AA/04AB/055A/079C/0913/0980/0AB6). No DISP/LOAD/INIT/CLEAR +0x10/+0x20/+0x30 dispatch exists |
+| `135D:0004` | fn135D_0004 — **endgame Star League cache room reveal only** (called from `0FDC:018C/01B7` when BLD arg `0x14` ENTRANCE and `D342!=0`; also load path `0800:32B3` for that reveal): story 0..3 byte0→saved 3248/clear, C620 zero, cursor C06/C07E, 00D1/28CC(2), block grid D0, `2DA8(4,0x0E)`, STARLEAG.ICN→`0260`→A400 (`w3988=2`), `1DA8/1314/18EF/06C3`, wait 0x3C, `0AB6(C03,97D,FFFF)`, C620=8, recursive `0FDC:0008(17)` INSTRUCT, `0AB6(i,0,0)` for D34F[0..A]. 12 more funcs in segment (01E9/0288/02A8/02D2/0327/03AA/04AB/055A/079C/0913/0980/0AB6); no DISP/LOAD/INIT/CLEAR dispatch exists; 0AB6/D118/3248 identities partially OPEN |
 | `1543:0CDE` | fn1543_0CDE — Numeric keypad input |
 | `204B` | Segment for SoundBlaster/PC Speaker interrupt handler |
 | `094C:0008` | unknown_094C_0008_094C8 — BLD index translation |
@@ -1653,7 +1653,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   collapsed; invalid-load pre-load state U-SAVE-4; `1631:032F(0)`/`28CC(1)` tail disk/flush
   side effects; existing-file truncation differs on longer files (`fopen wb` vs write-only
   no-truncate); no overwrite confirm; MAP1 assumption/other-map saves and `D346!=0`
-  `135D:0004` redraw OPEN.
+  `135D:0004` endgame room reveal graphics/0AB6 body OPEN (ordinary BLD entries use the
+  `DS:0x141A` scene clip, not 135D; corrected 2026-12-27e).
 
 ### M5.3b — Settings `0800:3BD0` + field heal `0800:2D72`/`1431:000A(0)` (2026-12-25, `a8111a3`, 66 OK)
 
@@ -1782,7 +1783,8 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
 - **Selftest:** new group 70 `selftest_fresh_start`; 71 OK data+no-data (no data skip after
   2026-12-27c direction-label wiring; `walk1` `AF82112F` matched).
   `world_map_apply_raw` + 0800:218F queue drain landed 2026-12-27 (§Fresh page transition);
-  direct harness paint-only jumps remain render-only; prompt text clearing unchanged;
+  direct harness paint-only jumps remain render-only; building prompt/entry scene clip landed
+  2026-12-27e (window7 prompt, O17 Citadel frame exact; see engine/viewport.md);
   animation phase differs by capture instant.
 
 ### Emulated-original world visual parity (2026-12-27d, 72 OK)

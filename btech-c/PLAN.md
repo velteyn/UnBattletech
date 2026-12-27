@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **72 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **73 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -505,7 +505,7 @@ world: tiles, panels, sprites and animated movement.
   post-raid Citadel BLD/IVT OPEN as documented in combat-system §25.6.12.
 - **M4.2 Remaining BLD case/helper bodies and UI:** `0FDC:0629(8)`,
   `11B8:104E` tail (`183B:000A(0xFFFF)`), `11B8:137F/1441/152F/1762`,
-  `1467:0002`, `135D` graphics/rest, `4CAC` body, `D118/3248` state identity,
+  `1467:0002`, endgame `135D` room graphics/rest, `4CAC` body, `D118/3248` state identity,
   `17B9` contract, numeric editor erase geometry, menu/window top offsets,
   `1CD3` F5 `0C` key waits, F2/FB demo-recorder `458C`/`0x48↔F10`, phase word
   `32AC`, strict dispatch pause, `E4` sound hooks. Close U-B3..U-B7. **M4.2a landed
@@ -593,7 +593,7 @@ world: tiles, panels, sprites and animated movement.
   (`LOOP_MENU_OVERHEAD`, visibility[2048] mapped in save, `bld_invoke_0800_2da8`); 3×5 map
   strips/3×3 cell blocks/24×40 fog pass, center `MAP<n>.MTP`, `<0x90` TINYLAND / `>=0x90`
   MAP chunk, hint 09F7/0A16, 2×2 cursor RNG iff on-screen, exit 3×3 2DA8 only D346==0 +
-  1DA8 + world repaint; all SPACE action rows now wired; blink collapse/135D no-ops/missing
+  1DA8 + world repaint; all SPACE action rows now wired; blink collapse/endgame 135D room reveal no-ops (ENTRANCE arg14/D342)/missing
   MAP retry/TINYLAND range HARNESS/OPEN.
   **M4.4b1 landed `743530c` (group 69):** full `0800:2DA8` body + parallel exact 1DE9 model
   (`Bld2da8Host`, host/invoke APIs, `loop_world_exact_*`/`loop_world_invoke_2da8`/
@@ -728,7 +728,7 @@ column** is the minimum proof required to close.
 |---|---|---|
 | U-B1 | `0FDC:0629` full grading engine (timed/rubble/gunnery/hands/invasion/tired/fail/pass) | Landed M4.1 `e03ac64` (group 52, args 0..9 + routing); residual host callbacks/post-raid BLD OPEN |
 | U-B2 | `183B:000A(0xFFFF)` tail and party generation | M4.2a `2a8b323` conditional rules/host callback landed; full battle driver HARNESS/OPEN |
-| U-B3 | `135D` graphics rest, `4CAC` body, `D118/3248` identities | M4.2a `2a8b323`: `4CAC(1)` body + `135D` state tail landed; graphics chain/0AB6/D118/3248 identities OPEN |
+| U-B3 | Endgame `135D:0004` ENTRANCE arg0x14/D342 room reveal graphics/0AB6, `D118/3248` identities | M4.2a `2a8b323`: `4CAC(1)` body + endgame `135D` state tail landed; **ordinary BLD entry scene clip** (`DS:0x141A`→O17 etc, window7 prompt) landed 2026-12-27e (73 OK, original-frame parity); endgame room graphics chain/0AB6/D118/3248 identities OPEN |
 | U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Landed M4.2a `2a8b323` (group 53); residual runtime buffers/host windows/formatters OPEN |
 | U-B5 | F5 `0C` internal key waits, strict dispatch pause, `F2` phase word `32AC` | `0C` verified M4.2a; strict pause/`32AC` landed M4.2b `54bbcbc`; hardware retrace/boot phase HARNESS/OPEN |
 | U-B6 | `E4`/`0800:19BF`/`1FC5` sound effects and sequencer tables | M6.2a walker + M4.2b `54bbcbc` E4/19BF hooks (`[015C]`, bridge/direct, hit cue 4); other 19BF presentation sites/leaf-PIT HARNESS/OPEN |
@@ -982,12 +982,12 @@ live runs where stateful, corpus records always):
   3 base + per-unit 6&1+19DD+%8, tail `BLD_UI_183B_000A`/0xFFFF no draws; `selftest_bld_104e`
   → **34 OK groups**). BLD outer 0FDC:0008 cleanup landed (`7234fbc`:
   deferred post-FF windows/UI + slot 14 D342/135D:0004 state subset, entry index staging,
-  outer ledger/runs, `selftest_bld_outer` → **31 OK groups**; 135D graphics rest/4CAC
+  outer ledger/runs, `selftest_bld_outer` → **31 OK groups**; endgame 135D room graphics rest/4CAC
   body/D118/3248 identities OPEN). Unlocks scripted everything (menus, shops, story).
   Next: world render W3a capture/W2 CLI+phase_render hook, C1b spawner integration/28DB,
   11B8:104E tail
-  `183B:000A(0xFFFF)` (prefix landed `1b08411`), BLD outer 135D graphics/4CAC body/D118/3248 identities, exact world step/scroll/wrap/formation/
-  passability/deep-water, save loading into loop, world tile rendering/interior art,
+  `183B:000A(0xFFFF)` (prefix landed `1b08411`), BLD outer endgame 135D room graphics/4CAC body/D118/3248 identities (ordinary entry scene clip landed 2026-12-27e), exact world step/scroll/wrap/formation/
+  passability/deep-water, save loading into loop, world tile rendering + ordinary building entry scene clip (2026-12-27e); endgame 135D room art,
   strict dispatch pause (later landed M4.2b `54bbcbc`).
 - **C5 story gates**: `b0057` family + `wE484`, citadel/ENDMECH/WINSCENE
   transitions, win/lose paths.
@@ -1044,8 +1044,8 @@ not fresh guesses.
   Right triggers Training Center (group 51/group 70/training). v60 fresh forced encounter
   keeps mask/draws/rejects but 28DB no-engage (rounds/shots 0). New group 70
   `selftest_fresh_start` -> **70 OK data+no-data**; real SDL full startup to MAP1 verified.
-  OPEN: render-only MTP page refresh does not update WorldMap trigger/name tables; prompt
-  text clear; animation phase varies per instant.
+  OPEN: animation phase varies per instant. (Render-only MTP page refresh/WorldMap tables
+  closed 2026-12-27b; building prompt window7 + entry scene clip closed 2026-12-27e.)
 
 
 ### World page-transition runtime table refresh — landed 2026-12-27 (71 OK)
@@ -1095,3 +1095,34 @@ not fresh guesses.
   local original/C frames + side-by-side PNGs `/mnt/data/opencode/world-visual-verify/`.
   **72 OK data+no-data**; gates green. Scope next: title/O15/prompts and deeper
   selectors/combat capture matrix.
+
+### BLD entry scene clip + Citadel/Request-Katrina original-frame parity — landed 2026-12-27e (73 OK)
+
+- **Verified entry flow:** `0FDC:008E..00AC` reads the 26-byte table `DS:0x141A[bld_index]`
+  (file `0x3B5CA`, fixture `DS_141A_bld_scene_anm`, sha `710b0d54…`): `0,17,0,21,21,18,0,0,
+  18,0,20,19,0,0,0,21,0,0,0,0,0,0,0,0,0,0` — CITADEL(1)→O17, REPAIR(5)/GARAGE(8)→O18,
+  PARTY(11)→O19, ARENA(10)→O20, WEAPON(3)/ARMOR(4)/WEAPON2(15)→O21. Nonzero calls
+  `0800:48B7(scene,1)` before `0FDC:01C0`: builds `"O<decimal>.ANM"`, always consumes one raw
+  `207F:0BC0` draw, gate forced for index>7 (all table values), frame 0 drawn at window 4
+  `(8,8)` over the retained world panel; outer epilogue `0FDC:015D` clears window 4.
+- **Prompt/entry fix:** world prompt `0800:1C12:1E02` uses `1CD3:17C6` = window 7
+  `(14,10,25x5)` select + clear + 9-patch frame 0, then `DS:0x430`/name/`DS:0x444` + `1A13(1)`;
+  old C used window 0 full-screen clear and `render_clear(0)` in prompt answer, wiping the
+  panel/map. `135D:0004` is endgame ENTRANCE arg 0x14/D342 Star League cache room reveal only
+  (`0FDC:018C/01B7`; STARLEAG.ICN→A400/w3988=2, `0AB6`, recursive `0FDC:0008(0x17)` INSTRUCT),
+  not ordinary interiors.
+- **C:** `loop.c` adds `s_bld_scene_anm[26]`/`world_entry_scene()`/`loop_world_bld_scene_index`/
+  `loop_world_scene_plays`/`loop_world_scene_last`; call in `loop_world_enter_name`;
+  `world_prompt_begin` window7; prompt answer no full clear; outer clear resets
+  `WorldPanel.win4`.
+- **Golden/tests:** live Spice86 4-plane EGA-index frames: Citadel entry FNV `F7B1CBB7`
+  (md5 `169a875d…`, sha `7d944e14…`), Request Katrina FNV `93D5B540` (md5 `d544c566…`,
+  sha `702c3b70…`), O17 88×88 crop FNV `AF24C68A`. C matches both full 320×200 frames
+  **byte-identical 64000/64000** (0 differing pixels). New required fixture
+  `fixtures/runtime/citadel_scene_visual_v1.json` (manifest `citadel_scene_visual_v1`);
+  local frames `/mnt/data/opencode/citadel-visual-verify/`. Group 73 `selftest_citadel_scene`
+  checks table/EXE bytes, O17 crop, one entry RNG draw, both frame FNV pins, wait-hold
+  blocking -> **73 OK data+no-data**; 72 prior groups/26 BLD pins/fresh/HUD/save/action pins
+  green. HARNESS/OPEN: entry clip 50-retrace pre-delay/frame waits collapsed to final shown
+  frame; direct `--bld`/`loop_enter_bld_name/slot` does not route world-entry scene clip;
+  endgame `135D:0004` room graphics/0AB6/D118/3248 identities remain partial OPEN.

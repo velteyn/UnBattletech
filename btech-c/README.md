@@ -33,7 +33,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       BARRACKS/FROB equivalence, perturbation, loader/ED/F9/OOB tests).
       `loop.c phase_bld()` advances a **harness-staged** decrypted BLD session
       one yield per frame (`loop_stage_bld`/`loop_bld_state`); default startup
-      is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/135D presentation/4CAC body documented OPEN; 0629 later landed M4.1 `e03ac64`).
+      is a no-op — interactive menu/Yes-No and all 47 F5 dispatch cases 0x01..0x2F implemented (state/UI split; UI small slice menu sync/1441 ledger/2DA8 state/0CDE editor landed `cb0b264`; remaining delegated 0629(8)/104E/endgame 135D room presentation/4CAC body documented OPEN; 0629 later landed M4.1 `e03ac64`).
       **Text-window library** `1E56:0281/0388/03F5/07CB` (`TextWindow`,
       `text_window_load/clear`, `text_03f5`, `text_07cb`) landed in `font.c/.h`
       with BARRACKS yield integration selftest (60 OK groups; BldLink/F2/FB + dispatch slices B/C/D1/D2 + room push/pop + hospital 0x18 + heavy 01/29/0C/1E/2D + arena 0x23 + runtime F1/F2/F3a hardening + world entry F3b + world/loop F4 + C6a save container + BLD UI small slice + L-AI-1 phase_combat AI plan + BLD outer cleanup + L-AI-2 map staging + BLD roster W1 split + 11B8:104E prefix + L-AI-3a post-combat state + world render W0/W1 + W1a ICN/0260 + L-AI-3b1 death/restart subset + C1a spawner library + L-AI-3b2 salvage/swap subset + slice 1A exact new-game startup/dither/2DA8/051B/font + slice 1B Training written quiz/TRAINING opening user play + 70Hz retrace pacing/UI clear + M1.1 ANM decoder/player library/O15 timing + M1.2/M1.3 title/boot presentation + first-time/load prompts + load menu + rudimentary SDL audio + M1.4 live GAME1-6 save load/write subset + M2.1/M2.2 block grids/phase_render MAP1 paint + M6.2a cue sequencer/E4 hook + M2.3a world left EGA panel/O15 window persistence + M2.3b MECHSHAP 376 sprites/0377 blit/051B-2A93 overlay + M2.3c 1732/240B/24C2 world animation + M2.4 traversal/passability/deep-water/formation/scroll + M4.1 mission engine/TRAINING routing + M4.2a BLD helpers/tails/contracts + M4.2b BLD runtime/sound hooks + M4.3a story-hub buildings + M4.3b service/amenity buildings + M4.3c cache/endgame buildings + M4.4a map transition/story-state closure + M3.1 natural encounters/spawner integration + M3.2a combat integration closure added). **Render event bridge**
@@ -108,7 +108,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       25 OK groups then, 26 after F3b, WEAPON legacy pin unchanged). Open: remaining delegated
       UI bodies/variable RNG (`0629(8)`/`0D49`, `11B8:104E` tail `183B:000A(0xFFFF)` after prefix landed, live arena fixture),
       2DA8 graphics/host tables; record +2 top sync/E4 hooks/FB [458C] recorder/'h'→'H'
-      (not F10)/wait `[32AC]` phase/4CAC body later landed M4.2a/M4.2b; BLD outer 135D graphics
+      (not F10)/wait `[32AC]` phase/4CAC body later landed M4.2a/M4.2b; BLD outer endgame 135D room graphics
       body/D118/3248 identities, strict
       dispatch pause API, full world movement/formation/passability/save loading/interior
       wiring, MTP header byte semantics. **World entry F3b (`c0e1faa`):**
@@ -408,7 +408,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `selftest_action_overhead_map` -> **68 OK groups**; 67 prior/26 BLD/fresh/HUD/action
       menu pins unchanged; real SDL temp workdir fresh hidden-map/cursor/hint + Right returns
       pixel-identical world, GAME5 map/hint/arrows/SPACE exit 0-pixel-diff world/panel; blink
-      collapse/135D no-op/missing MAP retry/TINYLAND range HARNESS OPEN.
+      collapse/endgame 135D room reveal no-op (ENTRANCE arg14/D342; ordinary entry scene clip landed 2026-12-27e)/missing MAP retry/TINYLAND range HARNESS OPEN.
       **M4.4b1 full `0800:2DA8` refresh (`743530c`):** `Bld2da8Host`/`bld_invoke_0800_2da8_host`/
       `bld_invoke_0800_4621` full body + loop parallel exact 1DE9 model (`loop_world_exact_*`,
       `loop_world_invoke_2da8`, `loop_world_refresh_after_load`), MTP reads every n (only
@@ -429,7 +429,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `0800:4CAC(1)` request; conditional slot 0x14 && D342 -> `D118[i][0]=0` and `135D:0004`
       state subset (`story_saved_3248`, story byte0 FF, unit `+0xC=0`, cursor 0xC06/0xC07E);
       `bld_set_entry_index`/`bld_outer_cleanup`, loop outer ledger/runs APIs, BldSnap
-      extended; `selftest_bld_outer` → **31 OK groups** (135D graphics rest/4CAC body/D118/
+      extended; `selftest_bld_outer` → **31 OK groups** (endgame 135D room graphics rest/4CAC body/D118/
       3248 identities OPEN).
       **Combat slice `2a577ca`:** 3986
       `0BA4`/`0C71` setter + `0D76` clear, `42F6` pre-refresh gate snapshot, `1E46` marker
@@ -637,7 +637,7 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity (2026-12-27, **72 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip (2026-12-27, **73 OK groups**)
 
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
@@ -690,3 +690,28 @@ Every ported function carries a two-line header comment:
   `world_visual_parity_v1`); local frames/side-by-side PNGs
   `/mnt/data/opencode/world-visual-verify/`. Gates green; title/O15/prompts/deeper
   selectors/combat remain future visual capture matrix.
+
+- **BLD entry scene clip + Citadel/Request-Katrina original-frame parity (73 OK):** fixed the
+  reported missing Citadel left-panel picture/viewport rendering. `0FDC:008E..00AC` calls
+  `0800:48B7(scene,1)` when `DS:0x141A[bld_index]` is nonzero (26-byte table, file `0x3B5CA`,
+  fixture `DS_141A_bld_scene_anm`): CITADEL(1)→O17, REPAIR(5)/GARAGE(8)→O18, PARTY(11)→O19,
+  ARENA(10)→O20, WEAPON(3)/ARMOR(4)/WEAPON2(15)→O21; 0 = no call. `loop.c` adds
+  `s_bld_scene_anm[26]`/`world_entry_scene()` (one raw RNG draw, `anm_play_gate`,
+  `anm_load_index`/`anm_stream_next`, `world_panel_set_o15_frame`, `anm_draw_frame` at
+  window4 `(8,8)`) called on world entry; the scene frame persists over the retained left
+  panel and the BLD script paints window-6 text on the right. The world prompt is now exact
+  `1CD3:17C6` window 7 `(14,10,25x5)` select/clear/9-patch frame 0 instead of full-screen
+  window 0, and `loop_world_prompt_answer` no longer calls `render_clear(0)`. Outer epilogue
+  clear erases `WorldPanel.win4` before `4CAC(1)`. `135D:0004` corrected: endgame ENTRANCE
+  arg 0x14/D342 Star League cache room reveal only (loads STARLEAG.ICN→A400, recurses
+  `0FDC:0008(0x17)` INSTRUCT), **not** ordinary building interiors.
+- **Golden frames:** live Spice86 4-plane EGA-index captures: Citadel entry full frame FNV
+  `F7B1CBB7`, Request Katrina FNV `93D5B540`, O17 88×88 crop FNV `AF24C68A`; C matches both
+  full 320×200 frames **byte-identical 64000/64000** (0 differing pixels). New required
+  fixture `fixtures/runtime/citadel_scene_visual_v1.json` (manifest
+  `citadel_scene_visual_v1`); local originals/C frames under
+  `/mnt/data/opencode/citadel-visual-verify/`. New group 73 `selftest_citadel_scene` ->
+  **73 OK data+no-data**; all prior 72 groups/26 BLD pins/fresh/HUD/save/action pins green.
+  HARNESS/OPEN: scene pre-delay/per-frame waits collapsed to final shown frame; direct
+  `--bld`/`loop_enter_bld_name/slot` harness does not route the world-entry scene call;
+  endgame `135D:0004` room graphics/0AB6/D118/3248 identities remain partial OPEN.

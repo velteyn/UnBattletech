@@ -184,7 +184,19 @@ Works as:
 | `fc` | -4 | `~0x03` | RENDER_INLINE_TEXT | NUL-terminated string | `ptr=base+ip` (byte after opcode); call `1E56:03F5(ptr)` directly; then `207F:3B9E(ptr)` (bounded strlen) and `ip += strlen+1` (`0FDC:021D`). Inline string bytes are literal ASCII/03F5 controls; original has no stream text accumulator (C harness currently models `<0xE4` bytes as accumulated text and FC as flush). |
 | `fd` | -3 | `~0x02` | CLEAR_WINDOW | 0 bytes | Call `1E56:0388`: fill current window rect with bg and reset text cursor (0,0) (`0FDC:0215`). Not font2/no-op. |
 | `fe` | -1 | `~0x01` | SELECT_WINDOW | 1 byte | Read signed window id (`cbw`), call `1E56:0281(id)`: load 16-byte descriptor from `[56DE]` table (static EXE file `0x2B9B0`), saving live fg/bg/cursorX/Y back to previous descriptor if `[4FA2]!=0` (`0FDC:01FF`). Not font select. |
-| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop; outer `0FDC:0008` then calls `1CD3:0004(0x0E)` (`bD31A` = occupied units 1..7; `0FDC:01F7`/`00B4-00C7`). C loop bridge runs post-FF 0x0E once via dispatcher (or `bld_dispatch_state`); outer 0008 cleanup state subset landed `7234fbc` (deferred epilogue windows/UI + slot 0x14/D342 `135D:0004`; 135D presentation/graphics rest + `0800:4CAC(1)` body OPEN). |
+| `ff` | 0 | `~0x00` | EXIT | 0 bytes | Set `[bp-8]=1` and leave interpreter loop; outer `0FDC:0008` then calls `1CD3:0004(0x0E)` (`bD31A` = occupied units 1..7; `0FDC:01F7`/`00B4-00C7`). C loop bridge runs post-FF 0x0E once via dispatcher (or `bld_dispatch_state`); outer 0008 cleanup landed `7234fbc` (window4 select/clear + window3 select + `0800:4CAC(1)`, conditional slot 0x14/D342 `135D:0004` state tail; `135D:0004` is the **endgame ENTRANCE Star League cache room reveal only**, body tail/0AB6/D118/3248 identities partially OPEN). Ordinary BLD entry scene clips landed 2026-12-27e below. |
+
+> **BLD entry scene clip (verified 2026-12-27e).** `0FDC:008E..00AC` resolves the BLD index
+> (`[bp+6]`), checks the 26-byte table `DS:0x141A[bld_index]` (file `0x3B5CA`, fixture
+> `DS_141A_bld_scene_anm`), and on a nonzero byte calls `0800:48B7(byte, 1)` **before**
+> running `0FDC:01C0`. Values: `0,17,0,21,21,18,0,0,18,0,20,19,0,0,0,21,0,0,0,0,0,0,0,0,0,0`
+> → CITADEL O17.ANM, REPAIR/GARAGE O18, PARTY O19, ARENA O20, WEAPON/ARMOR/WEAPON2 O21,
+> all single-frame clip frame 0 at window 4 `(8,8)` over the retained world panel; 0 makes no
+> call/draw. `0800:48B7` consumes one raw `207F:0BC0` draw and its gate is forced true for
+> index `>7` (all table values). The outer epilogue clears window 4 after FF, erasing the
+> clip. C: `loop.c` `s_bld_scene_anm[26]`/`world_entry_scene`/`world_prompt_begin` window7
+> prompt; group 73 original-frame parity fixture `citadel_scene_visual_v1` (see
+> `docs/engine/viewport.md` "Building entry — scene clip, prompt and BLD window text").
 
 > **Original vs C harness render stream (verified 2026-12-18).** Original `0FDC:01C0` has no
 > text accumulator and no text flush at F2/FB/F5/FF; only `FC` renders inline NUL-terminated
@@ -282,7 +294,7 @@ Works as:
 > 1441 0/5/10/7, 2DA8 per sprite); all 47 cases now have implemented bodies. `cb0b264` later
 > landed 1441 ledger, 2DA8 state subset and menu reverse sync; 0629(8)/D49 + 104E tail
 > remain OPEN (`docs/WIP.md` 2026-12-19 notes). Outer cleanup landed later `7234fbc`
-> (135D presentation rest/4CAC body/D118/3248 identities OPEN).
+> (135D endgame-room presentation rest/0AB6/D118/3248 identities OPEN; ordinary entry scene clip landed 2026-12-27e).
 >
 > **Shared RNG / new-game seed (implemented a4b4f57):** original BLD E8 calls global
 > `207F:0BC0` (`3858:4FC0`) exactly once, same as battle/map/economy. The **attract/demo
@@ -600,7 +612,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   `loop_bld_input_push`; terminal restores world (unit/cursor preserved, latch cleared
   HARNESS, w014A=1). CLI `--world MAP1`. OPEN: exact step/scroll/wrap
   `207F:158C/163B/16E3/17C5`, formation beyond unit0, passability/deep-water, save
-  loading, original latch-clear/exit restore, world tile rendering/interior art.
+  loading, original latch-clear/exit restore, world tile rendering + ordinary building entry scene clip (2026-12-27e); endgame 135D room art.
   `selftest_bld_world_loop` → 27 OK groups at F4 (29 after C6a save + UI small slice) (Citadel
   text/trace FNV `6E147638`/`D8E087D7`, Training `067A63DD`/`BC4B4FC0`; 26 replay pins unchanged).
 - **G+ C6a save container landed (`8216daa`):** new `savegame.c/.h` parses/writes the verified
@@ -648,7 +660,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   `0800:4CAC(1)` later landed M4.2a (`world_panel_draw(clear=arg)` via outer epilogue; recorded in `outer_ui_id/arg`); slot from
   `loop_enter_bld_slot/name` resolved name index, `loop_stage_bld` leaves unset. New
   `selftest_bld_outer` → **31 OK groups** (30 prior + 26 BLD pins unchanged; data/no-data
-  green). M4.2a `2a8b323`: `135D:0004` tail `[4FBC]=1,[3988]=2,C620=8` and `0800:4CAC(1)` body landed; `135D` graphics chain/`0FDC:0008(0x17)`/`0AB6` and D118/3248 identities remain OPEN (no readers in exported Reko segments).
+  green). M4.2a `2a8b323`: `135D:0004` tail `[4FBC]=1,[3988]=2,C620=8` and `0800:4CAC(1)` body landed; `135D` is the endgame ENTRANCE room reveal (conditional arg0x14&D342), its graphics chain/recursive `0FDC:0008(0x17)` INSTRUCT/`0AB6` and D118/3248 identities remain OPEN; ordinary BLD entry scene clips landed 2026-12-27e.
 - **11B8:104E prefix+party generation landed (`62dfee8` cherry-pick `1b08411`):** `bld_disp_104e`
   replaces case 0x1E delegation: cursor `0x0A69/0x805E`; record 1 (`C625=old D456`, then
   `D456++`) `[1]=0C,[2]=09,[3]=08,[4..9]=DS:1E7A[0..5]` (01 03 02 04 04 01, file 0x3C02A),
@@ -693,7 +705,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     also `D118[i][0]=0` for i<8 + `135D:0004` state subset: story i<4 saves `story[i][0]` to
     `[54FC]:3248[i]` then sets story[i][0]=FF; units i<8 stride 0x11 `+0xC=0`; cursor
     0xC06/0xC07E. Implemented via `bld_outer_cleanup` + deferred loop epilogue; rest of
-    `135D:0004` tail + `0800:4CAC(1)` body landed M4.2a; graphics chain/`0FDC:0008(0x17)`/`0AB6` and D118/3248 identities OPEN.
+    `135D:0004` endgame tail + `0800:4CAC(1)` body landed M4.2a; endgame graphics chain/recursive `0FDC:0008(0x17)` INSTRUCT/`0AB6` and D118/3248 identities OPEN (ordinary BLD entry scene clips landed 2026-12-27e).
   - **`11B8:104E` roster audit (read-only 2026-12-19):** storage capacities = unit 16 (`104E`
     clears slots 8..15; savegame 16), story 8 (`104E` clears story[4..7]; savegame 8), D55E
     >=21/24 (`D566=D55E+8` at i=8..bound-1<=12 -> 16..20; combat up to 23); active BLD bounds
@@ -730,8 +742,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   step/scroll/wrap/formation/passability/deep-water/save loading (container exists, loop load
   not wired)/tile rendering/interior art, MTP header byte semantics, slot over-read, 0x4602
   copy mechanism, remaining delegated UI bodies/variable RNG (landed M4.2a `2a8b323`: 104E tail/137F/152F/1762/1467:0002/17B9/0CDE geometry/135D tail/4CAC(1); `2DA8`/`1441` state done, 2DA8 graphics later closed M4.4b1 `743530c`;
-  outer cleanup landed `7234fbc`, its 135D graphics rest/4CAC body/D118/3248 identities
-  OPEN), save full body map,
+  outer cleanup landed `7234fbc`, its endgame 135D room graphics rest/D118/3248 identities OPEN; 4CAC body later landed M4.2a; ordinary entry scene clip landed 2026-12-27e), save full body map,
   D55E/combat opens (see combat-system).
 
 - **M4.2a BLD helpers/tails/contract bodies landed (`2a8b323` cherry-pick `c782910`, 2026-12-24, 53 OK):**
@@ -758,7 +769,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   file `0xE3C2`), ledger **0/5/10/7** (old 0/5/10/5 wrong; arena value-3 total 9 draws = 48B7 1 +
   137F 1 + 1441 7); 137F writes 7/12/9 bytes values 1/2/3 (`1AD9`, 7 cells, `1CD9`); 1441 writes
   `(draw&3)+0x40` cells plus constant headers/trailers; 1762 is ammo purchase, not position/state;
-  135D:0004 tail `[4FBC]=1,[3988]=2,C620=8`, nested `0FDC:0008(0x17)`/`0AB6` graphics OPEN,
+  135D:0004 endgame tail `[4FBC]=1,[3988]=2,C620=8`, nested `0FDC:0008(0x17)` INSTRUCT/`0AB6` graphics OPEN,
   D118/3248 no readers in exported Reko (identity OPEN); 183B:000A arg FFFF `[bp-6]=1` skips 0490,
   0660 only when 14C3 result neither 0 nor2, 0818 only no 14C3 result + all four story slots
   occupied, 0EC2 only `[374C]!=0` storing `draw&1`, 0490 RNG one draw &3 skip if zero; 0FDC:17B9
@@ -774,7 +785,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   `B411282D` (SDL navigation to chosen building not achieved); M4.1 arg0 not re-run SDL.
   **HARNESS/OPEN:** full 183B:000A battle driver host callback only; `[54EC]` graphics-buffer
   identity; 1762 party-menu pilot/mech formatter + damaged-weapon OOB; 1467 interactive
-  assignment loop/nested `0FDC:0008(0x17)`; 135D graphics chain/nested 0008(0x17)/0AB6;
+  assignment loop/nested `0FDC:0008(0x17)`; endgame endgame 135D room graphics chain/nested 0008(0x17)/0AB6;
   D118/3248 identities; 0x0C runtime `4602/A461/A561` buffers, `D319>15`, menu-0x14 host window;
   0CDE source-table identities `39A0/39A4/3990`/host rendering; strict dispatch pause (later landed
   M4.2b `54bbcbc`). Gates:

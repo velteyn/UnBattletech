@@ -33,7 +33,8 @@ The .BLD file system is a **four-layer interpreter**:
 
 ```
 Layer 1: fn0FDC_0008 (0FDC:0008)
-  Entry point. Loads BLD data by index, calls fn0FDC_1D30 to prepare buffer.
+  Entry point. Loads BLD data by index, calls fn0FDC_1D30 to prepare buffer; if
+  DS:0x141A[bld_index] != 0 calls 0800:48B7(scene,1) first (O17 Citadel etc.).
 
 Layer 2: fn0FDC_01C0 (0FDC:01C0)
   Bytecode interpreter. Handles opcodes 0xE4-0xFF (see §17.3).
@@ -84,7 +85,7 @@ Opcodes 0xE4-0xFF are handled in a switch at `UNBTECH_0FDC.c:197-535`:
 | `0xFC` | `~0x03` | RENDER_INLINE_TEXT | NUL string | Call `fn1E56_03F5(base+ip)` then advance `ip += strlen+1` |
 | `0xFD` | `~0x02` | CLEAR_WINDOW | 0 bytes | Call `fn1E56_0388` clear window/reset cursor |
 | `0xFE` | `~0x01` | SELECT_WINDOW | 1 byte | Call `fn1E56_0281(id)` load descriptor/save previous |
-| `0xFF` | `~0x00` | EXIT | 0 bytes | Set exit flag only; outer 0FDC:0008 calls 1CD3:0004(0x0E) then outer cleanup state subset (`7234fbc`: windows 4/clear/3 + 0800:4CAC(1), conditional slot 0x14/D342 135D:0004; presentation rest OPEN); no text flush |
+| `0xFF` | `~0x00` | EXIT | 0 bytes | Set exit flag only; outer 0FDC:0008 calls 1CD3:0004(0x0E), then outer cleanup (`7234fbc`: window4 select/clear + window3 select + `0800:4CAC(1)`; conditional slot 0x14/D342 `135D:0004` endgame room reveal, 0AB6/D118/3248 tail OPEN); no text flush |
 
 ### 17.4 fn1CD3_0004 Case Dispatch (47 Cases, 0x01-0x2F)
 

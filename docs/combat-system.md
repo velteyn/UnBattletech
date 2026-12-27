@@ -5034,9 +5034,11 @@ the **Inferno** weapon's heat surge.
 | **Left-panel animation (`O*.ANM`)** | The top-left panel is **mixed-use**: normally the command menu, but it also displays **`O*.ANM` animations**, a **generic 88×88 animation facility** reused across building/room interiors, story dramatisation, and combat dramatisation (firing, stomping, pilot reactions). | ✅ **trigger map closed** (C11b, 2026-11-05 — 16 static sites: boot O15, entries O0, EA-scripted clips incl. O9 stomp, combat O16/O5/O2 + variable sites). No persistent portrait (rebuild's `MechPortrait.cs` is invented). Clips `O0–O16`; per-site mode semantics + some clip identities still live-only. See §28.1a. |
 | **Facing/turret animation** | — | n/a (no facing model — §7.15) |
 
-**Note:** combat does **not** use the building ANM system (`fn135D` location-graphics dispatch has **no
-combat call sites**) — so the ANM files O0–O16 are building/text-scene art, not combat art. The combat
-hit "blink" is the `19EF:18EF` direct-pixel sparkle plus the MECHSHAP fire sprite (below), not an ANM.
+**Note:** combat does **not** use the `fn135D` endgame-room graphics helpers (no combat call
+sites); an earlier "building ANM system (`fn135D`)" label was wrong: ordinary BLD entry clips
+use `DS:0x141A[bld_index]` → `0800:48B7(scene,1)` (2026-12-27e, see `engine/viewport.md`).
+The ANM files O0–O16 are startup/combat/scene art; the combat hit "blink" is the `19EF:18EF`
+direct-pixel sparkle plus the MECHSHAP fire sprite (below), not an ANM.
 
 ### 28.1 Combat sprite system — C11 (verified 2026-09-29)
 
