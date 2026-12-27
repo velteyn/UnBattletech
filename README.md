@@ -39,34 +39,34 @@ Dependency direction is fixed: **(2) can only be as faithful as (1) is complete 
 
 | Area / ring | State | Verification |
 |---|---|---|
-| Rings 0–3: main loop, timer/economy tick, tile decoders, EGA border/planar blit dispatch | ✅ done | `--selftest` green incl. live vectors |
-| Ring 4: BLD loader/decrypt + interpreter (28 opcode bodies) | ✅ done (library only) | 26-script replay + `--selftest` |
-| Ring 5 / 5a / 5b: combat core + main-loop wiring | ✅ done | `combat_diff.py` 209/209 |
-| Ring 5c: combat model v3 (target-class dispatch, armor→structure transfer + `0x1122` chain, crit hooks, Path A infantry records, kick tonnage/5) | ✅ accepted 2026-12-16 | `--selftest` 10 OK; `combat_diff` 209/209; `replay_corpus` 209/209 |
-| Ring 6: sound | ⬜ open | — |
+| Rings 0–3: main loop, timer/economy tick, tile decoders, EGA border/planar blit dispatch | ✅ done | `--selftest`; live vectors; world frame parity |
+| Ring 4: BLD loader/decrypt + interpreter (28 opcode bodies) + all 47 F5 dispatch cases | ✅ done, wired into loop | 26-script replay pins; real-BLD building/service/cache scenarios; world entry F3b/F4 |
+| Ring 5 / 5a / 5b: combat core + main-loop wiring + AI/full-loop integration | ✅ done | `combat_diff.py` 209/209; `ai_diff.py` 0 known-open; `full_loop_diff.py` strict 0/10; `round_ledger.py` 0/4; `live_shots_diff.py` 141/141 |
+| Ring 5c: combat model v3 (target-class dispatch, armor→structure transfer + `0x1122` chain, crit hooks, Path A infantry records, kick tonnage/5) | ✅ accepted 2026-12-16 | corpus + selftests green |
+| Ring 6: sound/music | 🟡 rudimentary SDL2 square-wave | original `WWOODBT.SIF` / `DS:0x5008` cue parser + `E4`/`19BF` hooks; timing approximate; `--mute` safe |
 
-Acceptance gates recorded for Ring 5c (2026-12-16): clean `make clean && make` (0 warnings),
-`./build/btech-c --selftest` (10 OK), `python3 tools/playtest/combat_diff.py` 209/209, and
-`replay_corpus.py check` 209/209 (Unicorn venv). Re-checked 2026-12-17: build, `--selftest`, and
-`combat_diff` are green; `replay_corpus.py check` needs the Unicorn venv.
+Current gates: clean `make` and CMake builds (0 warnings), `--selftest` **74 OK groups**
+(data + no-data), ASan/UBSan/LSan clean, `combat_diff.py` 209/209, `ai_diff.py` 0 known-open,
+`full_loop_diff.py` strict 0/10, `round_ledger.py` 0/4, `live_shots_diff.py` 141/141 (4
+documented paper notes), `verify_fixture.py` and `verify_bld_tools.py` green. `replay_corpus.py
+check` needs the Unicorn venv.
 
-**Working today:** builds and runs the SDL2 320×200 shell; runs the verified startup
-(INFOCOM → title/music → prompts → O15 → MAP1) and main-loop phases; replays the verified
-209-record combat corpus; implements the BLD interpreter library; `--selftest` now reports
-**74 OK groups** (data + no-data). **Fresh-start fix + page-transition tables + direction-label consumer + emulated visual parity (2026-12-27):** fresh new game shows
-Jason on foot in the correct city/palace MAP1 frame with the live 2FE8:0 palette fold
-(see [`btech-c/README.md`](btech-c/README.md) Latest correction and
+**Working today:** builds and runs the SDL2 320×200 shell; verified startup
+(INFOCOM → title/music → prompts → O15 → MAP1), world rendering/panel/sprites/animation with
+fresh-start/Right/PgDn and Citadel/Talk original-frame parity; interactive BLD scripts, world
+entry, building services, missions, combat, action menus, settings, save/load menus, and
+GAME1–6 save parsing/writing; ported real world NPC walk/arrival and blocking “Talk to others”
+flow (`docs/world-map.md` §18); `--selftest` reports **74 OK groups** (data + no-data).
+Fresh new game shows Jason on foot in the correct city/palace MAP1 frame with the live
+`2FE8:0` palette fold (see [`btech-c/README.md`](btech-c/README.md) Latest correction and
 [`docs/engine/viewport.md`](docs/engine/viewport.md) Fresh-start visual correction).
-  **Citadel Talk to others (2026-12-27f, 74 OK):** interactive blocking Nobody/NPC-list/
-  dialogue flow matches four live EGA original frames byte-identical 64000/64000 and the
-  real world NPC walk uses the ported `1631:0006` pathfinding (`docs/world-map.md` §18,
-  `fixtures/runtime/citadel_talk_visual_v1.json`).
 
 **Open items** are tracked in [`btech-c/README.md`](btech-c/README.md) (ring status + gates) and
-[`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Headline blockers: the Ring 4 BLD
-library is not yet wired into the interactive loop, the Ring 5c detail items (AI plan producer
-ported as Ring 5d-a; autonomous executor wiring, sequencing micro-items, `round_count` semantics,
-crit presentation, unverified struct offsets), end-to-end validation, and Ring 6 sound.
+[`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Remaining headline areas:
+full campaign end-to-end validation, residual delegated BLD/UI sub-bodies and endgame `135D:0004`
+graphics/identities, non-EGA CGA/Tandy rendering paths, live-original captures beyond the current
+world/Citadel/Talk matrix (including the 24C2 walk sequence and per-map NPC schedule rows),
+remaining save/other-map matrices, and exact sound timing/cue coverage.
 
 ### Frozen Godot prototype (`BattleTechCHI/`)
 
@@ -84,27 +84,36 @@ behaviour as the spec.
 | BLD format, cipher, opcodes | 🟢 solid | [`docs/formats/bld-bytecode.md`](docs/formats/bld-bytecode.md) |
 | Story text (all 26 BLD) | 🟢 extracted | [`docs/story/STORY_TEXT.txt`](docs/story/STORY_TEXT.txt) |
 | Memory map (addresses, segments) | 🟢 solid | [`docs/formats/memory-map.md`](docs/formats/memory-map.md) |
-| World map / local maps, water + deep-water block rule | 🟢 solid (verified live) | [`docs/world-map.md`](docs/world-map.md) |
-| Combat model (to-hit, damage transfer, crits, Path A infantry, kick) | 🟡 ~90%, corpus-backed | [`docs/combat-system.md`](docs/combat-system.md) |
-| Economy / shops / stock | 🟡 partially mapped; stock UI open | [`docs/economy.md`](docs/economy.md), [`docs/story/story-system.md`](docs/story/story-system.md) |
+| World map / local maps, water + deep-water block rule, NPC 24C2 walk/Talk | 🟢 solid (verified live/frames) | [`docs/world-map.md`](docs/world-map.md) |
+| Combat model (to-hit, damage transfer, crits, Path A infantry, kick) | 🟢 corpus-backed core + loop integration; residual items in WIP | [`docs/combat-system.md`](docs/combat-system.md) |
+| Economy / shops / stock / repair UIs | 🟡 mapped + implemented/tested; long-run questions open | [`docs/economy.md`](docs/economy.md), [`docs/story/story-system.md`](docs/story/story-system.md) |
 | ANM animation format | 🟢 documented | [`docs/formats/anm-format.md`](docs/formats/anm-format.md) |
-| Viewport / composition pipeline | 🔴 incomplete | [`docs/engine/viewport.md`](docs/engine/viewport.md) |
-| Sound / music | 🔴 0% | — |
+| Viewport / composition pipeline | 🟢 EGA core verified with full-frame parity; CGA/Tandy/residual micros open | [`docs/engine/viewport.md`](docs/engine/viewport.md) |
+| Sound / music | 🟡 rudimentary SDL2 square-wave from original SIF/cue tables; timing approximate | [`btech-c/PLAN.md`](btech-c/PLAN.md), [`docs/engine/main-loop.md`](docs/engine/main-loop.md) |
+| Save container + Load/Save menus | 🟢 GAME1–6 byte-exact parse/write + unknown-byte preservation; wider live matrix open | [`docs/formats/file-formats.md`](docs/formats/file-formats.md), [`docs/WIP.md`](docs/WIP.md) |
 | Map→BLD trigger mapping | 🟢 decoded | [`docs/formats/map-bld-triggers.md`](docs/formats/map-bld-triggers.md) |
 
 ---
 
 ## 4. Known unknowns / remaining work
 
-1. **Finish the C loop.** Wire the verified BLD interpreter into the full loop, then close the
-   Ring 5c open items listed above (AI executor wiring, sequencing micro-items, crit presentation
-   side effects, pass-counter semantics).
-2. **End-to-end differential validation.** Scripted scenarios across loop + BLD + combat +
-   economy/shops + saves are the remaining keystone before claiming a faithful port.
-3. **Viewport model.** Core verified 2026-12-17 (no viewport struct/push-pop; 4-plane pages A000/A400/A800/AC00; 245C/24D7 commit; 18EF composition; text direct A000; left panel 104 px / map 216 px; window/menu UI and stats View A/B closed). Remaining: object-layer paint micros, live-only combat message placements, exact `2B87` colour combine — see [`docs/engine/viewport.md`](docs/engine/viewport.md).
-4. **Save format round-trip.** Load→save→byte-compare against real `GAME*` saves is still open.
-5. **Sound/music format.** Undecoded; Ring 6 is last in priority.
-6. **Stock market UI** and remaining shop/finance details (`docs/economy.md`).
+1. **Complete the loop/engine closure.** BLD is wired and all 47 dispatch cases implemented; remaining
+   work is the tracked WIP list: delegated UI sub-bodies, endgame `135D:0004` graphics/D118/3248
+   identities, non-EGA/CGA-Tandy rendering paths, and other per-area residuals.
+2. **End-to-end differential validation.** Combat/AI/full-loop/ledger/live-shot gates and BLD
+   building scenarios are green; full campaign playthrough plus live captures for remaining areas
+   (e.g. original 24C2 walk frames, per-map NPC schedule rows, more selectors/combat UI) remain.
+3. **Viewport model.** EGA core verified (4-plane pages A000/A400/A800/AC00; 245C/24D7 commit; 18EF
+   composition; left panel 104 px / map 216 px; window/menu UI, scene clips, Talk frames and fresh
+   visual parity green). Remaining: CGA/Tandy paths and listed micro-identities — see
+   [`docs/engine/viewport.md`](docs/engine/viewport.md).
+4. **Save format.** GAME1–6 byte-exact parse/write, unknown-byte preservation, and Load/Save menu
+   wiring are implemented and tested; wider live save matrices / other-map cases remain per WIP.
+5. **Sound/music.** SIF parsing, cue sequencer, `E4`/`19BF` hooks and SDL2 square-wave playback are
+   implemented with approximate timing; exact PIT/Tandy timing and full cue coverage remain.
+6. **Stock market UI / economy.** Stock display/trading, number editor, shops, repair and hospital
+   flows are implemented and real-BLD tested; remaining long-run economy questions are in
+   [`docs/economy.md`](docs/economy.md).
 
 ---
 
