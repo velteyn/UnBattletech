@@ -394,7 +394,7 @@ The argument `wArg04` selects the interaction type.
 | `0x1F` | GET_ITEM_PROP | Read `bC620[1][bD31A]`. Store in `bD32B`. |
 | `0x20` | COMPLEX_EQUIP (armour repair) | 1CD3:0EF3: sel=D31A signed, type=C621(+0xD)-1 (idx=type-1), cur=C622(+0xE) signed, max=(s8)4DDC[idx] (=4DDB[type]); max==cur→PRINT 4C1C+keywait; print 4C60, diff=max-cur (cur==0→"all" 4C75 else signed diff+` points` 4C79), 4C81, cost=(s8)4F3E[idx]*diff signed, 4CAE, nested case 0x0A, 4CD3, yesno_cb(1) (No→return); while diff!=0 and credits>=cost/point (u32): diff--, credits-=c, C622++, UI 1FDF; tail 4CEE+(done?4D14:4D4F) or 4D67 + keywait. C slice D2. |
 | `0x21` | GAME_ACTION_1 (room push) | 1CD3:1052→0FDC:1C9B: for i<0x7D story_backup[3780]=story[0], story[0]=static LOCUST template (2965:02F0 file 0x2B570); slot1..7 set units[slot]+0xC=3 and units[slot-1]+0xC=3 (all 8 slots), unit_backup[3FE9+slot]=unit[slot].byte0, byte0=0xFF (slot0 byte0 untouched); room_active(E48E)=1. No args/UI/RNG. C room push. |
-| `0x22` | GAME_ACTION_2 (room pop) | 1CD3:105A→0FDC:1A26: save story[i][0x79]/[0x7A]→saved_primary/secondary[4]; CLEAR; PRINT DS:17A5 prompt "Which 'Mech will you take into combat?\r"; 1467:0B98 party menu (candidates stored[i]!=FF if state[0x18] D324!=0 else story[i][0]!=FF; cur_story=list[0]; print story string+newline per candidate; menu17 top/rows/sel; menu_cb(0x17); cur_story=list[sel]; top=1); backup story[0]→3780, story[0]=story[cur_story], story[0][0]=stored[cur_story]; same unit tail; C79D=0, C79E=FF; room_active=0. C room pop; 1467:0B98 pilot/"'s "/formatter prints OPEN. |
+| `0x22` | GAME_ACTION_2 (room pop) | 1CD3:105A→0FDC:1A26: save story[i][0x79]/[0x7A]→saved_primary/secondary[4]; CLEAR; PRINT DS:17A5 prompt "Which 'Mech will you take into combat?\r"; 1467:0B98 party menu (candidates stored[i]!=FF if state[0x18] D324!=0 else story[i][0]!=FF; cur_story=list[0]; per candidate: 03F5 pilot DS:0x1CA[story[+0x79]] + 03F5 DS:0x2900 "'s " + 03F5 mech name; D324==0 prints story[slot] from offset 0, D324!=0 reconstructs buffer[0]=D452[slot] + strcpy(buffer+1, story[slot]+1) via 207F:3B68; then 1CD3:181E newline; menu17 top/rows/sel; menu_cb(0x17); cur_story=list[sel]; top=1); backup story[0]→3780, story[0]=story[cur_story], story[0][0]=stored[cur_story]; same unit tail; C79D=0, C79E=FF; room_active=0. C room pop; full 0B98 pilot/"'s "/stored-mech formatter implemented 2026-12-27l. |
 | 0x23 | ARENA/ROOM combat setup (was mislabeled NEW_GAME_INIT) | Binary `1CD3:1062`: clears `C620`/`C79D`, sets cursor + stream ptrs, `1732(0)`, `11B8_137F`, **`fn0FDC_0629(8)` (arena bout on the mission engine)**, `0x40`-entry clear loop, `D334=1` if not in combat; tail gated on `D32F` (stands-destroyed → escape-lance grant at `116E`, else normal resolution `114B`). No F5 case performs new-game init (that lives in `fn0800_4DC7`, direct code calls) — the 1500cr attribution is unhomed (micro-item). |
 | `0x24` | READ_UNIT_SLOT (pilot name) | 1CD3:13B2: signed `D331` (`state[0x25]`) × 0x11 → unit slot; byte0 of C614 record = pilot id; `cbw` index into far-pointer table `DS:0x1CA` (52 entries; ids 0..10 = Jason, Rex, Edward, Russ, Rick, Zeke, Possum, Marco, Rusty, Hunter, Hawk) printed via `03F5`. Ids 11..51 are non-text command data and out-of-range slots/ids read unmodelled memory (OPEN; C emits NULL PRINT). |
 | `0x25` | CLEAR_INVENTORY | Set `w014A=0`, `bC614=-1`. |
@@ -784,7 +784,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   exercise headless `--map MAP2 --enter 7` LOUNGE.BLD 197 dispatches text FNV `CF0F5249` trace
   `B411282D` (SDL navigation to chosen building not achieved); M4.1 arg0 not re-run SDL.
   **HARNESS/OPEN:** full 183B:000A battle driver host callback only; `[54EC]` graphics-buffer
-  identity; 1762 party-menu pilot/mech formatter + damaged-weapon OOB; 1467 interactive
+  identity; 1762 party-menu pilot/mech formatter + damaged-weapon OOB (pilot/mech formatter closed 2026-12-27l; OOB OPEN); 1467 interactive
   assignment loop/nested `0FDC:0008(0x17)`; endgame endgame 135D room graphics chain/nested 0008(0x17)/0AB6;
   D118/3248 identities; 0x0C runtime `4602/A461/A561` buffers, `D319>15`, menu-0x14 host window;
   0CDE source-table identities `39A0/39A4/3990`/host rendering; strict dispatch pause (later landed
@@ -1226,5 +1226,28 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots
   141/141, verify_fixture/bld_tools, diff-check all green. Real SDL/C render uses the
   same loop paths; UI hook capture verifies the exact prompt/message text. OPEN: this
-  path's frame pixels are not yet original-emulator FNV pinned; ammo button sparse
-  party-menu pilot formatter (D324 branch) remains the existing OPEN print subset.
+  path's frame pixels are not yet original-emulator FNV pinned; party-menu
+  pilot + "'s " + mech formatter with D324 stored-char reconstruction was completed
+  2026-12-27l (below).
+
+
+### 1467:0B98 party-menu pilot/mech formatter (2026-12-27l, 77 OK)
+
+The last open 1467:0B98 print subset is now implemented in all three callers
+(F5 0x22 room pop, F5 0x2C legacy synchronous ammo, and F5 0x2C blocking ammo).
+Per candidate the original does:
+1. `pilot = DS:0x1CA[story[slot][0x79]]` (`mov bl` zero-extended; 03F5).
+2. `03F5(DS:0x2900)` = `"'s "` (3 bytes, file 0x3CAB0).
+3. If D324 (`state[0x18]`) is zero: `03F5(story[slot])` from offset 0.
+   If D324 != 0: write `D452[slot]` (stored byte) at scratch `3092:0012`, then
+   `207F:3B68` strcpy `3092:0013` from `story[slot]+1` and print `3092:0012` —
+   reconstructing the mech name whose first byte was saved into stored[].
+4. `1CD3:181E` newline (`\\r`).
+C helper `bld_party_print_candidate()` bounds both strings at the 0x7D story
+stride (OPEN OOB guard), emits new append-only print source
+`BLD_PRINT_ROOM_PILOT_SUFFIX`, and is used by `bld_disp_party_menu`,
+`bld_party_menu_model`, and `bld_disp_1762_blocking`. Group 77 now checks
+"Jason's LOCUST" / "Rex's WASP"; room pop tests check pilot names, suffix, normal
+name printing and D324 stored-char reconstruction plus the 0x7D unterminated
+guard. All 77 groups (data+no-data) remain green; legacy/headless and 26 BLD pins
+unchanged. The 1762 damaged-weapon out-of-range read remains OPEN.

@@ -1051,7 +1051,7 @@ overlay**, exactly like the protection screen, *not* a `ViewportLayout`:
 | Data | View A: 24×40 8×8 map-cell stamp grid + 3×3 map-cell block per strip; exit-path 3×3 unit refresh via `fn0800_2DA8`; View B: detail field table below | this section |
 | Palette / timer | View B every 16 loop passes loads palette table `ds:0x1348` (or `0x1358` on `w4FBA==3`) via `1F3D:0525` and updates `0x134C`/`0x1360` from `0x1378`/`0x137C`; waits 1 tick via `1F3D:0006` per pass | `fn0DAB_1AFE` tail |
 | Input | View A: `1F3D:0259`→`1E56:0D1D`; **SPACE (0x20) exits**; arrows move saved cursor with clamped deltas (`B8/B7/B9` Y−0x2000 if Y≥0x2000; `B0/AF/B1` Y+0x2000 if Y<0xE000; `B5/B9/B1` X−0x200 if X≥0x300; `B3/B7/AF` X+0x200 if X<0xD00). View B: `1467` pages slots via menu `0B5E`; `1AFE` waits any key `1F3D:0259`; exit clears `[014C]=0`, redraws 3×3 cells+`1314/18EF/051B/06C3` | `0800:3D40`, `0DAB:1467/1AFE` |
-| Rebuild | `BattleTechCHI/Scripts/UI/StatsScreen.cs` (full-screen `Control`) | `rebuild/progress.md` |
+| Rebuild | `BattleTechCHI/Scripts/UI/StatsScreen.cs` (full-screen `Control`) | `../archive/godot-track/progress.md` |
 
 > **Coverage (U1 closed 2026-12-17):** the remaining layout/data-table audit completed:
 > exact View A/B geometry, fields, colours, draw order and load chain below; only external

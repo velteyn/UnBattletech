@@ -1,13 +1,18 @@
 # Rebuild Progress — Godot 4 + C#
 
+> **ARCHIVED 2026-12-27 — historical Godot 4/C# track (frozen 2026-12-17).**
+> This document is kept for provenance only. The active reconstruction is the C99 track:
+> [`btech-c/PLAN.md`](../../../btech-c/PLAN.md), [`btech-c/README.md`](../../../btech-c/README.md),
+> [`docs/WIP.md`](../../WIP.md). Relative links below were adjusted for the archive path.
+
 > **STATUS 2026-12-17 — frozen Godot track; 2026-09-28 baseline below.** The active reconstruction
-> is the **C99 track** in `btech-c/` — canonical plan [`btech-c/PLAN.md`](../../btech-c/PLAN.md),
-> status [`btech-c/README.md`](../../btech-c/README.md), session ledger
-> [`docs/WIP.md`](../WIP.md). That track is gated by `--selftest` + the 209-record corpus
+> is the **C99 track** in `btech-c/` — canonical plan [`btech-c/PLAN.md`](../../../btech-c/PLAN.md),
+> status [`btech-c/README.md`](../../../btech-c/README.md), session ledger
+> [`docs/WIP.md`](../../WIP.md). That track is gated by `--selftest` + the 209-record corpus
 > (`combat_diff`/`replay_corpus` 209/209); Rings 0–5c are done (main loop, economy, tile/border,
 > BLD core library, verified combat model v3 2026-12-16). The Godot matrix below is historical.
 
-> Canonical rebuild progress/status. For the plan and gates see `docs/rebuild/roadmap.md`.
+> Canonical rebuild progress/status. For the plan and gates see `docs/archive/godot-track/roadmap.md`.
 
 > ⚠️ **HONESTY BANNER (2026-09-28).** The status below describes **code present in the tree**, not
 > **verified behaviour**. The rebuild *reads original data files* but *re-implements* engine logic
@@ -76,7 +81,7 @@ Legend: **✅** verified · **⚠️** partial/approximate/silent gaps · **❓*
 
 ## Current focus
 
-Close the RE blockers B1–B11 (`docs/rebuild/roadmap.md` §2), then build the **differential-validation
+Close the RE blockers B1–B11 (`docs/archive/godot-track/roadmap.md` §2), then build the **differential-validation
 harness** (Track 3) before any feature polish.
 
 ---

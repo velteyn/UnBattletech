@@ -483,7 +483,7 @@ back, ESC ignored; highlight XOR bar x8..95, y `(13+1+sel)*8..+7`. Cancel (`row 
 **Verified file size (2026-12-18, byte-checked):** all six shipped saves
 (`/home/velteyn/projects/Reversing/BATTLETECH_CHI/GAME1..6` and `original/saves/GAME1..6`)
 are **3913 bytes = 0x0F49**. The "4096 B" label in the frozen Godot `SaveManager.cs` and
-`docs/rebuild/progress.md` is wrong; `SaveManager` also indexes a DS offset (`0x0D30C`)
+`docs/archive/godot-track/progress.md` is wrong; `SaveManager` also indexes a DS offset (`0x0D30C`)
 inside its 4096-byte buffer and assembles the cursor big-endian — treat that parser as
 broken, not evidence. Observed `GAME5` == `GAME5.disabled` byte-exact; `GAME1` ==
 `GAME1.bak`; `radiff2 -n GAME1 GAME5` = 272 differing bytes. SHA-256: GAME1

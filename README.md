@@ -202,7 +202,7 @@ docs/                  canonical RE documentation (index: docs/INDEX.md, ledger:
   engine/              main loop, viewport, input/navigation, segments
   formats/             file formats, memory map, bytecode
   story/               story text + story system
-  rebuild/             historical Godot rebuild notes
+  archive/godot-track/ archived historical Godot rebuild notes (docs/rebuild is a pointer)
 reko/                  Reko decompiler output (C + asm) and gencode
 tools/
   analysis/            binary/memory analysis helpers

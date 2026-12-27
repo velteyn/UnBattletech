@@ -639,6 +639,13 @@ Every ported function carries a two-line header comment:
 
 ## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility + ComStar blocking stock flow + REPAIR ammo blocking (2026-12-27, **77 OK groups**)
 
+- **1467:0B98 party-menu formatter + Godot track archived (2026-12-27l, 77 OK):**
+  completed the party-mech menu candidate print (pilot table DS:0x1CA[story[+0x79]] +
+  DS:0x2900 `"'s "` + mech name; D324!=0 reconstructs stored first char `D452[slot]` +
+  `story[slot]+1` via `207F:3B68`) for room pop, legacy and blocking ammo paths; append-only
+  `BLD_PRINT_ROOM_PILOT_SUFFIX`; bounded at 0x7D stride. Group 77 checks "Jason's LOCUST" /
+  "Rex's WASP"; room pop tests cover pilot/suffix/D324 reconstruction. Archived frozen
+  Godot docs under `docs/archive/godot-track/` with `docs/rebuild/README.md` pointer.
 - **REPAIR/Mechit-Lube ammo purchase blocking F5 0x2C (2026-12-27k, 77 OK):** the second
   `1543:0CDE` caller (`11B8:1762`, REPAIR.BLD menu row3 "Buy 'Mech ammunition"). Added
   `bld_disp_1762_blocking` + `BldState.ammo_wait/stage/i/raw/damaged/found[10]/diff/price/

@@ -8,7 +8,7 @@
 This is an extensive reverse engineering effort targeting **BattleTech: The Crescent Hawk's Inception**, a 1988 MS-DOS 16-bit real-mode game by Infocom. The shipped original executable is `BTECH.EXE` (EXEPACK-packed). `UNBTECH.EXE` is a **locally created unpacked working copy** made by the project author with `exepack.exe -d` for manual analysis (Ghidra/r2/Reko) because the packed version gave strange tool results at the time — it is **not an original shipped artifact** (the unpack is deterministic: `exepack.exe -d BTECH.EXE out.exe` reproduces `UNBTECH.EXE` byte-for-byte). The project aims to fully understand the game's internals — code, data formats, game logic — to produce comprehensive documentation enabling a full rewrite with modern technologies.
 
 **Current status:** see [`../README.md`](../README.md) §2 for the authoritative (honest) status matrix
-and [`rebuild/roadmap.md`](rebuild/roadmap.md) for the plan. In short: the **RE record** is broad
+and [`../btech-c/PLAN.md`](../btech-c/PLAN.md) for the active plan (the old Godot roadmap is archived at [`archive/godot-track/roadmap.md`](archive/godot-track/roadmap.md)). In short: the **RE record** is broad
 (formats, story text, memory map, combat core, economy) is broad; the **active C99 recreation**
 (`btech-c/`) is differential-gated (`--selftest`, `combat_diff.py` 209/209) with Ring 5c detail
 items still open; the older **Godot prototype** (`BattleTechCHI/`) is frozen and unverified end-to-end.
@@ -80,8 +80,8 @@ See [`engine/viewport.md`](engine/viewport.md) (viewport model, `w4FBA`/`w4FBC`/
 
 **Active:** C99 recreation — [`btech-c/README.md`](../btech-c/README.md) (rings, gates, open items)
 and [`btech-c/PLAN.md`](../btech-c/PLAN.md).
-**Frozen historical:** Godot 4 / C# prototype — [`docs/rebuild/progress.md`](rebuild/progress.md) and
-[`docs/rebuild/roadmap.md`](rebuild/roadmap.md).
+**Archived historical:** Godot 4 / C# prototype — [`docs/archive/godot-track/progress.md`](archive/godot-track/progress.md) and
+[`docs/archive/godot-track/roadmap.md`](archive/godot-track/roadmap.md).
 
 ## 10. .NET ASSET EXTRACTION TOOLKIT (InceptionTools)
 
@@ -120,4 +120,4 @@ See: [`combat-system.md`](combat-system.md) §15, [`world-map.md`](world-map.md)
 
 ## 14. NEXT STEPS & RECOMMENDATIONS
 
-See [`docs/rebuild/roadmap.md`](rebuild/roadmap.md).
+See [`btech-c/PLAN.md`](../btech-c/PLAN.md) (active) and [`docs/WIP.md`](WIP.md) (live open items).

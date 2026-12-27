@@ -1,5 +1,10 @@
 # Fn1CD3 (cases `0x01–0x2F`) — Reko vs rebuild, verified 2026-12-11
 
+> **ARCHIVED 2026-12-27 — historical Godot 4/C# track (frozen 2026-12-17).**
+> This document is kept for provenance only. The active reconstruction is the C99 track:
+> [`btech-c/PLAN.md`](../../../btech-c/PLAN.md), [`btech-c/README.md`](../../../btech-c/README.md),
+> [`docs/WIP.md`](../../WIP.md). Relative links below were adjusted for the archive path.
+
 Method: bulk-evidence sweep over `reko/segments/UNBTECH_1CD3.c` + `BattleTechCHI/Scripts/BLD/Fn1CD3Dispatcher.cs`
 (`tools/analysis/pack_corpus.py` → `corpus/shop-cases.txt`), then tier-2
 verification of every load-bearing claim against both sources. Two evidence

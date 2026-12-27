@@ -39,8 +39,8 @@ should summarise and link here rather than restate.
 | Story arc (narrative summary) | [`story/story-arc.md`](story/story-arc.md) |
 | Secrets, easter eggs & the authors' own bench (`$VERIFY.EXE`, `DEMOFILE`) | [`secrets-and-easter-eggs.md`](secrets-and-easter-eggs.md) |
 | Full extracted narrative text | [`story/STORY_TEXT.txt`](story/STORY_TEXT.txt) |
-| Rebuild roadmap (Godot track, frozen; active C track: `btech-c/PLAN.md`) | [`rebuild/roadmap.md`](rebuild/roadmap.md) |
-| Rebuild progress / status (Godot track, 2026-09-28 baseline; active: `btech-c/README.md` + `docs/WIP.md`) | [`rebuild/progress.md`](rebuild/progress.md) |
+| Archived Godot track (frozen historical; active C track: `btech-c/PLAN.md`) | [`archive/godot-track/`](archive/godot-track/README.md) |
+| Live C99 status / gates (active) | [`../btech-c/README.md`](../btech-c/README.md) + [`WIP.md`](WIP.md) |
 | C recreation (C99+SDL2, main-loop-first spiral) | [`../btech-c/README.md`](../btech-c/README.md) |
 | **C reconstruction plan — single active master plan (M0–M7 all aspects, unknown-closure register, audio policy) + historical ring/slice record** | [`../btech-c/PLAN.md`](../btech-c/PLAN.md) |
 | Spice86 MCP runtime tools (23 `bt_*`) | [`tools/spice86-mcp.md`](tools/spice86-mcp.md) |
@@ -126,7 +126,7 @@ The docs were reorganised out of a state with heavy topical duplication:
 - `reference/ADDRESS_REFERENCE.md` was merged into
   [`formats/memory-map.md`](formats/memory-map.md) as an appendix.
 - `REBUILD_PLAN.md` (Italian) was translated/merged into
-  [`rebuild/roadmap.md`](rebuild/roadmap.md) as a "Detailed Step Checklist".
+  archived [`archive/godot-track/roadmap.md`](archive/godot-track/roadmap.md) as a "Detailed Step Checklist".
 - `CONTEXT.md` → [`context.md`](context.md): trimmed to overview + pointers;
   its duplicate §7 was removed.
 - The MCP reference moved from `AGENTS.md` to

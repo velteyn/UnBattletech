@@ -3,10 +3,15 @@
 > **Master sequence + unknown-closure register:** [`../btech-c/PLAN.md`](../btech-c/PLAN.md) (Part I).
 > **Living document.** Update on every work session so nothing is lost across network/session
 
+**Session 2026-12-27l (Godot roadmap archived + 1467:0B98 party-menu formatter complete — 77 OK):** User asked whether the remaining-items list was in the roadmap and suggested archiving the confusing old Godot approach, then picking another obvious item.
+- **Archive:** moved the frozen Godot 4/C# documents out of `docs/rebuild/` into `docs/archive/godot-track/` (`roadmap.md`, `progress.md`, `fn1cd3-diff.md`, plus archive README) and left `docs/rebuild/README.md` as a pointer stub. Updated links in `docs/INDEX.md`, `docs/context.md`, `engine/viewport.md`, `formats/memory-map.md`, `docs/WIP.md`, `btech-c/PLAN.md`, and historical WIP notes; active plan remains `btech-c/PLAN.md` (M0–M7) + `docs/WIP.md`.
+- **1467:0B98 formatter (bld.c/.h):** implemented the missing pilot + suffix + mech-name candidate print for F5 0x22 room pop, legacy 0x2C ammo, and blocking 0x2C ammo via shared `bld_party_print_candidate()`. Per assembly: pilot id = zero-extended `story[slot][0x79]` → DS:0x1CA table; `03F5` pilot; `03F5(DS:0x2900 "'s ")` (file 0x3CAB0, 3 B); if D324 (`state[0x18]`) == 0 print `story[slot]` from offset 0; else build scratch from `D452[slot]` (stored first char) + `strcpy(story[slot]+1)` (`207F:3B68`) and print it; then `1CD3:181E` newline. Append-only `BLD_PRINT_ROOM_PILOT_SUFFIX` source; safe 0x7D stride bound (original unbounded, OPEN guard). Legacy sync `bld_party_menu_model` now also prints candidates and sets `menu17_top=text_y`→1; blocking/room paths sync `room.cur_story`.
+- **Tests:** group 77 now asserts "Jason's LOCUST" and "Rex's WASP" lines for D324 stored candidates; room pop tests cover pilot names, `"'s "`, normal story names, D324 stored-char reconstruction (`stored 'L' + story "OCUST"` etc), event counts and 0x7D unterminated guard. Existing legacy 0x2C test 1762 still passes. **77 OK data (0 skips) + no-data (123 skips)**; make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141, verify_fixture/bld_tools, diff-check green. Docs story-system/bld-bytecode/WIP/AGENTS/PLAN/wiki/memory synced. **OPEN/HARNESS:** ammo/ComStar screens still lack original-frame FNV pins; 1762 damaged-weapon out-of-range read remains OPEN; 0CDE raw selectors inferred.
+
 **Session 2026-12-27k (REPAIR/Mechit-Lube ammo purchase blocking F5 0x2C + 1543:0CDE second caller — 77 OK):** User recalled another in-game numeric input (a scientist/technician asking for a number). Audited all `1543:0CDE` callers: `11B8:18F4` (ammo purchase F5 0x2C) plus `1CD3:05B9/0814` (ComStar stock buy/sell); only `REPAIR.BLD` (Mechit-Lube) menu option 3 "Buy 'Mech ammunition" calls F5 0x2C, where the techs print "Your <weapon> could use some ammunition. You've expended N rounds. Reloads cost P C-bills each. How many do you want to buy?" (Dr. Tellhim/HUT has no numeric entry; its gauntlet is skill/menu/story checks).
 - **Fix (bld.c/.h):** new blocking F5 0x2C path (`bld_disp_1762_blocking`) when `blocking_ui && resumable_active`; state fields `ammo_wait/stage/i/raw/damaged/found[10]/diff/price/num_len/num_buf[8]`; APIs `bld_ammo_wait_kind/continue_menu/number_key/key_dismiss`. Stages `BLD_AMMO_WAIT_MENU17` (1467:0B98 party menu, prints candidate story-name lines + newline, menu17 rows/top/selection), `BLD_AMMO_WAIT_NUMBER` (raw 1543:0CDE per ammo-using weapon; digits/leading-zero collapse/Backspace/ESC/Enter), `BLD_AMMO_WAIT_KEY` (full-magazine max message, over-capacity carry warning before buying, out-of-money residual, no-ammo, damaged-only). Exact purchase loop: price raw 0x18 constant 2 else table `0A 0F 19 1E 1E 3C 50`, credits/holding byte increments, UI 1FDF per round + final 1FDF, signed capacity clamp, qty 0 skip. Legacy sync path/26 BLD pins unchanged.
 - **Fix (loop.c/.h):** new `LOOP_BLD_PAUSE_AMMO_MENU/NUMBER/KEY`; loop drives menu17 through text_menu_begin/step, renders the shared 0CDE band (`text_03f5_len` + `text_fill_rect_1fb` with live window geometry) from `ammo_num_buf`, blocks AMMO_KEY until a real key, and advances `bld_ammo_continue_menu`/`bld_ammo_number_key`/`bld_ammo_key_dismiss` across stages before resuming BLD after F5. (ComStar stock path shares the same renderer helper.)
-- **Tests:** new group 77 `selftest_repair_ammo_interactive` enters shipped REPAIR.BLD via `loop_world_enter_name` with wait_hold=1 and covers two-mech party menu 0x17 with printed LOCUST/WASP lines, row1 selection, LRM10 price15 diff8, typed "12" carry warning blocks before buying then buys 8 rounds=120cr (300->180) with 1FDF, second visit LRM5 price10 with 25cr qty5 buys 2 rounds then out-of-money residual key wait (5cr/2 rounds), full-magazine max key wait, no-ammo message, damaged-bit no-ammo+damaged messages, and Leave row5 FF world return credit sync. **77 OK data (0 skips) + no-data (123 skips)**; make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141, verify_fixture/bld_tools, diff-check green. Docs story-system/bld-bytecode/viewport/WIP/README/PLAN/wiki/memory synced. **OPEN/HARNESS:** ammo screens not yet original-frame FNV pinned; D324 stored-party pilot-name formatter remains the existing OPEN print subset; non-matching 0CDE raw selector identities stay inferred.
+- **Tests:** new group 77 `selftest_repair_ammo_interactive` enters shipped REPAIR.BLD via `loop_world_enter_name` with wait_hold=1 and covers two-mech party menu 0x17 with printed LOCUST/WASP lines, row1 selection, LRM10 price15 diff8, typed "12" carry warning blocks before buying then buys 8 rounds=120cr (300->180) with 1FDF, second visit LRM5 price10 with 25cr qty5 buys 2 rounds then out-of-money residual key wait (5cr/2 rounds), full-magazine max key wait, no-ammo message, damaged-bit no-ammo+damaged messages, and Leave row5 FF world return credit sync. **77 OK data (0 skips) + no-data (123 skips)**; make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141, verify_fixture/bld_tools, diff-check green. Docs story-system/bld-bytecode/viewport/WIP/README/PLAN/wiki/memory synced. **OPEN/HARNESS:** ammo screens not yet original-frame FNV pinned; D324 stored-party pilot-name formatter closed 2026-12-27l (next session); non-matching 0CDE raw selector identities stay inferred.
 
 **Session 2026-12-27j (ComStar interactive stock selection + 1543:0CDE quantity input fixed — 76 OK):** User reported on ComStar you cannot choose all stocks and cannot input quantities; revised the whole ComStar flow.
 - **Root causes:** `bld_disp_stock` (F5 0x07/0x08) called synchronous `menu_cb(7)`/`number_cb` inside F5 dispatch; in real play `menu_cb` returned the current menu7 row and `world_configure_bld` installed `bld_number_headless` returning 0, so the picker could not move and quantity was always 0 (while `bld_disp_stock` also bypassed the 1543:0CDE internal editor). The event bridge also did not mirror live window cursor/geometry into `BldState` (`text_y`/`draw_col` stale) and `BLD_EV_UI 1631:1FDF` only recorded the id (left-panel C-Bills stale).
@@ -476,7 +481,7 @@ FIXTURE OK).
   entry10 resolved M4.3b `7c1e262`, entry11+ overlaps 4F6E OPEN) (old pair: entry0
   overlaps far-pointer/adjacent data), menu selection fields [56B6]:0178/0168/0198/01A8/01B8,
   fail +25cr quirk, medical level duplicate, C61E max inference, out-of-range state indices.
-  Correction: 0x09 has NO `dec` on idx (docs/rebuild/fn1cd3-diff.md fixed).
+  Correction: 0x09 has NO `dec` on idx (docs/archive/godot-track/fn1cd3-diff.md fixed).
 - **Room push/pop audit (read-only, 2026-12-19):** `0x21` (`1CD3:1052`→`0FDC:1C9B`, file `0xCE5B`)
   is a pure state copy + unit mask: for i<0x7D backup story[0] `C724`→`3780` and replace `C724`
   with static LOCUST template `2965:02F0` (file `0x2B570`, 0x7D bytes, `+0x7B=0`, name
@@ -1664,7 +1669,7 @@ FIXTURE OK).
   intact; corrected-map Training route Training Center training text/stats back to MAP1; no corruption; 0x0C
   headless `--map MAP2 --enter 7` LOUNGE.BLD 197 dispatches text FNV CF0F5249 trace B411282D;
   M4.1 arg0 not re-run SDL. HARNESS/OPEN: full 183B:000A battle driver host callback only;
-  [54EC] graphics-buffer identity; 1762 party-menu formatter/damaged-weapon OOB; 1467
+  [54EC] graphics-buffer identity; 1762 party-menu formatter (closed 2026-12-27l)/damaged-weapon OOB; 1467
   interactive assignment/nested 0008(17); endgame 135D room graphics chain/0AB6; D118/3248; 0x0C runtime
   4602/A461/A561 buffers, D319>15, menu-0x14 host window; 0CDE source-table identities
   39A0/39A4/3990/host rendering; strict dispatch pause (later landed M4.2b `54bbcbc`). Gates green.
@@ -2450,7 +2455,7 @@ FIXTURE OK).
   menu_cb(0x17), cur_story=list[sel], menu17_top=1); backup story[0]→3780, copy
   story[cur_story]→story[0], story[0][0]=stored[cur_story]; same unit tail; C79D=0, C79E=FF;
   room_active=0. Verified correction: 1467:0B98 also prints pilot name/"'s "/D324!=0 stored
-  formatter (OPEN; only story-string+newline modeled); out-of-range sel/cur_story guarded
+  formatter (closed 2026-12-27l; story-string-only was the earlier 2026-12-19 open state); out-of-range sel/cur_story guarded
   (original 8 slots unchecked); 0x23/0FDC:1B41 restore OPEN. BldPrintSource appended
   ROOM_PROMPT/ROOM_MECH; new `selftest_bld_room_pushpop` → **20 OK groups**; gates all green.
 - **Slice D2 implemented (`5d66fd3` cherry-pick `32fb18a`):** cases `07` buy stock (credits==0 guard;
@@ -2619,7 +2624,7 @@ FIXTURE OK).
   listing gap `07EB-084A` and optional live watchpoint sweep still unprobed.
 - **Optional live confirmations** — `32AE`/`3750` infantry branch and `D346!=0` star-map branch have no live nonzero sample; gap-11 live damage delta; `45CE`/`4554` presentation state.
 
-### Rebuild / Track 1 ([`rebuild/roadmap.md`](rebuild/roadmap.md), [`economy.md`](economy.md))
+### Historical Godot / Track 1 (archived [`archive/godot-track/roadmap.md`](archive/godot-track/roadmap.md); active plan [`../btech-c/PLAN.md`](../btech-c/PLAN.md))
 - **T3 end-to-end differential (audited 2026-12-18):** current coverage = 209-record corpus
   (68 rule-level + 141 live shots; `combat_diff.py` 209/209) + one live AI plan+round fixture
   (`ai_round_game5_v2`, `ai_diff.py`, 0 known-open notes). **Full-loop raw capture live4**

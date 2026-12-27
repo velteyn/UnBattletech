@@ -1,6 +1,6 @@
 # btech-c Reconstruction Plan — master completion plan + historical ring/slice record
 
-> **Honesty rule (binding, inherited from `docs/rebuild/roadmap.md`).** A step
+> **Honesty rule (binding, inherited from the archived Godot roadmap `docs/archive/godot-track/roadmap.md`).** A step
 > is done only with a verification artifact: Unicorn-vs-C `agree N/M`, a
 > byte/pixel diff, or a green differential run. "Code written" ≠ "done".
 > Anything inferred is marked **inferred**; anything unknown is **open**.
@@ -14,7 +14,7 @@
 > [`README.md`](README.md) and [`../docs/WIP.md`](../docs/WIP.md).
 > Live open status: [`../docs/WIP.md`](../docs/WIP.md) and topic docs in
 > [`../docs/INDEX.md`](../docs/INDEX.md). The frozen Godot roadmap is
-> [`../docs/rebuild/roadmap.md`](../docs/rebuild/roadmap.md) (historical only).
+> [`../docs/archive/godot-track/roadmap.md`](../docs/archive/godot-track/roadmap.md) (archived historical only).
 > This plan never declares an item verified — only a fixture, differential
 > artifact, capture or green real-play run does.
 
@@ -732,7 +732,7 @@ column** is the minimum proof required to close.
 | U-B1 | `0FDC:0629` full grading engine (timed/rubble/gunnery/hands/invasion/tired/fail/pass) | Landed M4.1 `e03ac64` (group 52, args 0..9 + routing); residual host callbacks/post-raid BLD OPEN |
 | U-B2 | `183B:000A(0xFFFF)` tail and party generation | M4.2a `2a8b323` conditional rules/host callback landed; full battle driver HARNESS/OPEN |
 | U-B3 | Endgame `135D:0004` ENTRANCE arg0x14/D342 room reveal graphics/0AB6, `D118/3248` identities | M4.2a `2a8b323`: `4CAC(1)` body + endgame `135D` state tail landed; **ordinary BLD entry scene clip** (`DS:0x141A`→O17 etc, window7 prompt) landed 2026-12-27e (73 OK, original-frame parity); endgame room graphics chain/0AB6/D118/3248 identities OPEN |
-| U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Landed M4.2a `2a8b323` (group 53); residual runtime buffers/host windows/formatters OPEN |
+| U-B4 | `1467:0002`, `11B8` helper/UI bodies (`104E` tail, `137F`, `1441`, `152F`, `1762`), `17B9` contract | Landed M4.2a `2a8b323` (group 53); runtime buffers/host windows still OPEN; 1467:0B98 party pilot/mech formatter closed 2026-12-27l (group 77) |
 | U-B5 | F5 `0C` internal key waits, strict dispatch pause, `F2` phase word `32AC` | `0C` verified M4.2a; strict pause/`32AC` landed M4.2b `54bbcbc`; hardware retrace/boot phase HARNESS/OPEN |
 | U-B6 | `E4`/`0800:19BF`/`1FC5` sound effects and sequencer tables | M6.2a walker + M4.2b `54bbcbc` E4/19BF hooks (`[015C]`, bridge/direct, hit cue 4); other 19BF presentation sites/leaf-PIT HARNESS/OPEN |
 | U-B7 | `[56F2]:458C` demo key-recorder branch, `0x48↔F10`, recorder formats | M4.2b `54bbcbc`: recorder/`key_record`/`[0152]`/`0x48` marker landed; mapping is `'h'→'H'` not F10; host menu cursor reset HARNESS |
@@ -1270,4 +1270,4 @@ not fresh guesses.
   (no-data 123 skips); gates green (make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff
   209/209, ai_diff OK, full_loop 0/10, ledger 0/4, live_shots 141/141, fixture/BLD tools,
   diff-check). Open: ammo screens not yet original-frame FNV pinned; D324 party-menu
-  pilot formatter print subset remains OPEN; raw 0CDE selectors inferred.
+  pilot/mech formatter completed 2026-12-27l; 1762 damaged-weapon OOB remains OPEN; raw 0CDE selectors inferred.
