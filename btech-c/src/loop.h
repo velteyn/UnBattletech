@@ -356,7 +356,9 @@ typedef enum {
     LOOP_BLD_PAUSE_NONE = 0,
     LOOP_BLD_PAUSE_MENU,      /* awaiting F9 menu keys */
     LOOP_BLD_PAUSE_YESNO,     /* awaiting F6 Yes/No keys */
-    LOOP_BLD_PAUSE_WAIT_KEY   /* FB wait-key paused (one phase; key/auto) */
+    LOOP_BLD_PAUSE_WAIT_KEY,  /* FB wait-key paused (one phase; key/auto) */
+    LOOP_BLD_PAUSE_STOCK_MENU,   /* F5 07/08 stock picker (menu 7) */
+    LOOP_BLD_PAUSE_STOCK_NUMBER  /* F5 07/08 1543:0CDE numeric entry */
 } LoopBldPauseKind;
 
 /* Audit getters (values reset on stage/unstage; most recent values persist

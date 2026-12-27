@@ -1389,24 +1389,21 @@ static void bld_disp_draw(BldState *st, const u8 *str, size_t len, u16 col,
  * pick a stock with menu 7, read a u32 quantity from 1543:0CDE, clamp it to
  * the available credits (buy) or holding (sell), then move it between the
  * credit counter D370 and the holding D374+4*sel. No RNG. */
-static void bld_disp_stock(BldState *st, int buy)
+static int bld_stock_begin_prompts(BldState *st, int buy)
 {
-    u32 have, qty, hold;
-    unsigned sel, i;
-    u16 fg;
-    size_t n;
-
+    unsigned i;
     if (buy) {
         if (st->credits == 0u) {          /* D370 | D372 */
             bld_disp_print(st, BLD_PRINT_STOCK_NEED_CASH, 0u,
                            s_stock_need_cash, sizeof s_stock_need_cash - 1u);
-            return;
+            return 0;
         }
     } else if (st->stock_count == 0u) {   /* [56AE]:E482 */
         bld_disp_print(st, BLD_PRINT_STOCK_NO_SELL, 0u, s_stock_no_sell,
                        sizeof s_stock_no_sell - 1u);
-        return;
+        return 0;
     }
+    st->stock_buy = (u8)(buy ? 1u : 0u);
     emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
     if (buy)
         bld_disp_print(st, BLD_PRINT_STOCK_BUY_WHICH, 0u, s_stock_buy_which,
@@ -1418,13 +1415,22 @@ static void bld_disp_stock(BldState *st, int buy)
         bld_disp_print(st, BLD_PRINT_STOCK_NAME, (u16)i,
                        (const u8 *)s_stock_names[i],
                        strlen(s_stock_names[i]));
-    sel = bld_disp_menu7(st);              /* 1E56:0B5E(7) */
-    if (!buy && bld_stock_get(st, sel) == 0u) {
+    return 1;
+}
+
+static int bld_stock_after_menu(BldState *st, unsigned sel)
+{
+    u16 fg;
+    u32 have;
+    size_t n;
+    st->stock_sel = (u8)sel;
+    st->menu_sel[7] = (u16)sel;
+    if (!st->stock_buy && bld_stock_get(st, sel) == 0u) {
         bld_disp_print(st, BLD_PRINT_STOCK_CANT_SELL, 0u, s_stock_cant_sell,
                        sizeof s_stock_cant_sell - 1u);
-        return;
+        return 0;
     }
-    if (buy)
+    if (st->stock_buy)
         bld_disp_print(st, BLD_PRINT_STOCK_INVEST_HOW, 0u, s_stock_invest_how,
                        sizeof s_stock_invest_how - 1u);
     else
@@ -1432,18 +1438,26 @@ static void bld_disp_stock(BldState *st, int buy)
                        sizeof s_stock_sell_how - 1u);
     /* 00D5(account label, [56B4]:39A0, 0x17, 0x0F, 0); the column selector
      * identity is OPEN and staged as draw_col. */
-    if (buy)
+    if (st->stock_buy)
         bld_disp_draw(st, s_stock_cbill_acct, sizeof s_stock_cbill_acct - 1u,
                       st->draw_col, 0x17u, 0x0Fu);
     else
         bld_disp_draw(st, s_stock_acct, sizeof s_stock_acct - 1u,
                       st->draw_col, 0x17u, 0x0Fu);
     fg = (st->adapter == 0u) ? 1u : 2u;    /* [56AC]:4FBA */
-    have = buy ? st->credits : bld_stock_get(st, sel);
+    have = st->stock_buy ? st->credits : bld_stock_get(st, sel);
     n = bld_format_num32(st->fmt, sizeof st->fmt, have, 10u);
     bld_disp_draw(st, (const u8 *)st->fmt, n, (u16)(0x27u - (u16)n), 0x17u,
                   fg);
-    qty = bld_disp_number(st);             /* 1543:0CDE */
+    return 1;
+}
+
+static void bld_stock_finish(BldState *st, u32 qty)
+{
+    u32 have, hold;
+    unsigned sel = st->stock_sel;
+    int buy = st->stock_buy != 0;
+    u16 fg;
     have = buy ? st->credits : bld_stock_get(st, sel); /* re-read at clamp */
     if (qty > have) {                     /* unsigned dx:ax compare */
         qty = have;
@@ -1474,6 +1488,7 @@ static void bld_disp_stock(BldState *st, int buy)
     else
         bld_disp_print(st, BLD_PRINT_STOCK_SOLD, 0u, s_stock_sold,
                        sizeof s_stock_sold - 1u);
+    fg = (st->adapter == 0u) ? 1u : 2u;
     emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, fg, 0u, NULL, 0u);
     bld_disp_print_num32(st, qty);
     if (buy)
@@ -1505,6 +1520,99 @@ static void bld_disp_stock(BldState *st, int buy)
     bld_disp_print(st, BLD_PRINT_STOCK_FG_DOT, 0u, s_stock_fg_dot,
                    sizeof s_stock_fg_dot - 1u);
     bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);
+}
+
+static int bld_disp_stock(BldState *st, int buy)
+{
+    unsigned sel;
+    u32 qty;
+
+    if (!bld_stock_begin_prompts(st, buy))
+        return 0;
+    if (st->blocking_ui && st->resumable_active) {
+        /* Real interactive loop: stage menu 7 (stock picker) for the host
+         * and return wait; the loop feeds the chosen row and the 0CDE
+         * digits through bld_stock_continue_menu/bld_stock_number_key. */
+        st->stock_wait = BLD_STOCK_WAIT_MENU7;
+        return 1;
+    }
+    sel = bld_disp_menu7(st);             /* 1E56:0B5E(7) */
+    if (!bld_stock_after_menu(st, sel))
+        return 0;
+    qty = bld_disp_number(st);            /* 1543:0CDE */
+    bld_stock_finish(st, qty);
+    return 0;
+}
+
+int bld_stock_wait_kind(const BldState *st)
+{
+    return st ? (int)st->stock_wait : 0;
+}
+
+void bld_stock_continue_menu(BldState *st, int sel)
+{
+    if (!st || st->stock_wait != BLD_STOCK_WAIT_MENU7)
+        return;
+    if (sel < 0)
+        sel = (int)BLD_MENU7_ROWS - 1;
+    else if ((unsigned)sel >= BLD_MENU7_ROWS)
+        sel = 0;
+    if (!bld_stock_after_menu(st, (unsigned)sel)) {
+        st->stock_wait = BLD_STOCK_WAIT_NONE;
+        return;
+    }
+    st->stock_num_len = 1u;
+    st->stock_num_buf[0] = '0';
+    st->stock_num_buf[1] = '\0';
+    /* 1543:0CDE entry: window fg 2 (1 on adapter 0); restored to 0x0F on
+     * accept (below). The actual buffer display/erase is driven by the
+     * loop pause with the same BldState.stock_num_buf bytes. */
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip,
+               (u16)(st->adapter == 0u ? 1u : 2u), 0u, NULL, 0u);
+    st->stock_wait = BLD_STOCK_WAIT_NUMBER;
+}
+
+int bld_stock_number_key(BldState *st, int key)
+{
+    if (!st || st->stock_wait != BLD_STOCK_WAIT_NUMBER)
+        return 0;
+    if (key == 0x0D) {
+        u32 v = 0u;
+        unsigned i;
+        for (i = 0; i < (unsigned)st->stock_num_len; i++)
+            v = v * 10u + (u32)(st->stock_num_buf[i] - '0');
+        emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Fu, 0u,
+                   NULL, 0u);
+        st->stock_wait = BLD_STOCK_WAIT_NONE;
+        bld_stock_finish(st, v);
+        return 1;
+    }
+    if (key >= '0' && key <= '9') {
+        if (st->stock_num_len < 7u) {
+            if (st->stock_num_len != 0u && st->stock_num_buf[0] == '0') {
+                memmove(st->stock_num_buf, st->stock_num_buf + 1u,
+                        (size_t)st->stock_num_len);  /* copies NUL */
+                st->stock_num_len--;
+            }
+            st->stock_num_buf[st->stock_num_len++] = (char)key;
+            st->stock_num_buf[st->stock_num_len] = '\0';
+        }
+        return 0;
+    }
+    if (key == 0x1B) {
+        st->stock_num_buf[0] = '0';
+        st->stock_num_buf[1] = '\0';
+        st->stock_num_len = 1u;
+        return 0;
+    }
+    if (key == 0x08) {
+        if (st->stock_num_len != 0u) {
+            st->stock_num_len--;
+            st->stock_num_buf[st->stock_num_len] = '\0';
+        }
+        return 0;
+    }
+    return 0;
 }
 
 /* 1CD3:0EF3 (file 0x19023): personal armour repair for unit slot bD31A.
@@ -3574,12 +3682,10 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         break;
     }
     case 0x07u: /* 1CD3:0725 (file 0x18855): buy stock (see bld_disp_stock). */
-        bld_disp_stock(st, 1);
-        break;
+        return bld_disp_stock(st, 1);
     case 0x08u: /* 1CD3:04AD (file 0x185DD): sell stock; 04BF is the shared
                  * body both directions run after their guards. */
-        bld_disp_stock(st, 0);
-        break;
+        return bld_disp_stock(st, 0);
     case 0x0Au: { /* 1CD3:096F: credits decimal, window fg, suffix. */
         size_t n = bld_format_num32(st->fmt, sizeof st->fmt, st->credits,
                                     10u);

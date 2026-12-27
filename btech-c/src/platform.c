@@ -45,6 +45,22 @@ static GameKey map_key(SDL_Keycode k)
     case SDLK_PAGEUP: return KEY_PGUP;
     case SDLK_HOME: return KEY_HOME;
     case SDLK_END: return KEY_END;
+    /* 1543:0CDE numeric editor raw keys (1F3D:0259, no 0D1D normalize):
+     * ESC 0x1B resets the buffer, Backspace 0x08 truncates it. ESC no longer
+     * closes the SDL window (use the window manager close button); the
+     * original game has no global ESC-to-quit. */
+    case SDLK_ESCAPE: return (GameKey)0x1B;
+    case SDLK_BACKSPACE: return (GameKey)0x08;
+    case SDLK_KP_0: return (GameKey)'0';
+    case SDLK_KP_1: return (GameKey)'1';
+    case SDLK_KP_2: return (GameKey)'2';
+    case SDLK_KP_3: return (GameKey)'3';
+    case SDLK_KP_4: return (GameKey)'4';
+    case SDLK_KP_5: return (GameKey)'5';
+    case SDLK_KP_6: return (GameKey)'6';
+    case SDLK_KP_7: return (GameKey)'7';
+    case SDLK_KP_8: return (GameKey)'8';
+    case SDLK_KP_9: return (GameKey)'9';
     default: break;
     }
     /* The original key codes are ASCII for printable keys (e.g. Y 0x59,
@@ -62,7 +78,6 @@ bool plat_pump(GameKey *out_key)
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_QUIT) return false;
         if (ev.type == SDL_KEYDOWN) {
-            if (ev.key.keysym.sym == SDLK_ESCAPE) return false;
             GameKey gk = map_key(ev.key.keysym.sym);
             if (gk != KEY_NONE && *out_key == KEY_NONE) *out_key = gk;
         }

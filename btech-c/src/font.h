@@ -282,6 +282,11 @@ int text_window_select(TextWindowTable *t, TextWindow *live, u16 id);
  * descriptors are inside 40x25). */
 void text_window_clear(TextWindow *w);
 
+/* 1F3D:01FB rectangle fill with INCLUSIVE pixel endpoints (x1..x2, y1..y2),
+ * clipped to the 320x200 screen (inferred safety; original assumes in-range).
+ * Used by the 1543:0CDE numeric editor erase band (geometry in bld.h). */
+void text_fill_rect_1fb(u16 x1, u16 y1, u16 x2, u16 y2, u8 color);
+
 /* 1E56:03F5 control-code text interpreter over a NUL-terminated string.
  * Documented controls (viewport.md; verified against UNBTECH_1E56.asm):
  *   0x0D newline/flush (linefeed=1 line(s), anchor reset to col 0)

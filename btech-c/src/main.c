@@ -55,7 +55,7 @@ static void usage(const char *argv0)
         "                                loaded; arrows and the building\n"
         "                                prompt/entry keys route through the\n"
         "                                verified world->BLD chain, no tile\n"
-        "                                rendering yet; ESC/frames to stop)\n"
+        "                                rendering yet; window close/frames to stop)\n"
         "       %s --shot 'op=... ...'  (combat differential entry, no window)\n"
         "       %s --render-scene CAPDIR OUTDIR  (Phase-B HARNESS: render a\n"
         "                                render_capture.py scene dir to OUTDIR)\n"
@@ -146,6 +146,7 @@ static int selftest_world_page_tables(void); /* HARNESS: defined below selftest 
 static int selftest_world_visual_parity(void); /* HARNESS: defined below selftest (emulated original visual parity) */
 static int selftest_citadel_scene(void); /* HARNESS: defined below selftest (0FDC entry scene) */
 static int selftest_citadel_talk(void); /* HARNESS: defined below selftest (Citadel talk + NPC arrival) */
+static int selftest_comstar_interactive(void); /* HARNESS: defined below selftest (ComStar blocking stocks/quantity) */
 static int selftest_world_timing(void); /* HARNESS: defined below selftest (main-loop idle cadence) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
@@ -475,6 +476,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: 0FDC:008E BLD entry scene O17 Citadel/Request Katrina original-frame parity green)\n");
     if (selftest_citadel_talk() != 0) return 1;
     printf("selftest: OK (phaseC: Citadel Talk to others blocking Nobody/NPC menu/dialogue original-frame parity + 24C2 walk/arrival green)\n");
+    if (selftest_comstar_interactive() != 0) return 1;
+    printf("selftest: OK (phaseC: ComStar blocking stock picker all 3 stocks + 1543:0CDE quantity digits/backspace/ESC + clamps/panel credit refresh green)\n");
     if (selftest_world_timing() != 0) return 1;
     printf("selftest: OK (phaseC: 0800 idle-retrace gating 11 retraces per map animation spin + key immediate green)\n");
     if (g_selftest_skipped)
@@ -32860,5 +32863,631 @@ static int selftest_world_timing(void)
     bad |= check(loop_idle_spin_step(NULL, 0) == 1 &&
                  loop_idle_spin_step(NULL, 1) == 1,
                  "timing: NULL counter is immediate");
+    return bad;
+}
+
+/* ==========================================================================
+ * Group 76: ComStar blocking stock UI (real world-entry interactive path)
+ *
+ * Enters the shipped COMSTAR.BLD through loop_world_enter_name with
+ * wait_hold=1 (blocking_ui) and drives real keys through the loop bridge:
+ * entry main menu 0x0A, Talk to others F5 0x0C wait, Inspect accounts F5
+ * 0x06, account menu 0x0B, Buy/Sell/Cancel menu 7, the shared stock picker
+ * menu 7 (all three stocks, Buy default row0 / Sell default row1, shared
+ * selection persistence), blocking 1543:0CDE numeric entry (digits, 7-digit
+ * cap, leading-zero collapse, Backspace, ESC reset, Enter), clamps, guards,
+ * confirmation wait-key, prospectus, live left-panel 1631:1FDF refresh and
+ * persistent credit/holding sync on Leave ComStar.
+ * ========================================================================== */
+typedef struct {
+    char text[32768];
+    size_t len;
+    char last_draw[128];
+    u16 last_draw_col, last_draw_row;
+    unsigned draw_count;
+    unsigned ui_count;
+    int last_ui;
+} ComstarCap;
+
+static void comstar_cap_reset(ComstarCap *c)
+{
+    if (!c)
+        return;
+    c->len = 0;
+    c->text[0] = '\0';
+    c->last_draw[0] = '\0';
+    c->last_draw_col = 0;
+    c->last_draw_row = 0;
+    c->draw_count = 0;
+    c->ui_count = 0;
+    c->last_ui = -1;
+}
+
+static void comstar_hook(void *ctx, const BldEvent *ev)
+{
+    ComstarCap *c = (ComstarCap *)ctx;
+    if (!c || !ev)
+        return;
+    if (ev->kind == BLD_EV_UI) {
+        c->ui_count++;
+        c->last_ui = (int)ev->arg0;
+        return;
+    }
+    if (ev->kind == BLD_EV_DRAW_TEXT) {
+        size_t n = ev->str_len < sizeof c->last_draw - 1u
+                       ? ev->str_len : sizeof c->last_draw - 1u;
+        if (ev->str && n)
+            memcpy(c->last_draw, ev->str, n);
+        c->last_draw[n] = '\0';
+        c->last_draw_col = ev->arg0;
+        c->last_draw_row = ev->arg1;
+        c->draw_count++;
+    }
+    if (ev->kind != BLD_EV_TEXT && ev->kind != BLD_EV_PRINT &&
+        ev->kind != BLD_EV_DRAW_TEXT)
+        return;
+    if (!ev->str || ev->str_len == 0u)
+        return;
+    if (c->len + ev->str_len >= sizeof c->text - 1u)
+        return;
+    memcpy(c->text + c->len, ev->str, ev->str_len);
+    c->len += ev->str_len;
+    c->text[c->len] = '\0';
+}
+
+static int comstar_has(const ComstarCap *c, const char *sub)
+{
+    return c && sub && strstr(c->text, sub) != NULL;
+}
+
+static u32 comstar_credit_panel_fnv(void)
+{
+    u32 h = 2166136261u;
+    int x, y;
+    /* 1631:1FDF draws the width-10 credit field at window 3 row 23 (window
+     * top 13 + cursor row 10), cols 1..10 -> pixels x=8..87, y=184..191. */
+    for (y = 23 * 8; y < 24 * 8; y++)
+        for (x = 8; x < 88; x++)
+            h = (h ^ g_fb[(size_t)y * SCREEN_W + (size_t)x]) * 16777619u;
+    return h;
+}
+
+static u32 comstar_holding(const BldState *b, int i)
+{
+    const u8 *p = b->state + 0x68 + i * 4;
+    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) |
+           ((u32)p[3] << 24);
+}
+
+static int comstar_run_to(LoopBldPauseKind pk, int max)
+{
+    int guard = 0;
+    while (loop_bld_active() && guard++ < max) {
+        if (loop_bld_pause_kind() == pk)
+            return 1;
+        phase_bld();
+    }
+    return loop_bld_active() && loop_bld_pause_kind() == pk;
+}
+
+static int comstar_key_to(int key, LoopBldPauseKind pk, int max)
+{
+    loop_dispatch_key(key);
+    phase_bld();   /* always consume/advance at least one phase */
+    return comstar_run_to(pk, max);
+}
+
+static int selftest_comstar_interactive(void)
+{
+    static u8 fontbuf[FONT_TABLE_SIZE];
+    FILE *ff;
+    ComstarCap cap;
+    BldState *bs;
+    u32 panel_initial, panel_955, panel_zero;
+    int bad = 0, i, r;
+
+    ff = open_repo_file("btech-c/testdata/font_live.bin");
+    if (!ff) {
+        selftest_skip("comstar font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    if (fread(fontbuf, 1, sizeof fontbuf, ff) != sizeof fontbuf) {
+        fclose(ff);
+        selftest_skip("comstar font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    fclose(ff);
+    font_table_set(fontbuf);
+
+    loop_world_unload();
+    memset(&g, 0, sizeof g);
+    render_clear(0);
+    loop_bld_set_wait_hold(0);
+    loop_mission_set_enabled(0);
+    if (!loop_new_game()) {
+        selftest_skip("comstar map", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    g.w4FBA = 2;
+    g.w014A = 1;
+    g.credits = 1000u;
+    bs = loop_new_game_bld_mut();
+    bs->credits = 1000u;
+    for (i = 0; i < 3; i++)
+        memset(bs->state + 0x68 + i * 4, 0, 4);
+    if (!loop_world_render_init()) {
+        selftest_skip("comstar render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    phase_render();
+    panel_initial = comstar_credit_panel_fnv();
+
+    loop_bld_set_wait_hold(1);
+    r = loop_world_enter_name("COMSTAR");
+    if (r != LOOP_BLD_ENTER_OK) {
+        selftest_skip("comstar bytes", "original/bld/COMSTAR.BLD");
+        loop_world_unload();
+        loop_bld_set_wait_hold(0);
+        return bad;
+    }
+    memset(&cap, 0, sizeof cap);
+    comstar_cap_reset(&cap);
+    (void)loop_bld_set_event_hook(comstar_hook, &cap);
+    bad |= check(loop_bld_active() && loop_bld_wait_hold() &&
+                 loop_bld_state()->blocking_ui == 1u,
+                 "comstar: blocking session enters");
+
+    /* Entry story + main menu 0x0A. */
+    bad |= check(comstar_run_to(LOOP_BLD_PAUSE_MENU, 50) &&
+                 loop_bld_last_menu_id() == 0x0A,
+                 "comstar: entry lands on main menu 0x0A");
+    bad |= check(comstar_has(&cap, "entry hall of an official ComStar"),
+                 "comstar: entry story rendered before menu");
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: main menu starts on row 0");
+
+    /* Talk to others (row 1): F4 D319=2 + F5 0x0C Nobody wait-key, then
+     * F8 0 loops back through the entry script to menu 0x0A. */
+    comstar_cap_reset(&cap);
+    loop_dispatch_key(KEY_DOWN);
+    phase_bld();
+    bad |= check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU &&
+                 loop_bld_current_selection() == 1,
+                 "comstar: Down selects Talk to others row 1");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 30),
+                 "comstar: Talk to others blocks on Nobody key wait");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->state[0x0D] == 2u &&
+                 bld_talk_wait_kind(bs) == (int)BLD_TALK_WAIT_KEY &&
+                 comstar_has(&cap, "Nobody here seems interested"),
+                 "comstar: F4 state[0x0D]=2 + talk Nobody message");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x0A &&
+                 comstar_has(&cap, "entry hall of an official ComStar"),
+                 "comstar: talk key dismiss restarts entry menu 0x0A");
+    bad |= check(loop_bld_current_selection() == 1,
+                 "comstar: shared menu 0x0A selection persists row 1");
+
+    /* Row 0 Inspect accounts: story + F2/FB key wait then live account
+     * screen (F5 0x06) and account menu 0x0B. */
+    comstar_cap_reset(&cap);
+    loop_dispatch_key(KEY_UP);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: Up returns main menu to Inspect accounts row 0");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 30),
+                 "comstar: account story blocks on F2/FB key wait");
+    bad |= check(comstar_has(&cap, "terminal's screen clears") &&
+                 comstar_has(&cap, "balance sheet prints out"),
+                 "comstar: account story page rendered");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 40) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: account screen opens menu 0x0B");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->stock_count == 0u &&
+                 comstar_has(&cap, "C-bill account:") &&
+                 comstar_has(&cap, "Current investments:") &&
+                 comstar_has(&cap, "None"),
+                 "comstar: empty account screen shows credits/None");
+
+    /* Change investments -> Buy/Sell/Cancel menu 7 -> Buy (row 0) -> F5 0x07
+     * blocking stock picker menu 7 (default row 0 DefHes). */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07,
+                 "comstar: Change investments opens Buy/Sell/Cancel menu 7");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30),
+                 "comstar: Buy enters blocking stock picker");
+    bs = loop_bld_state_mut();
+    bad |= check(loop_bld_last_menu_id() == 7 &&
+                 loop_bld_current_selection() == 0 &&
+                 bld_stock_wait_kind(bs) == (int)BLD_STOCK_WAIT_MENU7 &&
+                 comstar_has(&cap, "Invest in which stock?") &&
+                 comstar_has(&cap, "DefHes") &&
+                 comstar_has(&cap, "NasDiv") &&
+                 comstar_has(&cap, "BakPhar"),
+                 "comstar: buy picker defaults DefHes row 0 + 3 names");
+
+    /* Walk the full 3-row wrap: 0->1->2->0->(Up)2->1->0. */
+    for (i = 0; i < 3; i++) {
+        loop_dispatch_key(KEY_DOWN);
+        phase_bld();
+    }
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: stock picker Down wraps row 2 -> row 0");
+    loop_dispatch_key(KEY_UP);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 2,
+                 "comstar: stock picker Up wraps row 0 -> row 2");
+    for (i = 0; i < 2; i++) {
+        loop_dispatch_key(KEY_UP);
+        phase_bld();
+    }
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: stock picker returns to DefHes row 0");
+
+    /* Confirm DefHes -> blocking 1543:0CDE numeric editor. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_NUMBER, 20),
+                 "comstar: stock picker confirm enters numeric editor");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL &&
+                 bld_stock_wait_kind(bs) == (int)BLD_STOCK_WAIT_NUMBER &&
+                 bs->stock_num_len == 1u && bs->stock_num_buf[0] == '0' &&
+                 bs->num_col_base == 14u && bs->num_row_base == 1u &&
+                 bs->num_width == 25u &&
+                 bs->num_rect_x2 == 311u &&
+                 bs->num_rect_y2 == (u16)(bs->num_rect_y1 + 7u) &&
+                 bs->credits == 1000u,
+                 "comstar: numeric editor starts '0' at live window geometry");
+    bad |= check(comstar_has(&cap, "Invest how much?") &&
+                 comstar_has(&cap, "C-bill account:"),
+                 "comstar: buy quantity screen prompts + entry account");
+
+    /* Digit/backspace/ESC/7-digit/leading-zero behavior. */
+    loop_dispatch_key('1'); phase_bld();
+    loop_dispatch_key('2'); phase_bld();
+    bs = loop_bld_state_mut();
+    bad |= check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_STOCK_NUMBER &&
+                 bs->stock_num_len == 2u &&
+                 strcmp(bs->stock_num_buf, "12") == 0,
+                 "comstar: digits append to numeric buffer");
+    loop_dispatch_key(0x08); phase_bld();
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->stock_num_buf, "1") == 0 &&
+                 bs->stock_num_len == 1u,
+                 "comstar: Backspace truncates numeric buffer");
+    loop_dispatch_key(0x1B); phase_bld();
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->stock_num_buf, "0") == 0 &&
+                 bs->stock_num_len == 1u,
+                 "comstar: ESC resets numeric buffer to '0'");
+    for (i = 0; i < 9; i++) {
+        loop_dispatch_key('7'); phase_bld();
+    }
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->stock_num_buf, "7777777") == 0 &&
+                 bs->stock_num_len == 7u,
+                 "comstar: 7-digit cap enforced");
+    loop_dispatch_key(0x1B); phase_bld();
+    for (i = 0; i < 4; i++) {
+        loop_dispatch_key((int)("0045"[i]));
+        phase_bld();
+    }
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->stock_num_buf, "45") == 0 &&
+                 bs->stock_num_len == 2u,
+                 "comstar: leading zeros collapse to '45'");
+
+    /* Enter accepts: invest 45 (credits 955, DefHes 45), then the script
+     * jumps to 0x2CD F2/FB confirmation wait-key. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60),
+                 "comstar: Enter accepts quantity -> confirmation wait-key");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 955u &&
+                 comstar_holding(bs, 0) == 45u &&
+                 comstar_holding(bs, 1) == 0u &&
+                 comstar_holding(bs, 2) == 0u &&
+                 bs->stock_sel == 0u &&
+                 loop_bld_last_ui_id() == (int)BLD_UI_1631_1FDF &&
+                 comstar_has(&cap, "You have invested a total of ") &&
+                 comstar_has(&cap, "DefHes"),
+                 "comstar: buy 45 DefHes debits 45 + UI 1FDF + message");
+    panel_955 = comstar_credit_panel_fnv();
+    bad |= check(panel_955 != panel_initial,
+                 "comstar: live left panel C-Bills refreshed on 1FDF");
+
+    /* Dismiss confirmation -> account screen; F5 0x06 now lists DefHes 45
+     * at the live cursor row (text_y mirror): after the row-4 name print
+     * with CR the value draw row is 5, col 37 (0x27-2). */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: confirmation key returns account menu 0x0B");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->stock_count == 1u &&
+                 strcmp(cap.last_draw, "45") == 0 &&
+                 cap.last_draw_row == 5u && cap.last_draw_col == 37u,
+                 "comstar: account holdings row uses live text_y (row 5)");
+
+    /* Change -> submenu opens Buy (shared menu7 sel 0), Down to Sell row1
+     * -> stock picker defaults NasDiv row1; NasDiv 0 -> wrong-stock sell. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: shared menu7 keeps Buy selection row 0");
+    loop_dispatch_key(KEY_DOWN);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 1,
+                 "comstar: Down selects Sell stocks row 1");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30) &&
+                 loop_bld_last_menu_id() == 7 &&
+                 loop_bld_current_selection() == 1 &&
+                 comstar_has(&cap, "Sell which stock?"),
+                 "comstar: sell picker defaults NasDiv row 1");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60) &&
+                 comstar_has(&cap, "You can't sell any stock you don't own!"),
+                 "comstar: wrong-stock sell message + wait-key");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 955u &&
+                 comstar_holding(bs, 0) == 45u &&
+                 comstar_holding(bs, 1) == 0u &&
+                 bs->menu_sel[7] == 1u,
+                 "comstar: wrong-stock sell leaves credits/holdings");
+
+    /* Buy 25 NasDiv row 1: submenu opens row1 (shared picker returned 1);
+     * Up -> Buy row0, picker starts row0, Down -> NasDiv row1, digits 25. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: wrong-sell key returns account menu 0x0B");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 1,
+                 "comstar: submenu reopens on shared row 1 (Sell)");
+    loop_dispatch_key(KEY_UP);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: Up selects Buy row 0");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30) &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: buy picker reopens on row 0 after submenu confirm");
+    loop_dispatch_key(KEY_DOWN);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 1,
+                 "comstar: Down selects NasDiv row 1");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_NUMBER, 20),
+                 "comstar: NasDiv confirm enters numeric editor");
+    comstar_cap_reset(&cap);
+    for (i = 0; i < 2; i++) {
+        loop_dispatch_key((int)("25"[i]));
+        phase_bld();
+    }
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->stock_num_buf, "25") == 0,
+                 "comstar: NasDiv quantity buffer '25'");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60),
+                 "comstar: NasDiv buy confirms");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 930u &&
+                 comstar_holding(bs, 1) == 25u &&
+                 comstar_has(&cap, "NasDiv"),
+                 "comstar: buy 25 NasDiv debits 25");
+
+    /* Sell 10 NasDiv (submenu opens row1 Sell -> picker default row1). */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: NasDiv confirmation returns menu 0x0B");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 1,
+                 "comstar: submenu opens row 1 (Sell)");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30) &&
+                 loop_bld_current_selection() == 1 &&
+                 comstar_has(&cap, "Sell which stock?"),
+                 "comstar: sell picker defaults NasDiv row1");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_NUMBER, 20) &&
+                 comstar_has(&cap, "Sell how much?") &&
+                 comstar_has(&cap, "Stock account:"),
+                 "comstar: sell confirm enters numeric editor + account label");
+    comstar_cap_reset(&cap);
+    loop_dispatch_key('1'); phase_bld();
+    loop_dispatch_key('0'); phase_bld();
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->stock_num_buf, "10") == 0,
+                 "comstar: sell quantity buffer '10'");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60),
+                 "comstar: NasDiv sell confirms");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 940u &&
+                 comstar_holding(bs, 1) == 15u &&
+                 comstar_has(&cap, "You have sold a total of ") &&
+                 comstar_has(&cap, "NasDiv"),
+                 "comstar: sell 10 NasDiv credits 10");
+
+    /* Buy 3 BakPhar row 2 (shared selection row1 -> submenu Up to Buy). */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: NasDiv sell confirmation returns menu 0x0B");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 1,
+                 "comstar: submenu opens row1 after sell picker row1");
+    loop_dispatch_key(KEY_UP);
+    phase_bld();
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30) &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: BakPhar buy picker starts row0");
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    bad |= check(loop_bld_current_selection() == 2,
+                 "comstar: Down x2 selects BakPhar row 2");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_NUMBER, 20),
+                 "comstar: BakPhar confirm enters numeric editor");
+    comstar_cap_reset(&cap);
+    loop_dispatch_key('3'); phase_bld();
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60),
+                 "comstar: BakPhar buy confirms");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 937u &&
+                 comstar_holding(bs, 2) == 3u &&
+                 comstar_has(&cap, "BakPhar"),
+                 "comstar: buy 3 BakPhar debits 3");
+
+    /* Account screen with all three holdings nonzero (F5 0x06 count 3). */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: BakPhar confirmation returns menu 0x0B");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->stock_count == 3u,
+                 "comstar: account screen counts all three holdings");
+    (void)comstar_has(&cap, "BakPhar");
+
+    /* Overbuy clamp: submenu opens row2 (BakPhar picker last) -> Down wraps
+     * to Buy row0 -> DefHes -> 9999 clamps to 937, credits 0. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 2,
+                 "comstar: submenu opens shared row2 (Cancel)");
+    loop_dispatch_key(KEY_DOWN);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: Down wraps row2 -> row0 Buy");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30) &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: overbuy picker starts DefHes row0");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_NUMBER, 20),
+                 "comstar: overbuy enters numeric editor");
+    comstar_cap_reset(&cap);
+    for (i = 0; i < 4; i++) {
+        loop_dispatch_key('9'); phase_bld();
+    }
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60) &&
+                 comstar_has(&cap,
+                    "You don't have that much, but you invest all that you "
+                    "do have."),
+                 "comstar: overbuy clamp message + wait-key");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 0u &&
+                 comstar_holding(bs, 0) == 982u &&
+                 loop_bld_last_ui_id() == (int)BLD_UI_1631_1FDF,
+                 "comstar: overbuy clamps 9999 -> 937 (+982 DefHes, 0 cr)");
+    panel_zero = comstar_credit_panel_fnv();
+    bad |= check(panel_zero != panel_955,
+                 "comstar: left panel refreshed to 0 credits");
+
+    /* Broke buy gate: no stock picker, direct need-cash message + wait. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: overbuy key returns account menu 0x0B");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: submenu opens row0 Buy after overbuy picker");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60) &&
+                 comstar_has(&cap,
+                    "You need some cash in your C-bill account before you "
+                    "can buy stock."),
+                 "comstar: broke buy gate message blocks without stock menu");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 0u &&
+                 comstar_holding(bs, 0) == 982u,
+                 "comstar: broke buy leaves state unchanged");
+
+    /* Zero-quantity sell: Change -> Down Sell -> picker starts NasDiv
+     * row1 -> Up DefHes -> default "0" Enter -> nothing-this-time message. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B,
+                 "comstar: broke key returns account menu 0x0B");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07,
+                 "comstar: Change opens Buy/Sell/Cancel for zero sell");
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    bad |= check(loop_bld_current_selection() == 1,
+                 "comstar: Down selects Sell row1");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_MENU, 30) &&
+                 loop_bld_current_selection() == 1,
+                 "comstar: zero-sell picker starts NasDiv row1");
+    loop_dispatch_key(KEY_UP); phase_bld();
+    bad |= check(loop_bld_current_selection() == 0,
+                 "comstar: Up selects DefHes row0");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_STOCK_NUMBER, 20),
+                 "comstar: zero-sell enters numeric editor default '0'");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60) &&
+                 comstar_has(&cap, "You sell nothing this time."),
+                 "comstar: zero quantity sell prints nothing-this-time");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 0u &&
+                 comstar_holding(bs, 0) == 982u,
+                 "comstar: zero quantity sell leaves holdings/credits");
+
+    /* Review prospectus (account menu row1): shared menu7 picker; Down x2
+     * selects BakPhar row2 prospectus text, then F8 0x2CD F2/FB wait. */
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: zero-sell key returns account menu row0");
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    bad |= check(loop_bld_current_selection() == 1,
+                 "comstar: Down selects Review prospectus row1");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 30) &&
+                 loop_bld_last_menu_id() == 0x07 &&
+                 loop_bld_current_selection() == 0,
+                 "comstar: prospectus menu7 opens shared row0");
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    bad |= check(loop_bld_current_selection() == 2,
+                 "comstar: prospectus select BakPhar row2");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_WAIT_KEY, 60) &&
+                 comstar_has(&cap, "Baker Pharmaceuticals") &&
+                 comstar_has(&cap, "bankrupt them"),
+                 "comstar: BakPhar prospectus renders then waits key");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 60) &&
+                 loop_bld_last_menu_id() == 0x0B &&
+                 loop_bld_current_selection() == 1,
+                 "comstar: prospectus key returns menu 0x0B row1");
+
+    /* Leave ComStar from account menu row2 -> FF -> outer cleanup ->
+     * world_bld_return syncs credits+holdings and unstages BLD. */
+    loop_dispatch_key(KEY_DOWN); phase_bld();
+    bad |= check(loop_bld_current_selection() == 2,
+                 "comstar: Down selects Leave ComStar row2");
+    loop_dispatch_key(KEY_ENTER);
+    phase_bld();   /* FF resumable yield (halt_pending) */
+    phase_bld();   /* resumes to BLD_HALT_FF + s_bld_done */
+    bad |= check(!loop_bld_active() && loop_world_bld_active(),
+                 "comstar: Leave ComStar reaches terminal FF");
+    phase_bld();   /* deferred outer epilogue + world_bld_return */
+    bad |= check(!loop_world_bld_active() && loop_bld_state() == NULL,
+                 "comstar: world_bld_return unstages session");
+    bs = loop_new_game_bld_mut();
+    bad |= check(g.credits == 0u && g.w014A == 1 &&
+                 bs != NULL && bs->credits == 0u &&
+                 comstar_holding(bs, 0) == 982u &&
+                 comstar_holding(bs, 1) == 15u &&
+                 comstar_holding(bs, 2) == 3u,
+                 "comstar: exit syncs credits/holdings/gate to world state");
+    phase_render();
+    bad |= check(comstar_credit_panel_fnv() == panel_zero,
+                 "comstar: world panel after exit matches live 0-credit field");
+
+    loop_world_unload();
+    loop_bld_set_wait_hold(0);
     return bad;
 }

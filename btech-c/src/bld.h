@@ -1205,6 +1205,16 @@ struct BldState {
     s16 talk_last_g;        /* group of the last active slot */
     u16 talk_sel;           /* current menu selection */
     u8 talk_flags[BLD_ACTIVE_UNITS];
+    /* Blocking stock trade (F5 cases 0x07/0x08) continuation state, used
+     * when blocking_ui && resumable_active. The nested menu 7 and the
+     * 1543:0CDE numeric input block on real keys instead of returning a
+     * synchronous default; stock_wait selects the pending wait kind and
+     * stock_num_buf/len hold the live 0CDE digit buffer. */
+    u8 stock_wait;          /* BLD_STOCK_WAIT_* */
+    u8 stock_buy;           /* 1 = buy (0x07), 0 = sell (0x08) */
+    u8 stock_sel;           /* selected menu-7 stock row 0..2 */
+    u8 stock_num_len;
+    char stock_num_buf[8];
     /* set after the loop input ack completes; see bld_dispatch_state */
     char fmt[16];           /* scratch for the verified 207F:3BB6/3BD2
                              * formatter; event strings point here and are
@@ -1842,6 +1852,23 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st);
 #define BLD_TALK_WAIT_MENU14 2u
 int bld_talk_wait_kind(const BldState *st);
 void bld_talk_continue(BldState *st, int result);
+
+/* Blocking nested F5 stock buy/sell (cases 0x07/0x08) handoff. When
+ * blocking_ui && resumable_active, bld_dispatch_state starts the same
+ * prompts/guards, stages menu 7 (stock picker) as BLD_STOCK_WAIT_MENU7 and
+ * returns wait; the loop renders/drives menu 7 and calls
+ * bld_stock_continue_menu(result). That either ends the trade (sell stock
+ * not owned, wait NONE) or stages BLD_STOCK_WAIT_NUMBER for the 1543:0CDE
+ * editor. The loop feeds each raw key to bld_stock_number_key(); it returns
+ * 1 when Enter accepts and the transaction/state writes complete (wait
+ * NONE), 0 while editing (digits/backspace/ESC/ignored keys). Legacy
+ * synchronous callers (blocking_ui == 0) keep the menu_cb/number_cb path. */
+#define BLD_STOCK_WAIT_NONE   0u
+#define BLD_STOCK_WAIT_MENU7  1u
+#define BLD_STOCK_WAIT_NUMBER 2u
+int bld_stock_wait_kind(const BldState *st);
+void bld_stock_continue_menu(BldState *st, int sel);
+int bld_stock_number_key(BldState *st, int key);
 
 /* Stage the four [56CA]/[56CC] source words read by dispatcher case 0x2B
  * (only entry 0 is read: x [56CA]:4572, y [56CC]:45A4, w4 [56CA]:4564,

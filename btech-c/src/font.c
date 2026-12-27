@@ -385,6 +385,13 @@ void text_window_clear(TextWindow *w)
     w->cur_y = 0;
 }
 
+void text_fill_rect_1fb(u16 x1, u16 y1, u16 x2, u16 y2, u8 color)
+{
+    if (x2 < x1 || y2 < y1)
+        return;
+    tw_fill_rect(x1, y1, (u32)x2 + 1u, (u32)y2 + 1u, color);
+}
+
 /* One glyph cell at absolute character cell (col,row), clipped to 40x25. */
 static void tw_blit_cell(u16 col, u16 row, u8 ch, u8 fg, u8 bg)
 {

@@ -850,6 +850,8 @@ static int s_bld_menu_selection = -1;
 static int s_bld_menu_returned = -1;
 static int s_bld_yesno_default = -1;
 static int s_bld_yesno_answer = -1;
+/* 1543:0CDE numeric editor saved text cursor [554E]:3748/[5550]:374E. */
+static u16 s_bld_stock_num_x, s_bld_stock_num_y;
 
 static void bld_input_event(LoopBldInputEvent ev)
 {
@@ -893,6 +895,8 @@ static void bld_bridge_input_reset(void)
     s_bld_menu_returned = -1;
     s_bld_yesno_default = -1;
     s_bld_yesno_answer = -1;
+    s_bld_stock_num_x = 0u;
+    s_bld_stock_num_y = 0u;
 }
 
 /* The original menu records are live memory shared between the BLD
@@ -905,6 +909,15 @@ static void bld_bridge_input_reset(void)
  * visible to the menu engine before it reads the record. */
 static void bld_menu_cells_in(u16 menu_id)
 {
+    if (menu_id == 0x07u) {
+        /* COMSTAR uses the shared menu-7 record both for its Buy/Sell/Cancel
+         * submenu (1CD3:0378) and the stock picker inside cases 0x07/0x08:
+         * 0B5E reads the previously confirmed row from +8 and the two uses
+         * therefore share the live selection (Buy defaults DefHes row 0,
+         * Sell defaults NasDiv row 1, then the last pick persists). */
+        (void)text_menu_set_selection(&s_bld_table, 0x07u,
+                                      s_bld_state.menu_sel[0x07u]);
+    }
     if (menu_id == 0x14u) {
         (void)text_menu_set_rows(&s_bld_table, 0x14u,
                                  s_bld_state.menu14_rows);
@@ -927,6 +940,32 @@ static void bld_menu_cells_out(u16 menu_id, u16 sel)
 {
     if ((unsigned)menu_id < (unsigned)BLD_MENU_SEL_N)
         s_bld_state.menu_sel[menu_id] = sel;
+}
+
+/* The live window block (1E56:0281/0388/03F5/0D1D) owns the shared text
+ * cursor [3748]/[374E] and geometry [39A0]/[39A4]/[3990]; mirror those words
+ * into BldState after every event that changes them so F5 cases that read
+ * text_x/text_y/draw_col/num_* see the true live values (e.g. COMSTAR case
+ * 0x06's holdings rows, stock account draw column, 1543:0CDE erase band). */
+static void bld_bridge_sync_window_state(void)
+{
+    s_bld_state.text_x = s_bld_window.cur_x;
+    s_bld_state.text_y = s_bld_window.cur_y;
+    s_bld_state.num_col_base = s_bld_window.left_x;
+    s_bld_state.num_row_base = s_bld_window.top_y;
+    s_bld_state.num_width = s_bld_window.width;
+    s_bld_state.draw_col = s_bld_window.left_x;
+}
+
+/* 1631:1FDF credit refresh (left-panel C-Bills field). The original F5
+ * cases call it after every credit change; redraw the persistent panel with
+ * the live session credits (the persistent world copy syncs on exit). */
+static void bld_refresh_credits_panel(void)
+{
+    u32 saved = g.credits;
+    g.credits = s_bld_state.credits;
+    (void)loop_world_panel_draw(&g, &s_bld_state, 0);
+    g.credits = saved;
 }
 
 /* Synchronous HARNESS model of the original blocking 1E56:0B5E menu for
@@ -1089,15 +1128,18 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
     case BLD_EV_WINDOW:
         /* FE: 1E56:0281 descriptor select + [4FA2] save-back. */
         (void)text_window_select(&s_bld_table, &s_bld_window, ev->arg0);
+        bld_bridge_sync_window_state();
         break;
     case BLD_EV_CLEAR:
         /* FD: 1E56:0388 fill current window + reset cursor. */
         text_window_clear(&s_bld_window);
+        bld_bridge_sync_window_state();
         break;
     case BLD_EV_CURSOR:
         /* F0: original writes text cursor 2A0F:3748/374E. */
         s_bld_window.cur_x = ev->arg0;
         s_bld_window.cur_y = ev->arg1;
+        bld_bridge_sync_window_state();
         break;
     case BLD_EV_TEXT:
     case BLD_EV_PRINT:
@@ -1110,8 +1152,10 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
          * still stops rendering, exactly like the original's terminator
          * test. PRINT with str == NULL is the documented OPEN pilot-table
          * read (nothing is invented). */
-        if (ev->str && ev->str_len > 0)
+        if (ev->str && ev->str_len > 0) {
             (void)text_03f5_len(&s_bld_window, ev->str, ev->str_len);
+            bld_bridge_sync_window_state();
+        }
         break;
     case BLD_EV_WINDOW_FG:
         /* F5 case 0x0A writes the window attribute word [2A0F:37FE]. */
@@ -1157,9 +1201,12 @@ static void bld_event_bridge(void *ctx, const BldEvent *ev)
         break;
     case BLD_EV_UI:
         /* F5 dispatch slice C: the original UI/mode routine is delegated to
-         * the host; record the request for audit. */
+         * the host; record the request for audit. 1631:1FDF refreshes the
+         * left-panel C-Bills field from the live credit word (world_panel). */
         s_bld_last_ui_id = (int)ev->arg0;
         s_bld_last_ui_arg = (int)ev->arg1;
+        if (ev->arg0 == (u16)BLD_UI_1631_1FDF)
+            bld_refresh_credits_panel();
         break;
     case BLD_EV_HALT:
         /* FF exit flag: the outer 0FDC:0008 1CD3:0004(0x0E) call runs once
@@ -6859,6 +6906,7 @@ static int bld_bridge_process_pause(void);
 static void bld_bridge_after_status(void);
 static int s_bld_run_outer_dispatch(void);
 static int bld_bridge_enter_nested_talk(void);
+static int bld_bridge_enter_stock(void);
 
 void loop_bld_set_interactive(int on)
 {
@@ -7082,6 +7130,72 @@ static int bld_bridge_enter_nested_talk(void)
     return 0;
 }
 
+/* 1543:0CDE render pass for a blocking stock quantity. Restores the saved
+ * text cursor (3748/374E), prints the live buffer via 1E56:03F5 in the
+ * current window fg (2 / CGA 1), then erases the band from the post-print
+ * cursor to the window right edge via 1F3D:01FB colour 0 (geometry recorded
+ * in BldState.num_rect_*). This clears stale trailing digits after
+ * Backspace/ESC while leaving the digits themselves. */
+static void bld_bridge_stock_number_render(void)
+{
+    BldState *st = &s_bld_state;
+    size_t len = (size_t)st->stock_num_len;
+    u16 x1, y1, x2, y2;
+    if (len > sizeof st->stock_num_buf)
+        len = sizeof st->stock_num_buf;
+    s_bld_window.cur_x = s_bld_stock_num_x;
+    s_bld_window.cur_y = s_bld_stock_num_y;
+    if (len > 0u && st->stock_num_buf[0] != '\0') {
+        (void)text_03f5_len(&s_bld_window,
+                            (const u8 *)st->stock_num_buf, len);
+    }
+    x1 = (u16)((u32)(s_bld_window.left_x + s_bld_window.cur_x) << 3);
+    y1 = (u16)((u32)(s_bld_window.top_y + s_bld_window.cur_y) << 3);
+    x2 = (u16)(((u32)(s_bld_window.left_x + s_bld_window.width) << 3) - 1u);
+    y2 = (u16)((u32)y1 + 7u);
+    st->num_rect_x1 = x1;
+    st->num_rect_y1 = y1;
+    st->num_rect_x2 = x2;
+    st->num_rect_y2 = y2;
+    text_fill_rect_1fb(x1, y1, x2, y2, 0u);
+    bld_bridge_sync_window_state();
+}
+
+/* Enter the host pause for a blocking F5 0x07/0x08 stock continuation
+ * (wait_hold interactive mode). Returns 1 when a pause is active. */
+static int bld_bridge_enter_stock(void)
+{
+    int kind = bld_stock_wait_kind(&s_bld_state);
+    if (kind == 0)
+        return 0;
+    if (kind == (int)BLD_STOCK_WAIT_MENU7) {
+        u16 id = 0x07u;
+        s_bld_last_menu_id = (int)id;
+        s_bld_menu_returned = -1;
+        bld_menu_cells_in(id);
+        if (text_menu_begin(&s_bld_table, &s_bld_window, id,
+                            &s_bld_menu) == 1) {
+            s_bld_pause = LOOP_BLD_PAUSE_STOCK_MENU;
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_OPEN);
+            return 1;
+        }
+        /* Safety outside the static menu table: answer the current shared
+         * menu-7 selection without pausing (0B5E wrap applies in bld.c). */
+        bld_stock_continue_menu(&s_bld_state,
+                                (int)s_bld_state.menu_sel[0x07u]);
+        return bld_bridge_enter_stock();
+    }
+    if (kind == (int)BLD_STOCK_WAIT_NUMBER) {
+        s_bld_stock_num_x = s_bld_window.cur_x;
+        s_bld_stock_num_y = s_bld_window.cur_y;
+        s_bld_pause = LOOP_BLD_PAUSE_STOCK_NUMBER;
+        bld_bridge_stock_number_render();
+        return 1;
+    }
+    return 0;
+}
+
 /* Consume queued keys for the active pause. Returns 1 when the callback
  * answer is ready (pause cleared), 0 while still waiting for keys. */
 static int bld_bridge_process_pause(void)
@@ -7162,6 +7276,55 @@ static int bld_bridge_process_pause(void)
         }
         return s_bld_pause == LOOP_BLD_PAUSE_NONE;
     }
+    if (s_bld_pause == LOOP_BLD_PAUSE_STOCK_MENU) {
+        while (s_bld_pause == LOOP_BLD_PAUSE_STOCK_MENU &&
+               s_bld_in_count > 0u) {
+            int key, r;
+            unsigned prev_keys = s_bld_menu.key_count;
+            unsigned prev_moves = s_bld_menu.move_count;
+            unsigned prev_conf = s_bld_menu.confirm_count;
+            (void)bld_input_pop(&key);
+            r = text_menu_step(&s_bld_table, &s_bld_window, &s_bld_menu,
+                               key);
+            if (s_bld_menu.key_count > prev_keys)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_KEY);
+            if (s_bld_menu.move_count > prev_moves)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_MOVE);
+            if (s_bld_menu.confirm_count > prev_conf)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_CONFIRM);
+            if (r < 0) {
+                /* Safety: confirm row 0 through the continuation. */
+                s_bld_menu_returned = 0;
+                bld_menu_cells_out(0x07u, 0u);
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                bld_stock_continue_menu(&s_bld_state, 0);
+                break;
+            }
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            if (r == 1) {
+                s_bld_menu_returned = (int)s_bld_menu.returned;
+                bld_menu_cells_out(0x07u, s_bld_menu.returned);
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                bld_stock_continue_menu(&s_bld_state,
+                                        (int)s_bld_menu.returned);
+                break;
+            }
+        }
+        return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
+    if (s_bld_pause == LOOP_BLD_PAUSE_STOCK_NUMBER) {
+        while (s_bld_pause == LOOP_BLD_PAUSE_STOCK_NUMBER &&
+               s_bld_in_count > 0u) {
+            int key;
+            (void)bld_input_pop(&key);
+            if (bld_stock_number_key(&s_bld_state, key)) {
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                break;
+            }
+            bld_bridge_stock_number_render();
+        }
+        return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
     return 1;
 }
 
@@ -7195,8 +7358,14 @@ static void bld_bridge_after_status(void)
         return;
     }
     if (s_bld_status == BLD_YIELD_DISPATCH) {
-        /* F5 dispatcher asked to wait. A blocking talk continuation
-         * (case 0x0C, wait_hold mode) owns the next key/menu wait. */
+        /* F5 dispatcher asked to wait. A blocking stock continuation
+         * (cases 0x07/0x08, wait_hold mode) owns the next menu/number wait;
+         * likewise the blocking talk continuation (case 0x0C). */
+        if (s_bld_interactive && !s_mission_active &&
+            bld_stock_wait_kind(&s_bld_state) != 0) {
+            (void)bld_bridge_enter_stock();
+            return;
+        }
         if (s_bld_interactive && bld_talk_wait_kind(&s_bld_state) != 0 &&
             !s_mission_active) {
             (void)bld_bridge_enter_nested_talk();
@@ -7363,9 +7532,15 @@ void phase_bld(void)
     s_bld_state.adapter = g.w4FBA;
     if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
         int nested_kind = bld_talk_wait_kind(&s_bld_state);
+        int stock_kind = bld_stock_wait_kind(&s_bld_state);
         if (!bld_bridge_process_pause())
             return;   /* still waiting for keys; callback/ip untouched */
-        if (nested_kind != 0) {
+        if (stock_kind != 0) {
+            /* A confirmed stock picker may stage the 0CDE numeric wait;
+             * otherwise the trade is complete and BLD resumes after F5. */
+            if (bld_bridge_enter_stock())
+                return;
+        } else if (nested_kind != 0) {
             int ans = 0;
             if (nested_kind == (int)BLD_TALK_WAIT_MENU14)
                 ans = s_bld_cb.menu_ready ? s_bld_cb.menu_answer
