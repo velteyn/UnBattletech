@@ -693,10 +693,13 @@ typedef enum {
                                  * 1E56:03F5 at the saved text cursor before
                                  * each key read; str/str_len are the exact
                                  * bytes */
-    BLD_PRINT_AMMO_TEXT        /* 11B8:1762 fixed helper line; arg1 = the
+    BLD_PRINT_AMMO_TEXT,       /* 11B8:1762 fixed helper line; arg1 = the
                                  * BldAmmoText sub-id, str/str_len exact
                                  * (weapon names reuse BLD_PRINT_WEAPON_NAME
                                  * with index id-1) */
+    BLD_PRINT_ROOM_PILOT_SUFFIX /* 1467:0B98 party-menu formatter: DS:0x2900
+                                 * "'s " (3 B) between the pilot name and the
+                                 * mech name (append-only) */
 } BldPrintSource;
 
 /* Fixed 11B8:1762 ammo-screen lines (BLD_PRINT_AMMO_TEXT arg1). */

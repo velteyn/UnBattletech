@@ -6839,10 +6839,10 @@ static int selftest_bld_room_pushpop(void)
 
     /* --- Case 0x22 (0FDC:1A26): pop, D324 == 0 story filter. --- */
     bld_dispd2_begin(&st, &log);
-    bld_room_fill_slot(&st, 0, "ALPHA", 0x10u, 0x20u, 0x41u);
-    bld_room_fill_slot(&st, 1, "BRAVO", 0x11u, 0x21u, 0x42u);
-    bld_room_fill_slot(&st, 2, NULL, 0x12u, 0x22u, 0x43u);
-    bld_room_fill_slot(&st, 3, "DELTA", 0x13u, 0x23u, 0x44u);
+    bld_room_fill_slot(&st, 0, "ALPHA", 0u, 0x20u, 0x41u);
+    bld_room_fill_slot(&st, 1, "BRAVO", 1u, 0x21u, 0x42u);
+    bld_room_fill_slot(&st, 2, NULL, 2u, 0x22u, 0x43u);
+    bld_room_fill_slot(&st, 3, "DELTA", 3u, 0x23u, 0x44u);
     for (i = 0; i < BLD_ACTIVE_STORY; i++)
         st.room.stored[i] = (u8)(0xAAu + i);
     st.text_y = 5u;
@@ -6858,10 +6858,10 @@ static int selftest_bld_room_pushpop(void)
     st.cb_ctx = &msel;
     memcpy(rng0, st.rng, sizeof rng0);
     (void)bld_dispatch_state(NULL, 0x22u, &st);
-    if (check(st.room.saved_primary[0] == 0x10u &&
-              st.room.saved_primary[1] == 0x11u &&
-              st.room.saved_primary[2] == 0x12u &&
-              st.room.saved_primary[3] == 0x13u &&
+    if (check(st.room.saved_primary[0] == 0u &&
+              st.room.saved_primary[1] == 1u &&
+              st.room.saved_primary[2] == 2u &&
+              st.room.saved_primary[3] == 3u &&
               st.room.saved_secondary[0] == 0x20u &&
               st.room.saved_secondary[1] == 0x21u &&
               st.room.saved_secondary[2] == 0x22u &&
@@ -6871,17 +6871,31 @@ static int selftest_bld_room_pushpop(void)
               st.room.cur_story == 1u && st.menu17_rows == 3u &&
               st.menu_sel[0x17] == 1u && st.menu17_top == 1u,
               "bld room: 22 menu state")) return 1;
-    if (check(log.count == 8 && log.ev[0].kind == BLD_EV_CLEAR &&
+    if (check(log.count == 14 && log.ev[0].kind == BLD_EV_CLEAR &&
               log.ev[1].arg0 == BLD_PRINT_ROOM_PROMPT &&
               strcmp(log.text[1],
                      "Which 'Mech will you take into combat?\r") == 0 &&
-              log.ev[2].arg0 == BLD_PRINT_ROOM_MECH && log.ev[2].arg1 == 0u &&
-              strcmp(log.text[2], "ALPHA") == 0 &&
-              log.ev[3].arg0 == BLD_PRINT_NEWLINE &&
-              log.ev[4].arg1 == 1u && strcmp(log.text[4], "BRAVO") == 0 &&
+              log.ev[2].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[2].arg1 == 0u &&
+              strcmp(log.text[2], "Jason") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_ROOM_PILOT_SUFFIX &&
+              strcmp(log.text[3], "'s ") == 0 &&
+              log.ev[4].arg0 == BLD_PRINT_ROOM_MECH &&
+              log.ev[4].arg1 == 0u &&
+              strcmp(log.text[4], "ALPHA") == 0 &&
               log.ev[5].arg0 == BLD_PRINT_NEWLINE &&
-              log.ev[6].arg1 == 3u && strcmp(log.text[6], "DELTA") == 0 &&
-              log.ev[7].arg0 == BLD_PRINT_NEWLINE,
+              log.ev[6].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[6].arg1 == 1u &&
+              strcmp(log.text[6], "Rex") == 0 &&
+              log.ev[7].arg0 == BLD_PRINT_ROOM_PILOT_SUFFIX &&
+              log.ev[8].arg1 == 1u && strcmp(log.text[8], "BRAVO") == 0 &&
+              log.ev[9].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[10].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[10].arg1 == 3u &&
+              strcmp(log.text[10], "Russ") == 0 &&
+              log.ev[11].arg0 == BLD_PRINT_ROOM_PILOT_SUFFIX &&
+              log.ev[12].arg1 == 3u && strcmp(log.text[12], "DELTA") == 0 &&
+              log.ev[13].arg0 == BLD_PRINT_NEWLINE,
               "bld room: 22 events")) return 1;
     if (check(st.text_y == 9u && st.text_x == 0u,
               "bld room: 22 text cursor")) return 1;
@@ -6908,15 +6922,19 @@ static int selftest_bld_room_pushpop(void)
               memcmp(rng0, st.rng, sizeof rng0) == 0,
               "bld room: 22 inactive/no rng")) return 1;
 
-    /* --- D324 != 0: filter on the stored array instead. --- */
+    /* --- D324 != 0: filter on the stored array instead. The first byte
+     * of each story name was saved into D452 and replaced by FF; the
+     * formatter reconstructs it as stored[slot] + story[slot]+1. --- */
     bld_dispd2_begin(&st, &log);
-    bld_room_fill_slot(&st, 0, "ALPHA", 0u, 0u, 0x41u);
-    bld_room_fill_slot(&st, 1, "BRAVO", 0u, 0u, 0x42u);
+    bld_room_fill_slot(&st, 0, "LOCUST", 0u, 0u, 0x41u);
+    bld_room_fill_slot(&st, 1, "WASP", 0u, 0u, 0x42u);
     bld_room_fill_slot(&st, 2, "CHARLIE", 0u, 0u, 0x43u);
     bld_room_fill_slot(&st, 3, "DELTA", 0u, 0u, 0x44u);
-    st.room.stored[0] = 0xAAu;
+    st.room.story[0][0] = 0xFFu;
+    st.room.story[2][0] = 0xFFu;
+    st.room.stored[0] = (u8)'L';
     st.room.stored[1] = 0xFFu;
-    st.room.stored[2] = 0xBBu;
+    st.room.stored[2] = (u8)'C';
     st.room.stored[3] = 0xFFu;
     st.state[0x18] = 1u;              /* D324 */
     memcpy(src, st.room.story[2], sizeof src);
@@ -6926,15 +6944,23 @@ static int selftest_bld_room_pushpop(void)
     st.cb_ctx = &msel;
     (void)bld_dispatch_state(NULL, 0x22u, &st);
     memcpy(want, src, sizeof want);
-    want[0] = 0xBBu;
+    want[0] = (u8)'C';
     want[0x79] = 0u;
     want[0x7A] = 0xFFu;
     if (check(st.room.cur_story == 2u && st.menu17_rows == 2u &&
               memcmp(st.room.story[0], want, BLD_STORY_STRIDE) == 0,
               "bld room: 22 stored filter/copy")) return 1;
-    if (check(log.count == 6 && log.ev[2].arg1 == 0u &&
-              strcmp(log.text[2], "ALPHA") == 0 &&
-              log.ev[4].arg1 == 2u && strcmp(log.text[4], "CHARLIE") == 0,
+    if (check(log.count == 10 &&
+              log.ev[2].arg0 == BLD_PRINT_PILOT_NAME &&
+              strcmp(log.text[2], "Jason") == 0 &&
+              log.ev[3].arg0 == BLD_PRINT_ROOM_PILOT_SUFFIX &&
+              strcmp(log.text[3], "'s ") == 0 &&
+              log.ev[4].arg1 == 0u && strcmp(log.text[4], "LOCUST") == 0 &&
+              log.ev[5].arg0 == BLD_PRINT_NEWLINE &&
+              log.ev[6].arg0 == BLD_PRINT_PILOT_NAME &&
+              log.ev[7].arg0 == BLD_PRINT_ROOM_PILOT_SUFFIX &&
+              log.ev[8].arg1 == 2u && strcmp(log.text[8], "CHARLIE") == 0 &&
+              log.ev[9].arg0 == BLD_PRINT_NEWLINE,
               "bld room: 22 stored filter events")) return 1;
 
     /* Last list row and NULL menu default (index 0). */
@@ -6976,8 +7002,8 @@ static int selftest_bld_room_pushpop(void)
     memset(st.room.story[0], 'X', BLD_STORY_STRIDE);
     memset(st.room.story[1], 'Y', BLD_STORY_STRIDE);
     (void)bld_dispatch_state(NULL, 0x22u, &st);
-    if (check(log.count == 6 && log.ev[2].str_len == BLD_STORY_STRIDE &&
-              log.ev[4].str_len == BLD_STORY_STRIDE,
+    if (check(log.count == 10 && log.ev[4].str_len == BLD_STORY_STRIDE &&
+              log.ev[8].str_len == BLD_STORY_STRIDE,
               "bld room: 22 unterminated guard")) return 1;
 
     /* NULL state and a missing sink are tolerated; state writes still run. */
@@ -33576,9 +33602,11 @@ static int selftest_repair_ammo_interactive(void)
         bs->room.stored[i] = 0xFFu;
     ammo_setup_story(bs, 0, "LOCUST", 0x1Au, 2u, 10u);
     ammo_setup_story(bs, 1, "WASP", 0x1Bu, 2u, 10u);
+    bs->room.story[0][0x79] = 0u;  /* pilot Jason */
+    bs->room.story[1][0x79] = 1u;  /* pilot Rex */
     bs->state[0x18] = 1u;          /* D324: stored party candidate list */
-    bs->room.stored[0] = 'A';
-    bs->room.stored[1] = 'B';
+    bs->room.stored[0] = 'L';
+    bs->room.stored[1] = 'W';
     bs->credits = 300u;
     g.credits = 300u;
 
@@ -33607,9 +33635,9 @@ static int selftest_repair_ammo_interactive(void)
                  bld_ammo_wait_kind(bs) == (int)BLD_AMMO_WAIT_MENU17 &&
                  bs->menu17_rows == 2u &&
                  comstar_has(&cap, "Buy ammo for:") &&
-                 comstar_has(&cap, "LOCUST") &&
-                 comstar_has(&cap, "WASP"),
-                 "ammo: party menu 0x17 lists both mech names");
+                 comstar_has(&cap, "Jason's LOCUST") &&
+                 comstar_has(&cap, "Rex's WASP"),
+                 "ammo: party menu 0x17 lists pilot+mech names");
     loop_dispatch_key(KEY_DOWN);
     phase_bld();
     bad |= check(loop_bld_current_selection() == 1,

@@ -1795,16 +1795,58 @@ static void bld_disp_room_push(BldState *st)
     st->room.room_active = 1u;                 /* 2A0F:E48E word */
 }
 
+/* DS:0x2900 (file 0x3CAB0) "'s " printed between the pilot and mech name
+ * by the 1467:0B98 party-menu formatter. */
+static const u8 s_party_pilot_suffix[] = "'s ";
+
+/* 1467:0B98 per-candidate formatter (file 0x10608):
+ *   pilot = DS:0x1CA[story[slot][0x79]]        (03F5; 0x79 zero-extended)
+ *   03F5("'s ")                                (DS:0x2900)
+ *   D324 == 0: 03F5(story[slot])               (from offset 0 to NUL)
+ *   D324 != 0: 03F5(buffer) where buffer[0] = D452[slot] (stored char) and
+ *              buffer+1 = strcpy(story[slot] + 1) (207F:3B68), reconstructing
+ *              the mech name whose first byte was saved off into D452.
+ * then 1CD3:181E prints the line break. The original strcpy/03F5 are
+ * unbounded; C bounds both strings at the 0x7D story stride (OPEN guard). */
+static void bld_party_print_candidate(BldState *st, unsigned slot)
+{
+    const u8 *s;
+    size_t n;
+    if (slot >= BLD_STORY_CAP)
+        return;
+    s = st->room.story[slot];
+    bld_disp_pilot(st, (int)s[0x79u]);
+    bld_disp_print(st, BLD_PRINT_ROOM_PILOT_SUFFIX, 0u,
+                   s_party_pilot_suffix,
+                   sizeof s_party_pilot_suffix - 1u);
+    if (st->state[0x18u] == 0u) {
+        n = 0;
+        while (n < BLD_STORY_STRIDE && s[n] != 0u)
+            n++;
+        bld_disp_print(st, BLD_PRINT_ROOM_MECH, (u16)slot, s, n);
+    } else {
+        u8 buf[BLD_STORY_STRIDE + 1u];
+        buf[0] = st->room.stored[slot];
+        n = 1;
+        while (n < BLD_STORY_STRIDE && s[n] != 0u) {
+            buf[n] = s[n];
+            n++;
+        }
+        buf[n] = 0u;
+        bld_disp_print(st, BLD_PRINT_ROOM_MECH, (u16)slot, buf, n);
+    }
+    bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                   sizeof s_newline - 1u);
+}
+
 /* 1467:0B98 (file 0x10608; called at 0FDC:1A84 as 0C67:0B98): party-mech
  * menu. State modelled exactly: D558[4] zeroed; cur_story (2A0F:0068) = 0;
  * candidates from stored[i] (state[0x18] != 0) or story[i][0] != 0xFF;
- * cur_story = D558[0]; menu17_top = text_y ([2A0F:374E]); per candidate a
- * story string print (03F5, up to the first NUL within 0x7D) + newline
+ * cur_story = D558[0]; menu17_top = text_y ([2A0F:374E]); per candidate
+ * pilot + "'s " + mech-name print (see bld_party_print_candidate) + newline
  * (1CD3:181E); menu17_rows = count; menu record 0x17 +8 = 0; sel =
  * 1E56:0B5E(0x17) (menu_cb, NULL = 0); cur_story = D558[sel];
- * menu17_top = 1. The pilot-name (story +0x79 through DS:0x1CA), "'s "
- * (DS:0x2900) and the state[0x18] stored/name formatter prints are OPEN;
- * only the state-relevant prints are emitted. */
+ * menu17_top = 1. */
 static void bld_disp_party_menu(BldState *st)
 {
     u8 list[BLD_ACTIVE_STORY];   /* D558[4] list; 1467:0B98 loops 4 */
@@ -1826,15 +1868,8 @@ static void bld_disp_party_menu(BldState *st)
     st->room.cur_story = list[0];              /* cbw D558[0], 0 when empty */
     st->menu17_top = st->text_y;               /* [56B6]:0202 = [374E] */
     for (i = 0; i < count; i++) {
-        unsigned slot = list[i];
-        const u8 *s = st->room.story[slot];
-        size_t n = 0;
-        st->room.cur_story = slot;             /* stored per printed row */
-        while (n < BLD_STORY_STRIDE && s[n] != 0u)
-            n++;                              /* unterminated -> guard */
-        bld_disp_print(st, BLD_PRINT_ROOM_MECH, (u16)slot, s, n);
-        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
-                       sizeof s_newline - 1u);
+        st->room.cur_story = list[i];          /* stored per printed row */
+        bld_party_print_candidate(st, list[i]);
     }
     st->menu17_rows = (u16)count;              /* [56B6]:0206 */
     st->menu_sel[0x17u] = 0u;                  /* [56B6]:0208 = 0 */
@@ -3343,9 +3378,10 @@ static void bld_ammo_print(BldState *st, BldAmmoText id)
 
 /* 1467:0B98 party-mech menu, as already modelled by F5 case 0x22: candidate
  * slots are D452[i] != FF when D324 (state[0x18]) != 0, else C724[i].byte0
- * != FF; menu 0x17 rows = count, top = 1, selection starts 0 and is read
- * back from menu_cb; the selected candidate becomes cur_story. The
- * per-candidate pilot/mech formatter is OPEN in both models. */
+ * != FF; menu 0x17 top = text_y, rows = count, then top = 1, selection
+ * starts 0 and is read back from menu_cb; the selected candidate becomes
+ * cur_story. Prints the same pilot + "'s " + mech formatter as the
+ * blocking path (bld_party_print_candidate). */
 static void bld_party_menu_model(BldState *st)
 {
     u8 cand[BLD_ACTIVE_STORY];
@@ -3359,14 +3395,18 @@ static void bld_party_menu_model(BldState *st)
         if (ok)
             cand[n++] = (u8)i;
     }
+    st->menu17_top = st->text_y;
+    for (i = 0; i < n; i++)
+        bld_party_print_candidate(st, cand[i]);
     st->menu17_rows = (u16)n;
     st->menu_sel[0x17] = 0u;
-    st->menu17_top = 1u;
     sel = st->menu_cb ? st->menu_cb(st->cb_ctx, 0x17u) : 0;
     if (sel < 0 || (unsigned)sel >= n)
         sel = 0;
     st->menu_sel[0x17] = (u16)sel;
     st->party_cur_story = n ? (u16)cand[sel] : 0u;
+    st->room.cur_story = (u8)(st->party_cur_story & 0x03u);
+    st->menu17_top = 1u;
 }
 
 static void bld_disp_1762(BldState *st)
@@ -3686,16 +3726,11 @@ static int bld_disp_1762_blocking(BldState *st)
     bld_ammo_print(st, BLD_AMMO_BUY);
     n = bld_ammo_party_candidates(st, list);
     st->party_cur_story = n ? (u16)list[0] : 0u;
+    st->room.cur_story = (u8)(st->party_cur_story & 0x03u);
     st->menu17_top = st->text_y;   /* [56B6]:0202 = [374E] before prints */
     for (i = 0; i < n; i++) {
-        unsigned slot = list[i];
-        const u8 *s = st->room.story[slot];
-        size_t len = 0;
-        while (len < BLD_STORY_STRIDE && s[len] != 0u)
-            len++;
-        bld_disp_print(st, BLD_PRINT_ROOM_MECH, (u16)slot, s, len);
-        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
-                       sizeof s_newline - 1u);
+        st->room.cur_story = list[i];
+        bld_party_print_candidate(st, list[i]);
     }
     st->menu17_rows = (u16)n;
     st->menu_sel[0x17] = 0u;
@@ -3725,6 +3760,7 @@ void bld_ammo_continue_menu(BldState *st, int sel)
         sel = 0;
     st->menu_sel[0x17] = (u16)sel;
     st->party_cur_story = n ? (u16)list[sel] : 0u;
+    st->room.cur_story = (u8)(st->party_cur_story & 0x03u);
     st->menu17_top = 1u;          /* 1467:0B98 tail write */
     st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
     st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
