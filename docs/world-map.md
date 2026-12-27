@@ -612,9 +612,7 @@ Main Game Loop (fn0800_0000)
 
 ### 18.1 Overview
 
-The game drives autonomous NPC movement through `fn0800_24C2` (segment `0800:24C2`), called every 3rd frame from the main game loop (`fn0800_0000`). It handles **8 story character slots** (indices 0-7) — named NPCs like Rick Atlas, Rex Pearce, and other plot-relevant characters that walk around the game world.
-
-Generic background NPCs (the ones walking around the training center compound) are part of the **tile animation system** (`fn0800_240B`) — they are drawn as animated tile sprites, not as independently moving units.
+The game drives autonomous NPC movement through `fn0800_24C2` (segment `0800:24C2`), called every 3rd frame from the main game loop (`fn0800_0000`). It handles **8 story character slots** (indices 0-7) — named NPCs like Rick Atlas, Rex Pearce, and other plot-relevant characters that walk around the game world. These 24C2 records are the visible walking/enter-building NPC units drawn by `0800:051B`; the old note that background walkers are `fn0800_240B` tile-animation sprites is unsupported (no shipped map composes a `240B` animated tile, group 50 exhaustive scan; 240B only rewrites 10 A400 tile slots). The `docs/walkthrough/bt-walkthrough-1.md` §intro and `bt-walkthrough-2.md` §advice independently describe this same 24C2 cycle from play: hang around outside a building, watch somebody enter it, follow them inside immediately and try to talk.
 
 ### 18.2 Data Structures
 
@@ -690,6 +688,8 @@ Verified MAP1 walk (group 74): slot4 `b8=0x12`, initial `b9=1`; third render exp
    - if `state[4] (D310) != 0`: one raw RNG draw `&7`, PRINT `4E5E[(rng&7)*4]` bump text, then FB/key wait.
    - else PRINT `172D` + `4E32[(s16)(s8)state[0x0D]]` activity + `1761` + selected `bldg_name[b8&7]` + `178F`, then FB/key wait.
 6. Interactive blocking evidence: original live EGA frames Nobody + key (`396769e5…`), after-key main menu row3 (`1eeb55ea…`), NPC list with slot1 `b8=0x12,b9=5` (`46abddb0…`), selected Marcos Lyton dialogue + key (`b1966850…`). C selftest group 74 matches all four full 320x200 frames byte-identical 64000/64000; nested key waits/menu14 preserve IP and resume correctly.
+
+**Why the walkthrough advice works (matches existing game docs):** the visible NPC is walking only while `b9 == 0` (`051B` draws it, `24C2` steps it). On arrival `24C2` clears its position, sets `b9 = RNG & 0x1F` and remaps `b8` so the high nibble is the new Talk group. During that nonzero-`b9` countdown the NPC is absent from the map but **is listed by Talk in the matching building group**; once `b9` ticks down to 0, `24C2` stages its next waypoint and it reappears outside, no longer in the building. "Follow them inside and immediately try to talk" is therefore the designed countdown window (up to ~31 24C2 calls, not a separate hidden NPC system). Walkthrough line 269 "NPCs may refuse conversation" is per-BLD/agent scripted text, not a separate engine gate (`docs/story/story-system.md` §17.11).
 
 ### 18.5 Key Observations
 

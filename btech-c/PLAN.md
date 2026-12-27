@@ -523,9 +523,11 @@ world: tiles, panels, sprites and animated movement.
   findings. All building scripts now have real-BLD branch coverage; remaining story
   transition MAP1→MAP11 resolved M4.4a `59275a0` (write-only byte; explicit `2DA8(0x0B,4)` +
   MAP11 MTP). Remaining M4.4b: `2DA8` graphics body/3×3 map block/`[014C]`, `DS:2E38` source/
-  4586/E484 consumers, NPC schedule initial/high-nibble meaning, `D311` reader, `D333` reader
+  4586/E484 consumers, per-map NPC schedules/live original 24C2 walk capture (initial 2DA8
+  records/high-nibble meaning closed 2026-12-27f), `D311` reader, `D333` reader
   branches, MAP11 tile-data diff, `D390` row meaning, `D346`/`D118/3248` identities, tile
-  writers/NPC schedules; tracked U-R8/U-B9/U-B10/U-E1.
+  writers/NPC schedules (24C2 walk/buttons closed 2026-12-27f; per-map/live capture remain);
+  tracked U-R8/U-B9/U-B10/U-E1.
 - **M4.3 All buildings and story branches:** interactive scripts/real play for
   every building (Armor, Weapon/Weapon2, Clothes, Repair/Mechit-Lube, Garage,
   Hospital, ComStar, Arena, Barracks/Barrack2, Lounge, Theater, Jail, Mayor,
@@ -537,7 +539,8 @@ world: tiles, panels, sprites and animated movement.
 - **M4.4 Story-state unknown closure:** remaining `D30C` byte semantics/writers,
   `393C/3954/D457/D497/D517` marker arrays, `D333/D343/D335/D342/D334/D33A/
   D33F/D340` roles, `b0055/56/57/58`/`wE484` event mapping, tile-property
-  writers, NPC schedules, map-transition writers; live watchpoint probes and
+  writers, NPC schedules (24C2 walk/gates closed 2026-12-27f, per-map rows/live capture
+  remain), map-transition writers; live watchpoint probes and
   scripted differentials. **M4.4a landed `59275a0` (group 58):** map transition resolved
   (write-only `[53D0]:0xFC/[5604]:0xFC`; explicit `2DA8(0x0B,4)`/MAP11 MTP; DESTRUCT.ICN
   latch), 1631:11AB budget loop/prop20 counters/sub3/sub4 corrected, marker append/clear

@@ -949,15 +949,17 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   writer at 0x8ACC. Marker append fields/clear behavior confirmed (D517 never cleared; arena
   adds D497==0x8A). Flag refs D333 (6 readers/2 writers), D335 (2 readers/3 writers) decoded;
   owned roles unchanged. NPC `24C2`: D399 countdown (slot0 clamps FF when D339!=0), zero→waypoint
-  D398>>4, arrival D399=RNG&0x1F/clear/remap `(old<<4)|lookup[old&7]`; initial values/high-nibble
-  meaning OPEN. Group 58 `selftest_story_state` in-code+file-backed, **58 OK** data/no-data;
+  D398>>4, arrival D399=RNG&0x1F/clear/remap `(old<<4)|lookup[old&7]`; initial new-game records
+  are 8 RNG draws `b8=(dir<<4)|tail[dir]`, `b9=1` in 2DA8 (high nibble = waypoint/Talk group,
+  low nibble = cell/tail); 2026-12-27f closes 051B b9==0 gate, unified position aliases and
+  real MAP1 24C2/1631:0006 walk/arrival (group 74). Group 58 `selftest_story_state` in-code+file-backed, **58 OK** data/no-data;
   57 prior groups/26 BLD pins/fresh pins unchanged. Replay helper compile lists updated to link
   `story.c`. Real SDL/CLI regression: `--world MAP1`, `--new-game` MAP1 frame, `--map MAP1 --enter 0`
   TRAINING HALT_FF, title→prompt→O15→world loop; ALSA warnings only; post-O15 framebuffer repaint
   presentation OPEN. CLOSED M4.4b1 `743530c`: full `2DA8` graphics/3×3 map block/`[014C]`, cell table static
   2965:0030/EXE 0x2B2B0. OPEN: `[53D0]:0xFC` aliasing caveat,
-  DS:2E38 source/4586/E484 consumers/slot>7 OOB, NPC schedules high nibble/initial, D311 reader,
-  D333 reader branches, MAP11 tile-data diff, D390 row meaning. Gates green.
+  DS:2E38 source/4586/E484 consumers/slot>7 OOB, per-map NPC schedules/live original 24C2 walk
+  capture, D311 reader, D333 reader branches, MAP11 tile-data diff, D390 row meaning. Gates green.
 
 - **M3.1 natural encounters + spawner integration landed (`b74b749` cherry-pick `5ff15cd`, 2026-12-24, 59 OK):**
   `loop.c/.h`: `loop_encounter_gate`/`loop_encounter_roll` (pure `0800:0287..02B5` gate,

@@ -1137,7 +1137,7 @@ So the core early-game loop is:
    `[5604]:0xFC` are write-only; no reader exists in the EXE. The raid calls `2DA8(0x0B,4)`
    (`0800:14778`) and MAP11 itself is a different MTP; `2DA8(0x0B)` loads `DESTRUCT.ICN`/
    `w4FBC=1`/latch `3988=1`, non-0x0B restores `BTTLTECH.ICN`. No tile-property writer found.
-   `2DA8` graphics/display body, 3×3 map-number block/`[014C]` gate later closed M4.4b1 `743530c`; remaining OPEN DS:2E38/4586/E484 consumers, NPC schedules, D311 reader, D333 branches.
+   `2DA8` graphics/display body, 3×3 map-number block/`[014C]` gate later closed M4.4b1 `743530c`; NPC 24C2 schedules, 051B b9 gate and real MAP1 walk/arrival closed 2026-12-27f (group 74, see `docs/world-map.md` §18); remaining OPEN DS:2E38/4586/E484 consumers, D311 reader, D333 branches.
 3. ~~The `0xC0` prefix combined with specific sub-bytes (`c0 e8`, `c0 da`, etc.) — exact semantic at bytecode level needs further investigation~~ **RESOLVED**: `0xC0` is a pure no-op/structural separator. The byte following `0xC0` is the actual opcode (0xE4-0xFF). All `c0 xx` patterns are simply `C0` (skipped) + actual opcode. See docs/formats/bld-bytecode.md for details.
 4. Animation tile selection in seg 135D — how individual animation frames map to specific CMP/ICN tiles
 5. `tB764 mode 0x03` (VGA mode X) — used in combat/stat screens? Stride 0x0A00 is unusual and only referenced in `fn207F_275C`
@@ -1332,7 +1332,9 @@ So the core early-game loop is:
   (full-screen repaint after O15 presentation OPEN).
 - **OPEN:** reader of `[53D0]:0xFC/+0x64` none in EXE (aliasing caveat); full `2DA8` graphics
   body/3×3 map-number block/`[014C]` gate; `DS:2E38` source, `4586`/`E484` consumers, slot>7 OOB;
-  NPC initial schedule values/high-nibble meaning; `D311` reader identity; `D333` reader branches
+  per-map NPC schedule rows beyond MAP1 and live-original 24C2 walk capture (`D398` high nibble =
+  waypoint/Talk group, low nibble = cell/tail; new-game records are 8 RNG draws in 2DA8, closed
+  2026-12-27f); `D311` reader identity; `D333` reader branches
   (traitor state machine); MAP11 tile-data diff beyond header fields; `D390` row meaning.
 
 ### M4.4b1 `0800:2DA8` refresh closure (2026-12-26, `743530c`, 69 OK)
