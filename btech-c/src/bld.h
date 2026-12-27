@@ -1000,6 +1000,20 @@ struct BldState {
     /* 11B8:1762 ammo-purchase screen working state. */
     u16 party_cur_story;    /* [54B6]:0068 selected story slot */
     u16 party_points;       /* [bp-6] rounds still to buy in the inner loop */
+    /* Blocking F5 0x2C ammo-purchase continuation (2026-12-27k). In real
+     * wait-hold mode the party menu 0x17, each 1543:0CDE quantity prompt and
+     * the full/over-capacity/out-of-money/damaged key waits block on real
+     * keys; legacy blocking_ui==0 keeps the synchronous scan/buy path. */
+    u8 ammo_wait;           /* BLD_AMMO_WAIT_* */
+    u8 ammo_stage;          /* internal key-wait continuation stage */
+    u8 ammo_i;              /* current weapon slot 0..9 */
+    u8 ammo_raw;            /* current raw weapon byte */
+    u8 ammo_damaged;        /* any found weapon had bit 7 set */
+    u8 ammo_found[10];      /* scanned raw weapon ids */
+    u16 ammo_diff;          /* capacity diff (story +0x6B - +0x27+i) */
+    u16 ammo_price;         /* per-round price for current weapon */
+    u8 ammo_num_len;
+    char ammo_num_buf[8];
     /* 11B8:152F / 135D:0004 presentation subset. */
     u16 pos_3988;           /* [550A]:3988 set to 2 (135D:013D) */
     /* 183B:000A setup-tail ledger.  The full body is a host battle driver
@@ -1869,6 +1883,24 @@ void bld_talk_continue(BldState *st, int result);
 int bld_stock_wait_kind(const BldState *st);
 void bld_stock_continue_menu(BldState *st, int sel);
 int bld_stock_number_key(BldState *st, int key);
+
+/* Blocking nested F5 0x2C ammo purchase (11B8:1762) handoff. In
+ * blocking_ui && resumable_active mode the dispatcher returns wait and
+ * stages: MENU17 (1467:0B98 party-mech picker menu 0x17, candidates printed
+ * with the story name lines), NUMBER (1543:0CDE quantity per ammo-using
+ * weapon) or KEY (1F3D:0259 full/over-capacity/out-of-money/no-ammo/damaged
+ * messages). The loop drives menu17, feeds raw numeric keys, and dismisses
+ * key waits; each continuation advances the same weapon loop and stages the
+ * next wait or NONE to resume the BLD script. Legacy callers keep the
+ * synchronous internal-editor/key_read path. */
+#define BLD_AMMO_WAIT_NONE   0u
+#define BLD_AMMO_WAIT_MENU17 1u
+#define BLD_AMMO_WAIT_NUMBER 2u
+#define BLD_AMMO_WAIT_KEY    3u
+int bld_ammo_wait_kind(const BldState *st);
+void bld_ammo_continue_menu(BldState *st, int sel);
+int bld_ammo_number_key(BldState *st, int key);
+void bld_ammo_key_dismiss(BldState *st);
 
 /* Stage the four [56CA]/[56CC] source words read by dispatcher case 0x2B
  * (only entry 0 is read: x [56CA]:4572, y [56CC]:45A4, w4 [56CA]:4564,

@@ -147,6 +147,7 @@ static int selftest_world_visual_parity(void); /* HARNESS: defined below selftes
 static int selftest_citadel_scene(void); /* HARNESS: defined below selftest (0FDC entry scene) */
 static int selftest_citadel_talk(void); /* HARNESS: defined below selftest (Citadel talk + NPC arrival) */
 static int selftest_comstar_interactive(void); /* HARNESS: defined below selftest (ComStar blocking stocks/quantity) */
+static int selftest_repair_ammo_interactive(void); /* HARNESS: defined below selftest (REPAIR F5 2C blocking ammo quantity) */
 static int selftest_world_timing(void); /* HARNESS: defined below selftest (main-loop idle cadence) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
@@ -478,6 +479,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: Citadel Talk to others blocking Nobody/NPC menu/dialogue original-frame parity + 24C2 walk/arrival green)\n");
     if (selftest_comstar_interactive() != 0) return 1;
     printf("selftest: OK (phaseC: ComStar blocking stock picker all 3 stocks + 1543:0CDE quantity digits/backspace/ESC + clamps/panel credit refresh green)\n");
+    if (selftest_repair_ammo_interactive() != 0) return 1;
+    printf("selftest: OK (phaseC: REPAIR/Mechit-Lube blocking F5 2C ammo purchase menu17 + 1543:0CDE quantity + carry/money/max/no-ammo/damaged key waits green)\n");
     if (selftest_world_timing() != 0) return 1;
     printf("selftest: OK (phaseC: 0800 idle-retrace gating 11 retraces per map animation spin + key immediate green)\n");
     if (g_selftest_skipped)
@@ -33486,6 +33489,269 @@ static int selftest_comstar_interactive(void)
     phase_render();
     bad |= check(comstar_credit_panel_fnv() == panel_zero,
                  "comstar: world panel after exit matches live 0-credit field");
+
+    loop_world_unload();
+    loop_bld_set_wait_hold(0);
+    return bad;
+}
+
+/* ==========================================================================
+ * Group 77: REPAIR.BLD / Mechit-Lube ammo purchase (F5 0x2C) blocking path
+ *
+ * The second 1543:0CDE caller in the game: 11B8:1762 prints "Buy ammo for:",
+ * runs the 1467:0B98 party-mech menu 0x17, then for each ammo-using weapon
+ * prints "Your <weapon> could use some ammunition... How many do you want
+ * to buy?" and buys the entered rounds at the per-type price. Drives the
+ * shipped REPAIR.BLD through loop_world_enter_name with wait_hold=1 and
+ * verifies menu17, quantity editing, over-capacity clamp (wait before buy),
+ * out-of-money residual wait, full-magazine wait, no-ammo message, damaged
+ * message and return to the REPAIR menu.
+ * ========================================================================== */
+static void ammo_setup_story(BldState *bs, unsigned slot, const char *name,
+                             u8 weapon, u8 rounds, u8 cap)
+{
+    memset(bs->room.story[slot], 0, BLD_STORY_STRIDE);
+    memcpy(bs->room.story[slot], name, strlen(name));
+    bs->room.story[slot][0x33] = weapon;
+    bs->room.story[slot][0x27] = rounds;
+    bs->room.story[slot][0x6B] = cap;
+}
+
+static int selftest_repair_ammo_interactive(void)
+{
+    static u8 fontbuf[FONT_TABLE_SIZE];
+    FILE *ff;
+    ComstarCap cap;
+    BldState *bs;
+    int bad = 0, i, guard, r;
+
+    ff = open_repo_file("btech-c/testdata/font_live.bin");
+    if (!ff) {
+        selftest_skip("ammo font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    if (fread(fontbuf, 1, sizeof fontbuf, ff) != sizeof fontbuf) {
+        fclose(ff);
+        selftest_skip("ammo font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    fclose(ff);
+    font_table_set(fontbuf);
+
+    loop_world_unload();
+    memset(&g, 0, sizeof g);
+    render_clear(0);
+    loop_bld_set_wait_hold(0);
+    loop_mission_set_enabled(0);
+    if (!loop_new_game()) {
+        selftest_skip("ammo map", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    g.w4FBA = 2;
+    g.w014A = 1;
+    if (!loop_world_render_init()) {
+        selftest_skip("ammo render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    phase_render();
+    loop_bld_set_wait_hold(1);
+    r = loop_world_enter_name("REPAIR");
+    if (r != LOOP_BLD_ENTER_OK) {
+        selftest_skip("ammo bytes", "original/bld/REPAIR.BLD");
+        loop_world_unload();
+        loop_bld_set_wait_hold(0);
+        return bad;
+    }
+    memset(&cap, 0, sizeof cap);
+    comstar_cap_reset(&cap);
+    (void)loop_bld_set_event_hook(comstar_hook, &cap);
+
+    bs = loop_bld_state_mut();
+    for (i = 0; i < (int)BLD_STORY_CAP; i++) {
+        memset(bs->room.story[i], 0, BLD_STORY_STRIDE);
+        bs->room.story[i][0] = 0xFFu;
+    }
+    for (i = 0; i < (int)BLD_ACTIVE_STORY; i++)
+        bs->room.stored[i] = 0xFFu;
+    ammo_setup_story(bs, 0, "LOCUST", 0x1Au, 2u, 10u);
+    ammo_setup_story(bs, 1, "WASP", 0x1Bu, 2u, 10u);
+    bs->state[0x18] = 1u;          /* D324: stored party candidate list */
+    bs->room.stored[0] = 'A';
+    bs->room.stored[1] = 'B';
+    bs->credits = 300u;
+    g.credits = 300u;
+
+    /* REPAIR opening lands on menu 0x15; option 3 is Buy 'Mech ammunition. */
+    bad |= check(comstar_run_to(LOOP_BLD_PAUSE_MENU, 50) &&
+                 loop_bld_last_menu_id() == 0x15 &&
+                 comstar_has(&cap, "Mechit-Lube") &&
+                 comstar_has(&cap, "Buy 'Mech ammunition"),
+                 "ammo: REPAIR opening reaches menu 0x15");
+
+    /* First purchase: select story slot1 (WASP, LRM10 price15), ask 12 for
+     * capacity 8 -> over-capacity wait, then buy 8 rounds = 120cr. */
+    guard = 0;
+    while (loop_bld_current_selection() != 3 && guard++ < 8) {
+        loop_dispatch_key(KEY_DOWN);
+        phase_bld();
+    }
+    bad |= check(loop_bld_current_selection() == 3,
+                 "ammo: menu 0x15 row3 Buy 'Mech ammunition");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_MENU, 40),
+                 "ammo: F5 2C blocks on party menu 0x17");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && loop_bld_last_menu_id() == 0x17 &&
+                 loop_bld_current_selection() == 0 &&
+                 bld_ammo_wait_kind(bs) == (int)BLD_AMMO_WAIT_MENU17 &&
+                 bs->menu17_rows == 2u &&
+                 comstar_has(&cap, "Buy ammo for:") &&
+                 comstar_has(&cap, "LOCUST") &&
+                 comstar_has(&cap, "WASP"),
+                 "ammo: party menu 0x17 lists both mech names");
+    loop_dispatch_key(KEY_DOWN);
+    phase_bld();
+    bad |= check(loop_bld_current_selection() == 1,
+                 "ammo: Down selects WASP row1");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_NUMBER, 30),
+                 "ammo: party pick enters 0CDE quantity editor");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL &&
+                 bld_ammo_wait_kind(bs) == (int)BLD_AMMO_WAIT_NUMBER &&
+                 bs->party_cur_story == 1u &&
+                 bs->ammo_num_len == 1u && bs->ammo_num_buf[0] == '0' &&
+                 bs->ammo_diff == 8u && bs->ammo_price == 15u &&
+                 comstar_has(&cap, "Your ") &&
+                 comstar_has(&cap, "could use some ammunition") &&
+                 comstar_has(&cap, "Reloads cost") &&
+                 comstar_has(&cap, "How many do you want to buy?"),
+                 "ammo: WASP LRM10 quantity prompt (diff8 price15)");
+    loop_dispatch_key('1'); phase_bld();
+    loop_dispatch_key('2'); phase_bld();
+    bs = loop_bld_state_mut();
+    bad |= check(strcmp(bs->ammo_num_buf, "12") == 0,
+                 "ammo: digits append to quantity buffer '12'");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_KEY, 30) &&
+                 comstar_has(&cap,
+                    "That's more than you can carry for that weapon."),
+                 "ammo: capacity clamp warning blocks on key wait");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 300u &&
+                 bs->room.story[1][0x27] == 2u &&
+                 bs->party_points == 8u &&
+                 bld_ammo_wait_kind(bs) == (int)BLD_AMMO_WAIT_KEY,
+                 "ammo: clamp holds purchase until warning key");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 80) &&
+                 loop_bld_last_menu_id() == 0x15,
+                 "ammo: warning key buys and returns REPAIR menu");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 180u &&
+                 bs->room.story[1][0x27] == 10u &&
+                 bs->party_points == 0u &&
+                 loop_bld_last_ui_id() == (int)BLD_UI_1631_1FDF,
+                 "ammo: 8 rounds at 15cr = 120cr + 1FDF refresh");
+
+    /* Second purchase: story slot0 LRM5 price10, offer 5 but only 25cr:
+     * buys 2 rounds (20cr), residual 3 triggers out-of-money key wait. */
+    ammo_setup_story(bs, 0, "LOCUST", 0x1Au, 0u, 10u);
+    bs->credits = 25u;
+    bad |= check(loop_bld_current_selection() == 3 &&
+                 comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_MENU, 40) &&
+                 loop_bld_last_menu_id() == 0x17 &&
+                 loop_bld_current_selection() == 0,
+                 "ammo: second visit reopens party menu at row0");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_NUMBER, 30) &&
+                 comstar_has(&cap, "How many do you want to buy?"),
+                 "ammo: story slot0 LRM5 quantity prompt");
+    loop_dispatch_key('5'); phase_bld();
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_KEY, 30) &&
+                 comstar_has(&cap,
+                    "You ran out of money before the ammo bay was filled."),
+                 "ammo: out-of-money message blocks on key wait");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 5u &&
+                 bs->room.story[0][0x27] == 2u &&
+                 bs->party_points == 3u,
+                 "ammo: partial purchase stops at 5cr with 3 rounds left");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 80) &&
+                 loop_bld_last_menu_id() == 0x15,
+                 "ammo: out-of-money key returns REPAIR menu");
+
+    /* Third visit: full magazine (diff 0) prints max message and blocks. */
+    bs = loop_bld_state_mut();
+    bs->room.story[0][0x27] = 10u;
+    bs->room.story[0][0x6B] = 10u;
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_MENU, 40),
+                 "ammo: third visit reaches party menu");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_KEY, 30) &&
+                 comstar_has(&cap,
+                    " has maximum ammunition right now."),
+                 "ammo: full magazine message blocks on key wait");
+    bs = loop_bld_state_mut();
+    bad |= check(bs != NULL && bs->credits == 5u &&
+                 bs->room.story[0][0x27] == 10u,
+                 "ammo: full magazine leaves state unchanged");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 80) &&
+                 loop_bld_last_menu_id() == 0x15,
+                 "ammo: full-magazine key returns REPAIR menu");
+
+    /* Fourth visit: no ammo-using weapon -> no-ammo message + wait. */
+    bs = loop_bld_state_mut();
+    bs->room.story[0][0x33] = 0x10u;   /* MachineGun (not ammo-using) */
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_MENU, 40),
+                 "ammo: fourth visit reaches party menu");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_KEY, 30) &&
+                 comstar_has(&cap,
+                    "You don't have any functional weapons that require "
+                    "ammunition."),
+                 "ammo: no-ammo message blocks on key wait");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 80) &&
+                 loop_bld_last_menu_id() == 0x15,
+                 "ammo: no-ammo key returns REPAIR menu");
+
+    /* Fifth visit: damaged-only weapon (bit7) -> no-ammo + damaged lines
+     * before one key wait (signed raw < 0x1A is not offered). */
+    bs = loop_bld_state_mut();
+    bs->room.story[0][0x33] = 0x9Au;
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_MENU, 40),
+                 "ammo: fifth visit reaches party menu");
+    comstar_cap_reset(&cap);
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_AMMO_KEY, 30) &&
+                 comstar_has(&cap,
+                    "You don't have any functional weapons that require "
+                    "ammunition.") &&
+                 comstar_has(&cap,
+                    "Some of your weaponry is damaged, so selling you "
+                    "ammunition for it would be a waste."),
+                 "ammo: damaged warning prints before key wait");
+    bad |= check(comstar_key_to(KEY_ENTER, LOOP_BLD_PAUSE_MENU, 80) &&
+                 loop_bld_last_menu_id() == 0x15,
+                 "ammo: damaged key returns REPAIR menu");
+
+    /* Leave the Mechit-Lube (menu row5) -> FF -> exit credit sync. */
+    guard = 0;
+    while (loop_bld_current_selection() != 5 && guard++ < 8) {
+        loop_dispatch_key(KEY_DOWN);
+        phase_bld();
+    }
+    bad |= check(loop_bld_current_selection() == 5,
+                 "ammo: menu row5 Leave the Mechit-Lube");
+    loop_dispatch_key(KEY_ENTER);
+    phase_bld();
+    phase_bld();
+    bad |= check(!loop_bld_active() && loop_world_bld_active(),
+                 "ammo: Leave reaches terminal FF");
+    phase_bld();
+    bad |= check(!loop_world_bld_active() && loop_bld_state() == NULL &&
+                 g.credits == 5u,
+                 "ammo: world return syncs credits (5cr)");
 
     loop_world_unload();
     loop_bld_set_wait_hold(0);

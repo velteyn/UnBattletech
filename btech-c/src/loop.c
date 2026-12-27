@@ -850,8 +850,9 @@ static int s_bld_menu_selection = -1;
 static int s_bld_menu_returned = -1;
 static int s_bld_yesno_default = -1;
 static int s_bld_yesno_answer = -1;
-/* 1543:0CDE numeric editor saved text cursor [554E]:3748/[5550]:374E. */
-static u16 s_bld_stock_num_x, s_bld_stock_num_y;
+/* 1543:0CDE numeric editor saved text cursor [554E]:3748/[5550]:374E
+ * (shared by the stock and ammo blocking numeric waits). */
+static u16 s_bld_num_x, s_bld_num_y;
 
 static void bld_input_event(LoopBldInputEvent ev)
 {
@@ -895,8 +896,8 @@ static void bld_bridge_input_reset(void)
     s_bld_menu_returned = -1;
     s_bld_yesno_default = -1;
     s_bld_yesno_answer = -1;
-    s_bld_stock_num_x = 0u;
-    s_bld_stock_num_y = 0u;
+    s_bld_num_x = 0u;
+    s_bld_num_y = 0u;
 }
 
 /* The original menu records are live memory shared between the BLD
@@ -6907,6 +6908,7 @@ static void bld_bridge_after_status(void);
 static int s_bld_run_outer_dispatch(void);
 static int bld_bridge_enter_nested_talk(void);
 static int bld_bridge_enter_stock(void);
+static int bld_bridge_enter_ammo(void);
 
 void loop_bld_set_interactive(int on)
 {
@@ -7130,24 +7132,20 @@ static int bld_bridge_enter_nested_talk(void)
     return 0;
 }
 
-/* 1543:0CDE render pass for a blocking stock quantity. Restores the saved
- * text cursor (3748/374E), prints the live buffer via 1E56:03F5 in the
- * current window fg (2 / CGA 1), then erases the band from the post-print
- * cursor to the window right edge via 1F3D:01FB colour 0 (geometry recorded
- * in BldState.num_rect_*). This clears stale trailing digits after
- * Backspace/ESC while leaving the digits themselves. */
-static void bld_bridge_stock_number_render(void)
+/* 1543:0CDE render pass for a blocking quantity (stock or ammo). Restores
+ * the saved text cursor (3748/374E), prints the live buffer via 1E56:03F5
+ * in the current window fg (2 / CGA 1), then erases the band from the
+ * post-print cursor to the window right edge via 1F3D:01FB colour 0
+ * (geometry recorded in BldState.num_rect_*). This clears stale trailing
+ * digits after Backspace/ESC while leaving the digits themselves. */
+static void bld_bridge_number_render(const char *buf, unsigned len)
 {
     BldState *st = &s_bld_state;
-    size_t len = (size_t)st->stock_num_len;
     u16 x1, y1, x2, y2;
-    if (len > sizeof st->stock_num_buf)
-        len = sizeof st->stock_num_buf;
-    s_bld_window.cur_x = s_bld_stock_num_x;
-    s_bld_window.cur_y = s_bld_stock_num_y;
-    if (len > 0u && st->stock_num_buf[0] != '\0') {
-        (void)text_03f5_len(&s_bld_window,
-                            (const u8 *)st->stock_num_buf, len);
+    s_bld_window.cur_x = s_bld_num_x;
+    s_bld_window.cur_y = s_bld_num_y;
+    if (buf && len > 0u && buf[0] != '\0') {
+        (void)text_03f5_len(&s_bld_window, (const u8 *)buf, len);
     }
     x1 = (u16)((u32)(s_bld_window.left_x + s_bld_window.cur_x) << 3);
     y1 = (u16)((u32)(s_bld_window.top_y + s_bld_window.cur_y) << 3);
@@ -7187,10 +7185,51 @@ static int bld_bridge_enter_stock(void)
         return bld_bridge_enter_stock();
     }
     if (kind == (int)BLD_STOCK_WAIT_NUMBER) {
-        s_bld_stock_num_x = s_bld_window.cur_x;
-        s_bld_stock_num_y = s_bld_window.cur_y;
+        s_bld_num_x = s_bld_window.cur_x;
+        s_bld_num_y = s_bld_window.cur_y;
         s_bld_pause = LOOP_BLD_PAUSE_STOCK_NUMBER;
-        bld_bridge_stock_number_render();
+        bld_bridge_number_render(s_bld_state.stock_num_buf,
+                                 (unsigned)s_bld_state.stock_num_len);
+        return 1;
+    }
+    return 0;
+}
+
+/* Enter the host pause for a blocking F5 0x2C ammo-purchase continuation
+ * (wait_hold interactive mode). Returns 1 when a pause is active. */
+static int bld_bridge_enter_ammo(void)
+{
+    int kind = bld_ammo_wait_kind(&s_bld_state);
+    if (kind == 0)
+        return 0;
+    if (kind == (int)BLD_AMMO_WAIT_MENU17) {
+        u16 id = 0x17u;
+        s_bld_last_menu_id = (int)id;
+        s_bld_menu_selection = (int)s_bld_state.menu_sel[0x17];
+        s_bld_menu_returned = -1;
+        bld_menu_cells_in(id);
+        if (text_menu_begin(&s_bld_table, &s_bld_window, id,
+                            &s_bld_menu) == 1) {
+            s_bld_pause = LOOP_BLD_PAUSE_AMMO_MENU;
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_OPEN);
+            return 1;
+        }
+        bld_ammo_continue_menu(&s_bld_state,
+                               (int)s_bld_state.menu_sel[0x17]);
+        return bld_bridge_enter_ammo();
+    }
+    if (kind == (int)BLD_AMMO_WAIT_NUMBER) {
+        s_bld_num_x = s_bld_window.cur_x;
+        s_bld_num_y = s_bld_window.cur_y;
+        s_bld_pause = LOOP_BLD_PAUSE_AMMO_NUMBER;
+        bld_bridge_number_render(s_bld_state.ammo_num_buf,
+                                 (unsigned)s_bld_state.ammo_num_len);
+        return 1;
+    }
+    if (kind == (int)BLD_AMMO_WAIT_KEY) {
+        s_bld_pause = LOOP_BLD_PAUSE_AMMO_KEY;
+        bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY);
         return 1;
     }
     return 0;
@@ -7321,9 +7360,71 @@ static int bld_bridge_process_pause(void)
                 s_bld_pause = LOOP_BLD_PAUSE_NONE;
                 break;
             }
-            bld_bridge_stock_number_render();
+            bld_bridge_number_render(s_bld_state.stock_num_buf,
+                                     (unsigned)s_bld_state.stock_num_len);
         }
         return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
+    if (s_bld_pause == LOOP_BLD_PAUSE_AMMO_MENU) {
+        while (s_bld_pause == LOOP_BLD_PAUSE_AMMO_MENU &&
+               s_bld_in_count > 0u) {
+            int key, r;
+            unsigned prev_keys = s_bld_menu.key_count;
+            unsigned prev_moves = s_bld_menu.move_count;
+            unsigned prev_conf = s_bld_menu.confirm_count;
+            (void)bld_input_pop(&key);
+            r = text_menu_step(&s_bld_table, &s_bld_window, &s_bld_menu,
+                               key);
+            if (s_bld_menu.key_count > prev_keys)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_KEY);
+            if (s_bld_menu.move_count > prev_moves)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_MOVE);
+            if (s_bld_menu.confirm_count > prev_conf)
+                bld_input_event(LOOP_BLD_INPUT_EVENT_MENU_CONFIRM);
+            if (r < 0) {
+                s_bld_menu_returned = 0;
+                bld_menu_cells_out(0x17u, 0u);
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                bld_ammo_continue_menu(&s_bld_state, 0);
+                break;
+            }
+            s_bld_menu_selection = (int)s_bld_menu.selection;
+            if (r == 1) {
+                s_bld_menu_returned = (int)s_bld_menu.returned;
+                bld_menu_cells_out(0x17u, s_bld_menu.returned);
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                bld_ammo_continue_menu(&s_bld_state,
+                                       (int)s_bld_menu.returned);
+                break;
+            }
+        }
+        return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
+    if (s_bld_pause == LOOP_BLD_PAUSE_AMMO_NUMBER) {
+        while (s_bld_pause == LOOP_BLD_PAUSE_AMMO_NUMBER &&
+               s_bld_in_count > 0u) {
+            int key;
+            (void)bld_input_pop(&key);
+            if (bld_ammo_number_key(&s_bld_state, key)) {
+                s_bld_pause = LOOP_BLD_PAUSE_NONE;
+                break;
+            }
+            bld_bridge_number_render(s_bld_state.ammo_num_buf,
+                                     (unsigned)s_bld_state.ammo_num_len);
+        }
+        return s_bld_pause == LOOP_BLD_PAUSE_NONE;
+    }
+    if (s_bld_pause == LOOP_BLD_PAUSE_AMMO_KEY) {
+        int key;
+        if (bld_input_pop(&key)) {
+            bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_CONSUMED);
+        } else if (s_bld_wait_hold) {
+            return 0;
+        } else {
+            bld_input_event(LOOP_BLD_INPUT_EVENT_WAIT_KEY_AUTO);
+        }
+        s_bld_pause = LOOP_BLD_PAUSE_NONE;
+        return 1;
     }
     return 1;
 }
@@ -7364,6 +7465,11 @@ static void bld_bridge_after_status(void)
         if (s_bld_interactive && !s_mission_active &&
             bld_stock_wait_kind(&s_bld_state) != 0) {
             (void)bld_bridge_enter_stock();
+            return;
+        }
+        if (s_bld_interactive && !s_mission_active &&
+            bld_ammo_wait_kind(&s_bld_state) != 0) {
+            (void)bld_bridge_enter_ammo();
             return;
         }
         if (s_bld_interactive && bld_talk_wait_kind(&s_bld_state) != 0 &&
@@ -7533,12 +7639,21 @@ void phase_bld(void)
     if (s_bld_interactive && s_bld_pause != LOOP_BLD_PAUSE_NONE) {
         int nested_kind = bld_talk_wait_kind(&s_bld_state);
         int stock_kind = bld_stock_wait_kind(&s_bld_state);
+        int ammo_kind = bld_ammo_wait_kind(&s_bld_state);
         if (!bld_bridge_process_pause())
             return;   /* still waiting for keys; callback/ip untouched */
         if (stock_kind != 0) {
             /* A confirmed stock picker may stage the 0CDE numeric wait;
              * otherwise the trade is complete and BLD resumes after F5. */
             if (bld_bridge_enter_stock())
+                return;
+        } else if (ammo_kind != 0) {
+            /* Ammo key waits advance the next weapon/end stage after the
+             * key; menu/number continuations already ran in process_pause.
+             * Any continuation may stage the next wait. */
+            if (ammo_kind == (int)BLD_AMMO_WAIT_KEY)
+                bld_ammo_key_dismiss(&s_bld_state);
+            if (bld_bridge_enter_ammo())
                 return;
         } else if (nested_kind != 0) {
             int ans = 0;

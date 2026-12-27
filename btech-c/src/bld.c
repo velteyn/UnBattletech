@@ -3480,6 +3480,312 @@ static void bld_disp_1762(BldState *st)
     }
 }
 
+
+/* --- Blocking 11B8:1762 ammo purchase (F5 case 0x2C, 2026-12-27k) ---
+ * Mirrors the 11B8:1762 flow but hands each interactive wait to the loop:
+ * the 1467:0B98 party menu 0x17 (candidates printed as story names + CR),
+ * each 1543:0CDE quantity editor, and every 1F3D:0259 key wait (full bay,
+ * carry warning, out of money, no ammo, damaged weapons). The flow is one
+ * continuation state machine; legacy blocking_ui==0 keeps the synchronous
+ * bld_disp_1762 above unchanged. */
+#define BLD_AMMO_STAGE_NONE        0u
+#define BLD_AMMO_STAGE_AFTER_MAX   1u
+#define BLD_AMMO_STAGE_AFTER_CARRY 2u
+#define BLD_AMMO_STAGE_AFTER_MONEY 3u
+#define BLD_AMMO_STAGE_END         4u
+
+static unsigned bld_ammo_party_candidates(const BldState *st,
+                                          u8 list[BLD_ACTIVE_STORY])
+{
+    unsigned i, n = 0;
+    for (i = 0; i < BLD_ACTIVE_STORY; i++) {
+        int ok = st->state[0x18] != 0u
+                     ? (st->room.stored[i] != 0xFFu)
+                     : (st->room.story[i][0] != 0xFFu);
+        if (ok)
+            list[n++] = (u8)i;
+    }
+    return n;
+}
+
+static int bld_ammo_num_edit_key(char buf[8], u8 *len, int key, u32 *out)
+{
+    if (key == 0x0D) {
+        u32 v = 0u;
+        unsigned i;
+        for (i = 0; i < (unsigned)*len; i++)
+            v = v * 10u + (u32)(buf[i] - '0');
+        if (out)
+            *out = v;
+        return 1;
+    }
+    if (key >= '0' && key <= '9') {
+        if (*len < 7u) {
+            if (*len != 0u && buf[0] == '0') {
+                memmove(buf, buf + 1u, (size_t)*len);
+                (*len)--;
+            }
+            buf[*len] = (char)key;
+            (*len)++;
+            buf[*len] = '\0';
+        }
+        return 0;
+    }
+    if (key == 0x1B) {
+        buf[0] = '0';
+        buf[1] = '\0';
+        *len = 1u;
+        return 0;
+    }
+    if (key == 0x08) {
+        if (*len != 0u) {
+            (*len)--;
+            buf[*len] = '\0';
+        }
+        return 0;
+    }
+    return 0;
+}
+
+static int bld_ammo_run_next(BldState *st);
+
+static void bld_ammo_run_buy(BldState *st)
+{
+    unsigned cur = st->party_cur_story;
+    unsigned i = st->ammo_i;
+    if (cur >= BLD_STORY_CAP)
+        cur = 0u;
+    while (st->party_points != 0u) {
+        if ((u32)st->ammo_price > st->credits)
+            break;
+        st->room.story[cur][0x27u + i]++;
+        st->credits -= (u32)st->ammo_price;
+        st->party_points--;
+        bld_disp_ui(st, BLD_UI_1631_1FDF, 0u); /* 1962: call 1FDF per round */
+    }
+    if (st->party_points != 0u) {
+        bld_ammo_print(st, BLD_AMMO_MONEY);
+        st->ammo_wait = (u8)BLD_AMMO_WAIT_KEY;
+        st->ammo_stage = (u8)BLD_AMMO_STAGE_AFTER_MONEY;
+        return;
+    }
+    bld_disp_ui(st, BLD_UI_1631_1FDF, 0u);     /* 1998: call 1FDF */
+    st->ammo_i++;
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
+    st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+    (void)bld_ammo_run_next(st);
+}
+
+static int bld_ammo_run_next(BldState *st)
+{
+    unsigned cur = st->party_cur_story;
+    if (cur >= BLD_STORY_CAP)
+        cur = 0u;
+    while (st->ammo_i < 10u) {
+        unsigned i = st->ammo_i;
+        u8 raw = st->ammo_found[i];
+        u8 id = (u8)(raw & 0x7Fu);
+        u16 diff, price;
+        if (raw != 0x18u && (s8)raw < 0x1A)
+            goto next;
+        emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+        bld_ammo_print(st, BLD_AMMO_YOUR);
+        bld_disp_weapon(st, (u8)(id - 1u));
+        diff = (u16)((u16)st->room.story[cur][0x6B] -
+                     (u16)st->room.story[cur][0x27u + i]);
+        if (diff == 0u) {
+            st->ammo_raw = raw;
+            bld_ammo_print(st, BLD_AMMO_MAX);
+            st->ammo_wait = (u8)BLD_AMMO_WAIT_KEY;
+            st->ammo_stage = (u8)BLD_AMMO_STAGE_AFTER_MAX;
+            return 1;
+        }
+        st->ammo_raw = raw;
+        st->ammo_diff = diff;
+        st->party_points = diff;
+        bld_ammo_print(st, BLD_AMMO_NEED);
+        bld_disp_print_s16(st, (s16)diff);
+        bld_ammo_print(st, BLD_AMMO_ROUNDS);
+        emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Au, 0u,
+                   NULL, 0u);   /* 0800:28A2 */
+        price = raw == 0x18u ? 2u : s_ammo_price[id - 0x18u];
+        st->ammo_price = price;
+        bld_disp_print_s16(st, (s16)price);
+        bld_ammo_print(st, BLD_AMMO_EACH);
+        st->ammo_num_len = 1u;
+        st->ammo_num_buf[0] = '0';
+        st->ammo_num_buf[1] = '\0';
+        emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip,
+                   (u16)(st->adapter == 0u ? 1u : 2u), 0u, NULL, 0u);
+        st->ammo_wait = (u8)BLD_AMMO_WAIT_NUMBER;
+        st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+        return 1;
+next:
+        st->ammo_i++;
+    }
+    if (st->ammo_damaged) {
+        bld_ammo_print(st, BLD_AMMO_DAMAGED);
+        st->ammo_wait = (u8)BLD_AMMO_WAIT_KEY;
+        st->ammo_stage = (u8)BLD_AMMO_STAGE_END;
+        return 1;
+    }
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
+    st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+    return 0;
+}
+
+static int bld_ammo_scan_start(BldState *st)
+{
+    unsigned cur = st->party_cur_story;
+    unsigned i, idx;
+    int any_ammo = 0, damaged = 0;
+    if (cur >= BLD_STORY_CAP)
+        cur = 0u;
+    st->party_cur_story = (u16)cur;
+    memset(st->ammo_found, 0, sizeof st->ammo_found);
+    idx = 0x33;
+    for (i = 0; i < 10u; i++) {
+        int got = 0;
+        while (idx < 0x56u) {
+            u8 raw = st->room.story[cur][idx++];
+            u8 v = (u8)(raw & 0x7Fu);
+            if (v >= 0x10u && v <= 0x20u) {
+                st->ammo_found[i] = raw;
+                got = 1;
+                break;
+            }
+        }
+        if (!got)
+            break;
+    }
+    for (i = 0; i < 10u; i++) {
+        if (st->ammo_found[i] == 0x18u ||
+            (s8)st->ammo_found[i] >= 0x1A)
+            any_ammo = 1;
+        if (st->ammo_found[i] & 0x80u)
+            damaged = 1;
+    }
+    st->ammo_damaged = (u8)(damaged ? 1u : 0u);
+    if (!any_ammo) {
+        bld_ammo_print(st, BLD_AMMO_NONE);
+        if (damaged)
+            bld_ammo_print(st, BLD_AMMO_DAMAGED);
+        st->ammo_wait = (u8)BLD_AMMO_WAIT_KEY;
+        st->ammo_stage = (u8)BLD_AMMO_STAGE_END;
+        return 1;
+    }
+    st->ammo_i = 0u;
+    return bld_ammo_run_next(st);
+}
+
+static int bld_disp_1762_blocking(BldState *st)
+{
+    u8 list[BLD_ACTIVE_STORY];
+    unsigned i, n;
+    emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
+    bld_ammo_print(st, BLD_AMMO_BUY);
+    n = bld_ammo_party_candidates(st, list);
+    st->party_cur_story = n ? (u16)list[0] : 0u;
+    st->menu17_top = st->text_y;   /* [56B6]:0202 = [374E] before prints */
+    for (i = 0; i < n; i++) {
+        unsigned slot = list[i];
+        const u8 *s = st->room.story[slot];
+        size_t len = 0;
+        while (len < BLD_STORY_STRIDE && s[len] != 0u)
+            len++;
+        bld_disp_print(st, BLD_PRINT_ROOM_MECH, (u16)slot, s, len);
+        bld_disp_print(st, BLD_PRINT_NEWLINE, 0u, s_newline,
+                       sizeof s_newline - 1u);
+    }
+    st->menu17_rows = (u16)n;
+    st->menu_sel[0x17] = 0u;
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
+    st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+    if (n == 0u) {
+        st->menu17_top = 1u;   /* 1467:0B98 tail */
+        return bld_ammo_scan_start(st);
+    }
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_MENU17;
+    return 1;
+}
+
+int bld_ammo_wait_kind(const BldState *st)
+{
+    return st ? (int)st->ammo_wait : 0;
+}
+
+void bld_ammo_continue_menu(BldState *st, int sel)
+{
+    u8 list[BLD_ACTIVE_STORY];
+    unsigned n;
+    if (!st || st->ammo_wait != BLD_AMMO_WAIT_MENU17)
+        return;
+    n = bld_ammo_party_candidates(st, list);
+    if (sel < 0 || (unsigned)sel >= n)
+        sel = 0;
+    st->menu_sel[0x17] = (u16)sel;
+    st->party_cur_story = n ? (u16)list[sel] : 0u;
+    st->menu17_top = 1u;          /* 1467:0B98 tail write */
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
+    st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+    (void)bld_ammo_scan_start(st);
+}
+
+int bld_ammo_number_key(BldState *st, int key)
+{
+    u32 v = 0u;
+    if (!st || st->ammo_wait != BLD_AMMO_WAIT_NUMBER)
+        return 0;
+    if (!bld_ammo_num_edit_key(st->ammo_num_buf, &st->ammo_num_len, key,
+                               &v))
+        return 0;
+    emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Fu, 0u, NULL, 0u);
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
+    st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+    if (v == 0u) {                 /* 1903: jump 199D (next weapon) */
+        st->ammo_i++;
+        (void)bld_ammo_run_next(st);
+        return 1;
+    }
+    if ((s32)v > (s32)(s16)st->ammo_diff) {
+        bld_ammo_print(st, BLD_AMMO_CARRY);
+        st->party_points = st->ammo_diff;
+        st->ammo_wait = (u8)BLD_AMMO_WAIT_KEY;
+        st->ammo_stage = (u8)BLD_AMMO_STAGE_AFTER_CARRY;
+        return 1;
+    }
+    st->party_points = (u16)v;
+    bld_ammo_run_buy(st);
+    return 1;
+}
+
+void bld_ammo_key_dismiss(BldState *st)
+{
+    u8 stage;
+    if (!st || st->ammo_wait != BLD_AMMO_WAIT_KEY)
+        return;
+    st->ammo_wait = (u8)BLD_AMMO_WAIT_NONE;
+    stage = st->ammo_stage;
+    st->ammo_stage = (u8)BLD_AMMO_STAGE_NONE;
+    switch (stage) {
+    case BLD_AMMO_STAGE_AFTER_MAX:
+        st->ammo_i++;
+        (void)bld_ammo_run_next(st);
+        break;
+    case BLD_AMMO_STAGE_AFTER_CARRY:
+        bld_ammo_run_buy(st);
+        break;
+    case BLD_AMMO_STAGE_AFTER_MONEY:
+        bld_disp_ui(st, BLD_UI_1631_1FDF, 0u); /* 1998 */
+        st->ammo_i++;
+        (void)bld_ammo_run_next(st);
+        break;
+    case BLD_AMMO_STAGE_END:
+    default:
+        break;
+    }
+}
+
 int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
 {
     unsigned i;
@@ -3865,7 +4171,11 @@ int bld_dispatch_state(void *ctx, u8 case_id, BldState *st)
         bld_disp_ui(st, BLD_UI_11B8_0925, 0u);
         break;
     case 0x2Cu: /* 1CD3:0CE0: 11B8:1762 ammo purchase (party menu, ten
-                 * weapon slots, 0CDE quantity, per-round price table). */
+                 * weapon slots, 0CDE quantity, per-round price table).
+                 * Real interactive (blocking_ui) path stages waits and
+                 * returns 1; legacy path stays synchronous. */
+        if (st->blocking_ui && st->resumable_active)
+            return bld_disp_1762_blocking(st);
         bld_disp_1762(st);
         break;
     case 0x2Du: /* 1CD3:15DD (file 0x1970D): renderer/sound/wait

@@ -358,7 +358,10 @@ typedef enum {
     LOOP_BLD_PAUSE_YESNO,     /* awaiting F6 Yes/No keys */
     LOOP_BLD_PAUSE_WAIT_KEY,  /* FB wait-key paused (one phase; key/auto) */
     LOOP_BLD_PAUSE_STOCK_MENU,   /* F5 07/08 stock picker (menu 7) */
-    LOOP_BLD_PAUSE_STOCK_NUMBER  /* F5 07/08 1543:0CDE numeric entry */
+    LOOP_BLD_PAUSE_STOCK_NUMBER, /* F5 07/08 1543:0CDE numeric entry */
+    LOOP_BLD_PAUSE_AMMO_MENU,    /* F5 2C party menu 0x17 */
+    LOOP_BLD_PAUSE_AMMO_NUMBER,  /* F5 2C 1543:0CDE ammo quantity */
+    LOOP_BLD_PAUSE_AMMO_KEY      /* F5 2C 1F3D:0259 ammo message wait */
 } LoopBldPauseKind;
 
 /* Audit getters (values reset on stage/unstage; most recent values persist
