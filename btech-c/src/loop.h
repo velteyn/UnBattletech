@@ -511,6 +511,15 @@ int loop_world_enter_slot(int slot);
 int loop_world_enter_name(const char *name);
 int loop_world_bld_active(void);
 
+/* 0FDC:008E..00AC verified entry-scene mapping (DS:0x141A, 26 bytes in
+ * world_bld_name order): per-BLD O<index>.ANM played before the script, or
+ * 0 for no clip.  loop_world_scene_plays/last audit the 0800:48B7 calls
+ * made by world entries (starts at 0 for a fresh process; tests compare
+ * deltas). */
+int loop_world_bld_scene_index(int bld_index);
+unsigned loop_world_scene_plays(void);
+int loop_world_scene_last(void);
+
 /* --- M4.1 0FDC:0629 mission host -------------------------------------
  * A world-entered BLD session installs a mission callback on its BldLink:
  * when TRAINING.BLD executes `F5 01`, the mission engine starts and the BLD

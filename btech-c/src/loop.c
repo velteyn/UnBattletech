@@ -16,6 +16,7 @@
 #include "saveload.h"
 #include "scene.h"
 #include "assets.h"
+#include "anm.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1305,6 +1306,17 @@ static int s_game_bld_valid;
  * position (unit == cursor) instead. */
 static int s_world_cursor_exact;
 
+/* 0FDC:008E..00AC: per-BLD interior scene clip index (DS:0x141A, EXE file
+ * 0x3B5CA, 26 bytes in world_bld_name order).  A nonzero byte calls
+ * 0800:48B7(byte, 1) before the BLD script: O17 (Citadel), O18 (Repair/
+ * Garage), O19 (Party), O20 (Arena), O21 (Weapon/Armor/Weapon2). */
+static const u8 s_bld_scene_anm[WORLD_BLD_COUNT] = {
+    0, 17, 0, 21, 21, 18, 0, 0, 18, 0, 20, 19, 0,
+    0, 0, 21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+static unsigned s_world_scene_plays;
+static int s_world_scene_last = -1;
+
 /* Slice 1B Training Center written quiz (contract in loop.h). The quiz runs
  * between the world Yes prompt and BLD staging; while active it owns keys. */
 static TrainingQuiz s_quiz;
@@ -1631,13 +1643,65 @@ static void world_configure_bld(void)
     }
 }
 
-/* Render the verified prompt strings into the world text window and start
- * the 0800:1A13(1) default-Yes session. */
+/* 0800:48B7 entry scene animation for a BLD entered from the world
+ * (0FDC:008E..00AC).  Builds "O<scene>.ANM", consumes exactly one raw
+ * 207F:0BC0 draw, applies the verified 0800:4900..494D gate with the
+ * DS:0xAC4[D35B] outtake mask, decodes/plays the shown frames and leaves
+ * the last frame on screen at window 4 (8,8) + in the persistent panel
+ * slot.  The blocking 50-retrace pre-delay / per-frame waits are collapsed
+ * to the final displayed frame (timing HARNESS; pixels and RNG exact). */
+static int world_entry_scene(int bld_index)
+{
+    static u8 filebuf[0x4000];
+    static u8 last[ANM_FRAME_BYTES];
+    AnmFile f;
+    AnmStream st;
+    WorldPanel *p;
+    u16 draw, mask, outtake;
+    int scene, frames, k, got = 0;
+    if (bld_index < 0 || bld_index >= WORLD_BLD_COUNT)
+        return 0;
+    scene = (int)s_bld_scene_anm[bld_index];
+    if (scene == 0)
+        return 0;
+    /* 0800:4900: entry always draws once before the gate. */
+    draw = rng_draw_from(&g);
+    outtake = (u16)(s_game_bld_valid ? s_game_bld.state[0x4F]
+                                     : s_bld_state.state[0x4F]);
+    mask = loop_settings_outtake_mask((int)outtake);
+    if (!anm_play_gate(scene, 1, draw, mask))
+        return 0;
+    if (!anm_load_index(&f, scene, filebuf, sizeof filebuf))
+        return 0;
+    frames = anm_play_frames(&f);
+    anm_stream_init(&st, &f);
+    for (k = 0; k < frames; k++) {
+        if (!anm_stream_next(&st, NULL))
+            break;
+        memcpy(last, st.frame, sizeof last);
+        got++;
+    }
+    if (got == 0)
+        return 0;
+    p = loop_world_panel_mut();
+    world_panel_set_o15_frame(p, last);
+    (void)anm_draw_frame(g_fb, SCREEN_W, SCREEN_H, last,
+                         ANM_DRAW_X, ANM_DRAW_Y);
+    s_world_scene_plays++;
+    s_world_scene_last = scene;
+    return 1;
+}
+
+/* Render the verified prompt strings into window 7 (1CD3:17C6: select 7,
+ * clear, 9-patch frame 0) and start the 0800:1A13(1) default-Yes session. */
 static void world_prompt_begin(int slot)
 {
     const char *name = world_building_name(&s_world_map, slot);
     size_t n = name ? strlen(name) : 0;
-    text_window_clear(&s_world_window);
+    if (text_window_select(&s_world_table, &s_world_window, 7u)) {
+        text_window_clear(&s_world_window);
+        (void)text_frame_draw(&s_world_table, &s_world_window, 0u);
+    }
     (void)text_03f5_len(&s_world_window,
                        (const u8 *)LOOP_WORLD_PROMPT_LEAD,
                        sizeof LOOP_WORLD_PROMPT_LEAD - 1u);
@@ -1672,10 +1736,9 @@ int loop_world_prompt_answer(int yes)
     slot = s_world_prompt_slot;
     s_world_prompt = 0;
     s_world_prompt_slot = -1;
-    /* The original repaints the world map over the prompt/previous UI each
-     * retrace. With W2/W3 world rendering still OPEN, clear to the black map
-     * placeholder so stale prompt/quiz/BLD pixels do not overlap the next UI. */
-    render_clear(0);
+    /* No full-screen clear here: 1CD3:17C6 keeps the prompt in window 7
+     * (right side); the world map repaint or the BLD script's window 6
+     * clear overwrites that window, while the left panel and map survive. */
     if (yes) {
         /* fn0FDC_0008 runs the quiz before loading TRAINING.BLD; a nonzero
          * result aborts the entry ([bp-8]=0 -> jmp 01BC). */
@@ -1758,6 +1821,7 @@ int loop_world_enter_name(const char *name)
     st = loop_enter_bld_image(world_bld_name(idx));
     if (st != LOOP_BLD_ENTER_OK)
         return st;
+    (void)world_entry_scene(idx);
     world_configure_bld();
     /* A running new game: the staged session sees the persistent game
      * state (the original shares one memory image). */
@@ -2842,6 +2906,23 @@ int loop_world_panel_set_o15(const u8 frame[ANM_FRAME_BYTES])
 void loop_world_panel_clear_o15(void)
 {
     world_panel_clear_win4(loop_world_panel_mut());
+}
+
+int loop_world_bld_scene_index(int bld_index)
+{
+    if (bld_index < 0 || bld_index >= WORLD_BLD_COUNT)
+        return -1;
+    return (int)s_bld_scene_anm[bld_index];
+}
+
+unsigned loop_world_scene_plays(void)
+{
+    return s_world_scene_plays;
+}
+
+int loop_world_scene_last(void)
+{
+    return s_world_scene_last;
 }
 
 int loop_world_paint_full(void)
@@ -6937,8 +7018,16 @@ static void bld_outer_window_step(u8 kind, u16 arg, u16 arg2)
     }
     if (kind == (u8)LOOP_BLD_OUTER_WINDOW)
         (void)text_window_select(&s_bld_table, &s_bld_window, arg);
-    else if (kind == (u8)LOOP_BLD_OUTER_CLEAR)
+    else if (kind == (u8)LOOP_BLD_OUTER_CLEAR) {
         text_window_clear(&s_bld_window);
+        /* 0FDC:015D 1E56:0281(4); 0FDC:0162 1E56:0388 clears window 4,
+         * erasing the BLD entry scene image before 0800:4CAC(1) repaints. */
+        if (s_bld_outer_n >= 2u &&
+            s_bld_outer[s_bld_outer_n - 2u].kind ==
+                (u8)LOOP_BLD_OUTER_WINDOW &&
+            s_bld_outer[s_bld_outer_n - 2u].arg == 4u)
+            world_panel_clear_win4(loop_world_panel_mut());
+    }
 }
 
 /* Outer 0FDC:0008 epilogue (0FDC:015D..01BA), once per terminal FF on the

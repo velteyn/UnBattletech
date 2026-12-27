@@ -1,0 +1,46 @@
+{
+  "fixture_id": "citadel_scene_visual_v1",
+  "schema": 1,
+  "captured": "2026-12-27",
+  "source": "Live Spice86 emulation of original/exe/UNBTECH.exe (sha256 e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306), EGA adapter 3 / hard disk C: boot, title key Enter, first-time prompt Enter -> O15 -> fresh MAP1 main loop; captured via paused GC[4]-selected A0000 4-plane dump -> 320x200 EGA-index frame",
+  "method": "Fresh MAP1 cursor 0C45/C019, 35 credits. Five Up keys reach the Citadel prompt (window 7); Enter answers default Yes and enters CITADEL.BLD index 1. 0FDC:008E reads DS:0x141A[1]=17 and calls 0800:48B7(17,1), drawing O17.ANM frame 0 at window 4 (8,8); the BLD script draws window 6. Enter on menu 8 selection 0 (Request to see Katrina) renders the sentry narrative and reaches the FB wait-key. Frames dumped as four GC[4]-selected A0000 planes reconstructed 40 B/row MSB-left, raw EGA-index 0..15, no palette mapping.",
+  "binary_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+  "scenarios": {
+    "citadel_entry": {
+      "description": "After 5 Up + Enter Yes into Citadel: retained world left panel with O17.ANM frame 0 at (8,8) + BLD window-6 first menu screen.",
+      "cursor_a44b_a44d": "0x0C45/0xC015",
+      "credits": 35,
+      "inputs": ["Up", "Up", "Up", "Up", "Up", "Enter"],
+      "frame_bytes": 64000,
+      "dimensions": [320, 200],
+      "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+      "fnv1a32": "0xF7B1CBB7",
+      "md5": "169a875d8ed1aee2f833ee4721da6164",
+      "sha256": "7d944e149e1663d89e3f28521769013a48c84899c24293fb8834654abb0c860d"
+    },
+    "request_katrina": {
+      "description": "Menu 8 selection 0 (Request to see Katrina): same left panel/O17; right window-6 shows the sentry narrative and waits at FB (text wait-key).",
+      "cursor_a44b_a44d": "0x0C45/0xC015",
+      "credits": 35,
+      "inputs": ["Up", "Up", "Up", "Up", "Up", "Enter", "Enter"],
+      "frame_bytes": 64000,
+      "dimensions": [320, 200],
+      "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+      "fnv1a32": "0x93D5B540",
+      "md5": "d544c56679e5e5eca99759681dfb987a",
+      "sha256": "702c3b7008e4478696fb8bc7413e4cd8c2f2d16a1a06b5c166eea9655fc6a608"
+    },
+    "scene_o17_crop": {
+      "description": "88x88 region at pixel (8,8) in citadel_entry: O17.ANM frame 0 (decoded anm_frame_pixels exact).",
+      "dimensions": [88, 88],
+      "fnv1a32": "0xAF24C68A",
+      "md5": "6e19a752f5bf7ab586a3aa9f8a5813db",
+      "sha256": "19574b4403bbeb193eec0fbd48d1d7341782caaff5c627fa5e6785fba3f777d3"
+    }
+  },
+  "c_verification": {
+    "selftest_group": 73,
+    "function": "selftest_citadel_scene",
+    "result": "full 320x200 frames byte-identical 64000/64000 for citadel_entry and request_katrina; O17 panel/screen crop FNV AF24C68A; one raw 0800:48B7 RNG draw; entry-side episode delays collapsed (timing HARNESS)"
+  }
+}

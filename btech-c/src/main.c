@@ -144,6 +144,7 @@ static int selftest_bld_2da8_full(void); /* HARNESS: defined below selftest (M4.
 static int selftest_fresh_start(void); /* HARNESS: defined below selftest (fresh start fix) */
 static int selftest_world_page_tables(void); /* HARNESS: defined below selftest (page transition tables) */
 static int selftest_world_visual_parity(void); /* HARNESS: defined below selftest (emulated original visual parity) */
+static int selftest_citadel_scene(void); /* HARNESS: defined below selftest (0FDC entry scene) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -468,6 +469,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: world page transition 0800:218F queue -> 2DA8 tables/ramp/MAP5 + GAME5 refresh green)\n");
     if (selftest_world_visual_parity() != 0) return 1;
     printf("selftest: OK (phaseC: emulated-original world visual parity fresh/right/right+pgdn 3-phase full-frame green)\n");
+    if (selftest_citadel_scene() != 0) return 1;
+    printf("selftest: OK (phaseC: 0FDC:008E BLD entry scene O17 Citadel/Request Katrina original-frame parity green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -32237,5 +32240,156 @@ static int selftest_world_visual_parity(void)
         }
         loop_world_unload();
     }
+    return bad;
+}
+
+/* --- 0FDC:008E..00AC BLD entry scene clip (2026-12-27) --------------------
+ * DS:0x141A[BLD index] nonzero -> 0800:48B7(scene, 1) before the BLD script.
+ * Original Citadel (BLD 1) scene = O17.ANM frame 0, drawn at window 4 (8,8)
+ * over the retained world panel; the script then draws its window-6 text.
+ * Captured emulated-original frames (four GC4-selected A0000 planes):
+ *   enter    (cit_enter)     full frame FNV 0xF7B1CBB7, md5 169a875d...
+ *   katrina1 (Request Katrina) full frame FNV 0x93D5B540, md5 d544c566...
+ *   O17 88x88 crop FNV 0xAF24C68A (matches anm_frame_pixels)
+ * Fixture: fixtures/runtime/citadel_scene_visual_v1.json. */
+static int selftest_citadel_scene(void)
+{
+    static u8 fontbuf[FONT_TABLE_SIZE];
+    static const u8 WANT[WORLD_BLD_COUNT] = {
+        0, 17, 0, 21, 21, 18, 0, 0, 18, 0, 20, 19, 0,
+        0, 0, 21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+    static const u8 EXPECT_TABLE[26] = {
+        0, 17, 0, 21, 21, 18, 0, 0, 18, 0, 20, 19, 0,
+        0, 0, 21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+    FILE *ff, *ef;
+    GameState expect;
+    unsigned plays0;
+    int i, bad = 0;
+
+    for (i = 0; i < (int)WORLD_BLD_COUNT; i++)
+        bad |= check(loop_world_bld_scene_index(i) == (int)WANT[i],
+                     "scene: DS:0x141A table byte");
+    bad |= check(loop_world_bld_scene_index(-1) == -1 &&
+                 loop_world_bld_scene_index(26) == -1,
+                 "scene: table bounds");
+    /* Cross-check the EXE table when the binary is present (the fixture
+     * manifest also anchors DS:0x141A at file 0x3B5CA len 26). */
+    ef = open_repo_file("original/exe/UNBTECH.exe");
+    if (ef != NULL) {
+        u8 got[26];
+        if (fseek(ef, 0x3B5CA, SEEK_SET) == 0 &&
+            fread(got, 1, sizeof got, ef) == sizeof got)
+            bad |= check(memcmp(got, EXPECT_TABLE, sizeof got) == 0,
+                         "scene: EXE DS:0x141A bytes");
+        fclose(ef);
+    }
+    ff = open_repo_file("btech-c/testdata/font_live.bin");
+    if (!ff) {
+        selftest_skip("citadel scene font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    if (fread(fontbuf, 1, sizeof fontbuf, ff) != sizeof fontbuf) {
+        fclose(ff);
+        selftest_skip("citadel scene font", "btech-c/testdata/font_live.bin");
+        return bad;
+    }
+    fclose(ff);
+    font_table_set(fontbuf);
+
+    loop_world_unload();
+    memset(&g, 0, sizeof g);
+    render_clear(0);
+    loop_bld_set_wait_hold(0);
+    loop_mission_set_enabled(0);
+    if (!loop_new_game()) {
+        selftest_skip("citadel scene map", "original/mtp/MAP1.MTP");
+        return bad;
+    }
+    g.w4FBA = 2;
+    g.w014A = 1;
+    g.credits = 35;
+    if (!loop_world_render_init()) {
+        selftest_skip("citadel scene render", "original/icn/BTTLTECH.ICN");
+        loop_world_unload();
+        return bad;
+    }
+    loop_bld_set_wait_hold(1);
+    phase_render();
+    for (i = 0; i < 5; i++) {
+        loop_dispatch_key(KEY_UP);
+        if (loop_world_prompt_pending())
+            break;
+        phase_render();
+    }
+    bad |= check(loop_world_prompt_pending() &&
+                 loop_world_prompt_slot() == 1,
+                 "scene: 5 Up reaches Citadel prompt");
+    plays0 = loop_world_scene_plays();
+    expect = g;
+    (void)rng_draw_from(&expect);   /* one raw 0800:48B7 entry draw */
+    loop_dispatch_key(KEY_ENTER);
+    bad |= check(loop_world_bld_active() && loop_bld_active() &&
+                 loop_world_scene_plays() == plays0 + 1u &&
+                 loop_world_scene_last() == 17,
+                 "scene: Citadel entry plays O17 once");
+    bad |= check(g.rng_s0 == expect.rng_s0 &&
+                 g.rng_s1 == expect.rng_s1 &&
+                 g.rng_s2 == expect.rng_s2,
+                 "scene: 48B7 consumes exactly one raw RNG draw");
+    bad |= check(loop_world_panel() != NULL &&
+                 loop_world_panel()->win4_valid &&
+                 s_fnv(loop_world_panel()->win4,
+                       ANM_FRAME_W * ANM_FRAME_H) == 0xAF24C68Au,
+                 "scene: O17 frame stored in window4 (FNV AF24C68A)");
+    {
+        int guard;
+        for (guard = 0; guard < 50; guard++) {
+            phase_render();
+            phase_bld();
+            if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_MENU)
+                break;
+        }
+        bad |= check(guard < 50 &&
+                     loop_bld_last_menu_id() == 8 &&
+                     loop_bld_current_selection() == 0,
+                     "scene: Citadel first menu 8 selection 0");
+    }
+    bad |= check(s_fnv(g_fb, SCREEN_N) == 0xF7B1CBB7u,
+                 "scene: Citadel entry full original frame FNV F7B1CBB7");
+    {
+        u32 got = 2166136261u;
+        int yy, xx;
+        for (yy = 0; yy < ANM_FRAME_H; yy++)
+            for (xx = 0; xx < ANM_FRAME_W; xx++)
+                got = (got ^ g_fb[(size_t)(ANM_DRAW_Y + yy) * SCREEN_W +
+                                  (size_t)(ANM_DRAW_X + xx)]) * 16777619u;
+        bad |= check(got == 0xAF24C68Au,
+                     "scene: screen window4 crop matches O17");
+    }
+    /* Menu 8 confirm selection 0 -> Request Katrina branch -> FB wait-key. */
+    (void)loop_bld_input_push(KEY_ENTER);
+    {
+        int guard;
+        for (guard = 0; guard < 20; guard++) {
+            phase_render();
+            phase_bld();
+            if (loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY)
+                break;
+        }
+        bad |= check(guard < 20 &&
+                     loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY,
+                     "scene: Request Katrina reaches FB wait-key");
+        bad |= check(s_fnv(g_fb, SCREEN_N) == 0x93D5B540u,
+                     "scene: Request Katrina full original frame FNV 93D5B540");
+        /* wait_hold=1 blocks without auto-ack and preserves the frame. */
+        phase_bld();
+        bad |= check(loop_bld_pause_kind() == LOOP_BLD_PAUSE_WAIT_KEY &&
+                     s_fnv(g_fb, SCREEN_N) == 0x93D5B540u,
+                     "scene: wait-key blocks under wait-hold");
+    }
+    loop_world_unload();
+    loop_bld_set_wait_hold(0);
     return bad;
 }

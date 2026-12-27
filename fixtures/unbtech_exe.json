@@ -525,6 +525,19 @@
         "reko_label": "DS:0x4FC0"
       },
       "doc": "docs/t3-differential.md"
+    },
+    {
+      "id": "DS_141A_bld_scene_anm",
+      "ds_offset": "0x141a",
+      "file_offset": "0x3b5ca",
+      "length": 26,
+      "bytes_hex": "0011001515120000120014130000001500000000000000000000",
+      "sha256": "710b0d54e330244900aa65617ca6330b22aeb616b5fea9c781f103f9fe11c849",
+      "description": "BLD entry scene ANM index table (26 bytes in world_bld_name order, DS:0x141A): 0FDC:008E..00AC calls 0800:48B7(scene,1) when nonzero (CITADEL 17 O17; REPAIR/GARAGE 18 O18; PARTY 19 O19; ARENA 20 O20; WEAPON/ARMOR/WEAPON2 21 O21)",
+      "aliases": {
+        "reko_label": "DS:0x141A"
+      },
+      "doc": "docs/engine/viewport.md Building entry scene clip; docs/formats/anm-format.md"
     }
   ],
   "golden_runtime_fixtures": [
@@ -662,6 +675,15 @@
       "size": 5050,
       "description": "Live Spice86 emulated-original EGA-index 320x200 frames vs C fresh/Right/Right+PgDn across 3 animation phases: all 9 full frames byte-identical 64000/64000 (0 pixels differ); selftest group 72 selftest_world_visual_parity",
       "doc": "docs/engine/viewport.md Emulated-original world visual parity (2026-12-27d)"
+    },
+    {
+      "id": "citadel_scene_visual_v1",
+      "local_path": "fixtures/runtime/citadel_scene_visual_v1.json",
+      "required": true,
+      "sha256": "f664090f34bf44a34a141718110ace6ae93403a0c1e5041f32f43f1c504c2ad0",
+      "size": 3032,
+      "description": "Live Spice86 emulated-original 320x200 EGA-index frames for Citadel entry (DS:0x141A[1]=17 -> O17.ANM frame 0 on retained world panel + BLD window6) and Request to see Katrina (FB wait-key): full-frame FNV 0xF7B1CBB7 / 0x93D5B540, O17 crop 0xAF24C68A; C group 73 matches byte-identical 64000/64000",
+      "doc": "docs/engine/viewport.md 0FDC entry scene clip / Citadel original-frame parity (2026-12-27e)"
     }
   ]
 }
