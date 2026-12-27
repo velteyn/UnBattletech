@@ -1066,6 +1066,15 @@ LoopWorldRuntime *loop_world_runtime(void);
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init via fn207F_2FDC(0x30) + fn0800_48B7(0x0F)). */
 void loop_run(void);
+/* 0800 main-loop idle gating helper (HARNESS-exposed for unit tests; also
+ * used by loop_run). `counter` is the original [bp-0x1A] word: after each
+ * active spin loop_run reloads it to LOOP_MAINLOOP_IDLE_RELOAD (0x0A).
+ * With no key input, returns 1 only when the post-decrement counter is
+ * negative -> 11 no-key retraces between active spins (one full retrace
+ * each via fn1F3D:0006(1)); any input returns 1 immediately without
+ * touching the counter. */
+#define LOOP_MAINLOOP_IDLE_RELOAD 0x0A
+int loop_idle_spin_step(int *counter, int had_input);
 
 /* HARNESS: single RNG draw for --selftest (the timer/economy roller body).
  * rng_draw_from draws from an explicit GameState's 207F:0BC0 state (the

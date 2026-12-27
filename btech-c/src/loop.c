@@ -8983,27 +8983,88 @@ void loop_set_death_prompt_cb(LoopDeathPromptCb cb, void *user)
     s_death_prompt_user = cb ? user : NULL;
 }
 
+/* 0800 main-loop idle cadence (fn0800_0000 0800:002D..0514).
+ *
+ * Every iteration clears the activity flag [bp-0x12].  If fn1F3D_002F()
+ * reports no key (and no scripted [3938] input) the loop calls
+ * fn1F3D_0006(1) -> 207F:0B40([32AC]) for ONE vertical retrace, decrements
+ * the idle counter [bp-0x1A], and skips timer/economy/anim/render/BLD as
+ * long as the decremented value is non-negative (JNS 0800:020A).  l0800_044A
+ * reloads [bp-0x1A] = 0x0A after every active spin, so an idle world advances
+ * 240B/24C2/render once every 11 vertical retraces (~157 ms at 70.086 Hz),
+ * while any key press forces an immediate spin.  Initial counter is 0
+ * (0800:000E), so the first no-key iteration renders immediately.
+ *
+ * 0x0A reload + dec-before-test => 11 retraces = the original "10" idle
+ * iterations plus the releasing iteration.  Static proof: 0800.asm
+ * 0013..002B, 01F4..020C, 044A..0467; live Spice86 fresh MAP1 measured
+ * w5800 transitions ~0.19 s apart (render CPU time included).
+ */
+#define LOOP_IDLE_RELOAD 0x0A
+int loop_idle_spin_step(int *counter, int had_input)
+{
+    if (had_input)
+        return 1;
+    if (!counter)
+        return 1;
+    --*counter;
+    return *counter < 0;
+}
+
 /* The main loop proper: init state, run phases until w0152 or quit.
  * Original: fn0800_0000 (init: fn207F_2FDC(0x30) save context +
  * fn0800_48B7(0x0F) init state machine). */
 void loop_run(void)
 {
+    int idle_counter = 0;   /* [bp-0x1A] initial value 0 (0800:000E) */
     loop_mission_set_enabled(1);   /* real play drives F5 01 missions */
     loop_set_combat_source(LOOP_COMBAT_SOURCE_NATURAL); /* 183B:000A(0) */
     loop_set_battle_present_cb(loop_battle_present_live, NULL);
     g.w014A = 1;    /* suspended-refresh off: render path active, as in-game */
     g.w4FBA = 2;    /* EGA/VGA adapter (constant; cf. state.h) */
     while (!g.quit && g.w0152 == 0) {
+        int modal = loop_encounter_suspended();
+        int had_input = 0;
         phase_input();
         if (g.quit) break;
-        phase_dispatch();
-        phase_timer();
-        phase_combat(); /* 0800:0287..02B5 calls 183B:000A(0) synchronously
-                         * before the economy body 0800:02FE..0448 */
-        phase_economy();
-        phase_render();
-        quiz_tick();
-        phase_bld();
+        if (modal) {
+            /* While a synchronous callee owns the flow (BLD/quiz/prompt/
+             * menu/mission) its own retrace waits/timers run; keep the
+             * per-retrace service cadence C uses for those inner loops. */
+            phase_dispatch();
+            phase_timer();
+            phase_combat();
+            phase_economy();
+            phase_render();
+            quiz_tick();
+            phase_bld();
+        } else {
+            if (s_key != KEY_NONE) {
+                had_input = 1;
+                phase_dispatch();
+                if (g.quit) break;
+            }
+            if (!had_input) {
+                /* fn1F3D_002F()==0 path: fn1F3D_0006(1) waits one retrace;
+                 * DEC [bp-0x1A]; JNS skips all active phases. */
+                plat_wait_retrace();
+                if (!loop_idle_spin_step(&idle_counter, 0)) {
+                    g.frames++;
+                    if (g.max_frames && g.frames >= g.max_frames)
+                        break;
+                    continue;
+                }
+            }
+            phase_timer();
+            phase_combat(); /* 0800:0287..02B5 calls 183B:000A(0)
+                             * synchronously before economy 0800:02FE */
+            phase_economy();
+            /* l0800_044A: reload idle counter before 240B/render. */
+            idle_counter = LOOP_IDLE_RELOAD;
+            phase_render();
+            quiz_tick();
+            phase_bld();
+        }
         /* 0800:0467..051B death prompt, after the synchronous BLD/combat
          * call stack has returned. Yes -> 0800:4DC7 restart; No -> exit. */
         if (loop_combat_death_pending() && !loop_bld_active()) {
@@ -9020,10 +9081,7 @@ void loop_run(void)
         plat_present(g_fb);
         g.frames++;
         if (g.max_frames && g.frames >= g.max_frames) break;
-        /* Original 0800 main-loop idle path calls fn1F3D_0006(1), one
-         * vertical retrace, before each iteration's timer/economy/render
-         * phases. Pace the SDL loop so per-iteration state (D320 timer,
-         * encounter roll, tickers) does not race at uncapped CPU speed. */
-        plat_wait_retrace();
+        if (loop_encounter_suspended())
+            plat_wait_retrace();
     }
 }

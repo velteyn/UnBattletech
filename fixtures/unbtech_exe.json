@@ -693,6 +693,15 @@
       "size": 4653,
       "description": "Live Spice86 emulated-original 320x200 EGA-index frames for Citadel Talk to others: Nobody+FB wait (FNV AAAB7A7E), after-key menu8 row3 (AB41F65B), NPC list menu14 with slot1 group1/b9=5 (4DB27C0B), NPC row0 dialogue+FB wait (A02EA051); C group 74 matches all four byte-identical 64000/64000 plus 24C2 walk/arrival",
       "doc": "docs/engine/viewport.md Citadel Talk to others blocking flow / world-map.md 24C2 NPC walk (2026-12-27f)"
+    },
+    {
+      "id": "world_anim_timing_v1",
+      "local_path": "fixtures/runtime/world_anim_timing_v1.json",
+      "required": true,
+      "sha256": "9c4438e9ff402354179e60ce05b7aadb006dfcf0da315e86bdc0181f2c4aefc5",
+      "size": 3156,
+      "description": "Live Spice86 fresh-MAP1 w5800 timing capture (26 transitions, mean 0.1938 s) plus static 0800:0000 idle-counter decode (initial 0, reload 0x0A, 11 vertical retraces per map animation/render spin or immediate on key); C group 75 selftest_world_timing mirrors it",
+      "doc": "docs/engine/main-loop.md Idle retrace gating / map-animation cadence (2026-12-27g)"
     }
   ]
 }

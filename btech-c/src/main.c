@@ -146,6 +146,7 @@ static int selftest_world_page_tables(void); /* HARNESS: defined below selftest 
 static int selftest_world_visual_parity(void); /* HARNESS: defined below selftest (emulated original visual parity) */
 static int selftest_citadel_scene(void); /* HARNESS: defined below selftest (0FDC entry scene) */
 static int selftest_citadel_talk(void); /* HARNESS: defined below selftest (Citadel talk + NPC arrival) */
+static int selftest_world_timing(void); /* HARNESS: defined below selftest (main-loop idle cadence) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -474,6 +475,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: 0FDC:008E BLD entry scene O17 Citadel/Request Katrina original-frame parity green)\n");
     if (selftest_citadel_talk() != 0) return 1;
     printf("selftest: OK (phaseC: Citadel Talk to others blocking Nobody/NPC menu/dialogue original-frame parity + 24C2 walk/arrival green)\n");
+    if (selftest_world_timing() != 0) return 1;
+    printf("selftest: OK (phaseC: 0800 idle-retrace gating 11 retraces per map animation spin + key immediate green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -32692,5 +32695,45 @@ static int selftest_citadel_talk(void)
     }
     loop_world_unload();
     loop_bld_set_wait_hold(0);
+    return bad;
+}
+
+/* --- Main-loop idle cadence (0800:002D..050D) ----------------------------
+ * Original fn0800_0000 clears [bp-0x12] each iteration. With no key and no
+ * scripted [3938] input it calls 1F3D:0006(1) (one vertical retrace via
+ * 207F:0B40), decrements [bp-0x1A] and skips the timer/economy/animation/
+ * render phases while the decremented value is non-negative (JNS 0800:020A).
+ * l0800_044A reloads [bp-0x1A]=0x0A after each active spin; initial value is
+ * 0 (0800:000E). So idle map animations advance every 11 vertical retraces
+ * (~157 ms minimum at 70.086 Hz), or immediately on a key press.
+ * Live Spice86 fresh-MAP1 w5800 transition measurement: 30 intervals over
+ * 6 s, mean ~0.195 s (includes emulator render time/polling overhead);
+ * static loop structure is the 11-retrace rule above. */
+static int selftest_world_timing(void)
+{
+    int bad = 0;
+    int ctr;
+    int i;
+    bad |= check(LOOP_MAINLOOP_IDLE_RELOAD == 0x0A,
+                 "timing: idle reload is 0x0A");
+    ctr = 0;
+    bad |= check(loop_idle_spin_step(&ctr, 0) == 1 && ctr == -1,
+                 "timing: initial zero counter renders after first retrace");
+    ctr = LOOP_MAINLOOP_IDLE_RELOAD;
+    for (i = 0; i < 10; i++) {
+        bad |= check(loop_idle_spin_step(&ctr, 0) == 0,
+                     "timing: no-key retrace 1..10 skips active phases");
+    }
+    bad |= check(ctr == 0, "timing: ten no-key retraces leave counter 0");
+    bad |= check(loop_idle_spin_step(&ctr, 0) == 1 && ctr == -1,
+                 "timing: 11th no-key retrace releases spin");
+    ctr = LOOP_MAINLOOP_IDLE_RELOAD;
+    bad |= check(loop_idle_spin_step(&ctr, 1) == 1 &&
+                 ctr == LOOP_MAINLOOP_IDLE_RELOAD,
+                 "timing: key press forces immediate spin without decrement");
+    /* NULL-safe guard path used only by HARNESS helpers. */
+    bad |= check(loop_idle_spin_step(NULL, 0) == 1 &&
+                 loop_idle_spin_step(NULL, 1) == 1,
+                 "timing: NULL counter is immediate");
     return bad;
 }
