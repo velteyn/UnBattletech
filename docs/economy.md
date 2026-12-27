@@ -61,6 +61,50 @@ Change investments → Buy/Sell/Cancel → stock picker (DefHes/NasDiv/BakPhar) 
 Purchases debit credits exactly (50−25=25, 19−5=14). Prospectus per stock = flavor text +
 assets/liabilities ratio (DefHes 2.19) — no price shown.
 
+## C99 reconstruction: interactive ComStar fixed (2026-12-27j, 76 OK)
+
+The real key path (`COMSTAR.BLD` entered from MAP1, `wait_hold=1`) previously could not choose
+arbitrary stocks or type a quantity: `bld_disp_stock` called the synchronous menu/number
+callbacks inside F5 dispatch (`menu_cb` returned the current row, `number_cb` was
+`bld_number_headless` returning 0). The whole ComStar flow is now blocking/resumable:
+
+- **Stock picker (F5 0x07/0x08, `bld.c`):** `bld_stock_begin_prompts`/`bld_stock_after_menu`/
+  `bld_stock_finish` split the 1CD3 body; in `blocking_ui && resumable_active` the dispatch
+  returns wait and stages `BldState.stock_wait = BLD_STOCK_WAIT_MENU7` rather than answering
+  immediately. `menu7` is the shared 1E56:0B5E record (row 0/1/2 = DefHes/NasDiv/BakPhar) also
+  used by COMSTAR's Buy/Sell/Cancel and prospectus menus, so its confirmed selection persists
+  exactly as original: Buy starts row 0, Sell starts row 1, and picking a stock changes the
+  next shared-menu initial row. `bld_stock_continue_menu` validates the row, runs the sell
+  zero-holding guard (`You can't sell any stock you don't own!`), prints the prompt/account
+  line (using the live window left X in `draw_col`) and starts `BLD_STOCK_WAIT_NUMBER`.
+- **Quantity editor (`1543:0CDE`, `bld.c` + `loop.c`):** `bld_stock_number_key` implements
+  the verified raw-key semantics (Enter accepts; digits append while length < 7 with
+  leading-zero collapse; ESC resets `"0"`; Backspace truncates including to empty; other keys
+  ignored) and `bld_stock_finish` applies the u32 credit/holding clamp, zero-qty message,
+  holding/credit transfer, confirmation print and `BLD_UI_1631_1FDF`. The loop stages
+  `LOOP_BLD_PAUSE_STOCK_MENU` / `LOOP_BLD_PAUSE_STOCK_NUMBER`, renders each pass at the saved
+  window cursor with `text_03f5_len` (fg 2, or 1 on adapter 0) and erases the 1F3D:01FB band
+  via new `text_fill_rect_1fb` using the live window geometry (`num_col_base`/`num_row_base`/
+  `num_width`/`num_rect_*`). Legacy `blocking_ui == 0` callers (26 BLD replay pins, hub
+  scripts) keep the synchronous `menu_cb`/`number_cb` path unchanged.
+- **Live screen/state fixes found during the audit:** `bld_event_bridge` now mirrors the live
+  window cursor/geometry into `BldState.text_x/text_y/num_*`/`draw_col` after FE/FD/F0/03F5
+  events, so F5 0x06 holding rows use the live `text_y` (value at row 5 after row-4 name+CR)
+  and the account label draws at window6 col 14 instead of col 0; `BLD_EV_UI 1631:1FDF`
+  redraws the left-panel C-Bills field from the live session credits; `world_bld_return`
+  syncs credits/holdings (`state[0x68+4i]`) back into the persistent game state; SDL maps
+  Backspace/Escape/numpad digits (ESC is the original numeric reset, no longer a global quit).
+- **Real play verified (Xvfb/SDL, 2026-12-27j):** MAP1 33 Right + 5 Up reaches the ComStar
+  prompt; Return enters and shows entry menu 0x0A; Inspect accounts story/key → account
+  screen → Buy picker (three stocks) → typed `1,2,Backspace,0` = 10 NasDiv → confirmation
+  “You have invested a total of 10 in NasDiv…balance 10”; left C-Bills 35→25 while stale
+  `C-bill account: 35` stays; second buy tested `9,9,Escape,4` = 4 BakPhar (C-Bills 25→21);
+  sell picker defaulted to NasDiv row 1, `3` sold (C-Bills 21→24); account screen listed all
+  holdings. **New group 76** `selftest_comstar_interactive` covers entry/talk/account/menu7
+  shared selection/3 stocks/wrap/digits/Backspace/ESC/7-digit/leading zeros/overbuy clamp/
+  broke gate/wrong-stock sell/zero sell/prospectus/panel refresh/exit sync. Legacy 26 BLD pins
+  and groups 1-75 unchanged; all gates green.
+
 ## Case-code findings (corrects the rebuild model)
 
 - **F5 `0x2A` fires ONLY in THEATER.BLD (`0x467`), `0x2B` ONLY in TRAINING.BLD (`0x1674`)**
@@ -162,14 +206,14 @@ see `docs/world-map.md` §18 (2026-12-27f). Directly relevant to scripted stagin
 (`docs/tools/staging-triggers.md`): this is the consumer that turns the
 scripted bytes into map movement.
 
-## Rebuild bugs filed (not fixed)
+## Historical rebuild notes (frozen Godot track; superseded in C99)
 
-1. `SavePositions` (case `0x2A`) does `CursorY++` **per iteration** — original increments **once**
-   after the loop (cursor drifts +7 in the rebuild). Also misattributes the case to ComStar.
-2. `RestorePositions` (case `0x2B`) invents a PRNG fluctuation — original copies the four source
-   words + `0x70`/`0xFF` markers. Also misattributed (TRAINING-only F5).
-3. `StockEntry` model (Price/PC/DF1/DF2/Trend/Flag + 16 pad) matches the live 26 B layout,
-   but holdings (`D374/D378/D37C`) are not modelled at all — the buy/sell strategy needs them.
+The old notes that `SavePositions` incremented `CursorY` per iteration, `RestorePositions`
+invented PRNG fluctuation, and holdings were unmodelled referred to the frozen Godot
+prototype. The active C99 track already has the verified behavior: case `0x2A` increments
+cursorY once after the 8-record loop, case `0x2B` copies source words/markers with no RNG,
+holdings are u32 `state[0x68+4i]` (`D374/D378/D37C`), and cases 0x07/0x08 now run the
+blocking interactive stock picker/0CDE editor described above (groups 55/76).
 
 ## Open questions
 
@@ -194,9 +238,9 @@ scripted bytes into map movement.
   draw), adds sum to `D370` (`+=`, not a deduction). See `combat-system.md` §20.3d/§25.6.8.
 - **Save↔DS layout mapping** — GAME5 holds a real NasDiv portfolio (16451); map save fields to
   live `D370/D374/D378/D37C/D390/D55D` for round-trip verification.
-- **Rebuild bugs (historical Godot track, frozen):** `0x2A` increments cursorY per iteration
-  (original once after loop) and is misattributed to ComStar; `0x2B` invents a PRNG fluctuation and
-  is misattributed; `StockEntry` holdings (`D374/D378/D37C`) not modelled.
+- **Rebuild status:** the historical Godot-track items (`0x2A`/`0x2B`/holdings) are closed in
+  the C99 track; interactive ComStar stock selection/quantity is closed by group 76 (see
+  “C99 reconstruction: interactive ComStar fixed” above).
 
 ## Session 2026-12-14 — full transaction matrix on fresh boot (all @1cr, flat in/out)
 

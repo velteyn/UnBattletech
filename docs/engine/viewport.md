@@ -946,7 +946,7 @@ id6 `(14,1,25×23)`; id2 is not the default.
   `1F3D:01FB` (x1=(39A0+3748)<<3, y1=(39A4+374E)<<3, x2=(39A0+3990)<<3−1, y2=y1+7, colour 0;
   geometry pointers apart from 3748/374E/39A0 are runtime; M4.2a `2a8b323` records geometry
   (`x1=(39A0+3748)<<3`, `y1=(39A4+374E)<<3`, `x2=((39A0+3990)<<3)-1`, `y2=y1+7`, colour 0)
-  and prints buffer each pass; source-table identities 39A0/39A4/3990 + host rendering OPEN), waits
+  and prints buffer each pass; source-table identities 39A0/39A4/3990 remain inferred, live-window geometry mapping + host rendering now implemented in blocking stock mode 2026-12-27j: `loop.c` uses live `left_x/top_y/width` + saved cursor, `text_03f5_len` per pass and `text_fill_rect_1fb` for the 1F3D:01FB band), waits
   raw `0259`. Keys: Enter accept; digit `'0'..'9'` only if strlen<7, leading zeros collapse
   by left-shift before append, else ignored; ESC resets buffer to `"0"`; Backspace truncates
   (len≠0); all other keys ignored (negative extended codes not handled). Returns 32-bit value
@@ -954,8 +954,9 @@ id6 `(14,1,25×23)`; id2 is not the default.
   9,999,999. `207F:2FDC` is stack probe, not UI. C implementation landed `cb0b264`:
   `bld_number_edit` internal fallback uses `BldLink`/staged keys, emits `BLD_EV_WINDOW_FG`
   2 (adapter0 1) -> 0x0F, dry/no source returns 0 without blocking; `BldNumberCb` stays
-  host override; M4.2a `2a8b323` adds per-pass buffer print + `1F3D:01FB` erase geometry
-  (source-table identities 39A0/39A4/3990/host rendering OPEN).
+  host override; M4.2a `2a8b323` adds per-pass buffer print + `1F3D:01FB` erase geometry.
+  Blocking ComStar stock path (`bld_stock_number_key` + `LOOP_BLD_PAUSE_STOCK_NUMBER`,
+  group 76) implements the full key loop, render and erase; SDL maps Backspace/Escape/numpad.
 
 **SPACE-menu row resolution:** fresh/no-party = 7 rows (Return, Change, Inspect, Heal, Load,
 Save, Show); if any story slot 0–3 is non-`FF`, `0800:2C50` increments menu-1 row count

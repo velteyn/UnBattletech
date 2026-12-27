@@ -101,8 +101,8 @@ Called from BLD opcode `0xF5` and various game functions. All 47 cases present.
 | `0x04` | SHOW_SHOP_ITEMS | Loop i=0..2 over contiguous `C618+i` (`C614+4+i`); signed value `b*0x7D+0x4B`; decimal `3BB6`, direct `00D5` at col `0x27-len`, row i+5, fg 0x0A/bg 0 (C slice B DRAW_TEXT) |
 | `0x05` | BUY_ITEM_SINGLE (training) | 1CD3:02A5: level=C618[D314] signed, prints 491A/4EA2[level]/4EB6[D314]; level==4→4948,D315=0; price=(s16)(level*0x7D+0x4B) unsigned check; success D315=1,C618[D314]++,credits-=price,UI 1FDF; fail 4999+4F7E,D315=0 (C slice D1) |
 | `0x06` | SHOW_PLAYER_ITEMS (stock) | 1CD3:037A: credits draw row1 fg 1/2; E482=0; holdings D374+4i nonzero → window fg 0F, print stock name 4E7E[i], draw holding at text_y; E482++; none→49D3 (C slice D1) |
-| `0x07` | BUY_ITEM_BULK (stock) | 1CD3:0725: zero-credit guard; menu(7); number_cb or internal 1543:0CDE editor fallback (`cb0b264`) qty clamped to credits; `state[0x68+4sel] += qty`, credits-=qty; draws/prints/UI 1FDF (C slice D2) |
-| `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482==0 guard; menu(7); holding 0 guard; qty clamp to holding; `state[0x68+4sel] -= qty`, credits+=qty; prints/UI 1FDF (C slice D2) |
+| `0x07` | BUY_ITEM_BULK (stock) | 1CD3:0725: zero-credit guard; shared menu7 picker; blocking 1543:0CDE numeric editor (raw keys; legacy `menu_cb`/`number_cb` fallback when not blocking) qty clamped to credits; `state[0x68+4sel] += qty`, credits-=qty; draws/prints/UI 1FDF; C blocking loop path + group 76 (C slice D2) |
+| `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482==0 guard; menu7; holding 0 guard; blocking 0CDE qty clamp to holding; `state[0x68+4sel] -= qty`, credits+=qty; prints/UI 1FDF; C blocking loop path + group 76 (C slice D2) |
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] or [0x0D] if D316; no dec; price u32 4F26[idx*4]; credits check→deduct,D317=1,UI 1FDF,UI 13DE(idx,4DDB[idx]); else silent (C slice D1) |
 | `0x0A` | SHOW_CREDITS | Signed 32-bit `tD370/tD372` via `3BD2`; window fg 2 (1 if adapter 0), then digits + `DS:4C18` bytes `06 0F 2E` via `03F5` (C slice B) |
 | `0x0B` | BUY_WITH_UNIT_SEL (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10], +6 if D318==6 (menu_sel[0x11]), +9 if D318==9 (menu_sel[0x12]); idx=sel-1; price u32 4F44[idx*4] (11 entries: 2,10,100,10,20,35,40,80,250,1500,1500; entry10 inferno DS:0x4F6C=0x05DC file 0x3F11C; entry11+ overlaps 4F6E OPEN); credits check→deduct,D317=1,UI 1FDF,UI 15E6(idx+1); else silent (C slice D1) |
@@ -724,12 +724,19 @@ restored 0x0F):
   empty buffer → 0; max 7 digits = 9,999,999. Erase band uses `1F3D:01FB` with runtime
   geometry pointers (pixel-exact geometry OPEN; see `engine/viewport.md`).
 
-**C implementation (`cb0b264`):** `bld_number_edit` in `btech-c/src/bld.c` backs cases
-0x07/0x08 when `BldState.number_cb == NULL` (`BldNumberCb` stays host override). Keys use
-`BldLink` same as `1F3D:0259` (`key_read`, or `key_buffer_read` in scripted mode); dry/no
-source returns 0 without blocking (256-key guard). Emits `BLD_EV_WINDOW_FG` 2 (1 when
-`adapter==0`) on entry and 0x0F on accept; buffer print/erase rectangle (`1F3D:01FB`)
-remains OPEN.
+**C implementation:** `bld_number_edit` (`cb0b264`) in `btech-c/src/bld.c` backs legacy
+non-blocking cases 0x07/0x08 (`BldLink` keys; dry/no source returns 0; `BldNumberCb` remains
+host override). **Blocking interactive ComStar (2026-12-27j, group 76):** when
+`BldState.blocking_ui && resumable_active` cases 0x07/0x08 return `BLD_YIELD_DISPATCH` and
+stage `BLD_STOCK_WAIT_MENU7`/`BLD_STOCK_WAIT_NUMBER`; `bld_stock_number_key` implements the
+same raw-key semantics above, while `loop.c` pauses in `LOOP_BLD_PAUSE_STOCK_MENU`/
+`LOOP_BLD_PAUSE_STOCK_NUMBER`, prints the buffer each pass with `text_03f5_len` at the saved
+window cursor, and erases the `1F3D:01FB` band with `text_fill_rect_1fb` using live window
+geometry (`BldState.num_col_base/num_row_base/num_width/num_rect_*`; FE/FD/F0/03F5 events
+mirror `text_x/text_y`/geometry/`draw_col`). F5 0x06 holding values therefore use the live
+`text_y`; stock account label draws at live window left X; `BLD_UI_1631_1FDF` refreshes the
+left panel C-Bills field; `world_bld_return` syncs credits/holdings/state on exit. SDL maps
+Backspace=0x08/Escape=0x1B/numpad digits. Real Xvfb/SDL flow + C group 76 verified.
 
 #### Price Sources by Case
 

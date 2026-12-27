@@ -45,7 +45,7 @@ Dependency direction is fixed: **(2) can only be as faithful as (1) is complete 
 | Ring 5c: combat model v3 (target-class dispatch, armor→structure transfer + `0x1122` chain, crit hooks, Path A infantry records, kick tonnage/5) | ✅ accepted 2026-12-16 | corpus + selftests green |
 | Ring 6: sound/music | 🟡 rudimentary SDL2 square-wave | original `WWOODBT.SIF` / `DS:0x5008` cue parser + `E4`/`19BF` hooks; title PC timing decoded exact (13.728 ms/event, 59.744 s); cue/Tandy timing approximate; `--mute` safe |
 
-Current gates: clean `make` and CMake builds (0 warnings), `--selftest` **75 OK groups**
+Current gates: clean `make` and CMake builds (0 warnings), `--selftest` **76 OK groups**
 (data + no-data), ASan/UBSan/LSan clean, `combat_diff.py` 209/209, `ai_diff.py` 0 known-open,
 `full_loop_diff.py` strict 0/10, `round_ledger.py` 0/4, `live_shots_diff.py` 141/141 (4
 documented paper notes), `verify_fixture.py` and `verify_bld_tools.py` green. `replay_corpus.py
@@ -56,8 +56,10 @@ check` needs the Unicorn venv.
 fresh-start/Right/PgDn and Citadel/Talk original-frame parity; interactive BLD scripts, world
 entry, building services, missions, combat, action menus, settings, save/load menus, and
 GAME1–6 save parsing/writing; ported real world NPC walk/arrival and blocking “Talk to others”
-flow (`docs/world-map.md` §18), with live-verified viewport visibility (`-0x73` cull bound +
-`409A`/`40AA` alias descriptors `0x10E`/`0x112`); `--selftest` reports **75 OK groups** (data + no-data).
+flow (`docs/world-map.md` §18), live-verified viewport visibility (`-0x73` cull bound +
+`409A`/`40AA` alias descriptors `0x10E`/`0x112`), and the full blocking ComStar stock flow
+(three-stock picker, typed quantity editor with Backspace/ESC, clamps/messages, live left-panel
+credits and exit sync; `docs/economy.md`); `--selftest` reports **76 OK groups** (data + no-data).
 Fresh new game shows Jason on foot in the correct city/palace MAP1 frame with the live
 `2FE8:0` palette fold (see [`btech-c/README.md`](btech-c/README.md) Latest correction and
 [`docs/engine/viewport.md`](docs/engine/viewport.md) Fresh-start visual correction).

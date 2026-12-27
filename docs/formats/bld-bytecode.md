@@ -367,8 +367,8 @@ The argument `wArg04` selects the interaction type.
 | `0x04` | SHOW_SHOP_ITEMS | 1CD3:0231: loop i=0..2, reads contiguous `C614+4+i` (`aC618[i]`) signed byte; value `(s16)((s8)b*0x7D+0x4B)`; `207F:3BB6` signed decimal then `1F3D:00D5(str, col=0x27-strlen, row=i+5, fg=0x0A, bg=0)`. Reads only; C emits 3 DRAW_TEXT events (slice B). |
 | `0x05` | BUY_ITEM_SINGLE (training) | 1CD3:02A5: D314=state[0x08] signed; level=C618[D314] signed (4+D314 flat); print DS:491A intro, DS:4EA2[level] level text, DS:4EB6[D314] skill text; level==4 → DS:4948, D315=0. Else price=(s16)(level*0x7D+0x4B) sign-extended, unsigned compare vs credits; success: D315=1, C618[D314]++, credits-=price, UI 1631:1FDF; fail: DS:4999+DS:4F7E, D315=0. C slice D1. |
 | `0x06` | SHOW_PLAYER_ITEMS (stock) | 1CD3:037A: fg=adapter0?1:2; DRAW_TEXT credits at col 0x27-len,row1; E482=0; for i<3 if u32 D374+4i (state[0x68+4i])!=0: window fg=0F, print stock name 4E7E[i] (with CR), DRAW_TEXT holding at col 0x27-len,row=text_y; E482++; if none print 49D3 "\rNone". C slice D1. |
-| `0x07` | BUY_ITEM_BULK (stock) | 1CD3:0725: credits==0→PRINT 4AF5; CLEAR; PRINT 4B3B + stock names 4E7E[0..2]; menu_cb(7) (0B5E wrap rows=3, menu_sel[7]); PRINT 4B52; draw 4B67 at draw_col/row17 fg0F + credits draw at 0x27-len row17 fg adapter?1:2; qty=number_cb (1543:0CDE); clamp qty to credits (u32; print 4B77 if clamped); qty==0→PRINT 4C0B+1791; else PRINT 4BB8, qty, 4BD8, stock name, 4BDF; holding state[0x68+4sel]+=qty, credits-=qty; draw holding, 4C07; UI 1631:1FDF. C slice D2. |
-| `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482(stock_count)==0→PRINT 49D9; CLEAR; PRINT 49F6 + stock names; menu_cb(7); holding==0→PRINT 4ACB; PRINT 4A09; draw 4A1C+holding; qty=number_cb; clamp to holding (print 4A2B); qty==0→PRINT 4AC0+1791; else PRINT 4A6A,qty,4A86,name,4A8D; holding-=qty, credits+=qty; draw holding,4ABC; UI 1FDF. C slice D2. |
+| `0x07` | BUY_ITEM_BULK (stock) | 1CD3:0725: credits==0→PRINT 4AF5; CLEAR; PRINT 4B3B + stock names 4E7E[0..2]; menu7 (0B5E wrap rows=3, shared menu_sel[7]); PRINT 4B52; draw 4B67 at draw_col/row17 fg0F + credits draw at 0x27-len row17 fg adapter?1:2; qty=1543:0CDE; clamp qty to credits (u32; print 4B77 if clamped); qty==0→PRINT 4C0B+1791; else PRINT 4BB8, qty, 4BD8, stock name, 4BDF; holding state[0x68+4sel]+=qty, credits-=qty; draw holding, 4C07; UI 1631:1FDF. **Blocking loop mode (2026-12-27j):** dispatcher returns wait and stages `BLD_STOCK_WAIT_MENU7` (shared menu7 picker) then `BLD_STOCK_WAIT_NUMBER` (1543:0CDE raw-key editor rendered each pass at saved cursor with live window geometry); legacy sync path (`menu_cb`/`number_cb`) unchanged when `blocking_ui==0`. C slice D2 + group 76. |
+| `0x08` | SELL_ITEM_BULK (stock) | 1CD3:04AD/shared 04BF: E482(stock_count)==0→PRINT 49D9; CLEAR; PRINT 49F6 + stock names; menu7; holding==0→PRINT 4ACB; PRINT 4A09; draw 4A1C+holding; qty=0CDE; clamp to holding (print 4A2B); qty==0→PRINT 4AC0+1791; else PRINT 4A6A,qty,4A86,name,4A8D; holding-=qty, credits+=qty; draw holding,4ABC; UI 1FDF. **Blocking loop mode** same handoff as 0x07; sell picker inherits shared menu7 row 1 default and wrong-stock guard stages no numeric wait. C slice D2 + group 76. |
 | `0x09` | REPAIR_ARMOR (armour buy) | 1CD3:09C7: idx=menu_sel[0x0E] (word 0178) or menu_sel[0x0D] (0168) if D316!=0 (NO decrement); D317=0; price=u32 4F26[idx*4] (entry0 far-pointer 0x36DB48A6 OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:13DE(idx, (s8)4DDB[idx]); else silent. C slice D1 (13DE body OPEN). |
 | `0x0A` | SHOW_CREDITS | 1CD3:096F: `207F:3BD2` signed 32-bit decimal of `tD372:tD370` (credits); writes window fg word `2A0F:37FE` = 2, or 1 when `DS:4FBA` adapter == 0; prints digits via `03F5`, then `DS:4C18` bytes `06 0F 2E` (fg=0x0F then '.'). No game-state write; C emits WINDOW_FG + 2 PRINT events (slice B). |
 | `0x0B` | BUY_QUANTITY (weapon buy) | 1CD3:0A4B: sel=menu_sel[0x10] (0198); if D318==6 sel=menu_sel[0x11]+6 (01A8); if D318==9 sel=menu_sel[0x12]+9 (01B8); idx=sel-1; D317=0; price=u32 4F44[idx*4] (11 entries: 2,10,100,10,20,35,40,80,250,1500,1500; entry10 inferno DS:0x4F6C=0x05DC file 0x3F11C; entry11+ overlaps 0x4F6E OPEN); if credits>=price: credits-=price, D317=1, UI 1631:1FDF, UI 0FDC:15E6(idx+1); else silent. C slice D1. |
@@ -642,7 +642,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   Enter accept, digits len<7 leading-zero left shift, ESC reset, Backspace truncate, others
   ignored, u32 multiply-add; keys via `BldLink` `key_read`/scripted `key_buffer_read` (same
   `1F3D:0259` model), dry/no source returns 0 without blocking (256-key guard), emits
-  `BLD_EV_WINDOW_FG` 2 (adapter 0 -> 1) then 0x0F; buffer print/erase geometry OPEN. New
+  `BLD_EV_WINDOW_FG` 2 (adapter 0 -> 1) then 0x0F; buffer print/erase geometry later implemented for blocking stock mode 2026-12-27j (see ComStar section). New
   `selftest_bld_ui_small` → **29 OK groups** (29 data; no-data green 22 skips): menu sync +
   no-sync negative, 1441 ledger totals 2+{0,5,10,5}, 2DA8 8 draws/gate/mode/clear/negative-v,
   0CDE vectors 42/5/1234567/0/7/5 + fg/adapter0/dry/no-source/scripted; arena value 3 draw pin
@@ -699,7 +699,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
     (`w014c`, `w0150`, pos arrays, host tables); graphics/presentation + host table identities OPEN.
   - **`1543:0CDE` numeric editor:** fully decoded (see `engine/viewport.md` + `story-system.md`);
     implemented `cb0b264` as internal `bld_number_edit` fallback with `BldLink`/staged keys
-    (`BldNumberCb` remains override); buffer print/erase geometry OPEN.
+    (`BldNumberCb` remains override); buffer print/erase geometry closed by blocking stock mode 2026-12-27j.
   - **`0FDC:0008` outer cleanup (landed `7234fbc`):** unconditionally `1E56:0281(4)`, `0388`,
     `0281(3)`, `0800:4CAC(1)` after interpreter return; when slot `0x14` and `D342 != 0`
     also `D118[i][0]=0` for i<8 + `135D:0004` state subset: story i<4 saves `story[i][0]` to
@@ -1140,3 +1140,46 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   or added; group 74 `selftest_citadel_talk` also proves real MAP1 slot4 expiry/arrival
   (`0C45/C014` → `0C66/C014`, `b8=0x27`, `b9=0x17`, dest `0C11/C059`). Fixture
   `fixtures/runtime/citadel_talk_visual_v1.json`.
+
+
+### ComStar blocking stock picker + 0CDE numeric editor (2026-12-27j, 76 OK)
+
+- **Root causes corrected:** the interactive F5 0x07/0x08 path used synchronous `menu_cb(7)`/
+  `number_cb` inside `bld_dispatch_state`; in real play `menu_cb(7)` returned the current fixed
+  row and `bld_number_headless` returned 0, so stock choice/quantity could not be entered.
+  Cases 0x07/0x08 now return a `BLD_YIELD_DISPATCH` wait when `BldState.blocking_ui &&
+  BldState.resumable_active`:
+  - `BldState.stock_wait` = `BLD_STOCK_WAIT_MENU7` or `BLD_STOCK_WAIT_NUMBER`; fields
+    `stock_buy`, `stock_sel`, `stock_num_len`, `stock_num_buf[8]`.
+  - Public `bld_stock_wait_kind`, `bld_stock_continue_menu(st, sel)`, `bld_stock_number_key(st,
+    key)`; the stock-menu confirm path shares the menu7 record selection with COMSTAR's
+    Buy/Sell/Cancel and prospectus menus (Buy defaults DefHes row0, Sell defaults NasDiv row1,
+    last confirmed pick persists; row wrap 3).
+  - `bld_stock_number_key` matches the verified raw-key 1543:0CDE semantics: Enter accepts;
+    digits append while length<7 with leading-zero collapse; ESC resets `"0"`; Backspace
+    truncates (including to empty); all other keys ignored. Enter computes u32 via ×10+digit,
+    ends with `BLD_EV_WINDOW_FG 0x0F`, then `bld_stock_finish` applies clamp/zero messages,
+    holdings/credits movement and `BLD_UI_1631_1FDF`.
+- **Loop bridge:** `loop.h` adds `LOOP_BLD_PAUSE_STOCK_MENU` and
+  `LOOP_BLD_PAUSE_STOCK_NUMBER`. `loop.c` enters them from `bld_bridge_after_status`, drives
+  menu7 with the normal `text_menu_begin`/`text_menu_step` engine (audit
+  counters/last_menu_id/selection), and renders the numeric editor each pass: restore saved
+  window cursor (`s_bld_window.cur_x/cur_y`), `text_03f5_len` prints the buffer in current
+  fg (2 / adapter0 1), new `text_fill_rect_1fb` erases inclusive `1F3D:01FB` band per live
+  window geometry (`BldState.num_col_base/num_row_base/num_width/num_rect_*`). After
+  FE/FD/F0/03F5 events `bld_bridge_sync_window_state()` mirrors live window
+  `left_x/top_y/width/cursor` into `BldState.text_x/text_y/num_*` and `draw_col`, so F5 0x06
+  holding rows use live `text_y` and the stock account label draws at window6 left col 14.
+  `BLD_EV_UI 1631:1FDF` redraws the left panel C-Bills field with live session credits;
+  `world_bld_return`/`new_game_session_out` syncs credits/holdings/state on exit.
+  `platform.c` maps SDL Backspace→`0x08`, Escape→`0x1B` (no global quit), KP0-9→digits.
+- **Tests/real play:** group 76 `selftest_comstar_interactive` enters COMSTAR through
+  `loop_world_enter_name` with `wait_hold=1` and drives real keys through menu 0x0A, Talk to
+  others F5 0x0C key wait, Inspect accounts F5 0x06/holdings row (text_y=5), shared menu7
+  defaults/wrap, buys 45 DefHes / 25 NasDiv / 3 BakPhar, sells 10 NasDiv, overbuy 9999→credits
+  clamp, broke-buy gate, wrong-stock sell, zero-quantity sell, prospectus, `BLD_UI_1631_1FDF`
+  panel refresh, and Leave ComStar exit sync. Legacy 26 BLD replay pins and groups 1-75
+  unchanged. Real Xvfb/SDL play on fresh MAP1 via xdotool verified the same screen flow with
+  digits/Backspace/Escape and live panel credit changes (35→25→21→24). Gates: make/CMake 0
+  warnings, 76 OK data+no-data, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop
+  strict 0/10, round_ledger 0/4, live_shots 141/141, verify_fixture/bld_tools, diff-check.

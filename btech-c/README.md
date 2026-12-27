@@ -637,8 +637,26 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility (2026-12-27, **75 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility + ComStar blocking stock flow (2026-12-27, **76 OK groups**)
 
+- **ComStar blocking stock picker + quantity input (2026-12-27j, 76 OK):** F5 0x07/0x08
+  previously called synchronous `menu_cb(7)`/`number_cb` inside dispatch (`menu_cb` returned
+  the fixed current row, `bld_number_headless` returned 0); real stock picker could not move
+  and quantity stayed 0. `bld.c/.h`: split prompts/menu/finish, async `BLD_STOCK_WAIT_MENU7`/
+  `BLD_STOCK_WAIT_NUMBER` state (`stock_wait`/`stock_buy`/`stock_sel`/`stock_num_len`/`stock_num_buf[8]`), public
+  `bld_stock_wait_kind`/`continue_menu`/`number_key` for the shared menu7 picker and raw-key
+  1543:0CDE editor (Enter, digits len<7 leading-zero collapse, ESC reset, Backspace, others
+  ignored, u32 clamp/transfer/messages/UI 1FDF). `loop.c/.h`: `LOOP_BLD_PAUSE_STOCK_MENU/
+  NUMBER`, per-pass `text_03f5_len` + new `text_fill_rect_1fb` (1F3D:01FB) using live window
+  geometry; FE/FD/F0/03F5 sync `text_x/y/num_*/draw_col` (F5 0x06 live text_y row 5, account
+  label at window6 col 14); `BLD_EV_UI 1631:1FDF` redraws left-panel C-Bills from live session
+  credits; exit syncs credits/holdings. SDL maps Backspace/Escape/numpad digits. New group 76
+  `selftest_comstar_interactive` covers all 3 stocks, shared menu7 wraparound/defaults,
+  digits/Backspace/ESC/7-digit/leading zeros, clamps/gates/zero sell, prospectus, Talk to
+  others, panel refresh and Leave ComStar sync. Legacy 26 BLD pins/groups 1-75 unchanged.
+  Real Xvfb/SDL fresh MAP1: 33 Right + 5 Up -> ComStar prompt -> menu/accounts/Buy-Sell flow
+  with live panel credits 35→25→21→24. Docs economy/bld-bytecode/story-system/viewport/WIP/
+  wiki/memory synced.
 - **NPC world visibility fix (2026-12-27i):** two defects hid all nearby NPCs. (1) `0800:0848`
   is `83 7E E8 8D`: x86 sign-extends imm8 `8Dh` to `0xFF8D` = **-0x73**, not `+0x8D`; C's
   `overlay_window_cull` used `+0x8D` (same bound in 2A93 at `0800:2BC5`). Fixed lower bound

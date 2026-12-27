@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **75 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **76 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -1221,3 +1221,31 @@ not fresh guesses.
   pixel checks. **75 OK data+no-data**; all gates green.
 - **OPEN/HARNESS:** natural full 24C2 walk frame sequence from boot not captured frame-by-
   frame; off-window NPCs freeze until cursor approaches; per-map schedule rows beyond MAP1.
+
+
+### ComStar blocking stock picker + 1543:0CDE numeric editor — fixed 2026-12-27j (76 OK)
+
+- **Root cause:** `bld_disp_stock` called synchronous `menu_cb(7)`/`number_cb` inside F5
+  dispatch; in real play the picker returned the current fixed row and `bld_number_headless`
+  returned 0, so stock choice/quantity could not be entered. Event bridge also left
+  `BldState.text_y/draw_col` stale and `1631:1FDF` only recorded the UI id.
+- **Fix:** `bld.c/.h` split stock prompts/menu/finish and added blocking continuation state
+  (`BLD_STOCK_WAIT_MENU7`/`BLD_STOCK_WAIT_NUMBER`, `stock_buy`/`stock_sel`/`stock_num_len`/`stock_num_buf[8]`,
+  `bld_stock_wait_kind`/`continue_menu`/`number_key`). Shared menu7 row semantics
+  (Buy→DefHes row0, Sell→NasDiv row1, last pick persists) and raw-key 1543:0CDE editor
+  (digits len<7 leading-zero collapse, Backspace, ESC reset, Enter accept). `loop.c/.h`
+  adds `LOOP_BLD_PAUSE_STOCK_MENU`/`LOOP_BLD_PAUSE_STOCK_NUMBER`, per-pass `text_03f5_len`
+  + `text_fill_rect_1fb` erase band with live window geometry, FE/FD/F0/03F5 cursor/geometry
+  sync into `text_x/text_y/num_*/draw_col`, `1631:1FDF` left-panel credit redraw, exit sync,
+  and SDL Backspace/Escape/numpad mappings. Legacy sync path/26 BLD pins unchanged.
+- **Tests/real play:** new group 76 `selftest_comstar_interactive` (all 3 stocks, wrap,
+  defaults, digit/backspace/ESC/7-digit/leading-zero input, buy/sell/clamps/gates/zero,
+  prospectus, Talk to others, live `1FDF` panel refresh, exit sync) => **76 OK data+no-data**
+  (no-data 122 skips). Real Xvfb/SDL fresh MAP1: 33 Right + 5 Up -> ComStar prompt -> Return
+  entry menu -> Inspect accounts -> Buy picker all 3 stocks -> `1,2,Backspace,0`=10 NasDiv
+  (panel 35→25 vs stale account 35) -> `9,9,Escape,4`=4 BakPhar (25→21) -> Sell default
+  NasDiv row1, 3 sold (21→24). All gates green (make/CMake 0 warnings, ASan/UBSan/LSan,
+  combat_diff 209/209, ai_diff OK, full_loop strict 0/10, ledger 0/4, live_shots 141/141,
+  fixture/BLD tools, diff-check). Open/HARNESS: non-stock F5 0x2C ammo qty still headless
+  callback; 1543:0CDE raw selector identities inferred; no original-frame FNV for ComStar
+  screens yet.
