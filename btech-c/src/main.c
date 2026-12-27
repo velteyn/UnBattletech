@@ -18181,8 +18181,17 @@ static int selftest_combat_integration(void)
                       nb->pos_save_y[i - 16] == nb->pos_rec[i - 16].y,
                       "v60 A 4024/4056 <- pos_rec restore")) return 1;
         }
-        if (check(nb->pos_409a[i] == last->units[i].display_409a,
-                  "v60 A 409A 24-slot mirror")) return 1;
+        if (i < 16) {
+            if (check(nb->pos_409a[i] == last->units[i].display_409a,
+                      "v60 A 409A 24-slot mirror")) return 1;
+        } else {
+            /* 183B:141A writes 40AA[0..7]=0x10, which aliases 409A[16..23]
+             * (and 40A6[4..11]) in the original DS image. */
+            if (check(nb->pos_409a[i] == 0x10 &&
+                      nb->pos_40aa[i - 16] == 0x10 &&
+                      nb->pos_40a6[4 + (i - 16)] == 0x10,
+                      "v60 A 409A 24-slot mirror")) return 1;
+        }
         if (check(nb->d55e[i] == last->units[i].d55e,
                   "v60 A D55E 24-slot mirror")) return 1;
     }
@@ -21951,6 +21960,59 @@ static int selftest_world_overlay(void)
         cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
         bad |= check(cnt.story == 0 && cnt.fade == 1,
                      "wo: 051B D399/D1F9 gate");
+        /* 0800:0848 relX lower bound is sign-extended imm8 -0x73
+         * (0xFF8D), not +0x8D: an NPC near/left of the cursor must draw. */
+        bs.pos_rec[0].b9 = 0;
+        bs.pos_4004[0x10] = 0x00E6;   /* relX = E6-F0+1A = 0x10 (screen col) */
+        bs.pos_4036[0x10] = 0x1000;   /* relY = 0+0C = 12 */
+        memset(page, 0, sizeof page);
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.story == 1,
+                     "wo: 051B NPC cull accepts normal visible relX 0x10");
+        /* Use a cross-page position so the same-page borrow flag stays 0:
+         * cursor 0x0C45, NPC 0x0BB8 -> relX = -0x73 (accepted); 0x0BB7 -> -0x74. */
+        gs.cursor_x = 0x0C45;
+        bs.pos_4004[0x10] = 0x0BB7;
+        memset(page, 0, sizeof page);
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.story == 0,
+                     "wo: 051B NPC cull rejects relX -0x74");
+        bs.pos_4004[0x10] = 0x0BB8;
+        memset(page, 0, sizeof page);
+        cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+        bad |= check(cnt.story == 1,
+                     "wo: 051B NPC cull accepts relX -0x73 boundary");
+        /* Live Spice86 forced-state witness (2026-12-27): cursor
+         * 0C45/C019, slot16 b9=0, X=0BB8, Y=C019, 409A[16]=0x10,
+         * D55E[16]=0xFE drew descriptor 0x10E at (104,96); the original
+         * frame differed from the no-NPC frame in exactly the 25 opaque
+         * pixels whose colour differs from the base map. Verify the C
+         * alias and every plane byte of that 8x8 descriptor on zero page. */
+        {
+            const MechshapDesc *nd;
+            int row, plane;
+            bs.pos_4036[0x10] = 0xC019;
+            gs.cursor_y = 0xC019;
+            bs.pos_409a[0x10] = 0x10;
+            bs.d55e[0x10] = 0xFE;
+            bld_pos_409a_aliases(&bs);
+            bad |= check(bs.pos_40aa[0] == 0x10 &&
+                         bs.pos_40a6[4] == 0x10,
+                         "wo: 409A[16]/40AA[0]/40A6[4] alias 0x10");
+            memset(page, 0, sizeof page);
+            cnt = world_overlay_units(page, &bs, &gs, &st, NULL, 0);
+            nd = mechshap_desc(0x10Eu);
+            bad |= check(cnt.story == 1 && nd != NULL && nd->cols == 1 &&
+                         nd->rows == 8,
+                         "wo: live forced NPC descriptor 0x10E drawn");
+            for (row = 0; row < 8; row++)
+                for (plane = 0; plane < 4; plane++)
+                    if (page[plane][(96 + row) * 40 + 13] !=
+                        nd->data[(size_t)row * 4u + (size_t)plane])
+                        bad |= check(0, "wo: live forced NPC 0x10E pixels");
+        }
+        gs.cursor_x = 0x00F0;   /* restore for the marker-layer tests below */
+        gs.cursor_y = 0x1000;
         /* D346 suppresses the 2A93 marker layer inside 051B. */
         bs.d457[0] = 0x7C;
         bs.d497[0] = 0x01;
@@ -31805,17 +31867,23 @@ static int selftest_bld_2da8_full(void)
 
 
 /* --- Fresh-new-game start regression (2026-12-27) ---------------------
- * Corrects two fresh-start defects found against the live captures:
+ * Corrects fresh-start defects found against the live captures:
  *  (1) 0800:068F/051B party layer reads es:[i+409Eh] (= 409A[4+i]) and
  *      es:[i+D562h] (= D55E[4+i]), so fresh slot0 = 0x10 + 0x96 = 0xA6
  *      (8x8 on-foot figure), not 409A[0]+D55E[0] = descriptor 0 (Locust).
  *  (2) 4DC7 order is 104E -> 2DA8(4,1) ramp -> 1DA8/1886 -> 1314; running
  *      the ramp before 104E let 0BFB regenerate cell 4 and wiped the ramp,
  *      corrupting the map (green wilderness instead of the city/palace).
- * Golden live frame: after 4 main-loop steps (allowance 20->35 + 240B
- * phase), raw chunky FNV is 0xFA1BAA06 / map-region 0x3622A872 / panel
- * 0xA50BCF3D, matching the 11:55 live 4-plane capture 64000/64000; mapped
- * through the resident 2FE8:0 palette fold it is 0x3C775705 full /
+ *  (3) 0800:051B layer-2 relX lower bound is sign-extended imm8 -0x73
+ *      (83 7E E8 8D), not +0x8D; 409A[16..23] aliases 40AA/40A6[4..11]
+ *      (=0x10), so the fresh on-foot NPC descriptor is 0x10E, not 0xFE.
+ *      At step 4 (first 24C2 tick) NPC slot 4 spawns at 0C45/C014 with
+ *      b9=0 and walks right; the 11:55 live capture was after it had
+ *      settled at 0C5F/C017 (live memory read), which C reaches at step
+ *      88 (28 24C2 ticks) and then holds the pin frame forever.
+ * Golden live frame: raw chunky FNV is 0xFA1BAA06 / map-region 0x3622A872
+ * / panel 0xA50BCF3D, matching the 11:55 live 4-plane capture 64000/64000;
+ * mapped through the resident 2FE8:0 palette fold it is 0x3C775705 full /
  * 0x20C3C435 map / 0xA50BCF3D panel, matching map_mcp.png 64000/64000. */
 static u32 fs_region_fnv(const u8 *fb, int x0)
 {
@@ -31925,6 +31993,41 @@ static int selftest_fresh_start(void)
             phase_economy();
             phase_render();
         }
+        /* First 24C2 tick: slot4 (NPC record 4) spawns at 0C45/C014 with
+         * b9=0; 409A[20]/40AA[4]/40A6[8]=0x10 and D55E[20]=0xFE select
+         * descriptor 0x10E.  Its 8x8 sprite draws at (208,56), so the
+         * fresh frame here is A639913F (the 11:55 capture frame FA1BAA06
+         * is the settled state after the NPC leaves the same-page window). */
+        b = loop_new_game_bld();
+        bad |= check(b != NULL && b->pos_rec[4].b9 == 0 &&
+                     b->pos_4004[20] == 0x0C45 &&
+                     b->pos_4036[20] == 0xC014 &&
+                     b->pos_409a[20] == 0x10 && b->pos_40aa[4] == 0x10 &&
+                     b->pos_40a6[8] == 0x10 &&
+                     (unsigned)(b->pos_409a[20] + b->d55e[20]) == 0x10Eu,
+                     "fresh golden: 24C2 first NPC tick / alias 0x10E");
+        d = mechshap_desc(0x10Eu);
+        bad |= check(d != NULL && d->cols == 1 && d->rows == 8,
+                     "fresh golden: NPC descriptor 0x10E 8x8");
+        bad |= check(s_fnv(g_fb, SCREEN_N) == 0xA639913Fu,
+                     "fresh golden: step4 visible NPC frame A639913F");
+        /* Advance to the live-captured settled state: 88 steps = 28 more
+         * 24C2 ticks; slot4 freezes at the 24C2 right edge 0C5F/C017 and
+         * sprite id 0x14 (descriptor 0x112), matching the live state. */
+        for (i = 4; i < 88; i++) {
+            phase_timer();
+            phase_combat();
+            phase_economy();
+            phase_render();
+        }
+        b = loop_new_game_bld();
+        bad |= check(b != NULL && b->pos_rec[4].b9 == 0 &&
+                     b->pos_4004[20] == 0x0C5F &&
+                     b->pos_4036[20] == 0xC017 &&
+                     b->pos_409a[20] == 0x14 && b->pos_40aa[4] == 0x14 &&
+                     b->pos_40a6[8] == 0x14 &&
+                     (unsigned)(b->pos_409a[20] + b->d55e[20]) == 0x112u,
+                     "fresh golden: 24C2 NPC settles at live 0C5F/C017 + id 0x14");
         for (i = 0; i < SCREEN_N; i++)
             mapped[i] = PAL_MAP[g_fb[i] & 0x0F];
         bad |= check(g.credits == 35u, "fresh golden: allowance 35");
@@ -32259,6 +32362,18 @@ static int selftest_world_visual_parity(void)
             loop_world_unload();
             return bad;
         }
+        /* Advance to the live-capture state before sampling the fixture
+         * phases: 90 phase_render spins = 30 24C2 ticks, so slot4 NPC
+         * spawns at 0C45/C014 and walks to its 24C2 right edge 0C5F/C017
+         * (the live memory read), where it is outside the same-page 051B
+         * window. 90 is a multiple of 3, so w5800/spin align at 0 for the
+         * fixture's 3-phase sample order. */
+        for (n = 0; n < 90; n++)
+            phase_render();
+        bad |= check(loop_new_game_bld() != NULL &&
+                     loop_new_game_bld()->pos_4004[20] == 0x0C5F &&
+                     loop_new_game_bld()->pos_4036[20] == 0xC017,
+                     "visual parity: 24C2 NPC settled at live 0C5F/C017");
         if (m >= 1)
             loop_dispatch_key(KEY_RIGHT);
         if (m >= 2)

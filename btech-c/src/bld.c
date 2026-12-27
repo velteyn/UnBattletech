@@ -718,6 +718,15 @@ void bld_outer_cleanup(BldState *st)
     st->outer_135d_calls++;
 }
 
+void bld_pos_409a_aliases(BldState *st)
+{
+    if (!st)
+        return;
+    /* 409A[12..23] is 40A6[0..11]; 409A[16..23] is 40AA[0..7]. */
+    memcpy(st->pos_40a6, st->pos_409a + 12, sizeof st->pos_40a6);
+    memcpy(st->pos_40aa, st->pos_409a + 16, sizeof st->pos_40aa);
+}
+
 void bld_state_reset(BldState *st)
 {
     memset(st, 0, sizeof *st);
@@ -2699,7 +2708,7 @@ static void bld_disp_0800_2da8(BldState *st, u16 vraw, u16 cellraw,
             st->pos_4046[8u + (unsigned)i] = y;
             st->pos_rec[i].y = y;
             st->pos_397c[i] = 0xFFu;
-            st->pos_40aa[i] = 0x10u;
+            st->pos_409a[16u + (unsigned)i] = 0x10u; /* 40AA[i] */
             if (sv > 0x0A) {
                 st->pos_rec[i].b9 = 0u;
                 st->pos_save_y[i] = 0u;
@@ -2710,6 +2719,7 @@ static void bld_disp_0800_2da8(BldState *st, u16 vraw, u16 cellraw,
                 st->pos_4046[8u + (unsigned)i] = 0u;
             }
         }
+        bld_pos_409a_aliases(st);
     }
     bld_disp_ui2(st, BLD_UI_0800_2DA8, (u16)sv, (u8)cellraw);
 }

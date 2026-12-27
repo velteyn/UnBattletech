@@ -1,0 +1,151 @@
+{
+ "fixture_id": "world_npc_visible_v1",
+ "schema": 1,
+ "captured": "2026-12-27",
+ "source": "Live Spice86 emulation of original/exe/UNBTECH.exe (sha256 e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306), EGA adapter 3 / hard disk C: boot, title Enter, first-time prompt Enter -> O15 -> fresh MAP1 main loop",
+ "binary_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+ "description": "NPC visibility evidence: 0800:0848 cull lower bound is sign-extended imm8 -0x73 (not +0x8D); 409A[16..23] aliases 40AA/40A6[4..11]=0x10 so NPC descriptor is 0x10E; live forced-state render and live settled 24C2 walk state match C.",
+ "cull_decode": {
+  "anchor": "WORLD_NPC_CULL_0800_0848",
+  "file_offset": "0x3c48",
+  "length": 58,
+  "bytes_hex": "837ee88d7d03e94bff817ee8a7007e03e941ff817ee280f07d03e937ff817ee2980f7e03e92dff8b46de0346da7403e922ff8366e87f8366e27f",
+  "sha256": "28e85d302bee0d23c4fc669805e8846d84d15147bbc8ffcb86c44588d4734a4a",
+  "decode": "0800:0848: 83 7E E8 8D = cmp word [bp-0x18], imm8 0x8D sign-extended to 0xFF8D = -0x73; 0800:0851: 81 7E E8 A7 00 = cmp relX, +0xA7; 0800:085B/0865: 81 7E E2 80 F0 / 81 7E E2 98 0F = relY -0xF80..+0xF98; 0800:087A/087E: 83 66 E8 7F / 83 66 E2 7F = &0x7F before screen <<3",
+  "note": "Old C used +0x8D as lower bound, culling every NPC in/near the viewport. Reko's 'cmp ...,8Dh' display omits the 83 sign-extension; raw bytes and ndisasm confirm -0x73."
+ },
+ "forced_visible_render": {
+  "method": "Pause Spice86; write 2A0F:409A[16]=0x10, D55E[16]=0xFE, D399 (pos_rec[0].b9)=0, 4004[16]=0x0BB8, 4036[16]=0xC019, A44B/A44D=0x0C45/0xC019; unpause 0.5 s, pause; dump EGA A0000 4 planes via GC[4].",
+  "state": {
+   "cursor_a44b_a44d": "0x0C45/0xC019",
+   "pos_rec0_b9": "0x00",
+   "pos_4004_16": "0x0BB8",
+   "pos_4036_16": "0xC019",
+   "pos_409a_16": "0x10",
+   "pos_40aa_0": "0x10",
+   "d55e_16": "0xFE",
+   "descriptor_id": "0x10E",
+   "relx": -115,
+   "rely": 12,
+   "screen_rect": [
+    104,
+    96,
+    8,
+    8
+   ]
+  },
+  "descriptor_geometry": "8x8",
+  "descriptor_pixels": [
+   "........",
+   "...11...",
+   "..1E81..",
+   ".187881.",
+   ".1878181",
+   "..17811.",
+   "..17181.",
+   "....181."
+  ],
+  "observed": "Original frame at the 8x8 block (104..111,96..103) matched descriptor 0x10E: 32 opaque pixels over the map; 25 of them differed from the no-NPC underlying map (7 coincided with map colours). C selftest compares all 4 plane bytes against mechshap_desc(0x10E)."
+ },
+ "natural_walk": {
+  "live_settled_read": {
+   "note": "Paused live memory read after idle on fresh MAP1; frame at this time was baseline phase2 628AA36B (no NPC in same-page window). Addresses per live DS: 4004 at 2A0F:4004, 4036 at 2A0F:4036, 409A at 2A0F:409A, D55E at 2A0F:D55E, pos_rec at 2A0F:D390 stride 0x1A.",
+   "cursor": "0x0C45/0xC019",
+   "credits": 35,
+   "pos_rec": [
+    {
+     "x": "0x0c20",
+     "y": "0xc02c",
+     "w4": "0x0c20",
+     "w6": "0xc02c",
+     "b8": "0x63",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c45",
+     "y": "0xc014",
+     "w4": "0x0c45",
+     "w6": "0xc014",
+     "b8": "0x51",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c0f",
+     "y": "0xc06d",
+     "w4": "0x0c0f",
+     "w6": "0xc06d",
+     "b8": "0x35",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c20",
+     "y": "0xc02c",
+     "w4": "0x0c20",
+     "w6": "0xc02c",
+     "b8": "0x63",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c66",
+     "y": "0xc014",
+     "w4": "0x0c66",
+     "w6": "0xc014",
+     "b8": "0x12",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c32",
+     "y": "0xc07c",
+     "w4": "0x0c32",
+     "w6": "0xc07c",
+     "b8": "0x04",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c32",
+     "y": "0xc07c",
+     "w4": "0x0c32",
+     "w6": "0xc07c",
+     "b8": "0x04",
+     "b9": "0x00"
+    },
+    {
+     "x": "0x0c11",
+     "y": "0xc00d",
+     "w4": "0x0c11",
+     "w6": "0xc00d",
+     "b8": "0x46",
+     "b9": "0x00"
+    }
+   ],
+   "pos_4004_hex": "0000000000000000450c00000000000000000000000000000000000000000000110c0f0c200c110c5f0c2e0c2e0c320c",
+   "pos_4036_hex": "000000000000000019c0000000000000000000000000000000000000000000000dc06dc02cc00dc017c072c072c07cc0",
+   "pos_409a_hex": "000000001010101010101010000000001010101014101010",
+   "d55e_hex": "00000000960000000000000000920092fefefefefefefefe",
+   "slot4": {
+    "record_index": 4,
+    "b8": "0x12",
+    "b9": "0x00",
+    "pos_4004_20": "0x0C5F",
+    "pos_4036_20": "0xC017",
+    "pos_409a_20": "0x14",
+    "d55e_20": "0xFE",
+    "descriptor_id": "0x112"
+   },
+   "observed": "4004[16..23]=0C11/0C0F/0C20/0C11/0C5F/0C2E/0C2E/0C32; 4036[16..23]=C00D/C06D/C02C/C00D/C017/C072/C072/C07C; 409A[16..23]=10 10 10 10 14 10 10 10; D55E[16..23]=FE x8."
+  },
+  "c_reproduction": {
+   "setup": "fresh MAP1 new game, 35 credits, phase_timer+phase_combat+phase_economy+phase_render per step",
+   "step4": {
+    "note": "first 24C2 tick: record4 b9=0, 4004[20]=0C45, 4036[20]=C014, 409A[20]=10, descriptor 0x10E drawn at (208,56)",
+    "frame_fnv1a32": "0xA639913F"
+   },
+   "step88": {
+    "note": "28 24C2 ticks: record4 settles at live 0C5F/C017, 409A[20]=0x14, descriptor 0x112; no NPC in same-page window; frame matches world_visual_parity_v1 fresh phases",
+    "frame_fnv1a32": "0xFA1BAA06"
+   },
+   "transition": "steps 4..49 draw the walking NPC (relX 0x1A down to 0x0D at x 0C45..0C52); from step52 (x=0C53, relX=0x28) same-page cull hides it; step88 freezes at 0x0C5F/0xC017 matching live read."
+  }
+ },
+ "doc": "docs/world-map.md section 18; docs/engine/viewport.md 0800:051B/24C2; docs/formats/memory-map.md 409A/40A6/40AA aliases"
+}

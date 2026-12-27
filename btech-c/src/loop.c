@@ -288,6 +288,13 @@ void loop_restart_new_game(GameState *gs, BldState *bs)
             bs->pos_3978[i] = 0xFF;
             bs->pos_396c[i] = 0xFF;
         }
+        /* 0800:505F writes 40A6[4..11]=0x10, which is the same memory as
+         * 409A[16..23] (and 40AA[0..7]); 40A6[0..3]/409A[12..15] are 0
+         * from the 5025 loop.  Mirror the aliased bytes for the 051B NPC
+         * layer and 24C2 sprite-id updates. */
+        memset(bs->pos_409a + 12, 0, 4);
+        memset(bs->pos_409a + 16, 0x10, 8);
+        bld_pos_409a_aliases(bs);
         /* [53D0]:0x64 = 0, :0xFC = 1; [53B0]:398E = 0; [53EC]:374A = 0
          * (0800:5094). */
         bs->ui_53d0_64 = 0;
@@ -443,8 +450,9 @@ int loop_new_game_map(GameState *gs, BldState *bs, const WorldMap *m,
             bs->pos_4014[8u + (unsigned)i] = m->building_x[tail];
             bs->pos_4046[8u + (unsigned)i] = m->building_y[tail];
             bs->pos_397c[i] = 0xFF;
-            bs->pos_40aa[i] = 0x10;
+            bs->pos_409a[16u + (unsigned)i] = 0x10;   /* 40AA[i] */
         }
+        bld_pos_409a_aliases(bs);
     }
     newgame_rng_snap(rt->rng_after_map, gs);
 
@@ -8070,8 +8078,9 @@ static void combat_restore_141a(BldState *bs)
         bs->pos_4046[8 + i] = bs->pos_rec[i].y;
         bs->pos_397c[i] = 0xFF;
         bs->pos_396c[i] = 0xFF;
-        bs->pos_40aa[i] = 0x10;
+        bs->pos_409a[16u + (unsigned)i] = 0x10;   /* 40AA[i] */
     }
+    bld_pos_409a_aliases(bs);
 }
 
 /* Mirror the battle-mutated shared arrays back into bs (the original runs on
@@ -8114,6 +8123,7 @@ static void combat_bld_return(BattleState *b, BldState *bs,
         bs->d55e[i] = b->units[i].d55e;
     for (i = 0; i < (int)BLD_SPAWN_N && i < BATTLE_UNITS; i++)
         bs->pos_409a[i] = b->units[i].display_409a;
+    bld_pos_409a_aliases(bs);
     for (i = 0; i < (int)BLD_MARK_N && i < 64; i++) {
         bs->d457[i] = b->marker_d457[i];
         bs->d497[i] = b->marker_d497[i];

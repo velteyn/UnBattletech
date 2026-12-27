@@ -1148,6 +1148,12 @@ struct BldState {
     u8 pos_409a[BLD_SPAWN_N];   /* 24 display/animation bytes (1AE8 reads
                              * slots 0..3 and 12..15; 231D writes 12) */
     u8 pos_40a6[BLD_RESTART_SLOTS];
+    /* Original memory aliases (single 24-byte region 409A..40B1):
+     *   pos_409a[12..23] == pos_40a6[0..11]
+     *   pos_409a[16..23] == pos_40aa[0..7] == pos_40a6[4..11]
+     * This C struct keeps separate fields for the same bytes; callers that
+     * write pos_409a must keep the alias mirrors in step with
+     * bld_pos_409a_aliases(). */
     u8 ui_53d0_64;
     u8 ui_53d0_fc;
     u8 ui_53b0_398e;
@@ -1347,6 +1353,7 @@ int bld_decode_char(u8 b, char *out);
  * index 0, Yes/No default Yes; all 16 stored unit slots empty sentinel
  * 0xFF, all 8 story slots empty, 24 D55E bytes zero). */
 void bld_state_reset(BldState *st);
+void bld_pos_409a_aliases(BldState *st);
 
 /* 0800:2DA8 (file 0x61A8) M4.4b1 full body.
  * Verified from UNBTECH_0800.asm fn0800_2DA8:

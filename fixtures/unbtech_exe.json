@@ -191,6 +191,19 @@
         "runtime_seg_off": "2965:02F0"
       },
       "doc": "docs/combat-system.md \u00a720.1; docs/story/story-system.md"
+    },
+    {
+      "id": "WORLD_NPC_CULL_0800_0848",
+      "file_offset": "0x3c48",
+      "length": 58,
+      "bytes_hex": "837ee88d7d03e94bff817ee8a7007e03e941ff817ee280f07d03e937ff817ee2980f7e03e92dff8b46de0346da7403e922ff8366e87f8366e27f",
+      "sha256": "28e85d302bee0d23c4fc669805e8846d84d15147bbc8ffcb86c44588d4734a4a",
+      "description": "0800:0848 051B layer-2 (and 2A93 marker) cull bounds: cmp relX,-0x73 (83 imm8 8D sign-extended), >+0xA7; relY -0xF80..+0xF98; borrow flags add must be zero; then relX/relY &= 0x7F",
+      "aliases": {
+        "reko_label": "0800:0848",
+        "runtime_seg_off": "0800:0848"
+      },
+      "doc": "docs/engine/viewport.md 0800:051B window/cull; docs/world-map.md section 18"
     }
   ],
   "data_fixtures": [
@@ -711,6 +724,15 @@
       "size": 3364,
       "description": "Static decode of title music timing: 204B:0048 reprograms PIT ch0 divisor 0x0FFF (291.375 Hz), 204B:0298 advances one WWOODBT.SIF byte every 4 ticks = 13.728 ms (~72.845 events/s, 59.744 s for 4352 bytes); note/rest mapping + corrects old 956 s/219.7 ms model; C group 44 checks",
       "doc": "docs/engine/main-loop.md Boot/title music timing (2026-12-27h)"
+    },
+    {
+      "id": "world_npc_visible_v1",
+      "local_path": "fixtures/runtime/world_npc_visible_v1.json",
+      "required": true,
+      "sha256": "7cb3bb5a6e2289928bb61baf42bf91f8c3f9911ae0ab5a8939a906bf39ef45ec",
+      "size": 5583,
+      "description": "NPC visibility evidence: 0800:0848 relX lower bound sign-extended -0x73; 409A[16..23]/40AA/40A6 alias 0x10 -> descriptor 0x10E; live forced render (104,96) 8x8 pattern; live settled 24C2 walk state at 0C5F/C017 + slot4 sprite 0x14/descriptor 0x112; C steps 4..49 visible walking, step88 matches live",
+      "doc": "docs/world-map.md section 18; docs/engine/viewport.md 0800:051B/24C2"
     }
   ]
 }

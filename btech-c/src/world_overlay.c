@@ -343,19 +343,24 @@ void world_overlay_marker_add(BldState *bs, u8 id, u16 word_a, u16 word_b)
 }
 
 /* Shared 13x13 cull window (2A93 and 051B story/fade/special passes):
- * relX 0x8D..0xA7, relY 0xF080..0xF98 as SIGNED words, plus the caller's
+ * relX -0x73..0xA7, relY 0xF080..0x0F98 as SIGNED words, plus the caller's
  * borrow flags.  The packed cursor words carry borrow bits, so the full
  * meaning is only partially provable (OPEN, viewport.md); these are the
- * literal ASM comparisons. */
+ * literal ASM comparisons.
+ *
+ * 0800:0848 / 2A93: `cmp word [bp-0x18], 8Dh` is `83 7E E8 8D`, i.e. a
+ * sign-extended imm8 -> 0xFF8D = -0x73 (NOT +0x8D).  The upper x bound is
+ * 0x00A7 (+167), lower y = 0xF080 (-3968), upper y = 0x0F98 (+3992).  The
+ * old C comparison against +0x8D culled every NPC/marker near the cursor. */
 static int overlay_window_cull(s16 relx, s16 rely, int bx, int by)
 {
-    if (relx < 0x8D)
+    if (relx < (s16)-0x73)   /* 83 7E E8 8D -> sign-extended -0x73 */
         return 1;
     if (relx > 0xA7)
         return 1;
     if (rely < (s16)0xF080)
         return 1;
-    if (rely > (s16)0xF98)
+    if (rely > (s16)0x0F98)
         return 1;
     if (bx + by != 0)
         return 1;
