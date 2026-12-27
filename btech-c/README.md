@@ -651,10 +651,10 @@ Every ported function carries a two-line header comment:
   `fixtures/runtime/world_npc_visible_v1.json` (sha `7cb3bb5a…`, 5583 B; anchor
   `WORLD_NPC_CULL_0800_0848` file `0x3c48` len `0x3a`) records the live forced-state render
   (descriptor `0x10E` at `(104,96)`, 25 changed map pixels) and live settled state
-  (`slot4 b8=0x12,b9=0, 4004[20]=0C5F/C017, 409A[20]=0x14 → id 0x112`). Group 50 checks
+  (`slot4 b8=0x12,b9=0, 4004[20]=0C5F/C017, 409A[20]=0x14 → id 0x112`). Group 70 checks
   step4 `0C45/C014` visible NPC `0x10E` at `(208,56)` frame `A639913F`, then step88
   `0C5F/C017` + live phase pins; group 72 pre-rolls 90 spins to that settled state and
-  matches all 9 live frames; group 60 checks `-0x73`/`-0x74` cull boundary + `0x10E` pixels.
+  matches all 9 live frames; group 49 checks `-0x73`/`-0x74` cull boundary + `0x10E` pixels.
   **75 OK data+no-data**.
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =

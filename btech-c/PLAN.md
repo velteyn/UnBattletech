@@ -1214,10 +1214,10 @@ not fresh guesses.
   (sha `7cb3bb5a…`, 5583 B; manifest `world_npc_visible_v1`; anchor
   `WORLD_NPC_CULL_0800_0848` file `0x3c48` len `0x3a`) records live forced-state render
   descriptor `0x10E` 8×8 at `(104,96)` (25 map pixels changed) and live settled state
-  `slot4 b8=0x12,b9=0, 4004[20]=0C5F/C017, 409A[20]=0x14` → id `0x112`. Group 50 checks
+  `slot4 b8=0x12,b9=0, 4004[20]=0C5F/C017, 409A[20]=0x14` → id `0x112`. Group 70 checks
   fresh step4 visible NPC `0C45/C014` id `0x10E` at `(208,56)` frame `A639913F`, then
   step88 settled live state/pins; group 72 pre-rolls 90 phase_render spins to settled
-  state then 9/9 live frames 64000/64000; group 60 adds `-0x73`/`-0x74` cull and `0x10E`
+  state then 9/9 live frames 64000/64000; group 49 adds `-0x73`/`-0x74` cull and `0x10E`
   pixel checks. **75 OK data+no-data**; all gates green.
 - **OPEN/HARNESS:** natural full 24C2 walk frame sequence from boot not captured frame-by-
   frame; off-window NPCs freeze until cursor approaches; per-map schedule rows beyond MAP1.

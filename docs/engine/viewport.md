@@ -1810,7 +1810,7 @@ World movement is `0800:17BB/186F/191B`; BLD entry scene clips use `DS:0x141A` â
   matching live Spice86 memory (`4004[20]=0C5F/C017`, `409A[20]=0x14`, record4
   `b8=0x12,b9=0`). `world_visual_parity_v1` fresh/right/right_pgdn frames were
   captured in that settled state; group 72 pre-rolls 90 phase_render spins and group
-  50 runs 88 steps before comparing. Live `world_visual_parity` all 9 frames remain
+  70 runs 88 steps before comparing. Live `world_visual_parity` all 9 frames remain
   64000/64000.
 
 ### M2.4 world traversal: passability, deep water, formation, scroll/wrap â€” landed 2026-12-23 (`1dcc5ba`, 51 OK)
