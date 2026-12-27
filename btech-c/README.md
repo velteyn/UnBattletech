@@ -637,7 +637,7 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing (2026-12-27, **75 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing (2026-12-27, **75 OK groups**)
 
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
@@ -745,3 +745,17 @@ Every ported function carries a two-line header comment:
   C probe: 300 loop iterations = 4.215 s, ~28 active spins (phase=1), not 300. Real
   Xvfb/SDL Citadel prompt/menu/Talk frame hashes unchanged. Related fix: `D320=0xFF`
   cooldown is 255 active spins ≈ 40 s idle, not 3.6 s/255 raw retraces.
+
+- **Title SIF music timing correction (75 OK):** `204B` PC path decoded: `204B:0048`
+  reprograms PIT channel 0 to divisor `0x0FFF` (291.375 Hz, 3432 µs/tick); `204B:0306(1,
+  244B, 246C, 4)` sets stream `246C:244B`, reload `4`, handler `[cs:0016]=0x0298`;
+  `204B:0298` reads one SIF byte every 4 ticks = **13.727998 ms** (~72.845 events/s),
+  bit7 = rest (PIT divisor `0x000E`), else note via table `204B:0121` and
+  `divisor=(1193182/base)<<(8-octave)`; `00 00` ends. 4352 bytes = **59.744 s** (old C
+  used default 18.2 Hz PIT tick 54925 µs -> 219.7 ms/event / 956.1 s = 16× too slow).
+  C now uses `STARTUP_TIMER_DIVISOR 0x0FFF`, `STARTUP_IRQ_US 3432`, `STARTUP_EVENT_US
+  13728`, exact PIT-divisor note Hz (`0x4C`→1319), and `StartupTone.us`/`PlatTone.us`
+  exact microsecond playback; group 44 checks 4351 events at 4187 retraces and 4352 +
+  ATTRACT at 4188. Required fixture `fixtures/runtime/title_music_timing_v1.json`
+  (manifest `title_music_timing_v1`, sha `71771d5a…`, 3364 B); **75 OK data+no-data**;
+  Tandy 4-byte/20-tick path (~74.67 s) and cue timing remain HARNESS/approximate.

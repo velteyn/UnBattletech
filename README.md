@@ -43,7 +43,7 @@ Dependency direction is fixed: **(2) can only be as faithful as (1) is complete 
 | Ring 4: BLD loader/decrypt + interpreter (28 opcode bodies) + all 47 F5 dispatch cases | ✅ done, wired into loop | 26-script replay pins; real-BLD building/service/cache scenarios; world entry F3b/F4 |
 | Ring 5 / 5a / 5b: combat core + main-loop wiring + AI/full-loop integration | ✅ done | `combat_diff.py` 209/209; `ai_diff.py` 0 known-open; `full_loop_diff.py` strict 0/10; `round_ledger.py` 0/4; `live_shots_diff.py` 141/141 |
 | Ring 5c: combat model v3 (target-class dispatch, armor→structure transfer + `0x1122` chain, crit hooks, Path A infantry records, kick tonnage/5) | ✅ accepted 2026-12-16 | corpus + selftests green |
-| Ring 6: sound/music | 🟡 rudimentary SDL2 square-wave | original `WWOODBT.SIF` / `DS:0x5008` cue parser + `E4`/`19BF` hooks; timing approximate; `--mute` safe |
+| Ring 6: sound/music | 🟡 rudimentary SDL2 square-wave | original `WWOODBT.SIF` / `DS:0x5008` cue parser + `E4`/`19BF` hooks; title PC timing decoded exact (13.728 ms/event, 59.744 s); cue/Tandy timing approximate; `--mute` safe |
 
 Current gates: clean `make` and CMake builds (0 warnings), `--selftest` **75 OK groups**
 (data + no-data), ASan/UBSan/LSan clean, `combat_diff.py` 209/209, `ai_diff.py` 0 known-open,
@@ -89,7 +89,7 @@ behaviour as the spec.
 | Economy / shops / stock / repair UIs | 🟡 mapped + implemented/tested; long-run questions open | [`docs/economy.md`](docs/economy.md), [`docs/story/story-system.md`](docs/story/story-system.md) |
 | ANM animation format | 🟢 documented | [`docs/formats/anm-format.md`](docs/formats/anm-format.md) |
 | Viewport / composition pipeline | 🟢 EGA core verified with full-frame parity; CGA/Tandy/residual micros open | [`docs/engine/viewport.md`](docs/engine/viewport.md) |
-| Sound / music | 🟡 rudimentary SDL2 square-wave from original SIF/cue tables; timing approximate | [`btech-c/PLAN.md`](btech-c/PLAN.md), [`docs/engine/main-loop.md`](docs/engine/main-loop.md) |
+| Sound / music | 🟡 rudimentary SDL2 square-wave; title SIF PC timing exact (204B PIT0 0x0FFF, 4 ticks/byte = 13.728 ms/event, 59.744 s); cue/Tandy timing approximate | [`btech-c/PLAN.md`](btech-c/PLAN.md), [`docs/engine/main-loop.md`](docs/engine/main-loop.md) |
 | Save container + Load/Save menus | 🟢 GAME1–6 byte-exact parse/write + unknown-byte preservation; wider live matrix open | [`docs/formats/file-formats.md`](docs/formats/file-formats.md), [`docs/WIP.md`](docs/WIP.md) |
 | Map→BLD trigger mapping | 🟢 decoded | [`docs/formats/map-bld-triggers.md`](docs/formats/map-bld-triggers.md) |
 
@@ -109,8 +109,9 @@ behaviour as the spec.
    [`docs/engine/viewport.md`](docs/engine/viewport.md).
 4. **Save format.** GAME1–6 byte-exact parse/write, unknown-byte preservation, and Load/Save menu
    wiring are implemented and tested; wider live save matrices / other-map cases remain per WIP.
-5. **Sound/music.** SIF parsing, cue sequencer, `E4`/`19BF` hooks and SDL2 square-wave playback are
-   implemented with approximate timing; exact PIT/Tandy timing and full cue coverage remain.
+5. **Sound/music.** SIF parsing, title PC timing (`204B` PIT0 0x0FFF / 4 ticks/byte = 13.728 ms/event,
+   59.744 s), cue sequencer, `E4`/`19BF` hooks and SDL2 square-wave playback are implemented;
+   Tandy SN76489 output, cue PIT timing and full cue coverage remain approximate/open.
 6. **Stock market UI / economy.** Stock display/trading, number editor, shops, repair and hospital
    flows are implemented and real-BLD tested; remaining long-run economy questions are in
    [`docs/economy.md`](docs/economy.md).

@@ -58,7 +58,9 @@ Files: BTTITLE, INFOCOM, ENDMECH, BTSTATS, MECHSHAP, BTBORDER.
   music ends without a key — demo-record/playback script); TINYLAND.CMP (DS `0x0CBB`,
   boot title decoration: 0x42 cells via `1E56:0AE5` from `0D27:02FA`, not endgame);
   WWOODBT.SIF (DS `0x0AB3`, 4352-byte **PC-speaker music sequence** started/stopped by
-  `0800:476D`/`204B` after BTTITLE, not a title animation); ENDMECH.CMP (DS `0x4DBF`,
+  `0800:476D`/`204B` after BTTITLE, not a title animation; PC path `204B:0048` sets PIT0
+  divisor `0x0FFF`/291.375 Hz and `204B:0298` consumes one byte per 4 ticks = 13.728 ms,
+  59.744 s total; Tandy path 4 bytes/20 ticks ≈74.67 s); ENDMECH.CMP (DS `0x4DBF`,
   `1000:6354` show-pattern — endgame image, already in story-system); INFOCOM.CMP ×3
   (boot static screen `0D27:0144` 700 retraces/key-skippable, save disk check, demo).
 - **Pinned 2026-11-04 (E3/E4):** the ICN loader is `fn1F3D_063B` (dst `246C:244B` +

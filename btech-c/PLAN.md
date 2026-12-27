@@ -704,7 +704,7 @@ column** is the minimum proof required to close.
 | U-START-2 | Nonzero writer of gate `[5402]:458C`, and downstream effect | Static byte/xref exhaustive check; live write watchpoint; document gate truth table |
 | U-START-3 | Attract `DEMOFILE` replay semantics/format (music ends without key) | Static decode + DOSBox/Spice86 capture; decide in-scope/out-of-scope with user; fixture if implemented |
 | U-START-4 | Palette bytes at `2FE8:0` and per-screen palette/`0525` path | Live capture palette state/PNG colors; compare decoded EGA indices |
-| U-START-5 | `WWOODBT.SIF` tune identity / 4-byte sequence semantics / `204B` PC-speaker divisor/rest mapping | Static decode of `204B:0298` + SIF parser event test; rudimentary SDL playback per decided audio policy; exact Tandy/timing HARNESS |
+| U-START-5 | `WWOODBT.SIF` tune identity / sequence semantics / `204B` PC-speaker divisor/rest mapping | **PC timing closed 2026-12-27h:** `204B:0048` PIT0 divisor 0x0FFF (291.375 Hz), `204B:0306(1,...,4)`, `204B:0298` 1 byte/4 ticks = 13.728 ms/event, 59.744 s total; bit7 rest/divisor 0x000E, note table `204B:0121` + `(1193182/base)<<(8-octave)`, `00 00` end; group 44 + fixture `title_music_timing_v1`; Tandy 4-byte/20-tick ~74.67 s and SN76489 output HARNESS |
 | U-START-6 | Exact title timer/key/music edge behavior (INFOCOM 700 retraces, key drains, quit) | Live capture/step timings + deterministic selftest group |
 | U-SAVE-1 | Meaning of remaining body fields `D40C..D44F`, `D50x..D557` | Compare `GAME1..6` + live watchpoints; document offsets or preserve-opaque proof |
 | U-SAVE-2 | `D390` row layout/meaning and marker high byte | Save fixtures + live capture after transactions; static readers |
@@ -777,7 +777,7 @@ column** is the minimum proof required to close.
 
 | ID | Unknown (owner doc) | Resolution artifact / method |
 |---|---|---|
-| U-A1 | `1FC5` sequencer table / `204B` IRQ/PIT timing / `SIF` stream race | Decided rudimentary SDL2 square-wave playback (title SIF + cue stream) with event-list selftests; exact PC-speaker hardware timing/IRQ and Tandy/1FC5 details HARNESS/silent-safe |
+| U-A1 | `1FC5` sequencer table / `204B` IRQ/PIT timing / `SIF` stream race | Decided rudimentary SDL2 square-wave playback with event-list selftests; title PC 204B timing decoded 2026-12-27h (PIT0 0x0FFF, 4 ticks/byte, 13.728 ms, 59.744 s; exact microsecond tone lengths); Tandy/SN76489 + cue hardware timing HARNESS/silent-safe |
 | U-A2 | EGA animation/timer edge cases (`1F3D:0006`, palette retrace) | Retrace parity test + real-play timing log |
 | U-A3 | ~1400 unlabelled Reko functions / engine runtime helpers | Targeted call-site census for reached paths; no blanket claim |
 | U-A4 | Stale claims/duplicate docs discovered during work | Same-turn canonical correction + wiki/memory sync + grep verification |
@@ -1180,3 +1180,22 @@ not fresh guesses.
   data+no-data**; prior 74 groups/26 BLD pins/fresh/HUD/save/action/Talk pins unchanged.
   OPEN/HARNESS: no wall-clock render-cost modelling beyond vertical retraces; live
   cadence includes emulator render/poll overhead.
+
+### Title SIF music timing (204B PIT0 0x0FFF) — fixed 2026-12-27h (75 OK)
+
+- **Original PC path:** `204B:0048` (file base `0x1B8B0`) hooks INT8 -> `204B:0020` and
+  programs PIT ch0 mode 0x36 divisor `0x0FFF` (291.375 Hz, 3432 us/tick). `204B:0020`
+  calls far `[cs:0016]` every tick. `204B:0306(1, off=244B, seg=246C, reload=4)` calls
+  `204B:0233` (stream ptr/reload4) and sets `[cs:0016]=0x0298`. `204B:0298` advances
+  one `WWOODBT.SIF` byte every 4 ticks: `13.727998 ms`/event (~72.845/s), 4352 bytes =
+  **59.744 s**. Bit7=rest (PIT divisor `0x000E`); else note via `204B:0121` table and
+  `divisor=(1193182/base)<<(8-octave)`; `00 xx` escape, `00 00` end -> `204B:0179`
+  speaker off/pointer 0x0186. Old C used default 18.2 Hz PIT tick (54925 us) -> 219.7 ms
+  /956.1 s, 16x too slow. Tandy `02E4/024F`: 4 bytes/event reload 0x14 (20 ticks) ≈74.67 s.
+- **C:** `STARTUP_PIT_HZ`, `STARTUP_TIMER_DIVISOR 0x0FFF`, `STARTUP_IRQ_US 3432`,
+  `STARTUP_EVENT_US 13728`; exact PIT note Hz (`0x4C` -> 1319); `StartupTone.us` +
+  `PlatTone.us` exact microsecond playback; group 44 checks 4351 events at 4187
+  retraces, 4352/ATTRACT at 4188. Required fixture `fixtures/runtime/title_music_timing_v1.json`
+  (manifest `title_music_timing_v1`, sha `71771d5a…`, 3364 B); **75 OK data+no-data**.
+  OPEN/HARNESS: Tandy SN76489 path/cue PIT timing approximate; square-wave backend not
+  cycle-exact.

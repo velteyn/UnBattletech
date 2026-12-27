@@ -87,10 +87,30 @@ after the skipped adapter/drive prompts, `0D27` runs:
 3. `0800:476D`: open `DS:0AB3` = **`WWOODBT.SIF`** (4352 B PC-speaker music sequence; not a
    title animation), install `204B:0048`, start PC/Tandy player `204B:0306/02E4`; wait for
    **key or music end** (`1F3D:002F` or `204B:033C`), then stop (`02E4/0306(0)` + `204B:0091`).
-   Music length ≈956 s PC / ≈1195 s Tandy. **Audio policy (decided 2026-12-22):** C
+   **PC music timing decoded 2026-12-27h (fixed 13.728 ms/event, 59.744 s total):**
+   `204B:0048` (file base `0x1B8B0`) hooks `INT8` to `204B:0020` and reprograms PIT
+   channel 0 to divisor `0x0FFF` (1193182/4095 = **291.375 Hz**, **3432 µs/tick**).
+   `204B:0020` calls far `[cs:0016]` every timer tick (the old BIOS handler is chained
+   only on the separate `[cs:000E]`/`[cs:0010]=0x10` counter). `204B:0306(1, off=244B,
+   seg=246C, reload=4)` calls `204B:0233` (stores stream `246C:244B`, `[cs:020A]=4`,
+   `[cs:0209]=1`) and sets `[cs:0016]=0x0298`. `204B:0298` decrements `[cs:0209]`; on
+   zero it reloads `4` and reads one byte: a zero byte escapes and reads the next byte
+   (`00 00` = end), bit7 set = **rest** (programs PIT ch2 divisor `0x000E`, ~85 kHz
+   inaudible), bit7 clear = **note** (`octave=byte/12`, `semitone=byte%12`; base word
+   table `204B:0121` = `{4186,4435,4699,4978,5274,5588,5920,6272,6645,7040,7459,7902}`;
+   `204B:0139` computes PIT divisor `(1193182/base) << (8-octave)` and `204B:00B2`
+   writes it to `0x42`). One byte therefore lasts `4 * 4095/1193182 =
+   **13.727998 ms**` (~72.845 events/s) → **4352 bytes = 59.744 s**, not the old
+   219.7 ms/956 s misread (which used default 18.2 Hz PIT0). Speaker gate `0x61` bits
+   0/1 are enabled in `204B:00BD`; stream end calls `204B:0179` (speaker off, pointer
+   `0x0186` no-op retf), which `204B:033C` reports as music end; `204B:0091` restores
+   INT8 and PIT0 divisor `0xFFFF`. Tandy path `204B:02E4/024F` reads 4 bytes per event
+   with reload `0x14` (20 ticks): 1088 events × 20 ticks ≈ 74.67 s (SN76489 port `0xC0`
+   output not ported; HARNESS). **Audio policy (decided 2026-12-22):** C
    plays it through a rudimentary SDL2 square-wave player parsing the original
-   `WWOODBT.SIF` stream (`204B:0298` PC tick path; exact PIT/Tandy timing and
-   SN76489 path are HARNESS; silent fallback when no audio device/headless);
+   `WWOODBT.SIF` stream (`204B:0298` PC tick path; title PC tone timing exact in C
+   `StartupTone.us=13728`; Tandy SN76489 path + cue PIT timing HARNESS; silent fallback
+   when no audio device/headless);
    same player handles the decoded `DS:0x5008` cue table/`E4` effects (cue parser/E4 hook
    landed M6.2a `da51c2b`, group 47; M4.2b `54bbcbc` completed `E4`/`0800:19BF` hook wiring,
    `[015C]` guard/options toggle, bridge+direct play and combat hit cue 4; simplified ops/
@@ -127,9 +147,13 @@ FNV `251046ce`); `BTTITLE.CMP` chunky FNV `38464be9`; `BTBORDER` cells `014f3f93
 then 1); `--new-game` keeps the direct slice-1A path. Exact RNG order from seed `04 03
 02`: dither 256 → 4DC7 8 (`2A D1 C0`) → 2DA8 8 (`54 C0 A8`) → O15 entry 1 (`AA 81 50`) =
 273 draws; full GameState/BldState/Runtime matches `loop_new_game_state`. Audio: SIF
-parsed to 4352 PC-speaker events (FNV `bf4a0e9f`, ≈956.1 s at 4 IRQ ticks/event); SDL2
-square-wave backend plays title music, silent-safe on no device/`--mute`/dummy; exact
-PIT/Tandy timing + DAC RGB HARNESS/OPEN. Load-menu slot callback (`StartupLoadCb`) is a
+parsed to 4352 PC-speaker events (FNV `bf4a0e9f`, **59.744 s** at 4 PIT0 ticks of
+divisor `0x0FFF` = 13.728 ms/event, corrected 2026-12-27h from old 956.1 s/4 default-IRQ
+model); SDL2 square-wave backend plays title music using exact microsecond tone lengths
+(`StartupTone.us`/`PlatTone.us`; `startup_note_hz(0x4C)=1319`), silent-safe on no
+device/`--mute`/dummy; Tandy SN76489 path + cue PIT timing + DAC RGB HARNESS/OPEN.
+Fixture `fixtures/runtime/title_music_timing_v1.json`; group 44 checks 4351 events at
+4187 retraces and 4352/ATTRACT at 4188. Load-menu slot callback (`StartupLoadCb`) is a
 stub: no callback leaves menu open (no fake load); `Cancel` row6 → `35AD` → new game;
 **live save loading is M1.4**. The `2FE8:0` EGA attribute palette map (1→0, 5→9, 9→1, …)
 stays resident in-game; SDL presents through that fold (fixed 2026-12-27; direct `--new-game`/
