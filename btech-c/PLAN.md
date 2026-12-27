@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **71 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **72 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -1081,3 +1081,17 @@ not fresh guesses.
   85 white-on-black pixels around (8,16); map scrolls. **71 OK data+no-data**; gates green.
   OPEN: direct harness paint-only jumps/full save matrix; other window4 writers beyond
   O15/direction label.
+
+### Emulated-original world visual parity — verified 2026-12-27d (72 OK)
+
+- Live Spice86 `UNBTECH.exe` (EGA adapter 3/drive 3/title Enter/first-time Enter -> fresh
+  MAP1) paused GC[4] 4-plane dump -> 320x200 EGA-index frames (no palette fold).
+- C vs original all byte-identical 64000/64000 across 3 `240B` animation phases:
+  fresh (`FA1BAA06/A10B8F3E/628AA36B`, cursor 0C45/C019, 35cr); right (`FAA3BBCB/B1849540/
+  58D7BA32`, cursor 0C46/C019, 50cr, window4 `"East"`); right+pgdn diagonal
+  (`0888B2C1/B604A143/14BDD7B0`, 0C47/C01A, window4 `"East"`/`"Southeast"`) — 9/9 frames
+  0 pixel diff. New group 72 `selftest_world_visual_parity`; required fixture
+  `fixtures/runtime/world_visual_parity_v1.json` (manifest `world_visual_parity_v1`);
+  local original/C frames + side-by-side PNGs `/mnt/data/opencode/world-visual-verify/`.
+  **72 OK data+no-data**; gates green. Scope next: title/O15/prompts and deeper
+  selectors/combat capture matrix.

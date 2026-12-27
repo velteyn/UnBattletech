@@ -1785,6 +1785,15 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   direct harness paint-only jumps remain render-only; prompt text clearing unchanged;
   animation phase differs by capture instant.
 
+### Emulated-original world visual parity (2026-12-27d, 72 OK)
+
+- Live Spice86 EGA-index 4-plane frames vs C full 320x200 frames: fresh/Right/Right+PgDn
+  across all 3 `240B` phases are byte-identical 64000/64000 (9/9 frames; raw frames, no
+  palette fold). Required fixture `fixtures/runtime/world_visual_parity_v1.json`
+  (`world_visual_parity_v1`); group 72 `selftest_world_visual_parity`; local
+  originals/C/side-by-side PNGs `/mnt/data/opencode/world-visual-verify/`. See
+  [`../engine/viewport.md`](../engine/viewport.md) Emulated-original world visual parity.
+
 ### Fresh page-transition runtime tables (2026-12-27, 71 OK)
 
 - `0800:218F` queue drain: `map_window_scroll_step` (new per-axis API) writes 9F3 (cell index)

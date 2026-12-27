@@ -637,7 +637,7 @@ Every ported function carries a two-line header comment:
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
 
 
-## Latest correction — fresh new-game start + page-transition tables (2026-12-27, **71 OK groups**)
+## Latest correction — fresh new-game start + page-transition tables + emulated visual parity (2026-12-27, **72 OK groups**)
 
 - **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
   fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
@@ -678,3 +678,15 @@ Every ported function carries a two-line header comment:
   clear; group 71 checks real C4→C3 "West" and diagonal KEY_PGDN "Southeast" + MAP2→MAP3.
   Real Xvfb/SDL Right paints 85 window4 pixels at (8,16), panel-other unchanged. 71 OK
   data+no-data; OPEN direct paint-only jumps/full save matrix/other window4 writers.
+
+- **Emulated-original visual parity (72 OK):** Live Spice86 `UNBTECH.exe` (EGA adapter 3,
+  drive 3, title Enter, first-time Enter -> fresh MAP1) paused GC[4] 4-plane dump compared
+  directly to C `g_fb` 320x200 EGA-index frames (no palette fold). All 3 `240B` animation
+  phases match byte-identical 64000/64000 for fresh (`FA1BAA06/A10B8F3E/628AA36B`, 35cr),
+  Right (`FAA3BBCB/B1849540/58D7BA32`, 50cr, `"East"`), and Right+PgDn diagonal
+  (`0888B2C1/B604A143/14BDD7B0`, `"East"`/`"Southeast"`) = 9/9 frames, 0 differing
+  pixels. Group 72 `selftest_world_visual_parity`; fixture
+  `fixtures/runtime/world_visual_parity_v1.json` (required, manifest
+  `world_visual_parity_v1`); local frames/side-by-side PNGs
+  `/mnt/data/opencode/world-visual-verify/`. Gates green; title/O15/prompts/deeper
+  selectors/combat remain future visual capture matrix.

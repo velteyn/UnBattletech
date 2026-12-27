@@ -1883,3 +1883,31 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   scrolls.  **71 OK data + no-data**, no data SKIP remaining; gates green (make/CMake 0
   warnings, ASan/UBSan/LSan, combat_diff 209/209, ai_diff OK, full_loop strict 0/10,
   ledger 0/4, live_shots 141/141, fixture/BLD tools).
+
+### Emulated-original world visual parity — verified 2026-12-27d (72 OK)
+
+- **Method:** live Spice86 run of `original/exe/UNBTECH.exe` (same binary fixture
+  `e2900776…`) booted EGA adapter 3 / hard disk C:, title key Enter, first-time prompt
+  Enter -> O15 -> fresh MAP1 main loop. With the guest paused, for plane p=0..3:
+  write GC index 4 (`0x3CE`), write GC4=p (`0x3CF`), read 64K at `0xA0000`; reconstruct the
+  320x200 4-bit EGA-index frame (40 B/row, MSB left, bit p from plane p). **No palette
+  mapping/fold is involved**; raw indexed frames compare byte-for-byte against C `g_fb`.
+- **Captured states and results:**
+  - **fresh** (cursor `0C45/C019`, credits 35, 3 `240B` animation phases): C fnv values
+    `A10B8F3E`, `628AA36B`, `FA1BAA06` match all three emulated phases **64000/64000**
+    (0 differing pixels); phase0 is the earlier 11:55 capture `FA1BAA06`/panel `A50BCF3D`.
+  - **right** (one Right arrow: cursor `0C46/C019`, credits 50, window4 `"East"` label):
+    emulated/C 3 phases `B1849540`, `58D7BA32`, `FAA3BBCB` — all **64000/64000**.
+  - **right_pgdn** (Right then PgDn diagonal: cursor `0C47/C01A`, window4 stacked
+    `"East"`/`"Southeast"`): emulated/C 3 phases `B604A143`, `14BDD7B0`, `0888B2C1` —
+    all **64000/64000**.
+- **Automated gate:** new group 72 `selftest_world_visual_parity` reproduces the three
+  scenarios through `loop_new_game`/`loop_world_render_init`/`loop_dispatch_key`/
+  `phase_render` and checks all 9 full-frame FNV hashes plus cursor/window4 cursor
+  (`0,0` / `4,1` / `9,2`) and credits; **72 OK data+no-data** (maps/font skipped in
+  no-data). Fixture `fixtures/runtime/world_visual_parity_v1.json` (required; manifest
+  entry `world_visual_parity_v1`, all 9 FNV/MD5/SHA-256 hashes + exact capture recipe);
+  local frames and side-by-side PNGs under `/mnt/data/opencode/world-visual-verify/`
+  (`fresh_side_by_side.png`, `right_side_by_side.png`, `right_pgdn_side_by_side.png`)
+  are byte-identical originals/C copies. 0 pixel differences across all 9 frames; gates:
+  make/CMake 0 warnings, ASan/UBSan/LSan, all Python diffs/fixture tools green.
