@@ -776,7 +776,8 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
 - **Tests/pins:** group 60 `selftest_combat_integration` — 24-slot stage/mirror + twin
   determinism, arena args 1/2 (`forced_engaged`, `render_map`, `invasion_prompt`, no spawner
   draws), NULL rng, data-backed live MAP1 natural encounter: active `00A40000`, 91 spawner
-  draws, 6 rejects, **12 rounds/39 shots**, cursor `0C45/C019` preserved, world `1DE9` image
+  draws, 6 rejects, **0 rounds/0 shots on corrected city map** (old 12/39 inverted-map),
+  cursor `0C45/C019` preserved, world `1DE9` image
   retained; **60 OK** data/no-data (data 1 skip, no-data 103 skips); all 59 prior groups/26 BLD
   replay pins/fresh pins unchanged.
 - **Real play:** Xvfb :97 SDL default title→prompt Yes→O15→MAP1 (startup 638 frames, phase
@@ -843,7 +844,8 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
   raw draw `(draw&3)!=0` evaded); battle text/weapon/armor/party/name APIs; `battle_walk_draw_pass`
   Tandy-only 4th-pass gate (`w4FBA==1`; EGA every pass); marker toggle `(id&0x7E)==0x7C` only
   0x7C/0x7D; path glyph DS:0x3B06 width 3 slots 0-3/12-15. Pins `S62/S63_PANEL_FNV 0x19FE7E9E`,
-  `S62/S63_REAL_FNV 0x55A6723B`; fresh pins/prior groups unchanged; real SDL exact windows +
+  `S62/S63_REAL_FNV 0xCC4C1847` (2026-12-27 corrected-map refresh; old 55A6723B superseded);
+  corrected fresh pins/prior groups; real SDL exact windows +
   command menu + `Killed him!`, party wipe frame 37, death-answer no/yes restart; reruns
   byte-identical. Remaining HARNESS/OPEN in `combat-system.md` M3.3b.
 
@@ -856,3 +858,14 @@ When the player enters a building, code at `fn0FDC` (~line 1750) checks which NP
   data/no-data; 63 prior/26 BLD/fresh pins & HUD pins unchanged. Real SDL death-Yes returns
   MAP1 world at `C45/C019` after 200 frames; death-No exits frame 37. Details/Open in
   `combat-system.md` M3.3c.
+
+
+### Fresh start map/visual correction (2026-12-27, 70 OK)
+
+- Fresh new game renders the exact city/palace MAP1 frame: `104E(w)→2DA8(4,1) ramp→1886→1314`,
+  party descriptor `409E[0]+D562[0]=0x10+0x96=0xA6` (8×8 on-foot) at (208,96), palette fold
+  `2FE8:0`; live 11:55 planes raw `FA1BAA06`/map `3622A872`/left `A50BCF3D` and `map_mcp.png`
+  mapped `3C775705`/map `20C3C435` match 64000/64000. Pins `DE4150AE/89554320/96CB3402`,
+  panel `7DF2D70B`. Straight 23L+89D now blocks at tile prop 0x79; Training route is the
+  verified detour (group 70/51); render-only page refresh leaves WorldMap trigger/name tables
+  OPEN for other map pages.

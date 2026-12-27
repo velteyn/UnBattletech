@@ -210,7 +210,11 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
   (one tile south of) the **Citadel** entrance slot 1 `(34,10)` — the House Steiner
   citadel where `CITADEL.BLD` offers `Request to see Katrina` (the remembered "palace");
   5 Up word-steps trigger `Will you enter the Citadel?`. The **Training Center** is a
-  separate building, slot 0 at `(23,57)`. (Corrected: old `0x0C3C/0xC04F` values are
+  separate building, slot 0 at `(23,57)`. **Visual (corrected 2026-12-27):** fresh party
+  slot 0 uses `409E[0]+D562[0] = 409A[4]+D55E[4] = 0x10+0x96 = 0xA6` (8×8 on-foot figure,
+  drawn at (208,96)); the map is the exact city/palace frame from `104E→2DA8(4,1)→1886→1314`
+  and SDL presents it through the resident `2FE8:0` palette fold (`DE4150AE/89554320/96CB3402`,
+  maps 64000/64000 to live 11:55 planes/`map_mcp.png`). (Corrected: old `0x0C3C/0xC04F` values are
   `1CD3:0027` building-entry staging, not new-game init.)
 - `b0057 = 0` (training mode) is the documented cold-boot BSS premise; `4DC7` itself
   writes only byte0=FF of each story slot, so it does not initialize `b0057` on a restart.
@@ -223,7 +227,9 @@ offsets `0x24`/`0x25`; the sub-base selects the item/skill sub-array):
 
 #### Phase 2: Training (TRAINING.BLD / MAP1)
 - Player starts on the MAP1 exterior and walks to the Training Center entrance tile
-  (slot 0 at `(23,57)`, X `0x0C2E`, Y `0xC072`). On the step into the walkable trigger
+  (slot 0 at `(23,57)`, X `0x0C2E`, Y `0xC072`); with the corrected city map the old
+  straight 23L+89D line blocks at prop 0x79, so reach it by the verified detour route
+  (ends 0C2D/C072, one Right triggers slot 0). On the step into the walkable trigger
   tile: `[D55C]=1`, prompt `Will you enter the Training Center?` Yes/No (`Y/Enter` or
   `N`); **Yes** calls `fn0FDC_0008(0)` (TRAINING.BLD). It is never auto-entered and
   SPACE does not enter the building by itself. C slice 1A (`2bb1041`) implements this
@@ -1256,7 +1262,7 @@ So the core early-game loop is:
   ENTRANCE 3, INSTRUCT 1, VIEWDISK 1, ENDMECH 1, WINSCENE 2, TRAINING 3), each deterministic
   twice; carried-state chain INSTRUCT→VIEWDISK→FROB×2→HUT→ENTRANCE→FINDIT→ENDMECH→WINSCENE
   asserting each flag/text/state. **57 OK** data/no-data; all 56 prior groups, 26 BLD replay pins
-  and fresh pins `85A1485E/6508C370/2D44F422/7DF2D70B` unchanged.
+  and fresh pins `DE4150AE/89554320/96CB3402/7DF2D70B` unchanged.
 - **Real play:** Xvfb/SDL INFOCOM→Space→first-time prompt (Jason panel, C-Bills 20)→Enter→O15→
   MAP1 (C-Bills 35); `--new-game`, 5×Up→"Will you enter the Citadel?"→Enter→Citadel menu;
   audio only ALSA "cannot find card '0'" warnings (silent-safe). CLI `--bld` all eight HALT_FF
@@ -1340,9 +1346,26 @@ So the core early-game loop is:
   `98 99 9a 9c 9d 9e 3e 3e 3c` (cells/prop 576/576, shadow centre 64/64, B0B intact); captured
   ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` = cursor `0x0220/0xC041` (block 2,4), not save
   cursor; fresh MAP1 exact 4DC7 order `104E(CC)→2DA8(4,1) ramp→1DA8/1886→1314` → codes
-  `93 94 95 9b 9c 9d a3 a4 a5` while pinned legacy paint stays unchanged. Group 69
+  `93 94 95 9b 9c 9d a3 a4 a5`; the legacy paint staging was corrected to this order
+  2026-12-27 (fresh pins refreshed). Group 69
   `selftest_bld_2da8_full` 69 OK; all 68 prior/26 BLD/fresh/HUD/save/action pins unchanged;
   real SDL fresh/GAME5 overhead/Inspect + natural Allocate refusal without gdb staging (tracked
   saves untouched). HARNESS/OPEN: 32B3 load refresh full 2DA8 runs on mirror so M5.3a save/RNG
   pins preserved (ledger 8 draws; original would advance RNG/rewrite D390); GAME5 `s_world_map`
   paint still stages MAP1; EGA 00D1 counted; missing-file retry headless; non-EGA paths OPEN.
+
+
+### Fresh-new-game start correction (2026-12-27, 70 OK)
+
+- `0800:051B` party layer uses `409E[i]=409A[4+i]` + `D562[i]=D55E[4+i]`; fresh
+  `409A[4]=0x10` + 4DC7 `D55E[4]=0x96` → descriptor `0xA6` (8×8 on-foot) at (208,96).
+  `409A[0]/D55E[0]` are story slots; the old "fresh sprite id 0" reading was wrong indexing.
+- Exact map staging order `104E(w)→2DA8(4,1) ramp→1886→1314`; cursor block changes use
+  `world_refresh_block_window` (104E + static-cell 2DA8 + 1886); `ov_exit` mirrors 2DA8 on
+  the paint segment; SDL keeps/installs the `2FE8:0` attribute palette fold in-game.
+- Live evidence: 11:55 planes raw chunky `FA1BAA06`/map `3622A872`/left `A50BCF3D` and
+  `map_mcp.png` mapped full `3C775705`/map `20C3C435` both match our fresh 4-frame render
+  64000/64000. Pins: map-only `DE4150AE`, overlay `89554320`, full `96CB3402`, panel
+  `7DF2D70B`. Corrected city passability blocks old straight 23L+89D at prop 0x79; group 70
+  `selftest_fresh_start` (70 OK); M3.2a fresh forced encounter places but 28DB no-engage
+  (rounds/shots 0); M3.3a/3b real-map battle view pin `CC4C1847`.

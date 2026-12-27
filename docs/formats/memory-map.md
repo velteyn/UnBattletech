@@ -154,7 +154,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x0D451` | 1 | `bD451` | **Milestone marker flag** |
 | `0x0D452` | 1 | `bD452` | State byte |
 | `0x0D456` | 1 | `bD456` | State byte |
-| `0x0D55E` | 2 | `tD55E` | State word |
+| `0x0D55E` | 24 | `aD55E[24]` | **Per-slot sprite context base** (24 bytes; story slots use D55E[i], party layer 051B uses D562[i]=D55E[4+i] combined with 409A[4+i]; fresh 4DC7: D55E[4]=0x96, D55E[0x10..0x17]=0xFE, random fill D55E[0..3]/[0xC..0xF]=0/0x92) |
 | `0x0D56C` | 1 | `bD56C` | State byte |
 | `0x0D56D` | 1 | `tD56D` | State byte |
 
@@ -178,7 +178,7 @@ All offsets are relative to the data segment base (`DS` register, typically segm
 | `0x406A` | 48 | `a406A[24]` | **Unit status array** (0=dead/inactive, ID * 2 offset → word) |
 | `0x4086` | 2 | `w4086` | Unit word |
 | `0x4088` | 2 | `t4088` | Unit word |
-| `0x409A` | ? | `t409A` | Unit data |
+| `0x409A` | 24 | `a409A[24]` | **Per-slot display/animation byte**; 409E = 409A+4 is the party base read by 0800:051B:068F together with D562=D55E+4 (fresh: 409A[4]=0x10 + D55E[4]=0x96 = descriptor 0xA6, 8×8 on-foot) |
 | `0x40A8` | 1 | `b40A8` | Combat byte |
 | `0x40A9` | 1 | `t40A9` | Combat byte |
 | `0x40B4` | 576 | `PathSteps[24×24]` | **Per-unit movement path-step array** (24 slot rows × 24 bytes, row stride 0x18; each row = twelve signed `(dx,dy)` pairs; `0x02`=empty sentinel; init 0x02 in `183B:000A`, NOT fog) |
@@ -1145,7 +1145,7 @@ Unit sprites (24×24) come from `MECHSHAP.CMP`; the sprite sheet is tokenised in
 | `bD450` | `0xD450` | byte | Training complete marker (0/1) |
 | `bD451` | `0xD451` | byte | Milestone marker (0/1) |
 | `bD456` | `0xD456` | byte | Unit ID incrementing counter |
-| `bD55E` | `0xD55E` | byte | Story slot backup flag |
+| `bD55E` | `0xD55E` | byte | `aD55E[0]` story-slot context base (party layer uses `D562[0]=aD55E[4]`; see Unit/Story offset table) |
 | `bD31A` | `0xD31A` | byte | State variable / story slot index |
 | `bD31B` | `0xD31B` | byte | Equipment slot 5 flag |
 | `bD31C` | `0xD31C` | byte | Count result (story/uppercase slots) |
@@ -1759,3 +1759,26 @@ idx + `0x11` (holds on every shot with mech damage, incl. struct-only splits).
   HARNESS/OPEN: mirror refresh preserves save RNG/D390/state vs original advances/rewrites;
   GAME5 s_world_map paint still stages MAP1; 207F:00D1 EGA counted; 0800:2913 missing-file retry
   headless; non-EGA paths OPEN. Group 69 69 OK; gates green.
+
+
+### Fresh new-game start correction (2026-12-27, 70 OK)
+
+- **State/indices:** `0800:4DC7` sets `D55E[4]` (`D562`) = 0x96, `409A[4..11]` = 0x10 (slots
+  0..3 = 0, D55E[0x10..0x17] = 0xFE, random 8 draws fill D55E[0..3]/[0xC..0xF]). `0800:051B`
+  party layer (`0800:068F`) reads `409A[4+i] + D55E[4+i]` → fresh descriptor `0xA6` (8×8
+  on-foot) at (208,96); story/fade layers read `409A[i]+D55E[i]`. Fresh block codes exact
+  4DC7 order `104E(CC) -> 2DA8(4,1) ramp -> 1886 -> 1314` = `93 94 95 9B 9C 9D A3 A4 A5`.
+- **Render/pins:** map-only `DE4150AE`, overlay `89554320`, full `96CB3402`, panel `7DF2D70B`;
+  overlay diff 32 px inside 8×8 at (208,96). Live 11:55 4-plane capture raw chunky `FA1BAA06`
+  / map `3622A872` / panel `A50BCF3D` matches our `--new-game --frames 4` 64000/64000; resident
+  2FE8:0 fold maps it to `map_mcp.png` 64000/64000 (mapped full `3C775705`, map `20C3C435`).
+  `--render-world` PPM md5 `c0067d448630bb05953802f108af1551`.
+- **Presenter:** SDL now keeps the 2FE8:0 attribute map active in-game (`--new-game`/`--world`
+  install it, startup no longer resets to identity); PPM dumps remain raw source indices.
+- **Map passability/route:** straight 23L+89D from fresh blocks at prop `0x79` (tile 23,20);
+  corrected route reaches 0C2D/C072 + Right triggers Training Center slot 0. M3.2a v60 forced
+  fresh encounter spawns mask `00A40000`/91 draws/6 rejects but 28DB scan does not engage
+  (rounds/shots 0). M3.3a/3b real-map battle view pin `CC4C1847`.
+- **Selftest:** new group 70 `selftest_fresh_start`; 70 OK data+no-data (1 file skip walk1).
+  OPEN: render-only MTP page refresh does not update WorldMap trigger/name tables; prompt
+  text clearing unchanged; animation phase differs by capture instant.

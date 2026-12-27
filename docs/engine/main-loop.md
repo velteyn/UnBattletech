@@ -115,12 +115,14 @@ parsed to 4352 PC-speaker events (FNV `bf4a0e9f`, ≈956.1 s at 4 IRQ ticks/even
 square-wave backend plays title music, silent-safe on no device/`--mute`/dummy; exact
 PIT/Tandy timing + DAC RGB HARNESS/OPEN. Load-menu slot callback (`StartupLoadCb`) is a
 stub: no callback leaves menu open (no fake load); `Cancel` row6 → `35AD` → new game;
-**live save loading is M1.4**. Attract `DEMOFILE` replay (`51F9`) currently redraws title/
+**live save loading is M1.4**. The `2FE8:0` EGA attribute palette map (1→0, 5→9, 9→1, …)
+stays resident in-game; SDL presents through that fold (fixed 2026-12-27; direct `--new-game`/
+`--world` install it too). Attract `DEMOFILE` replay (`51F9`) currently redraws title/
 restarts music (HARNESS/OPEN). MAP1 left-panel/world background at prompt is cleared black
 placeholder until M2; real Xvfb/SDL play verified INFOCOM (key skip) → BTTITLE title →
 key → window6 exact prompt (`Yes` yellow default) → No → load question (2 scrolls) → load
-menu (One..Six/Cancel) → Cancel → O15 frames → MAP1; 23L+89D from title-started game
-reaches the Training Center prompt.
+menu (One..Six/Cancel) → Cancel → O15 frames → MAP1; corrected-map Training route from
+title-started game reaches the Training Center prompt (old straight 23L+89D blocks at prop 0x79).
 
 **Startup prompt / load-menu exact layout (2026-12-22 audit):**
 - **Window 6:** descriptor `0x2BA10` = `x14,y1,w25,h23,fg15,bg0`; clear rect x112..311,

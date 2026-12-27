@@ -1491,23 +1491,26 @@ disjoint and from different game states:
   0x564/0x9F9/0x9FB/B0B/0x424/0x664. `render_world_paint` = 1314→18EF→06C3/245C/24D7→
   planar→chunky. `loop_world_render_init/paint/paint_frames/render_world_cli`; `phase_render`
   paints when `w014A!=0`, world loaded and no quiz/BLD/prompt owns `g_fb`. World segment staging:
-  static EXE image, raw MTP at 0x101D (`WorldMap.raw_tiles`), 50C8 dither from runtime, 2DA8
-  ramp 0x664, 1886 shadow, 104E on cursor-window change; A400 cached from BTTLTECH.ICN.
-  CLI `--render-world MAP1 --out FILE.ppm` (now seeds 50C8 dither from 04 03 02; PPM md5
-  `688fcf0a154e33fee391133f71b5dd95`, pixel FNV `85a1485e` matching fresh paint; earlier
+  static EXE image, raw MTP at 0x101D (`WorldMap.raw_tiles`), 50C8 dither from runtime, exact
+  4DC7 order 104E(w) → 2DA8(4,1) ramp 0x664 (+header origin) → 1886 shadow; cursor block-window
+  changes run the exact 32B3/3D40 104E → per-static-cell 2DA8 → 1886 refresh; A400 cached from
+  BTTLTECH.ICN. CLI `--render-world MAP1 --out FILE.ppm` (seeds 50C8 dither from 04 03 02; PPM md5
+  `c0067d448630bb05953802f108af1551`, full-frame FNV `96cb3402` matching fresh full paint; earlier
   b417… CLI omitted dither and was garbage — fixed b95f11f).
 - **Verified:** 104E subdivision-list region matches v2 capture byte-exactly; B0B/dither stay
-  pristine; 1314 reproduces v2 prop window 576/576; dither seed FNV C4701A84; fresh MAP1 frame
-  FNV `85A1485E` deterministic and cursor-sensitive (HARNESS regression pin); live 11:55 coherent
-  plane hashes reproduced by commit/chunky paths (A400 65552D71 diff 15 animated bytes; chunky
-  FA1BAA06 / map 3622A872 / left A50BCF3D / AC strip 97F0EE3E; 24D7 AC strip==A000 strip 0 rows
-  differ). Real SDL: INFOCOM→title→prompt Yes→O15→**visible MAP1 terrain**; Right scrolls and
-  repaints changed frame.
-- **OPEN/HARNESS:** exact fresh MAP1 frame differential vs coherent capture (W3a); `0x9F9`
-  dither-index high byte/fill values, B0B 2-D geometry, party-marker bounds / `[53D0]:0x30+si` marker table (static table `2965:0030`/EXE 0x2B2B0
-  decoded M4.4b1 `743530c`), left EGA panel cols 0..12 (black placeholder at M2.1/M2.2; closed in M2.3a
-  below), cursor/unit/marker sprites, tile/NPC animation, palette loader 0525, 0x101D
-  overlap state; A400 cache per session;
+  pristine; 1314 reproduces v2 prop window 576/576; dither seed FNV C4701A84; corrected fresh MAP1
+  pins: map-only `DE4150AE`, map+overlay `89554320`, full (map+overlay+panel) `96CB3402`, panel
+  `7DF2D70B`; deterministic and cursor-sensitive. Live 11:55 coherent planes and `map_mcp.png`
+  are the same fresh frame after the resident 2FE8:0 palette fold: raw chunky `FA1BAA06` / map
+  `3622A872` / left `A50BCF3D` match the live 4-plane capture 64000/64000, mapped full `3C775705`
+  / map `20C3C435` match `map_mcp.png` 64000/64000 (A400 65552D71 diff 15 animated bytes; AC strip
+  97F0EE3E; 24D7 AC strip==A000 strip 0 rows differ). Real SDL: INFOCOM→title→prompt Yes→O15→
+  **visible MAP1 city/palace with on-foot party**; Right scrolls and repaints changed frame.
+- **OPEN/HARNESS:** fresh W3a exact frame differential CLOSED 2026-12-27 (see Fresh-start
+  correction below); `0x9F9` dither-index high byte/fill values, B0B 2-D geometry, party-marker
+  bounds / `[53D0]:0x30+si` marker table (static table `2965:0030`/EXE 0x2B2B0 decoded M4.4b1
+  `743530c`), left EGA panel cols 0..12 (closed M2.3a), cursor/unit/marker sprites, tile/NPC
+  animation, palette loader 0525, 0x101D overlap state; A400 cache per session;
   static template from EXE image. New selftest group **46** `selftest_world_paint` (46 OK
   data/no-data, 34 skips no-data).
 
@@ -1534,9 +1537,11 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   recompute party positions `400C/403E/4072` and story `4004/4036/406A` via `191B` with
   formation tables (file 0x3DBC6: party X `{0,0,0,1,-1,1,-1,1}`, Y `{0,-1,1,0,0,-1,1,1}`;
   story X `{0,0,3,-3}`, Y `{-2,4,1,1}`); `[398E]!=0` descriptor pass OPEN.
-  Fresh new game: no `051B` call in 4DC7 itself; unit0 sprite id `0x92` appears at (208,96)
-  on the next main-loop spin; no cursor bracket exists in audited code (`1DF8` only computes
-  tile/prop offsets); party formation is the visual anchor, map scrolls beneath.
+  Fresh new game: no `051B` call in 4DC7 itself; on the next main-loop spin party slot 0
+  reads `409E[0]+D562[0] = 409A[4]+D55E[4] = 0x10+0x96 = 0xA6` (8×8 on-foot descriptor) at
+  (208,96), not `409A[0]+D55E[0]` (descriptor 0 = Locust). No cursor bracket exists in audited
+  code (`1DF8` only computes tile/prop offsets); party formation is the visual anchor, map
+  scrolls beneath.
 - **Left EGA panel (104 px, cols 0..12):** window 3 `(1,13,11,11)` + window 4
   `(1,1,11,11)`, O15 at (8,8); routines `0800:4CAC` select/clear/frame window3 + "BDC"
   DS:0x0ACA at (9,13) fg0F + unit rows `4AA6` + `1631:1FDF` C-Bills; `0800:4AA6` pilot
@@ -1557,8 +1562,11 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   marker) and returns the next byte — it does NOT skip n bytes; `0xFE n` subtracts n from
   `[1F6]` at the count byte (no advance); `0xFF` is `dec [1F6]` then re-read (latent
   infinite loop; no shipped stream contains it, C bounded returns 0). "2-frame walk" is
-  wrong (4-id cycle incl. stand; roles per id OPEN). `D55E` context base (0x92 world party,
-  0xFE NPC, 0 interaction, 0x96 alternate). Tile animation `0800:240B`: guard `3988!=0`;
+  wrong (4-id cycle incl. stand; roles per id OPEN). `D55E`/`409A` layer indexing (0800:051B):
+  party uses `409E[i]=409A[4+i]` + `D562[i]=D55E[4+i]` (i=0..7); story/fade slots use
+  `409A[i]+D55E[i]` (i=0..3); NPC slots 0x10..0x17 use `409A[slot]+D55E[slot]` with D55E=0xFE.
+  Fresh 4DC7 sets 409A[4..11]=0x10, D55E[4]=0x96, random fills D55E[0..3]/[0xC..0xF], NPC
+  0xFE → party descriptor 0xA6. Tile animation `0800:240B`: guard `3988!=0`;
   w5800=(w5800+1)%3; 10 tiles `{57,58,59,5A,5B,69,6A,6B,6F,71}` (DS:4B0 file 0x3A660) each
   3×128B frames stride 0x180 at `0x2892:D582`; **source identity CLOSED:** Reko prints
   segment immediates +0x800 high; raw 0800:320B is `mov dx,0x2892`; ANIMATE.ICN → 049D
@@ -1568,14 +1576,16 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   D399 timer, D398 hi=npc/lo=facing, waypoint tables 4564/4596, movement 191B, stream
   advance 1732, RNG&0x1F arrival. `2C50` action menu is map-region window1/menu1 (rows7/8),
   not traversal; optional M2.4b.
-- **Capture reality:** 11:55 coherent planes reproduce chunky `fa1baa06`, map `3622a872`,
-  left `a50bcf3d`, AC strip `97f0ee3e`, A400 `65552d71`, AC00 strip==A000 21600/21600;
-  `map_mcp.png` matches left panel 20800/20800 but map region differs 6580/43200 (not same
-  instant). `renders/map_*`/mode13/11:39 sets remain unusable/never pair.
+- **Capture reality:** 11:55 coherent planes reproduce raw chunky `fa1baa06`, map `3622a872`,
+  left `a50bcf3d`, AC strip `97f0ee3e`, A400 `65552d71`, AC00 strip==A000 21600/21600.
+  `map_mcp.png` is the **same frame** after the resident 2FE8:0 palette attribute fold: its
+  6580 differing RGB pixels vs raw planes are palette-only; planes folded → map_mcp 64000/64000
+  and mapped FNV full `3c775705` / map `20c3c435` / panel `a50bcf3d`.
+  `renders/map_*`/mode13/11:39 sets remain unusable/never pair.
 - **Ordered plan:** **M2.3a** `world_panel.c/.h` ports `4CAC/4AA6/4BC1/1FDF` + persistent
   O15 window4, composite left 104px (FNV gates above); **M2.3b** `mechshap_load` 070A
-  extraction + `0377` sprite blit + `world_overlay` `2A93`/`051B` (fresh MAP1 expected diff
-  = one 24×24 id 0 at (208,96); landed below); **M2.3c** `anim_1732` stream, `240B` tile anim (source
+  extraction + `0377` sprite blit + `world_overlay` `2A93`/`051B` (corrected fresh MAP1 diff
+  = 32 px of one 8×8 id 0xA6 at (208,96); landed below); **M2.3c** `anim_1732` stream, `240B` tile anim (source
   capture OPEN), `24C2` NPC wander; **M2.4** traversal/passability/deep-water (8×8 blocks
   code 0x0F + DS:4A0/tables), cursor/formation update `191B/17BB/186F`, `[015A]` repeat,
   scroll/wrap, 2DA8/1DA8 refresh, building entry/return; optional `2C50`/direction label.
@@ -1610,8 +1620,10 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   (Jason/Rex/Russ 57cr) `76b828f9` matched; `title_key` (fresh 20cr + O15 frame3;
   0/7744 differing pixels under fold) `fa254ea7` matched; `walk1` (GAME5 + "South")
   `af82112f` **SKIP** — direction-label consumer OPEN, not faked.
-- **Pins:** map-only pin `85A1485E` kept; new full map+panel pin `C2029B6C`;
-  `--render-world` output equals it; left-panel fresh pin `7DF2D70B`. Real Xvfb/SDL:
+- **Pins:** corrected map-only pin `DE4150AE`; full map+overlay+panel pin `96CB3402`;
+  `--render-world` output equals it (PPM md5 `c0067d44…`); left-panel fresh pin `7DF2D70B`.
+  Earlier map+panel-only `C2029B6C` is superseded by the 2026-12-27 exact-map/overlay fix.
+  Real Xvfb/SDL:
   prompt+O15+panel matches `title_key`; after O15 MAP1+panel (`C-Bills 35` after allowance
   tick) matches real layout; GAME5 load shows loaded party/credits.
 - **HARNESS/OPEN:** periodic panel repaint from state (original event-driven); local
@@ -1639,24 +1651,25 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   extracted (22736 B payload). Sprite data FNVs: 0x92 A27BCEB3, 0x93 5975933C, 0x94 238852B5,
   0x95 0F5DB4A0, 0x96 62498916, 0x97 9DD87C5E, 0x98 D4A37CB5, 0x99 4D55563D, 0x9A 42F3275B,
   0x9B 4E98E02B, 0x9C B43A780B, 0x9D 0197D600.
-- **Fresh MAP1 frame pins:** base map-only `85A1485E` unchanged; map+overlay **`6508C370`**;
-  map+overlay+left panel **`2D44F422`** (CLI PPM md5 `4309a26b3ed796594be3720d0e342df1`);
-  left panel `7DF2D70B` unchanged. Diff base→overlay lies entirely in 24×24 box at (208,96):
-  **fresh sprite id 0** (`409A[0]=0`, `D55E[0]=0`; 4DC7 8 post-dither draws set only
-  D55E[0xD]/[0xF]=0x92); independent reconstruction (base→planes→one descriptor blit→commit
-  →chunky) equals overlay frame byte-for-byte; deterministic. Id 0x92 vector also tested.
-- **Real play:** Xvfb/SDL title→prompt Yes→O15→MAP1+panel; player mech visible at (208,96)
-  pixel-identical to offline pin; Down scrolls (21613 map pixels changed), Up restores map
-  and sprite box to 0 diffs vs pin (separate 176 diffs vs offline frame were the X11 mouse
-  cursor X at (152,92)); credits tick 35→50; prompt/panel intact (overlay only in world paint).
+- **Fresh MAP1 frame pins (corrected 2026-12-27):** base map-only `DE4150AE`; map+overlay
+  **`89554320`**; map+overlay+left panel **`96CB3402`** (CLI PPM md5
+  `c0067d448630bb05953802f108af1551`); left panel `7DF2D70B`. Diff base→overlay is exactly
+  32 px inside the 8×8 descriptor `0xA6` box at (208,96) from `409E[0]=409A[4]=0x10` +
+  `D562[0]=D55E[4]=0x96`; independent reconstruction (base→planes→one 0377 blit 0xA6→commit
+  →chunky) equals overlay frame byte-for-byte; deterministic. Earlier fresh sprite id 0 was a
+  wrong slot indexing (409A[0]/D55E[0]) and is retracted. Id 0x92 vector also tested.
+- **Real play:** Xvfb/SDL title→prompt Yes→O15→MAP1+panel; on-foot party figure visible at
+  (208,96) in the city/palace map pixel-identical to the live capture; Down scrolls, Up
+  restores map and sprite box to 0 diffs vs pin; credits tick 35→50; prompt/panel intact.
 - **Selftest group 49 `selftest_world_overlay`:** 49 OK data/no-data (83 skips no-data).
   In-code 070A geometry/bounds, 0377 plane/bit/clip/row_trim, 27C9 append+wrap, 2A93
   paint/toggle/entry63/borrow cull, formation 191B carry, 051B party/story/fade/D346/D1F9
   gates/position rewrite; data MECHSHAP hashes, fresh diff/reconstruction/determinism/pins,
   CLI map parity.
-- **HARNESS/OPEN:** fresh W3a capture differential; marker cull borrow interpretation;
-  `[398E]` pass producer/coords/`[3C42]` treated as descriptor 0x92; D1F9 writer; `409A`
-  slots beyond 12-slot BldState model treated 0; CGA `28EB` path; GAME5 marker pin.
+- **HARNESS/OPEN:** fresh W3a frame differential CLOSED 2026-12-27 (live 11:55 planes +
+  `map_mcp.png` fold, 64000/64000); marker cull borrow interpretation; `[398E]` pass
+  producer/coords/`[3C42]` treated as descriptor 0x92; D1F9 writer; `409A` slots beyond
+  12-slot BldState model treated 0; CGA `28EB` path; GAME5 marker pin.
 
 ### M2.3c world animation: 1732 streams + 240B tile animation + 24C2 NPC wander — landed 2026-12-23 (`4e90ba0`, 50 OK)
 
@@ -1674,9 +1687,9 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   offsets `0x270+8d` slots 0..3 (and init 0xC..0xF), DS:0x27A `0x2B0+8d` slots 4..0xB; 4DC7
   pointer init `0x270/0x27E8` (not 0x2FE8); direction-label consumer `fn0800_0000`
   `0800:00B3..00E3` printing DS:0x1AA strings (UI wiring OPEN). DS:0x160 key words verified.
-- **Pins:** M2.3b pins unchanged (`85A1485E` map-only, `6508C370` overlay, `2D44F422` full,
+- **Pins:** corrected fresh pins (`DE4150AE` map-only, `89554320` overlay, `96CB3402` full,
   `7DF2D70B` panel) because `240B/24C2` run in `phase_render` not paint. Group 50 checks
-  fresh D55E bases (0/0x96/0x92), 240B phase cadence 1→2→0 on real A400, 57FE every-third-
+  fresh D55E bases (0/0x96/0x92 etc), 240B phase cadence 1→2→0 on real A400, 57FE every-third-
   spin wrap, arrows advance stream/repaint when a story slot staged.
 - **Real play:** arrows scroll map (one Left 249156 px changed), title/prompt/panel fine.
   Tile animation not observable on any shipped world map: exhaustive 128×128 cursor scan
@@ -1687,7 +1700,7 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   unmapped; 240B/24C2 only on world-render path (original unconditional); 3988 guard passed
   0 (producer OPEN); non-EGA `207F:28A8` CGA/Tandy path not ported; party facing slots 0..3
   gated story byte0!=FF; 409A tail slots 0x10..0x17 read 0 in 051B; 0xFF bounded retry;
-  4DC7 early D55E-by-story block not ported (M2.3b pin id0 depends); 4DC7 initial stream
+  4DC7 early D55E-by-story block not ported; 4DC7 initial stream
   pointer segment 0x27E8 raw runtime alias OPEN. Group 50 `selftest_world_anim`: 50 OK
   data/no-data (86 skips no-data).
 
@@ -1718,13 +1731,15 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   (party), `0x45C/0x474` (story), slot0 `(0,0)` so unit0 == cursor. Repeat `[015A]` default 1
   iterations of `218F+051B`, breaks only on `D55C` latch (prompt/deep), not property block;
   `00EC` clears `D55C` after the key.
-- **Pins:** all prior pins unchanged (`85A1485E` map-only, `6508C370` overlay, `2D44F422`
-  full, `7DF2D70B` panel). Group 51 checks fresh map paint, 5U Citadel, 23L+89D Training
-  Center, south-edge Y wrap, v2 fixture window, GAME5 save cursor, deep-water captured table
-  at `0x034F/0xC044`, repeat/D55C.
-- **Real play (Xvfb/SDL):** `--new-game` 5×Up → Citadel prompt (`Return` opens Citadel menu);
-  23×Left+89×Down → `"Will you enter the / Training Center?"` (`Return` starts written quiz).
-  Default title → MAP1 same prompt. One Right moved 22,359 map px, left panel 0 px identical,
+- **Pins:** corrected fresh pins (`DE4150AE` map-only, `89554320` overlay, `96CB3402` full,
+  `7DF2D70B` panel). Group 51 checks fresh map paint, 5U Citadel, corrected-map route + Right
+  Training Center prompt, south-edge Y wrap, v2 fixture window, GAME5 save cursor,
+  deep-water captured table at `0x034F/0xC044`, repeat/D55C.
+- **Real play (Xvfb/SDL):** `--new-game` 5×Up → Citadel prompt (`Return` opens Citadel menu).
+  With the corrected city map the old straight 23×Left+89×Down line blocks at tile prop 0x79
+  (cursor 0C2E/C027); the verified in-map BFS route (len 167) reaches 0C2D/C072 and one Right
+  tentatively hits slot 0 `(23,57)` → `"Will you enter the / Training Center?"` (`Return` starts
+  the quiz). Default title → MAP1 same. One Right moved 22,359 map px, left panel 0 px identical,
   idle 0 px. Deep water not reachable on fresh MAP1 (no `0x0F` block code anywhere on MAP1;
   only GAME5-era coastal grids have it).
 - **M5.3d landed (`d92a227`):** Show Overhead Map `0800:3D40`/`3FAE` implemented with
@@ -1758,10 +1773,51 @@ phase; it is **not** a world-map renderer. World movement is `0800:17BB/186F/191
   only trailing `28CC(2)` conditional on n==1||n==0xB||signed n>=0xE; `28CC` is DOS
   drive-select INT21h AH=0Eh. GAME5 MAP5.MTP 32×32 cursor 0x0215/0xC035 -> codes
   `98 99 9a 9c 9d 9e 3e 3e 3c`; ev028 codes `9d 9e 9f 3e 3c 26 3f 39 27` = cursor 0x0220/
-  0xC041 (block 2,4); exact 4DC7 order fresh MAP1 codes `93 94 95 9b 9c 9d a3 a4 a5` vs legacy
-  inverted paint pins unchanged.
+  0xC041 (block 2,4); exact 4DC7 order fresh MAP1 codes `93 94 95 9b 9c 9d a3 a4 a5`; the
+  legacy paint staging was corrected to this exact order on 2026-12-27 (pins refreshed).
 - 32B3/startup load refresh uses full 2DA8 on mirror preserving M5.3a save/RNG pins (HARNESS/OPEN:
   original would advance shared RNG/rewrite D390; ledger 8 draws recorded); GAME5 s_world_map
   paint still stages MAP1; EGA 00D1 path counted; missing-file retry headless; non-EGA OPEN.
   Real SDL: fresh overhead/Inspect; GAME5 menu/startup load Allocate refusal natural without
   gdb. Group 69 `selftest_bld_2da8_full` 69 OK.
+
+
+### Fresh-start visual correction — landed 2026-12-27 (70 OK)
+
+- **User-visible defects fixed:** fresh `--new-game` / title→O15→MAP1 showed a Locust (descriptor
+  0) in green wilderness instead of Jason on foot in the city/palace. Two root causes, both decoded:
+  1. `0800:051B:068F` party layer reads `es:[i+409E]` (`409A[4+i]`) and `es:[i+D562]`
+     (`D55E[4+i]`). The C overlay used `409A[i]`/`D55E[i]`: fresh `409A[0]=D55E[0]=0` drew
+     descriptor 0; correct `409A[4]=0x10` + `D55E[4]=0x96` draws `0xA6` (8×8 on-foot figure).
+  2. `0800:4DC7` order is `104E(w)` → `2DA8(4,1)` ramp → `1DA8/1886` → `1314`; the legacy paint
+     staged the ramp before `104E`, so `0BFB` regenerated cell 4 from B0B and wiped the ramp.
+     Fixed `world_stage_render_segment` order; cursor block-window changes now run the exact
+     `32B3/3D40` refresh (`world_refresh_block_window`: 104E, static-cell-table `2DA8` per
+     nonzero cell via `world_stage_mtp_cell`, 1886); `ov_exit` mirrors 2DA8 onto the paint
+     segment; `loop_world_set_cursor` syncs `BldState` formation.
+- **Palette presentation fix:** the original keeps the `2FE8:0` EGA attribute map resident
+  (1→0, 5→9, 9→1, …). SDL now installs that map for direct `--new-game`/`--world` and no longer
+  resets to identity after startup; raw PPM dumps remain canonical palette-index dumps.
+- **Live evidence:** `/mnt/data/opencode/viewport-live/map_plane0..3.bin` (11:55 planes) and
+  `map_mcp.png` are one frame; folding the planes through `2FE8:0` equals `map_mcp` 64000/64000.
+  `--new-game --frames 4` produces raw chunky `0xFA1BAA06` (map region `0x3622A872`, left
+  `0xA50BCF3D`), matching the 11:55 planes 64000/64000, and mapped full `0x3C775705`
+  (map `0x20C3C435`, panel `0xA50BCF3D`), matching `map_mcp.png` 64000/64000. Static fresh pins:
+  map-only `DE4150AE`, overlay `89554320`, full `96CB3402`, panel `7DF2D70B`; `--render-world`
+  PPM md5 `c0067d448630bb05953802f108af1551`, full FNV `96CB3402`.
+- **Corrected-map consequences:** the old straight 23L+89D route to Training is blocked by
+  prop `0x79` at tile `(23,20)`; selftests now use the verified BFS route (167 steps, ends
+  0C2D/C072) + Right. M3.2a live-world forced encounter (`v60 C`) still spawns active mask
+  `00A40000`, 91 draws, 6 rejections, but 28DB's 30-step scan no longer engages on the city map
+  (rounds/shots 0; old 12/39 was inverted-map). M3.3a/3b real-map battle view pin is now
+  `CC4C1847` (was for the corrupted map).
+- **Tests/real play:** new group 70 `selftest_fresh_start` (70 OK data+no-data) pins slots,
+  descriptor 0xA6 8×8, exact block codes `93 94 95 9B 9C 9D A3 A4 A5`, frame hashes, palette
+  map, and the live 4-step raw/mapped golden hashes. Real Xvfb/SDL: `--new-game` scale 3/2
+  matches `map_mcp` visually (left panel 0 diff; 44 px animation-phase diff at capture);
+  default no-arg INFOCOM→title→MUSIC_WAIT→prompt Enter→O15→MAP1 reached phase DONE (250 frames,
+  music 1/1) with on-foot Jason in the city; 5×Up Citadel prompt works.
+- **OPEN:** `world_stage_mtp_cell` refreshes only the 1DE9 render segment/page ramp; moving
+  across a map page whose cell table selects another `MAPn.MTP` does not yet update the
+  `WorldMap` trigger/name tables (module split); animation phase varies per capture instant;
+  prompt clearing/text overlay presentation unchanged.

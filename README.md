@@ -33,7 +33,7 @@ Dependency direction is fixed: **(2) can only be as faithful as (1) is complete 
 
 ---
 
-## 2. Current state (2026-12-17)
+## 2. Current state (2026-12-27)
 
 ### C99 recreation — [`btech-c/`](btech-c/README.md)
 
@@ -50,9 +50,13 @@ Acceptance gates recorded for Ring 5c (2026-12-16): clean `make clean && make` (
 `replay_corpus.py check` 209/209 (Unicorn venv). Re-checked 2026-12-17: build, `--selftest`, and
 `combat_diff` are green; `replay_corpus.py check` needs the Unicorn venv.
 
-**Working today:** builds and runs the SDL2 320×200 shell; runs the main-loop phases; replays
-the verified 209-record combat corpus; implements the Ring 5c combat model and the BLD
-interpreter library.
+**Working today:** builds and runs the SDL2 320×200 shell; runs the verified startup
+(INFOCOM → title/music → prompts → O15 → MAP1) and main-loop phases; replays the verified
+209-record combat corpus; implements the BLD interpreter library; `--selftest` now reports
+**70 OK groups** (data + no-data). **Fresh-start fix (2026-12-27):** fresh new game shows
+Jason on foot in the correct city/palace MAP1 frame with the live 2FE8:0 palette fold
+(see [`btech-c/README.md`](btech-c/README.md) Latest correction and
+[`docs/engine/viewport.md`](docs/engine/viewport.md) Fresh-start visual correction).
 
 **Open items** are tracked in [`btech-c/README.md`](btech-c/README.md) (ring status + gates) and
 [`docs/WIP.md`](docs/WIP.md) (live ledger with canonical links). Headline blockers: the Ring 4 BLD

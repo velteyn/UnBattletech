@@ -136,7 +136,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `cecc79e`): exact `0800:4DC7` new-game state/cursor/RNG seeding, dither and
   MAP1 runtime (`2DA8` tail, stock rows, `051B` unit0), `1467:08A8` written
   quiz, `TRAINING.BLD` opening through `F5 01`, persistent `BldState` carry,
-  70 Hz retrace pacing, real Xvfb/SDL key verification. **69 OK groups**
+  70 Hz retrace pacing, real Xvfb/SDL key verification. **70 OK groups**
   (data + no-data), 26 BLD pins. **M1.1 ANM decoder/player landed (`a95f551`, group
   43):** XOR-delta RLE `207F:23EC` exact, big-endian extended counts, O0–O21 complete
   frame counts corrected to 18,14,29,12,13,8,31,6,3,12,5,6,11,3,9,6,7,1,1,1,1,1,
@@ -163,7 +163,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   dither/104E/0BFB/1886/11BB/ramp; `render_world_paint` 1314→18EF→06C3/245C/24D7→chunky;
   phase_render paints MAP1 when w014A!=0/UI not owning fb; A400 cached BTTLTECH; visible
   terrain in real Xvfb/SDL, scrolling works, CLI `--render-world` fixed to seed dither (pixel
-  FNV 85a1485e); 104E list/1314 prop/plane hashes verified; left panel later landed M2.3a;
+  FNV de4150ae); 104E list/1314 prop/plane hashes verified; left panel later landed M2.3a;
   left panel and 051B/2A93 sprites/overlay later closed M2.3a/M2.3b; animation/fresh W3a
   differential OPEN.
   **M6.2a sound cues/E4 (`da51c2b`, group 47):** `audio.c/.h` parses `DS:0x5008`/EXE 0x3F1B8
@@ -173,13 +173,13 @@ default and not requiring bit-exact PC-speaker hardware timing.
   **M2.3a world left EGA panel (`867ac43`, group 48):** `world_panel.c/.h` ports
   `4CAC/4AA6/4BC1/1FDF` (BDC/pilot rows/bars/C-Bills), persistent O15 window4, full
   map+panel `world_paint_full`/`--render-world`; FNV gates a50bcf3d/76b828f9/fa254ea7
-  matched; new full-frame pin C2029B6C; real SDL prompt+O15+panel+MAP1 and GAME5 load
+  matched; full map+overlay+panel pin 96CB3402 (earlier map+panel C2029B6C superseded); real SDL prompt+O15+panel+MAP1 and GAME5 load
   verified; walk1 direction label OPEN.
   **M2.3b sprites/overlay (`160141e`, group 49):** `world_overlay.c/.h` MECHSHAP 376
   sprite extraction (070A expanded 0572 staging), 0377 AC00 blit, 27C9/2A93 markers,
   051B party/story/fade + 191B formation; overlay between 18EF and 06C3 commit;
-  fresh sprite id **0** (not 0x92) at (208,96), diff 24×24; pins map-only 85A1485E,
-  map+overlay 6508C370, full 2D44F422 (CLI md5 4309a26b…), panel 7DF2D70B; real SDL
+  fresh party descriptor **0xA6** at (208,96), 32-px diff in 8×8; pins map-only DE4150AE,
+  map+overlay 89554320, full 96CB3402 (CLI md5 c0067d44…), panel 7DF2D70B; real SDL
   mech visible/scrolling; group 49.
   **M2.3c animation (`4e90ba0`, group 50):** `world_anim.c/.h` 1732 streams corrected
   (0xFD marker/no-skip, 0xFE subtract, 0xFF bounded), 16×8B facing table 0x2B4F0,
@@ -190,7 +190,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   deep-water mask/slot/water, property-index identity, formation table helpers, direction
   labels; `map_window.c/.h` exact `207F` cursor wrap/page shift/3-cell rebuild/queue; `loop`
   exact traversal + `[015A]` repeat/D55C; trigger split corrected (party X exact, story/NPC
-  X±1, unit0==cursor); pins unchanged; real SDL 5U Citadel prompt, 23L+89D Training prompt,
+  X±1, unit0==cursor); corrected pins; real SDL 5U Citadel prompt, corrected-map Training route,
   scroll without panel damage; group 51.
   **M4.1 mission engine (`e03ac64`, group 52):** new `mission.c/.h` `0FDC:0629` args 0..9,
   `0D49` spawn/`134B`/`19F3`/`19DD`/grading/epilogue, `TRAINING.BLD` routing after F5 01;
@@ -260,7 +260,7 @@ default and not requiring bit-exact PC-speaker hardware timing.
   `battle_setup_engage` (Yes 0 draws; No 1 raw draw `(draw&3)!=0` evaded), fire stream
   DS:0x41D8 `7C 7D 7C FF`, blit bases 0x68/0xFA, walk gate Tandy-only, marker toggle only
   0x7C/0x7D, path glyph DS:0x3B06; pins S62/S63_PANEL_FNV 0x19FE7E9E, S62/S63_REAL_FNV
-  0x55A6723B; group 63 `selftest_combat_hud`.
+  0xCC4C1847; group 63 `selftest_combat_hud`.
   **M3.3c full 4DC7 restart correction (`23dd7e4`, group 64):** verified `0800:4DC7` calls
   `2DA8(4,1)` at `0800:4FF8` (8 draws + map stage) and `051B` at `0800:5094`; new
   `loop_restart_new_game_full` + death-Yes full sequence, startup 273-draw pin preserved; group
@@ -1027,3 +1027,22 @@ not fresh guesses.
 > byte-diff]. Open items touched: [list or "none"]. Out of scope: [loop
 > wiring / Godot / wiki / docs beyond the touched section]. Report: files,
 > gate output, D-class items surfaced (never fitted).
+
+
+### Fresh-new-game start correction — landed 2026-12-27 (70 OK)
+
+- `051B:068F` party layer `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`: fresh descriptor
+  `0xA6` (8×8 on-foot) at (208,96), replacing wrong descriptor 0 (Locust) from 409A[0]/D55E[0].
+- Exact map staging `104E(w)→2DA8(4,1) ramp→1886→1314`; cursor block changes use exact
+  32B3/3D40 `world_refresh_block_window`; `ov_exit` mirrors 2DA8 on paint segment;
+  `loop_world_set_cursor` syncs formation; SDL keeps/installs `2FE8:0` palette fold.
+- Live 11:55 planes raw `FA1BAA06`/map `3622A872`/left `A50BCF3D` and `map_mcp.png` mapped
+  `3C775705`/map `20C3C435` both match our fresh 4-frame render 64000/64000. Pins map-only
+  `DE4150AE`, overlay `89554320`, full `96CB3402`, panel `7DF2D70B`; PPM md5
+  `c0067d448630bb05953802f108af1551`; HUD real-map battle view `CC4C1847`.
+- Corrected city map blocks old straight 23L+89D at prop `0x79`; BFS route (167 steps) +
+  Right triggers Training Center (group 51/group 70/training). v60 fresh forced encounter
+  keeps mask/draws/rejects but 28DB no-engage (rounds/shots 0). New group 70
+  `selftest_fresh_start` -> **70 OK data+no-data**; real SDL full startup to MAP1 verified.
+  OPEN: render-only MTP page refresh does not update WorldMap trigger/name tables; prompt
+  text clear; animation phase varies per instant.

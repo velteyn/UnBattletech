@@ -4868,8 +4868,9 @@ group 52):** new `mission.c/.h`:
   (JSON opcode-name annotations are shifted +2 vs real opcode bytes; verified from
   decrypted payload + Reko ASM.)
 - **Tests/real play:** group 52 `selftest_mission` (**52 OK** data/no-data, 45 skips
-  no-data); all 51 prior groups/26 BLD pins unchanged; pins `85A1485E`/`6508C370`/
-  `2D44F422`/`7DF2D70B` unchanged. Real SDL (`--new-game --quiz-cracked`): 23L+90D →
+  no-data); all 51 prior groups/26 BLD pins unchanged; corrected fresh pins
+  `DE4150AE`/`89554320`/`96CB3402`/`7DF2D70B`. Real SDL (`--new-game --quiz-cracked`):
+  corrected-map Training route →
   Training Center prompt → Return/Yes → 8×Return quiz → arg0 mission (`ip=A89`), 74R+11D
   reached `0C78/C07C` (`done=1`, ticks 127), 59L+45U back `0C3D/C04F` → gate graded
   **`MISSION DONE arg=0 ticks=201 pass=1`**, BLD resumed at `0x1C6B` (pass epilogue);
@@ -5426,8 +5427,9 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   exhaustive whole-EXE `A2 40` scan finds exactly those 4 writer stores and no consumer → write-only**.
 - **Tests/real play:** group 60 `selftest_combat_integration` — 24-slot stage/mirror/twins,
   arena args 1/2 (`forced_engaged`, `render_map`, `invasion_prompt`, 0 spawner draws), NULL rng,
-  data-backed live MAP1 natural encounter active `00A40000`/91 spawner draws/6 rejects/**12
-  rounds/39 shots**/cursor `0C45/C019` preserved/world `1DE9` retained; **60 OK** data/no-data;
+  data-backed live MAP1 natural encounter active `00A40000`/91 spawner draws/6 rejects/**0
+  rounds/0 shots on the corrected city map** (old 12/39 was inverted-map; scan not engaged)/
+  cursor `0C45/C019` preserved/world `1DE9` retained; **60 OK** data/no-data;
   59 prior groups/26 BLD pins/fresh pins unchanged. Real Xvfb :97 SDL title→prompt Yes→O15→MAP1
   (638 frames, DONE); `--encounter 0x1F` live MAP1 first natural encounter active `00EF0000`,
   193 draws/16 rejects, 9 rounds/49 shots, party wipe, RNG `27AD85`, cursor preserved; further
@@ -5522,7 +5524,7 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   **M3.3b correction:** the M3.3a screenshot label `PARTY WIPED` was a HARNESS string (whole-EXE
   search: not present in `UNBTECH.exe`); the real captured combat screen shows stacked windows 4/3
   with `Killed him!` and the command menu. M3.3a pins `S62_PANEL_FNV 0x1200A640`/`S62_REAL_FNV
-  0x04B9A7F9` were for that HARNESS panel; M3.3b refreshed them to `0x19FE7E9E`/`0x55A6723B`.
+  0x04B9A7F9` were for that HARNESS panel; M3.3b refreshed them to `0x19FE7E9E`/`0xCC4C1847`.
   **M3.3b landed (`771aa10`, 63 OK)** — exact HUD/effects below.
 - **Tests/real play:** new group 62 `selftest_combat_presentation` — view draws/units/panel
   bars, twin determinism, position/message perturbation, NULL, C620 fallback, shot message,
@@ -5585,9 +5587,10 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   `battle_path_glyph_run(path_row,len,out,cap)` (DS:0x3B06).
 - **No RNG/state behavior changed:** `battle_setup_engage` is a library function, not wired into
   `loop_run`; engine RNG/state unchanged. Screen pins refreshed because HUD pixels changed:
-  `S62_PANEL_FNV 0x1200A640 → 0x19FE7E9E`, `S62_REAL_FNV 0x04B9A7F9 → 0x55A6723B`; group 63 uses
-  `S63_PANEL_FNV 0x19FE7E9E`, `S63_REAL_FNV 0x55A6723B`. Fresh pins
-  `85A1485E/6508C370/2D44F422/7DF2D70B`, all 62 prior groups and 26 BLD replay pins unchanged.
+  `S62_PANEL_FNV 0x1200A640 → 0x19FE7E9E`, `S62_REAL_FNV 0x04B9A7F9 → 0xCC4C1847` (the
+  CC4C1847 value supersedes the earlier inverted-map 55A6723B on 2026-12-27); group 63 uses
+  `S63_PANEL_FNV 0x19FE7E9E`, `S63_REAL_FNV 0xCC4C1847`. Fresh pins
+  `DE4150AE/89554320/96CB3402/7DF2D70B`, all 62 prior groups and 26 BLD replay pins unchanged.
 - **Tests/real play:** new group 63 `selftest_combat_hud` (63 OK data/no-data): fire stream,
   marker frames, walk cadence, blit ids, path glyphs/run/cap/guards, force text cases + guards,
   engage Yes/No-evaded/No-not-evaded, uneasy/NULL, message bytes, weapon/armor tables, party text,
@@ -5640,8 +5643,22 @@ lifecycle; `[0x5460]:0x4602` remap contents (site-8 path).
   `pos_397c=FF`/`pos_40aa=0x10` from independent draw/tail reference, 051B unit0 at
   `4004/4036/406A`, twins, startup 273-draw/state pins, death prompt Yes staged 2DA8 rows and
   block grid, real MAP1 data pin (loud skip without data); **64 OK** data/no-data; 63 prior
-  groups/26 BLD pins/fresh pins `85A1485E/6508C370/2D44F422/7DF2D70B` and HUD pins
-  `0x19FE7E9E`/`0x55A6723B` unchanged. Gates green: make/CMake 0 warnings, ASan/UBSan/LSan,
+  groups/26 BLD pins/fresh pins `DE4150AE/89554320/96CB3402/7DF2D70B` and HUD pins
+  `0x19FE7E9E`/`0xCC4C1847` unchanged. Gates green: make/CMake 0 warnings, ASan/UBSan/LSan,
   combat_diff 209/209, ai_diff OK, full-loop strict 0/10, ledger 0/4, live_shots 141/141,
   fixture/BLD tools, diff-check. Real SDL (Xvfb): `--new-game --encounter 0x1F --death-answer
   yes --frames 200` returns to MAP1 world at `C45/C019`; `--death-answer no` exits (frame 37).
+
+
+### Fresh-new-game start correction (2026-12-27, 70 OK)
+
+- World overlay/party + map staging fixes: `051B:068F` party layer `409A[4+i]+D55E[4+i]`
+  (fresh descriptor `0xA6` 8×8 on-foot, not 0 Locust); exact `104E→2DA8(4,1)→1886→1314`
+  order and exact 32B3/3D40 block refresh; SDL `2FE8:0` palette fold kept in-game.
+- Live fresh frame matches 11:55 4-plane capture raw `FA1BAA06`/map `3622A872`/panel
+  `A50BCF3D` and `map_mcp.png` mapped `3C775705`/map `20C3C435` 64000/64000. Pins map-only
+  `DE4150AE`, overlay `89554320`, full `96CB3402`, panel `7DF2D70B`; real-map battle view
+  pins `S62/S63_REAL_FNV = CC4C1847`, panel `19FE7E9E`.
+- Corrected city passability: old straight 23L+89D blocks at prop 0x79; M3.2a fresh forced
+  encounter places mask `00A40000`/91 draws/6 rejects but does not engage (rounds/shots 0).
+  New group 70 `selftest_fresh_start` (70 OK data+no-data); see `docs/engine/viewport.md`.

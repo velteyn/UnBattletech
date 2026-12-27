@@ -210,19 +210,19 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       104E/0BFB/1886/11BB/ramp; `render_world_paint` 1314→18EF→06C3/245C/24D7→chunky;
       `phase_render` paints visible MAP1 when world loaded/UI idle; `WorldMap.raw_tiles`
       retained for 0x101D; cached A400 BTTLTECH; `--render-world` CLI seeds dither (pixel
-      FNV 85a1485e); real Xvfb/SDL title→prompt Yes→O15→visible terrain + Right scrolling;
+      FNV de4150ae); real Xvfb/SDL title→prompt Yes→O15→visible terrain + Right scrolling;
       `selftest_world_paint` → **46 OK groups**; left panel/cursor/sprites/animation/W3a
       fresh differential OPEN. **M6.2a audio (`da51c2b`):** `audio.c/.h` parses `DS:0x5008`
       EXE 0x3F1B8 (18 cues, command walker, tone events; exact commands/divisors, ops1/3/4/
       durations HARNESS), BLD `E4` -> `audio_play_cue`, SDL square-wave backend; group 47.
       **M2.3a panel (`867ac43`):** `world_panel.c/.h` ports 4CAC/4AA6/4BC1/1FDF (BDC,
       pilots, bars, C-Bills), persistent O15 window4, panel+map composite; FNV gates
-      a50bcf3d/76b828f9/fa254ea7 matched; full-frame pin C2029B6C; group 48 -> **48 OK
+      a50bcf3d/76b828f9/fa254ea7 matched; full map+overlay+panel pin 96CB3402 (earlier map+panel C2029B6C superseded); group 48 -> **48 OK
       groups**; real SDL prompt/O15/panel/MAP1 + GAME5 load verified. **M2.3b sprites/
       overlay (`160141e`):** `world_overlay.c/.h` MECHSHAP 376 ids (expanded 0572 staging/
       070A), 0377 blit, 27C9/2A93 marker layer, 051B party/story/fade/formation; overlay
-      AC00 before commit; fresh sprite id **0** at (208,96), diff 24×24; pins map-only
-      85A1485E / overlay 6508C370 / full 2D44F422 / panel 7DF2D70B; group 49 -> **49 OK
+      AC00 before commit; fresh party descriptor **0xA6** at (208,96), 32-px diff in 8×8; pins
+      map-only DE4150AE / overlay 89554320 / full 96CB3402 / panel 7DF2D70B; group 49 -> **49 OK
       groups**; real SDL visible mech at (208,96) + scrolling verified.
       **M2.3c animation (`4e90ba0`):** `world_anim.c/.h` corrected 1732 streams (FD marker/
       FE subtract/FF bounded), 16×8B facing table 0x2B4F0, ANIMATE→0572→0A76 source closed
@@ -233,7 +233,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       helpers, direction labels; `map_window.c/.h` exact `207F` cursor wrap/page shift/3-cell
       rebuild/queue; `loop` exact traversal + `[015A]` repeat/D55C; corrected trigger split
       (party X/Y exact, story/NPC X±1/Y exact, unit0 == cursor); pins unchanged; real SDL 5U
-      Citadel prompt + 23L+89D Training Center prompt + scroll/panel intact; group 51 ->
+      Citadel prompt + corrected-map Training Center route (straight 23L+89D blocks at prop 0x79)
+      + scroll/panel intact; group 51 ->
       **51 OK groups**.
       **M4.1 mission engine (`e03ac64`):** `mission.c/.h` `0FDC:0629` args 0..9 jump table,
       `MissionHost` callbacks, `Mission` state, `mission_begin/step/grade/spawn/place_cursor`,
@@ -307,7 +308,8 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       `4072=406A+8`, `pos_409a` 24, 24-slot D55E/409A/40A2 staging mirrors; 183B args (arg0
       save+spawner, arg≠0 forced engagement, arg2 map state); `LoopNaturalResult` extra fields;
       `selftest_combat_integration` group 60 — 24-slot stage/mirror/twins, arena args, live MAP1
-      natural encounter active 00A40000/91 spawner draws/12 rounds/39 shots → **60 OK groups**;
+      natural encounter active 00A40000/91 spawner draws/0 rounds/0 shots on corrected city map
+      (old 12/39 inverted-map) → **60 OK groups**;
       real SDL live MAP1 natural encounter 9 rounds/49 shots party wipe kills with cursor/RNG
       27AD85 preserved; 59 prior/26 pins/fresh pins unchanged.
       **M3.2b combat residual closure (`0a531c5`):** arena `0629(8)` synchronous auto-wire via
@@ -337,7 +339,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       force/engage/shot/crit/weapon/armor/party text, engage Yes 0 draws/No 1 raw draw
       (draw&3)!=0 evaded, blit ids stream+0x68/0xFA, walk gate Tandy-only w4FBA==1, marker
       toggle only 0x7C/0x7D, path glyph DS:0x3B06 width3 slots0-3/12-15; pins S62/S63_PANEL_FNV
-      0x19FE7E9E, S62/S63_REAL_FNV 0x55A6723B; group 63 `selftest_combat_hud` -> **63 OK groups**;
+      0x19FE7E9E, S62/S63_REAL_FNV 0xCC4C1847; group 63 `selftest_combat_hud` -> **63 OK groups**;
       62 prior/26 BLD/fresh pins unchanged; real SDL exact windows + command menu + Killed him!,
       party wipe frame37, death-answer no/yes restart, reruns byte-identical; remaining OPEN
       interactive turns/beams/ANM/ammo/heat/LoS/swap menu/C6EB/183B:0660.
@@ -414,7 +416,7 @@ Address mapping: runtime `file - 0x1C30` = live linear; resolve by byte signatur
       static cell table 2965:0030/EXE 0x2B2B0, latch/DESTRUCT/BTTLTECH restore; 32B3 load/3D40
       exit/4D57 gate exact `1DE9:7A4..7AC` codes (GAME5 MAP5 cursor 0x0215/0xC035 =
       `98 99 9a 9c 9d 9e 3e 3e 3c`; ev028 `9d..27` = cursor 0x0220/0xC041; fresh MAP1 exact
-      4DC7 order codes `93 94 95 9b 9c 9d a3 a4 a5` vs legacy paint pins); group 69
+      4DC7 order codes `93 94 95 9b 9c 9d a3 a4 a5`; legacy paint staging fixed 2026-12-27); group 69
       `selftest_bld_2da8_full` -> **69 OK groups**; 68 prior/26 BLD/fresh/HUD/save/action pins
       green; real SDL fresh overhead/Inspect/GAME5 natural Allocate refusal without gdb staging,
       tracked saves untouched; mirror refresh preserves save RNG/D390 (original would advance/
@@ -633,3 +635,24 @@ Every ported function carries a two-line header comment:
 - `src/assets.h`, `src/assets.c` — Ring 2 library: RLE decoders + 1bpp tile blit (no loop wiring yet).
 - `src/platform.h`, `src/platform.c` — SDL2 video/input/timer behind a thin interface (the only non-portable code).
 - `src/render.h`, `src/render.c` — 320×200 chunky framebuffer + present + PPM dump.
+
+
+## Latest correction — fresh new-game start (2026-12-27, **70 OK groups**)
+
+- **Fix:** `0800:051B:068F` party layer is `409E[i]+D562[i]` = `409A[4+i]+D55E[4+i]`;
+  fresh `0x10+0x96=0xA6` is the 8×8 on-foot Jason figure (old code drew descriptor 0 =
+  Locust from `409A[0]+D55E[0]`). Map staging now uses exact `104E(w)→2DA8(4,1) ramp→1886→1314`
+  and exact `32B3/3D40` block refresh (`world_refresh_block_window`/`world_stage_mtp_cell`);
+  `ov_exit` mirrors 2DA8 on the paint segment; `loop_world_set_cursor` syncs formation; SDL
+  keeps/installs the `2FE8:0` attribute palette fold in-game instead of resetting to identity.
+- **Evidence:** live 11:55 planes `map_plane0..3.bin` raw chunky `0xFA1BAA06`/map `0x3622A872`/
+  left `0xA50BCF3D` and `map_mcp.png` mapped `0x3C775705`/map `0x20C3C435` both match
+  `--new-game --frames 4` 64000/64000. Static pins: map-only `DE4150AE`, overlay `89554320`,
+  full `96CB3402`, panel `7DF2D70B`; `--render-world` PPM md5
+  `c0067d448630bb05953802f108af1551`; HUD real-map battle view pin `CC4C1847`.
+- **Corrected-map consequences:** straight 23L+89D to Training blocks at prop `0x79`; route is
+  verified BFS detour (167 steps, ends 0C2D/C072) + Right; M3.2a fresh forced encounter keeps
+  mask `00A40000`/91 draws/6 rejects but 28DB scan does not engage (rounds/shots 0). New group
+  70 `selftest_fresh_start` pins slots/blocks/hashes/palette/live golden frame. Real Xvfb/SDL
+  default INFOCOM→title→MUSIC_WAIT→prompt→O15→MAP1 (250 frames, music 1/1) shows on-foot Jason
+  in the correct city/palace map; `--new-game` colors match the live capture.
