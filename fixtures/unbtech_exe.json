@@ -653,6 +653,15 @@
       "size": 10059,
       "description": "Live fresh new-game frame artifact (11:55 planes / map_mcp.png); mapped plane==PNG 64000/64000; matches C fresh 4-frame render 64000/64000",
       "doc": "docs/engine/viewport.md Fresh-start visual correction"
+    },
+    {
+      "id": "world_visual_parity_v1",
+      "local_path": "fixtures/runtime/world_visual_parity_v1.json",
+      "required": true,
+      "sha256": "3cb37cf9de8667f1ab14c01bfe76765b72d80c9fcb172cf395a248a6404055bb",
+      "size": 5050,
+      "description": "Live Spice86 emulated-original EGA-index 320x200 frames vs C fresh/Right/Right+PgDn across 3 animation phases: all 9 full frames byte-identical 64000/64000 (0 pixels differ); selftest group 72 selftest_world_visual_parity",
+      "doc": "docs/engine/viewport.md Emulated-original world visual parity (2026-12-27d)"
     }
   ]
 }

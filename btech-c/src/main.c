@@ -143,6 +143,7 @@ static int selftest_action_overhead_map(void); /* HARNESS: defined below selftes
 static int selftest_bld_2da8_full(void); /* HARNESS: defined below selftest (M4.4b1) */
 static int selftest_fresh_start(void); /* HARNESS: defined below selftest (fresh start fix) */
 static int selftest_world_page_tables(void); /* HARNESS: defined below selftest (page transition tables) */
+static int selftest_world_visual_parity(void); /* HARNESS: defined below selftest (emulated original visual parity) */
 static int selftest_new_game(void); /* HARNESS: defined below selftest */
 static int selftest_new_game_training(void); /* HARNESS: defined below selftest */
 static int selftest_combat_spawner(void); /* HARNESS: defined below selftest */
@@ -465,6 +466,8 @@ static int selftest(void)
     printf("selftest: OK (phaseC: fresh start 0800:051B party slot 409E/D562 + 104E->2DA8->1886->1314 exact map + live fresh frame green)\n");
     if (selftest_world_page_tables() != 0) return 1;
     printf("selftest: OK (phaseC: world page transition 0800:218F queue -> 2DA8 tables/ramp/MAP5 + GAME5 refresh green)\n");
+    if (selftest_world_visual_parity() != 0) return 1;
+    printf("selftest: OK (phaseC: emulated-original world visual parity fresh/right/right+pgdn 3-phase full-frame green)\n");
     if (g_selftest_skipped)
         printf("selftest: NOTE %d file-dependent check(s) skipped "
                "(original game data absent; in-code vectors all green)\n",
@@ -32153,5 +32156,86 @@ static int selftest_world_page_tables(void)
         selftest_skip("page GAME5 refresh", "original/saves/GAME5");
     }
     loop_world_unload();
+    return bad;
+}
+
+/* --- Emulated-original world visual parity (2026-12-27d) ----------------
+ * Golden frames captured from the same Spice86 emulated UNBTECH.exe
+ * (EGA adapter 3 -> drive 3 -> title -> first-time Yes -> fresh MAP1, 35cr)
+ * via four GC4-selected A0000 planes -> 320x200 EGA-index frame:
+ *   fresh      cursor 0C45/C019, credits 35, no input, 3 animation phases
+ *   right      + Right arrow  (0C46/C019, 50cr, window4 "East")
+ *   right_pgdn + PgDn diagonal (0C47/C01A, 50cr, stacked "East"/"Southeast")
+ * Captured/original and C rendered frames are byte-identical 64000/64000 for
+ * all 9 phase frames (FNV-1a32 below).  Fixture:
+ * fixtures/runtime/world_visual_parity_v1.json; local evidence under
+ * /mnt/data/opencode/world-visual-verify/. */
+static int selftest_world_visual_parity(void)
+{
+    static u8 fontbuf[FONT_TABLE_SIZE];
+    static const u32 phase_fnv[3][3] = {
+        { 0xA10B8F3Eu, 0x628AA36Bu, 0xFA1BAA06u }, /* fresh      */
+        { 0xB1849540u, 0x58D7BA32u, 0xFAA3BBCBu }, /* right      */
+        { 0xB604A143u, 0x14BDD7B0u, 0x0888B2C1u }  /* right_pgdn */
+    };
+    static const u16 cursor_x[3] = { 0x0C45, 0x0C46, 0x0C47 };
+    static const u16 cursor_y[3] = { 0xC019, 0xC019, 0xC01A };
+    static const u16 label_cx[3] = { 0, 4, 9 };
+    static const u16 label_cy[3] = { 0, 1, 2 };
+    static const char *const names[3] = { "fresh", "right", "right_pgdn" };
+    FILE *ff;
+    int m, n, bad = 0;
+
+    ff = open_repo_file("btech-c/testdata/font_live.bin");
+    if (!ff) {
+        selftest_skip("world visual parity", "btech-c/testdata/font_live.bin");
+        return 0;
+    }
+    if (fread(fontbuf, 1, sizeof fontbuf, ff) != sizeof fontbuf) {
+        fclose(ff);
+        selftest_skip("world visual parity", "btech-c/testdata/font_live.bin");
+        return 0;
+    }
+    fclose(ff);
+    font_table_set(fontbuf);
+
+    for (m = 0; m < 3; m++) {
+        char msg[96];
+        memset(&g, 0, sizeof g);
+        render_clear(0);
+        if (!loop_new_game()) {
+            selftest_skip("world visual parity map", "original/mtp/MAP1.MTP");
+            return bad;
+        }
+        g.w4FBA = 2;
+        g.w014A = 1;
+        g.credits = (m == 0) ? 35 : 50;
+        if (!loop_world_render_init()) {
+            selftest_skip("world visual parity render", "original/icn/BTTLTECH.ICN");
+            loop_world_unload();
+            return bad;
+        }
+        if (m >= 1)
+            loop_dispatch_key(KEY_RIGHT);
+        if (m >= 2)
+            loop_dispatch_key(KEY_PGDN);
+        snprintf(msg, sizeof msg, "visual parity %s cursor", names[m]);
+        bad |= check(g.cursor_x == cursor_x[m] && g.cursor_y == cursor_y[m],
+                     msg);
+        snprintf(msg, sizeof msg, "visual parity %s window4 label cursor",
+                 names[m]);
+        bad |= check(loop_world_panel() != NULL &&
+                     loop_world_panel()->win4_cx == label_cx[m] &&
+                     loop_world_panel()->win4_cy == label_cy[m], msg);
+        for (n = 0; n < 3; n++) {
+            u32 got;
+            phase_render();
+            got = s_fnv(g_fb, SCREEN_N);
+            snprintf(msg, sizeof msg, "visual parity %s phase %d FNV %08X",
+                     names[m], n, (unsigned)phase_fnv[m][n]);
+            bad |= check(got == phase_fnv[m][n], msg);
+        }
+        loop_world_unload();
+    }
     return bad;
 }

@@ -1,0 +1,138 @@
+{
+ "fixture_id": "world_visual_parity_v1",
+ "schema": 1,
+ "captured": "2026-12-27",
+ "source": "Live Spice86 emulation of original/exe/UNBTECH.exe (sha256 e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306), EGA adapter 3 / hard disk C: boot, title key Enter, first-time prompt Enter -> O15 -> fresh MAP1 main loop; captured via paused GC[4]-selected A0000 4-plane dump -> 320x200 EGA-index frames",
+ "method": "Pause Spice86; for plane p=0..3 write GC index 4 (port 0x3CE) and GC4=p (port 0x3CF), read 65536 bytes at 0xA0000; reconstruct 40 B/row MSB-left 4-bit pixels; raw indexed frames compared byte-for-byte with C btech-c g_fb 320x200 frames. Emulator state sampled at capture: cursor A44B/A44D, credits 2A0F:D370, w4FBA=2, w014A=1.",
+ "binary_sha256": "e29007761fadd8679521d1fb1dc6b488f87c718ed8a4636cb4ffbe4bc4ed5306",
+ "scenarios": {
+  "fresh": {
+   "cursor_a44b_a44d": "0x0C45/0xC019",
+   "credits": 35,
+   "inputs": [],
+   "window4_labels": [],
+   "description": "Fresh new game MAP1 at main loop after O15; 35 credits (one +15 allowance tick); default EGA state.",
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "phases": [
+    {
+     "phase": 0,
+     "fnv1a32": "0xFA1BAA06",
+     "md5": "1ca26561bedbae68c98832a15e4574dd",
+     "sha256": "4d5793bb66be9cf5ee52dfcf899a0c0dbbf6bd9d80145fd8d644feff95b40caa"
+    },
+    {
+     "phase": 1,
+     "fnv1a32": "0xA10B8F3E",
+     "md5": "1b7a02281ab7468a8b4251ee24ac23d0",
+     "sha256": "3068af31ab8bb474e49b417077c91bc5a8cfb1edf17efbd88eb6e673ece92cbb"
+    },
+    {
+     "phase": 2,
+     "fnv1a32": "0x628AA36B",
+     "md5": "65a4f0ef53b8be1eb4203a5dda43e281",
+     "sha256": "f71ac1818248623619486e34fb639663cb793c4b12fec43be7266bc6e08fecf5"
+    }
+   ]
+  },
+  "right": {
+   "cursor_a44b_a44d": "0x0C46/0xC019",
+   "credits": 50,
+   "inputs": [
+    "Right"
+   ],
+   "window4_labels": [
+    "East"
+   ],
+   "description": "One Right arrow from fresh (one tile east; raw low byte C45->C46); window4 prints \"East\"; credits 50 after second allowance tick.",
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "phases": [
+    {
+     "phase": 0,
+     "fnv1a32": "0xFAA3BBCB",
+     "md5": "24315ab4c31b819895315d85a0ba133f",
+     "sha256": "d51245f54e55279e37247276ed07b4d0bd0ecb8fce3b7773b439ca6a0ac8f487"
+    },
+    {
+     "phase": 1,
+     "fnv1a32": "0xB1849540",
+     "md5": "bf23cb670107f31e741e884777bcf247",
+     "sha256": "573483f5e523eb2d16cdf7ec596dfccbac5258bf0e7cadb4166195c568f82358"
+    },
+    {
+     "phase": 2,
+     "fnv1a32": "0x58D7BA32",
+     "md5": "1c6809c262557158a821ca4a65881506",
+     "sha256": "500f058d465de09e838736a9a3e234a0c982160dcb8b1c1b63f9fa8d39da5c12"
+    }
+   ]
+  },
+  "right_pgdn": {
+   "cursor_a44b_a44d": "0x0C47/0xC01A",
+   "credits": 50,
+   "inputs": [
+    "Right",
+    "PgDn"
+   ],
+   "window4_labels": [
+    "East",
+    "Southeast"
+   ],
+   "description": "Right then PgDn diagonal (raw X C46->C47, Y C019->C01A); window4 stacks \"East\" then \"Southeast\".",
+   "frame_bytes": 64000,
+   "dimensions": [
+    320,
+    200
+   ],
+   "pixel_format": "EGA 4-plane indexed 0..15 (bit p from plane p, MSB left); raw C g_fb order; no palette mapping",
+   "phases": [
+    {
+     "phase": 0,
+     "fnv1a32": "0x14BDD7B0",
+     "md5": "733460088e70af65a49912dcf9ddd3d0",
+     "sha256": "105d2785f5b5cf5450299db1e4d134ea38d23b96ef9dd7f40fad2615e8dcd719"
+    },
+    {
+     "phase": 1,
+     "fnv1a32": "0x0888B2C1",
+     "md5": "96501c129d03da67b6718d423ab1c90a",
+     "sha256": "4595eb78c006aff3f8ed926e0999c243dca981b7c1181285c6a2b44ae9cf0321"
+    },
+    {
+     "phase": 2,
+     "fnv1a32": "0xB604A143",
+     "md5": "5f13a087c742f3d1594a74977b9cd76b",
+     "sha256": "3161d92b6eb68014c4421a1191adc272d5b133f3c4fdb158659ccf6e50f975ce"
+    }
+   ]
+  }
+ },
+ "c_verification": {
+  "selftest_group": 72,
+  "function": "selftest_world_visual_parity (btech-c/src/main.c)",
+  "driver": "loop_new_game(); w4FBA=2; w014A=1; credits 35 (fresh) or 50 (movement); loop_world_render_init(); [loop_dispatch_key(KEY_RIGHT)]; [loop_dispatch_key(KEY_PGDN)]; phase_render() x3; FNV-1a32 over 64000-byte g_fb matches all 9 emulated frames",
+  "local_evidence_dir": "/mnt/data/opencode/world-visual-verify",
+  "local_files": [
+   "original/fresh_phase{0..2}.bin",
+   "original/right_phase{0..2}.bin",
+   "original/right_pgdn_phase{0..2}.bin",
+   "c/fresh_phase0.bin",
+   "c/right_phase0.bin",
+   "c/right_pgdn_phase0.bin",
+   "fresh_side_by_side.png",
+   "right_side_by_side.png",
+   "right_pgdn_side_by_side.png"
+  ],
+  "notes": "All 64000 pixels match byte-for-byte on all three 240B animation phases per scenario (0 differing pixels); palette fold is not used for parity (raw EGA index frames compared)."
+ },
+ "doc": "docs/engine/viewport.md Emulated-original world visual parity (2026-12-27d)"
+}
