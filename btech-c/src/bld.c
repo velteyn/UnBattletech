@@ -3356,6 +3356,31 @@ static const u8 s_ammo_price[9] = {
     0x2Eu, 0x00u, 0x0Au, 0x0Fu, 0x19u, 0x1Eu, 0x1Eu, 0x3Cu, 0x50u
 };
 
+/* 11B8:1762 entry filter. The scan masks raw & 0x7F and keeps only
+ * 0x10..0x20; the processing branch is `raw == 0x18 || (s8)raw >= 0x1A`
+ * (19B2 cmp/jl, signed), so damaged bit-7 values 0x90..0xA0 are skipped
+ * before any name/price table access. Reachable processed raws are thus
+ * 0x18 or 0x1A..0x20. The C helper keeps the upper bound explicit so a
+ * malformed/staged array cannot read past s_ammo_price[9] or weapon names
+ * (original indexes DS:0x2046+raw unchecked; OPEN guard). */
+static int bld_ammo_weapon_ok(u8 raw)
+{
+    if (raw == 0x18u)
+        return 1;
+    if ((s8)raw < 0x1A)
+        return 0;
+    return raw <= 0x20u;
+}
+
+static u16 bld_ammo_price_for(u8 raw)
+{
+    if (raw == 0x18u)
+        return 2u;
+    if ((s8)raw < 0x1A || raw > 0x20u)
+        return 0u;
+    return (u16)s_ammo_price[(unsigned)raw - 0x18u];
+}
+
 static const char *const s_ammo_text[BLD_AMMO_YOUR + 1] = {
     "Buy ammo for:\r",
     " could use some ammunition.  You've expended ",
@@ -3456,8 +3481,8 @@ static void bld_disp_1762(BldState *st)
             u8 id = (u8)(raw & 0x7Fu);
             u16 diff, price0;
             u32 qty;
-            if (raw != 0x18u && (s8)raw < 0x1A)
-                continue;   /* 19A9: only ammo-using weapons */
+            if (!bld_ammo_weapon_ok(raw))
+                continue;   /* 19A9: only ammo-using weapons; damaged skip */
             diff = (u16)((u16)st->room.story[cur][0x6B] -
                          (u16)st->room.story[cur][0x27u + i]);
             bld_ammo_print(st, BLD_AMMO_YOUR);
@@ -3477,8 +3502,8 @@ static void bld_disp_1762(BldState *st)
             emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Au, 0u,
                        NULL, 0u);   /* 0800:28A2 */
             /* 18CE: raw 0x18 keeps the constant 2; >= 0x1A reads
-             * DS:0x2046 + id = the 0x2060 price table. */
-            price0 = raw == 0x18u ? 2u : s_ammo_price[id - 0x18u];
+             * DS:0x2046 + raw = the 0x2060 price table. */
+            price0 = bld_ammo_price_for(raw);
             bld_disp_print_s16(st, (s16)price0);
             bld_ammo_print(st, BLD_AMMO_EACH);
             qty = bld_disp_number(st);
@@ -3626,7 +3651,7 @@ static int bld_ammo_run_next(BldState *st)
         u8 raw = st->ammo_found[i];
         u8 id = (u8)(raw & 0x7Fu);
         u16 diff, price;
-        if (raw != 0x18u && (s8)raw < 0x1A)
+        if (!bld_ammo_weapon_ok(raw))
             goto next;
         emit_event(st, BLD_EV_CLEAR, 0xF5u, st->ip, 0u, 0u, NULL, 0u);
         bld_ammo_print(st, BLD_AMMO_YOUR);
@@ -3648,7 +3673,7 @@ static int bld_ammo_run_next(BldState *st)
         bld_ammo_print(st, BLD_AMMO_ROUNDS);
         emit_event(st, BLD_EV_WINDOW_FG, 0xF5u, st->ip, 0x0Au, 0u,
                    NULL, 0u);   /* 0800:28A2 */
-        price = raw == 0x18u ? 2u : s_ammo_price[id - 0x18u];
+        price = bld_ammo_price_for(raw);
         st->ammo_price = price;
         bld_disp_print_s16(st, (s16)price);
         bld_ammo_print(st, BLD_AMMO_EACH);

@@ -11750,6 +11750,60 @@ static int selftest_bld_helpers(void)
         }
     }
 
+    /* 11B8:1762 damaged-weapon bit7 values: scan masks &0x7F to 0x10..0x20,
+     * but 19B2's signed `jl` skips negative 0x90..0xA0 entries before the
+     * weapon-name/price lookups. Sweep every damaged raw in that window and
+     * assert no name/price print, no credit/round mutation, and only the
+     * no-ammo + damaged messages. */
+    {
+        int bad = 0;
+        for (i = 0x90u; i <= 0xA0u; i++) {
+            unsigned w0, n0, a0;
+            bld_dispc_begin(&st, &log);
+            st.room.story[0][0] = 0x41u;
+            st.room.story[0][0x33] = (u8)i;
+            st.room.story[0][0x27] = 2u;
+            st.room.story[0][0x6B] = 10u;
+            st.credits = 300u;
+            (void)bld_dispatch_state(NULL, 0x2Cu, &st);
+            w0 = bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                      BLD_PRINT_WEAPON_NAME);
+            n0 = bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                      BLD_PRINT_NUM16_SIGNED);
+            a0 = bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                      BLD_PRINT_AMMO_TEXT);
+            /* BUY + NONE + DAMAGED (the two message lines are not "Your"/
+             * price/name output). */
+            if (st.credits != 300u || st.room.story[0][0x27] != 2u ||
+                w0 != 0u || n0 != 0u || a0 != 3u)
+                bad = 1;
+        }
+        if (check(!bad, "helpers: 1762 damaged raw skips name/price")) return 1;
+    }
+    /* Mixed damaged + valid: only the valid LRM5 is offered (qty 0 -> no
+     * purchase); the damaged entry still sets the final damaged message. */
+    bld_dispc_begin(&st, &log);
+    memset(&lk, 0, sizeof lk);
+    memset(&ks, 0, sizeof ks);
+    ks.keys[0] = '0';
+    ks.keys[1] = 0x0D;
+    ks.nkeys = 2u;
+    ks.fill = -1;
+    lk.key_read = bld_key_read_cb;
+    lk.key_ctx = &ks;
+    st.link = &lk;
+    st.room.story[0][0] = 0x41u;
+    st.room.story[0][0x33] = 0x9Au;   /* damaged LRM5: skipped */
+    st.room.story[0][0x34] = 0x1Au;   /* valid LRM5: offered */
+    st.room.story[0][0x27] = 2u;
+    st.room.story[0][0x6B] = 10u;
+    st.credits = 300u;
+    (void)bld_dispatch_state(NULL, 0x2Cu, &st);
+    if (check(st.credits == 300u && st.room.story[0][0x27] == 2u &&
+              bld_helpers_ev_count(&log, BLD_EV_PRINT,
+                                   BLD_PRINT_WEAPON_NAME) == 1u,
+              "helpers: 1762 mixed damaged/valid entries")) return 1;
+
     /* --- 4. 1543:0CDE erase geometry: x1=(39A0+3748)<<3,
      * y1=(39A4+374E)<<3, x2=((39A0+3990)<<3)-1, y2=y1+7. --- */
     bld_dispc_begin(&st, &log);
