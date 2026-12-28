@@ -639,6 +639,11 @@ Every ported function carries a two-line header comment:
 
 ## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility + ComStar blocking stock flow + REPAIR ammo blocking (2026-12-27, **77 OK groups**)
 
+- **11B8:1762 damaged-weapon bounds audit/guard (2026-12-28b, 77 OK):** verified signed `jl`
+  at `11B8:19B2` skips damaged bit-7 raws `0x90..0xA0` before name/price lookup; added
+  explicit C `bld_ammo_weapon_ok` (0x18 or signed >=0x1A and <=0x20) and
+  `bld_ammo_price_for` guards in both legacy/blocking ammo paths. Group 53 sweeps all
+  0x90..0xA0 damaged raw values plus mixed damaged+valid entry; 77 OK data+no-data.
 - **0FAE:11AB critical presentation flag (2026-12-28a, 77 OK):** added `BattleState.combat_messages`
   (`DS:2E38` mirror, default 0) and made `battle_crit_handler(BattleState*,...)` set
   `flag_4586=1` when messages are enabled and the entry 2D6 budget is nonzero (before the

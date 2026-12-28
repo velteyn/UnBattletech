@@ -1270,4 +1270,4 @@ not fresh guesses.
   (no-data 123 skips); gates green (make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff
   209/209, ai_diff OK, full_loop 0/10, ledger 0/4, live_shots 141/141, fixture/BLD tools,
   diff-check). Open: ammo screens not yet original-frame FNV pinned; D324 party-menu
-  pilot/mech formatter completed 2026-12-27l; 1762 damaged-weapon OOB remains OPEN; raw 0CDE selectors inferred; crit presentation flag/DS:2E38 gate added 2026-12-28a (see U-C13).
+  pilot/mech formatter completed 2026-12-27l; 1762 damaged-weapon OOB closed 2026-12-28b (`bld_ammo_weapon_ok`/`bld_ammo_price_for` bounds + raw sweep); raw 0CDE selectors inferred; crit presentation flag/DS:2E38 gate added 2026-12-28a (see U-C13).

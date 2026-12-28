@@ -784,7 +784,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   exercise headless `--map MAP2 --enter 7` LOUNGE.BLD 197 dispatches text FNV `CF0F5249` trace
   `B411282D` (SDL navigation to chosen building not achieved); M4.1 arg0 not re-run SDL.
   **HARNESS/OPEN:** full 183B:000A battle driver host callback only; `[54EC]` graphics-buffer
-  identity; 1762 party-menu pilot/mech formatter + damaged-weapon OOB (pilot/mech formatter closed 2026-12-27l; OOB OPEN); 1467 interactive
+  identity; 1762 party-menu pilot/mech formatter (closed 2026-12-27l) + damaged-weapon OOB (closed 2026-12-28b: bit-7 0x90..0xA0 skip + explicit <=0x20 guard); 1467 interactive
   assignment loop/nested `0FDC:0008(0x17)`; endgame endgame 135D room graphics chain/nested 0008(0x17)/0AB6;
   D118/3248 identities; 0x0C runtime `4602/A461/A561` buffers, `D319>15`, menu-0x14 host window;
   0CDE source-table identities `39A0/39A4/3990`/host rendering; strict dispatch pause (later landed
@@ -1228,7 +1228,7 @@ indexes unchecked. MAP1 slots 0..7 resolve to indices 0..7; MAP5 block4
   same loop paths; UI hook capture verifies the exact prompt/message text. OPEN: this
   path's frame pixels are not yet original-emulator FNV pinned; party-menu
   pilot + "'s " + mech formatter with D324 stored-char reconstruction was completed
-  2026-12-27l (below).
+  2026-12-27l (below); damaged-weapon read bound closed 2026-12-28b.
 
 
 ### 1467:0B98 party-menu pilot/mech formatter (2026-12-27l, 77 OK)
@@ -1250,4 +1250,4 @@ stride (OPEN OOB guard), emits new append-only print source
 "Jason's LOCUST" / "Rex's WASP"; room pop tests check pilot names, suffix, normal
 name printing and D324 stored-char reconstruction plus the 0x7D unterminated
 guard. All 77 groups (data+no-data) remain green; legacy/headless and 26 BLD pins
-unchanged. The 1762 damaged-weapon out-of-range read remains OPEN.
+unchanged. The 1762 damaged-weapon out-of-range read was closed 2026-12-28b: signed `jl` skips damaged bit-7 raws 0x90..0xA0 before name/price lookup; C adds `bld_ammo_weapon_ok`/`bld_ammo_price_for` bounds guards and sweeps 0x90..0xA0 in group 53. Remaining OPEN: screen FNV pins, 0CDE selector identities, and the distinct `183B:24F0` messages prompt.
