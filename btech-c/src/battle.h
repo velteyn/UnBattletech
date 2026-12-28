@@ -607,6 +607,12 @@ typedef struct {
     /* [3858:2E3A] combat graphics/presentation gate (live GAME5 1; 0 skips
      * the 1AE8 movement/post-shot presentation 0E4B chains). */
     u8 combat_graphics;
+    /* [3858:2E38] combat-messages setting: 183B:24F0 menu 3 selection
+     * (0=None, 1=Brief, 2=Verbose). Nonzero gates 1000:17BB messages and
+     * the 0FAE:11AB critical side effect ("\rCritical!" print + 0x4586=1).
+     * C default 0 (BSS/None) because the 183B:24F0 menu prompt wiring and
+     * live GAME5 [2E38] value remain OPEN; tests/hosts stage 1 or 2. */
+    u8 combat_messages;
     /* 1000:458C fixed combat messages (presentation-only record, no RNG):
      * BATTLE_MSG_* set by battle_fire_shot_exec after a resolved shot. The
      * silent flag-0x80 exit (s.exited) records none. */

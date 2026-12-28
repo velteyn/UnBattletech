@@ -50,8 +50,9 @@
  * Live scratch values remain optional confirmation (corpus keeps a
  * +1x2D6 ambiguity on miss rounds until then). Crit/structure handler
  * (0FAE:11AB) models the 2D6 budget, overkill 0x80 crit-band marking,
- * actuator nibble clears, and the location jump-table effects (critical
- * text/flag presentation omitted; bands/actuators/aux loaded from story).
+ * actuator nibble clears, the location jump-table effects, and the
+ * DS:2E38-gated critical side effect (set 0x4586 when messages enabled;
+ * bands/actuators/aux loaded from story).
  * Scripted dice order here = the verified order above. */
 
 /* --- Optional draw ledger (HARNESS; disabled by default) ---
@@ -211,6 +212,7 @@ void battle_init(BattleState *b)
     b->anim_parity = 0;     /* image DS:315C = 00 00 */
     b->c620 = 0;            /* live GAME5: C620=0 (center slot 0) */
     b->combat_graphics = 1; /* live GAME5: [2E3A]=1 */
+    b->combat_messages = 0; /* BSS None; 183B:24F0 prompt wiring OPEN */
     /* Harness-neutral open map default: all props 0 passable with gate=1;
      * callers/tests override map.len/base/gate/props for real tile data. */
     b->map.len = BATTLE_MAP_MAX;
@@ -2424,8 +2426,8 @@ static int battle_crit_mark_one(BattleUnit *d, u8 start, u8 len, u8 rng[3])
     }
 }
 
-static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
-                               u8 rng[3], int site)
+static int battle_crit_handler(BattleState *b, BattleUnit *d, u8 loc,
+                               BattleShot *s, u8 rng[3], int site)
 {
     int budget = 1;
     int overkill;
@@ -2448,6 +2450,14 @@ static int battle_crit_handler(BattleUnit *d, u8 loc, BattleShot *s,
         s->crit_site2++;
     if (roll >= 8)
         budget = ((roll - 8) >> 1) + 1;
+    /* 0FAE:11AB message path: DS:[2E38] != 0 and budget != 0 selects
+     * window 4, prints DS:0x315E "\rCritical!" via 0FAE:1DAB, and sets
+     * [55B4]:0x4586 = 1. At this point budget is always >= 1 (starts 1
+     * and only grows on roll >= 8), before the overkill branch clears it.
+     * C stores the flag; loop_battle_view_draw renders DS:0x315E while
+     * flag_4586 is set (post-shot 1AE8:0D09/0D41 consumes the flag gate). */
+    if (b && b->combat_messages != 0u && budget != 0)
+        b->flag_4586 = 1;
     if (overkill) {
         int i;
         u8 start = battle_crit_band_start[loc - 0x1C];
@@ -2617,7 +2627,7 @@ static int battle_apply_damage_loop(BattleState *b, BattleUnit *d, u8 code,
                     b->flag_3986 = 1;
                 d->structure[idx] = (u8)(cur - pool);
                 pool = 0;
-                kill_flag |= battle_crit_handler(d, code, s, rng, 1);
+                kill_flag |= battle_crit_handler(b, d, code, s, rng, 1);
                 break;
             }
             /* 0x0C44: pool -= old; location zeroed; 0x0C71 sets 3986
@@ -2626,7 +2636,7 @@ static int battle_apply_damage_loop(BattleState *b, BattleUnit *d, u8 code,
                 b->flag_3986 = 1;
             pool -= cur;
             d->structure[idx] = 0;
-            kill_flag |= battle_crit_handler(d, code, s, rng, 2);
+            kill_flag |= battle_crit_handler(b, d, code, s, rng, 2);
             if (code == 0x1F || code == 0x20) {
                 kill_flag = 1;
                 break;
@@ -5329,10 +5339,15 @@ static int battle_selftest_v11_crit(void)
     d->actuators[0] = 0xF5;
     d->actuators[1] = 0xAA;
     d->structure[0] = 0; /* loc 0x1C already zero -> overkill */
+    b.combat_messages = 1u; /* 183B:24F0 Brief/Verbose gate enabled */
     rng[0] = 4; rng[1] = 3; rng[2] = 2;
-    battle_crit_handler(d, 0x1C, &s, rng, 1);
+    battle_crit_handler(&b, d, 0x1C, &s, rng, 1);
     if (s.crit_calls != 1 || s.crit_site1 != 1)
         return bbad("v11a crit accounting");
+    /* 0FAE:11AB message path: DS:2E38 nonzero sets 0x4586 even on the
+     * overkill branch (message precedes the overkill budget=0). */
+    if (b.combat_messages == 0u || b.flag_4586 != 1u)
+        return bbad("v11a crit notification flag");
     if (d->crit_slots[0] != 0x00 || d->crit_slots[1] != 0xA2 ||
         d->crit_slots[2] != 0x80 || d->crit_slots[3] != 0x91)
         return bbad("v11a overkill band marks");
@@ -5348,7 +5363,7 @@ static int battle_selftest_v11_crit(void)
     d->structure[0x1E - 0x1C] = 0;
     memset(&s, 0, sizeof s);
     rng[0] = 4; rng[1] = 3; rng[2] = 2;
-    battle_crit_handler(d, 0x1E, &s, rng, 1);
+    battle_crit_handler(&b, d, 0x1E, &s, rng, 1);
     if (d->crit_slots[0x4F - 0x33] != 0xB3 ||
         d->crit_slots[0x50 - 0x33] != 0xC4)
         return bbad("v11b loc1E band marks");
@@ -5367,7 +5382,7 @@ static int battle_selftest_v11_crit(void)
     after_roll[0] = rng[0]; after_roll[1] = rng[1]; after_roll[2] = rng[2];
     (void)combat_rng_die(after_roll);
     (void)combat_rng_die(after_roll);
-    battle_crit_handler(d, 0x1D, &s, rng, 1);
+    battle_crit_handler(&b, d, 0x1D, &s, rng, 1);
     {
         int newly = 0;
         if (d->crit_slots[0x3A - 0x33] == 0xA2) newly++;
@@ -5388,10 +5403,26 @@ static int battle_selftest_v11_crit(void)
     after_roll[0] = rng[0]; after_roll[1] = rng[1]; after_roll[2] = rng[2];
     (void)combat_rng_die(after_roll);
     (void)combat_rng_die(after_roll);
-    battle_crit_handler(d, 0x1D, &s, rng, 1);
+    battle_crit_handler(&b, d, 0x1D, &s, rng, 1);
     if (rng[0] != after_roll[0] || rng[1] != after_roll[1] ||
         rng[2] != after_roll[2])
         return bbad("v11d empty band no extra draw");
+    /* Message gate: 0=None suppresses the print/flag; verbose (2) also
+     * sets it (gate is DS:2E38 != 0). */
+    b.combat_messages = 0u;
+    b.flag_4586 = 0u;
+    memset(&s, 0, sizeof s);
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_crit_handler(&b, d, 0x1D, &s, rng, 1);
+    if (b.flag_4586 != 0u)
+        return bbad("v11e messages off suppresses flag");
+    b.combat_messages = 2u;
+    b.flag_4586 = 0u;
+    memset(&s, 0, sizeof s);
+    rng[0] = 4; rng[1] = 3; rng[2] = 2;
+    battle_crit_handler(&b, d, 0x1D, &s, rng, 1);
+    if (b.flag_4586 != 1u)
+        return bbad("v11e verbose sets flag");
     (void)i;
     return 0;
 }
