@@ -759,7 +759,7 @@ column** is the minimum proof required to close.
 | U-C10 | Movement occupancy/tile cost/16AB adjacency/`0006` parity, turn/initiative ordering | Scenario differentials + full-loop/corpus records |
 | U-C11 | Combat presentation: beams/missiles/hit/death/wrecks, `48B7` call-conditional `0D39/0D6E`, stale-vs-fresh 42F6 cache | SDK capture/screenshot compare + ledger/full-loop pins |
 | U-C12 | Natural spawner/`28DB` entry integration and arena `0x23` setup/render | M3.1 gate/28DB/arg0/spawner+AI executor; M3.2a live-world cursor root cause+24-slot; M3.2b `0a531c5`: arena `0629(8)` synchronous auto-wire via `BldLink.mission`/`scene_setup(2)`/`loop_combat_arena`+D32D, 3992 shared word, 4014/4024 sync, 40A2 write-only; 183B render/prsentation HARNESS remains |
-| U-C13 | Crit presentation `"\rCritical!"`/`0x4586`, ammo/status display | Implement + screenshot/state check |
+| U-C13 | Crit presentation `"\rCritical!"`/`0x4586`, ammo/status display | 2026-12-28a: `0FAE:11AB` sets `flag_4586` via `combat_messages` (`DS:2E38`, default 0) before overkill; `loop_battle_view_draw` renders DS:0x315E; tests v11 + HUD gate. Still OPEN: 183B:24F0 prompt/default + live [2E38], cross-shot lifecycle, ammo/status display |
 
 ### Economy / equipment / character
 
@@ -1270,4 +1270,4 @@ not fresh guesses.
   (no-data 123 skips); gates green (make/CMake 0 warnings, ASan/UBSan/LSan, combat_diff
   209/209, ai_diff OK, full_loop 0/10, ledger 0/4, live_shots 141/141, fixture/BLD tools,
   diff-check). Open: ammo screens not yet original-frame FNV pinned; D324 party-menu
-  pilot/mech formatter completed 2026-12-27l; 1762 damaged-weapon OOB remains OPEN; raw 0CDE selectors inferred.
+  pilot/mech formatter completed 2026-12-27l; 1762 damaged-weapon OOB remains OPEN; raw 0CDE selectors inferred; crit presentation flag/DS:2E38 gate added 2026-12-28a (see U-C13).

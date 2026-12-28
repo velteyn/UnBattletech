@@ -639,6 +639,12 @@ Every ported function carries a two-line header comment:
 
 ## Latest correction — fresh new-game start + page-transition tables + emulated visual parity + BLD entry scene clip + Citadel Talk + map-animation timing + title music timing + NPC visibility + ComStar blocking stock flow + REPAIR ammo blocking (2026-12-27, **77 OK groups**)
 
+- **0FAE:11AB critical presentation flag (2026-12-28a, 77 OK):** added `BattleState.combat_messages`
+  (`DS:2E38` mirror, default 0) and made `battle_crit_handler(BattleState*,...)` set
+  `flag_4586=1` when messages are enabled and the entry 2D6 budget is nonzero (before the
+  overkill branch, exact message-path order). `loop_battle_view_draw` renders
+  `"\rCritical!"` while the flag is set; tests stage Brief/Verbose/None in `v11_crit`.
+  `183B:24F0` prompt/default wiring, live `[2E38]`, and full cross-shot lifecycle remain OPEN.
 - **1467:0B98 party-menu formatter + Godot track archived (2026-12-27l, 77 OK):**
   completed the party-mech menu candidate print (pilot table DS:0x1CA[story[+0x79]] +
   DS:0x2900 `"'s "` + mech name; D324!=0 reconstructs stored first char `D452[slot]` +

@@ -2122,7 +2122,13 @@ already subtracted damage from the matching structure byte).
    `budget = ((roll-8)>>1)+1` (10-11 -> 2, 12 -> 3; roll < 8 leaves 1).
 3. **Message path:** if `DS:[0x2E38] != 0` and `budget != 0`: calls `17D3:0281(4)` (font),
    prints `DS:0x315E` = `"\rCritical!"` via `0FAE:1DAB` -> `17D3:03F5`, sets
-   `ES=[0x55B4]; ES:[0x4586]=1`.
+   `ES=[0x55B4]; ES:[0x4586]=1`. **C (2026-12-28a):** `battle_crit_handler` now sets
+   `b->flag_4586 = 1` when `b->combat_messages` (`DS:2E38` mirror) is nonzero and
+   `budget != 0`, before the overkill branch; `loop_battle_view_draw` already renders
+   DS:0x315E while the flag is set. `battle_init` defaults `combat_messages=0` (BSS/None)
+   because the `183B:24F0` messages-menu prompt/outcome wiring and live GAME5 `[2E38]`
+   value are still OPEN; tests stage 1/2. The `0x4586` cross-shot clear lifecycle remains
+   per `1AE8:0D09` (clear only when `3986!=0`) + kill cleanup.
 4. **Overkill branch (`[BP-4] != 0`):** `budget = 0`; `start = table[0x316E + loc]` (effective
    table `0x318A`: loc `1C->33, 1D->3A, 1E->4F, 1F->55, 20->53, 21->41, 22->48, 23->51`),
    `len = table[0x3176 + loc]` (effective `0x3192`: 7,7,2,1,2,7,7,2). For `i in 0..len-1`:
@@ -2160,8 +2166,9 @@ already subtracted damage from the matching structure byte).
   `+0x55` 1 = 1F).
 - `0xC748`/`0xC749` are record `+0x24`/`+0x25` (`CurrentActuators[4]`). Nibble clears happen
   only on the overkill branch.
-- No ammo fields are accessed (ammo struct offsets are an open audit, §19); presentation text/flag side effects are separate
-  from the marking state.
+- No ammo fields are accessed (ammo struct offsets are an open audit, §19); the message
+  print/`0x4586` side effect is now modeled in C under the `combat_messages` gate (above);
+  `24F0` prompt/default wiring remains OPEN.
 
 ---
 
